@@ -39,3 +39,4 @@ from . import test_igtf_unreconcile_reapply
 from . import test_igtf_advance_bs_invoice
 from . import test_draft_residual_igtf
 from . import test_advance_widget_payment_origin
+from . import test_igtf_without_partner_advance_account
