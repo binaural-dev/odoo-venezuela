@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from odoo import Command, fields
 from odoo.tests import TransactionCase, tagged
@@ -6,109 +7,109 @@ from odoo.tests import TransactionCase, tagged
 
 @tagged("post_install", "-at_install", "l10n_ve_accountant_reversal_pt_balance")
 class TestReversalPaymentTermBalance(TransactionCase):
-    """Ticket #16790: la nota de credito de una factura con terminos de pago de
-    varias cuotas (p.ej. 30% / 70%) fallaba con "El asiento no esta balanceado".
+    """Ticket #16790: credit note of an invoice with a multi-installment payment
+    term (e.g. 30% / 70%) failed with "the entry is not balanced".
 
-    `_distribute_to_lines` (reparto de la porcion real en las lineas por cobrar)
-    se ejecutaba mientras la nota de credito se estaba creando, con las lineas
-    de producto aun sin balance, y repartia un monto enorme sobre las cuotas.
-    Ese reparto solo debe absorber diferencias de redondeo.
+    The reversal only copies balances that already add up, but the real-portion
+    distribution ran twice over the half-built credit note and corrupted the
+    receivable/payable term lines. `_reverse_moves` now skips that distribution.
     """
 
-    def setUp(self):
-        super().setUp()
-        self.company = self.env.ref("base.main_company")
-        self.country_ve = self.env.ref("base.ve")
-        self.currency_vef = self.env.ref("base.VEF")
-        self.currency_usd = self.env.ref("base.USD")
-        self.company.write(
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.company = cls.env.ref("base.main_company")
+        cls.country_ve = cls.env.ref("base.ve")
+        cls.currency_vef = cls.env.ref("base.VEF")
+        cls.currency_usd = cls.env.ref("base.USD")
+        cls.company.write(
             {
-                "account_fiscal_country_id": self.country_ve.id,
-                "country_id": self.country_ve.id,
+                "account_fiscal_country_id": cls.country_ve.id,
+                "country_id": cls.country_ve.id,
             }
         )
         # Solo se configuran las monedas si la compania aun no tiene moneda
         # alterna: cambiarlas con movimientos contables existentes esta
         # bloqueado, y en ese caso se usan las ya configuradas.
-        if not self.company.foreign_currency_id:
-            self.company.write(
+        if not cls.company.foreign_currency_id:
+            cls.company.write(
                 {
-                    "currency_id": self.currency_vef.id,
-                    "foreign_currency_id": self.currency_usd.id,
+                    "currency_id": cls.currency_vef.id,
+                    "foreign_currency_id": cls.currency_usd.id,
                 }
             )
-        self.currency_vef = self.company.currency_id
-        self.currency_usd = self.company.foreign_currency_id
-        self.today = fields.Date.today()
-        self._set_usd_rate(881.8769)
+        cls.currency_vef = cls.company.currency_id
+        cls.currency_usd = cls.company.foreign_currency_id
+        cls.today = fields.Date.today()
+        cls._set_usd_rate(881.8769)
 
-        self.acc_rec = self._get_or_create(
+        cls.acc_rec = cls._get_or_create(
             "120000", "Receivable", "asset_receivable", reconcile=True
         )
-        self.acc_inc = self._get_or_create("400000", "Income", "income")
-        self.acc_exp = self._get_or_create("500000", "Expense", "expense")
-        self.acc_pay = self._get_or_create(
+        cls.acc_inc = cls._get_or_create("400000", "Income", "income")
+        cls.acc_exp = cls._get_or_create("500000", "Expense", "expense")
+        cls.acc_pay = cls._get_or_create(
             "210000", "Payable", "liability_payable", reconcile=True
         )
-        self.acc_tax = self._get_or_create(
+        cls.acc_tax = cls._get_or_create(
             "200000", "Tax Payable", "liability_current", reconcile=True
         )
 
-        self.sale_journal = self.env["account.journal"].search(
-            [("type", "=", "sale"), ("company_id", "=", self.company.id)], limit=1
-        ) or self.env["account.journal"].sudo().create(
+        cls.sale_journal = cls.env["account.journal"].search(
+            [("type", "=", "sale"), ("company_id", "=", cls.company.id)], limit=1
+        ) or cls.env["account.journal"].sudo().create(
             {
                 "name": "Sales Test",
                 "code": "SLTST",
                 "type": "sale",
-                "company_id": self.company.id,
-                "default_account_id": self.acc_inc.id,
+                "company_id": cls.company.id,
+                "default_account_id": cls.acc_inc.id,
             }
         )
 
-        self.purchase_journal = self.env["account.journal"].search(
-            [("type", "=", "purchase"), ("company_id", "=", self.company.id)], limit=1
-        ) or self.env["account.journal"].sudo().create(
+        cls.purchase_journal = cls.env["account.journal"].search(
+            [("type", "=", "purchase"), ("company_id", "=", cls.company.id)], limit=1
+        ) or cls.env["account.journal"].sudo().create(
             {
                 "name": "Purchases Test",
                 "code": "PRTST",
                 "type": "purchase",
-                "company_id": self.company.id,
-                "default_account_id": self.acc_exp.id,
+                "company_id": cls.company.id,
+                "default_account_id": cls.acc_exp.id,
             }
         )
 
-        tax_group = self.env["account.tax.group"].create(
+        tax_group = cls.env["account.tax.group"].create(
             {
                 "name": "IVA",
-                "company_id": self.company.id,
-                "country_id": self.country_ve.id,
+                "company_id": cls.company.id,
+                "country_id": cls.country_ve.id,
             }
         )
-        self.tax_by_type = {
-            "out_invoice": self._create_tax(tax_group, "sale"),
-            "in_invoice": self._create_tax(tax_group, "purchase"),
+        cls.tax_by_type = {
+            "out_invoice": cls._create_tax(tax_group, "sale"),
+            "in_invoice": cls._create_tax(tax_group, "purchase"),
         }
-        self.product = self.env["product.product"].create(
+        cls.product = cls.env["product.product"].create(
             {
                 "name": "Producto reverso",
                 "type": "service",
                 "list_price": 74.2,
-                "property_account_income_id": self.acc_inc.id,
-                "property_account_expense_id": self.acc_exp.id,
+                "property_account_income_id": cls.acc_inc.id,
+                "property_account_expense_id": cls.acc_exp.id,
                 "taxes_id": [(5, 0, 0)],
                 "supplier_taxes_id": [(5, 0, 0)],
             }
         )
-        self.partner = self.env["res.partner"].create(
+        cls.partner = cls.env["res.partner"].create(
             {
                 "name": "Contacto reverso",
-                "country_id": self.country_ve.id,
-                "property_account_receivable_id": self.acc_rec.id,
-                "property_account_payable_id": self.acc_pay.id,
+                "country_id": cls.country_ve.id,
+                "property_account_receivable_id": cls.acc_rec.id,
+                "property_account_payable_id": cls.acc_pay.id,
             }
         )
-        self.term_30_70 = self.env["account.payment.term"].create(
+        cls.term_30_70 = cls.env["account.payment.term"].create(
             {
                 "name": "30% ahora, el resto en 60 dias",
                 "line_ids": [
@@ -118,9 +119,46 @@ class TestReversalPaymentTermBalance(TransactionCase):
             }
         )
 
+        cls.currency_eur = cls.env.ref("base.EUR")
+        cls.currency_eur.active = True
+        cls._set_rate(cls.currency_eur, 1010.35)
+        PT = cls.env["account.payment.term"]
+        cls.terms = {
+            "single": PT.create(
+                {
+                    "name": "Single 100%",
+                    "line_ids": [
+                        Command.create({"value": "percent", "value_amount": 100, "nb_days": 15}),
+                    ],
+                }
+            ),
+            "30_70": cls.term_30_70,
+            "three": PT.create(
+                {
+                    "name": "20/30/50",
+                    "line_ids": [
+                        Command.create({"value": "percent", "value_amount": 20, "nb_days": 0}),
+                        Command.create({"value": "percent", "value_amount": 30, "nb_days": 30}),
+                        Command.create({"value": "percent", "value_amount": 50, "nb_days": 60}),
+                    ],
+                }
+            ),
+            "fixed_mixed": PT.create(
+                {
+                    "name": "Fixed + percent + balance",
+                    "line_ids": [
+                        Command.create({"value": "fixed", "value_amount": 100, "nb_days": 0}),
+                        Command.create({"value": "percent", "value_amount": 33.33, "nb_days": 30}),
+                        Command.create({"value": "percent", "value_amount": 66.67, "nb_days": 90}),
+                    ],
+                }
+            ),
+        }
+
     # -- helpers -----------------------------------------------------------
 
-    def _create_tax(self, tax_group, type_tax_use):
+    @classmethod
+    def _create_tax(cls, tax_group, type_tax_use):
         repartition = [
             (0, 0, {"repartition_type": "base", "factor_percent": 100.0}),
             (
@@ -129,20 +167,20 @@ class TestReversalPaymentTermBalance(TransactionCase):
                 {
                     "repartition_type": "tax",
                     "factor_percent": 100.0,
-                    "account_id": self.acc_tax.id,
+                    "account_id": cls.acc_tax.id,
                 },
             ),
         ]
         return (
-            self.env["account.tax"]
-            .with_company(self.company)
+            cls.env["account.tax"]
+            .with_company(cls.company)
             .create(
                 {
                     "name": f"IVA 16% reverso {type_tax_use}",
                     "amount": 16.0,
                     "amount_type": "percent",
                     "type_tax_use": type_tax_use,
-                    "company_id": self.company.id,
+                    "company_id": cls.company.id,
                     "tax_group_id": tax_group.id,
                     "invoice_repartition_line_ids": repartition,
                     "refund_repartition_line_ids": repartition,
@@ -150,46 +188,54 @@ class TestReversalPaymentTermBalance(TransactionCase):
             )
         )
 
-    def _get_or_create(self, code, name, acc_type, reconcile=False):
-        acc = self.env["account.account"].search(
-            [("code", "=", code), ("company_ids", "in", self.company.id)], limit=1
+    @classmethod
+    def _get_or_create(cls, code, name, acc_type, reconcile=False):
+        acc = cls.env["account.account"].search(
+            [("code", "=", code), ("company_ids", "in", cls.company.id)], limit=1
         )
         if not acc:
-            acc = self.env["account.account"].create(
+            acc = cls.env["account.account"].create(
                 {
                     "code": code,
                     "name": name,
                     "account_type": acc_type,
-                    "company_ids": [(6, 0, [self.company.id])],
+                    "company_ids": [(6, 0, [cls.company.id])],
                     "reconcile": reconcile,
                 }
             )
         return acc
 
-    def _set_usd_rate(self, vef_per_usd, date=None):
-        date = date or self.today
-        Rate = self.env["res.currency.rate"]
+    @classmethod
+    def _set_usd_rate(cls, vef_per_usd, date=None):
+        cls._set_rate(cls.currency_usd, vef_per_usd, date)
+
+    @classmethod
+    def _set_rate(cls, currency, vef_per_unit, date=None):
+        date = date or cls.today
+        Rate = cls.env["res.currency.rate"]
         rate = Rate.search(
             [
                 ("name", "=", date),
-                ("currency_id", "=", self.currency_usd.id),
-                ("company_id", "=", self.company.id),
+                ("currency_id", "=", currency.id),
+                ("company_id", "=", cls.company.id),
             ],
             limit=1,
         )
         if rate:
-            rate.write({"inverse_company_rate": vef_per_usd})
+            rate.write({"inverse_company_rate": vef_per_unit})
         else:
             Rate.create(
                 {
                     "name": date,
-                    "currency_id": self.currency_usd.id,
-                    "inverse_company_rate": vef_per_usd,
-                    "company_id": self.company.id,
+                    "currency_id": currency.id,
+                    "inverse_company_rate": vef_per_unit,
+                    "company_id": cls.company.id,
                 }
             )
 
-    def _create_invoice(self, move_type="out_invoice", post=True, invoice_date=None):
+    def _create_invoice(
+        self, move_type="out_invoice", post=True, invoice_date=None, currency=None, term=None
+    ):
         is_sale = move_type == "out_invoice"
         lines = [
             (5.4, 74.2),
@@ -206,10 +252,10 @@ class TestReversalPaymentTermBalance(TransactionCase):
                 "journal_id": (
                     self.sale_journal if is_sale else self.purchase_journal
                 ).id,
-                "currency_id": self.currency_usd.id,
+                "currency_id": (currency or self.currency_usd).id,
                 "invoice_date": invoice_date or self.today,
                 "ref": "REV-16790",
-                "invoice_payment_term_id": self.term_30_70.id,
+                "invoice_payment_term_id": (term or self.term_30_70).id,
                 "invoice_line_ids": [
                     Command.create(
                         {
@@ -242,7 +288,7 @@ class TestReversalPaymentTermBalance(TransactionCase):
         )
         original_pt = self._pt_lines(invoice)
         reversed_pt = self._pt_lines(credit_note)
-        self.assertEqual(len(original_pt), 2)
+        self.assertGreaterEqual(len(original_pt), 1)
         self.assertAlmostEqual(
             sum(reversed_pt.mapped("balance")),
             -sum(original_pt.mapped("balance")),
@@ -315,37 +361,42 @@ class TestReversalPaymentTermBalance(TransactionCase):
                 )
                 self._assert_reversal_matches(invoice, credit_note)
 
-    def test_04_oversized_term_remainder_is_not_distributed(self):
-        """Una cuota inflada (estado intermedio) no se reparte entre las cuotas."""
+    def test_04_reversal_skips_real_portion_distribution(self):
+        """Reversing copies balances already distributed: no second distribution."""
         for move_type in self.MOVE_TYPES:
             with self.subTest(move_type=move_type):
-                invoice = self._create_invoice(move_type, post=False)
-                pt_lines = self._pt_lines(invoice)
-                self.assertEqual(len(pt_lines), 2)
-                first = pt_lines[0].with_context(check_move_validity=False)
-                first.balance = first.balance * 2
-                before = {line.id: line.balance for line in pt_lines}
+                invoice = self._create_invoice(move_type)
+                Move = type(invoice)
+                calls = []
+                original = Move._distribute_invoice_real_portion
 
-                invoice._distribute_invoice_real_portion(
-                    invoice, self.company.currency_id
+                def spy(this, move, cc):
+                    calls.append(move.id)
+                    return original(this, move, cc)
+
+                with patch.object(Move, "_distribute_invoice_real_portion", spy):
+                    credit_note = invoice._reverse_moves(
+                        [{"date": self.today, "journal_id": invoice.journal_id.id}],
+                        cancel=False,
+                    )
+                self.assertNotIn(credit_note.id, calls)
+                # The flag does not leak to the returned records.
+                self.assertFalse(
+                    credit_note.env.context.get("skip_real_portion_distribution")
                 )
 
-                self.assertEqual({line.id: line.balance for line in pt_lines}, before)
-
-    def test_05_term_rounding_difference_is_still_absorbed(self):
-        """Una diferencia de redondeo (centimos) si se sigue repartiendo."""
+    def test_05_usd_rounding_difference_is_still_absorbed(self):
+        """A USD cent (about 9 Bs at ~880 Bs/$) is still absorbed outside a reversal."""
         for move_type in self.MOVE_TYPES:
             with self.subTest(move_type=move_type):
                 invoice = self._create_invoice(move_type, post=False)
                 pt_lines = self._pt_lines(invoice)
                 first = pt_lines[0].with_context(check_move_validity=False)
-                first.balance = first.balance + 0.02
+                first.balance = first.balance + 8.82
                 self.assertNotAlmostEqual(
                     sum(invoice.line_ids.mapped("balance")), 0.0, places=2
                 )
 
-                # Repartir entre dos cuotas mueve una a la vez: se desactiva
-                # la validacion para el estado intermedio.
                 no_check = invoice.with_context(check_move_validity=False)
                 no_check._distribute_invoice_real_portion(
                     no_check, self.company.currency_id
@@ -354,3 +405,25 @@ class TestReversalPaymentTermBalance(TransactionCase):
                 self.assertAlmostEqual(
                     sum(invoice.line_ids.mapped("balance")), 0.0, places=2
                 )
+
+    def test_06_any_currency_and_any_payment_term_is_balanced(self):
+        """Reversal balances for any currency and any combination of terms."""
+        currencies = {
+            "usd": self.currency_usd,
+            "eur": self.currency_eur,
+            "company": self.company.currency_id,
+        }
+        for move_type in self.MOVE_TYPES:
+            for cur_key, currency in currencies.items():
+                for term_key, term in self.terms.items():
+                    with self.subTest(
+                        move_type=move_type, currency=cur_key, term=term_key
+                    ):
+                        invoice = self._create_invoice(
+                            move_type, currency=currency, term=term
+                        )
+                        credit_note = invoice._reverse_moves(
+                            [{"date": self.today, "journal_id": invoice.journal_id.id}],
+                            cancel=False,
+                        )
+                        self._assert_reversal_matches(invoice, credit_note)
