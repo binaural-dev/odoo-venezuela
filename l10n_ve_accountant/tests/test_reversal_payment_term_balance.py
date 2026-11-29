@@ -7,7 +7,7 @@ from odoo.tests import TransactionCase, tagged
 
 @tagged("post_install", "-at_install", "l10n_ve_accountant_reversal_pt_balance")
 class TestReversalPaymentTermBalance(TransactionCase):
-    """Ticket #16790: credit note of an invoice with a multi-installment payment
+    """Ticket #16752: credit note of an invoice with a multi-installment payment
     term (e.g. 30% / 70%) failed with "the entry is not balanced".
 
     The reversal only copies balances that already add up, but the real-portion
@@ -254,7 +254,7 @@ class TestReversalPaymentTermBalance(TransactionCase):
                 ).id,
                 "currency_id": (currency or self.currency_usd).id,
                 "invoice_date": invoice_date or self.today,
-                "ref": "REV-16790",
+                "ref": "REV-16752",
                 "invoice_payment_term_id": (term or self.term_30_70).id,
                 "invoice_line_ids": [
                     Command.create(
