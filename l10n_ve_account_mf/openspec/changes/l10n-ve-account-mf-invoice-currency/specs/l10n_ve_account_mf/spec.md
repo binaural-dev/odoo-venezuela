@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Documento fiscal en la moneda de la compañía para facturas en otra moneda
-El documento que se envía a la máquina fiscal desde Contabilidad para una factura en una moneda distinta a la de la compañía SHALL ir en la moneda de la compañía, con cada línea por su monto en el asiento (base si el impuesto es excluido, total con IVA si es incluido); las facturas en la moneda de la compañía no cambian.
+El documento que se envía a la máquina fiscal desde Contabilidad para una factura en otra moneda de una compañía en Bs SHALL ir en Bs, con cada línea por su monto en el asiento (base si el impuesto es excluido, total con IVA si es incluido); las facturas en Bs y las de una compañía en otra moneda (que ya van en Bs por `foreign_price`) no cambian.
 
 #### Scenario: Impuesto excluido
 - **WHEN** se imprime una factura en USD de 5 × $ 2,32 con IVA 16 % excluido y tasa 803,34

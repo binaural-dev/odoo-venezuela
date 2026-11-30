@@ -267,6 +267,21 @@ class TestMfInvoiceCurrency(TransactionCase):
         self.assertEqual(payload["price_unit"], 1863.75)
         self.assertNotIn("discount_amount", payload)
 
+    def test_company_in_other_currency_keeps_foreign_price(self):
+        # Una compañía en USD ya manda Bs por foreign_price (su moneda alterna):
+        # ni sus facturas en Bs ni las de otra moneda se convierten a la moneda
+        # de la compañía, que mandaría dólares a la máquina fiscal.
+        company = self.env["res.company"].create({"name": "MF USD", "currency_id": self.usd.id})
+        for currency in (self.vef, self.usd):
+            move = self.env["account.move"].new(
+                {"move_type": "out_invoice", "company_id": company.id, "currency_id": currency.id}
+            )
+            self.assertFalse(move._mf_in_other_currency(), currency.name)
+        usd_invoice = self.env["account.move"].new(
+            {"move_type": "out_invoice", "company_id": self.company.id, "currency_id": self.usd.id}
+        )
+        self.assertTrue(usd_invoice._mf_in_other_currency())
+
     # ---- Pagos ------------------------------------------------------------
 
     def test_usd_invoice_payment_in_company_currency(self):

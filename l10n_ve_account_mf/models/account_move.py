@@ -132,11 +132,20 @@ class AccountMoveInh(models.Model):
         return self.company_id.mf_flag_21 or "00"
 
     def _mf_in_other_currency(self):
-        """Factura en una moneda distinta a la de la compañía (compañía en Bs,
-        factura en USD): la máquina fiscal trabaja en la moneda de la compañía
-        y los montos del documento hay que llevarlos a ella."""
+        """Factura de una compañía en Bs en otra moneda (USD, EUR): la máquina
+        fiscal trabaja en Bs y los montos del documento hay que llevarlos a la
+        moneda de la compañía.
+
+        Una compañía en otra moneda (USD) no pasa por aquí: su moneda alterna
+        es el Bs y sus líneas ya van en Bs por `foreign_price`; convertirlas a
+        la moneda de la compañía mandaría dólares a la máquina fiscal."""
         self.ensure_one()
-        return bool(self.currency_id) and self.currency_id != self.company_currency_id
+        vef = self.env.ref("base.VEF")
+        return (
+            self.company_currency_id == vef
+            and bool(self.currency_id)
+            and self.currency_id != vef
+        )
 
     def _mf_company_rate(self):
         """Tasa moneda de la factura → moneda de la compañía con la que quedó

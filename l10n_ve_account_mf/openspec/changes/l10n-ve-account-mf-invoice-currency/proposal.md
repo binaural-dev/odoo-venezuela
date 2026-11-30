@@ -8,7 +8,8 @@ caso que resuelve `binaural_pos_multicurrency_mf` (integra-addons) para el PdV.
 
 ## What Changes
 
-Solo cuando la factura está en una moneda distinta a la de la compañía (las facturas en
+Solo en una compañía en Bs, cuando la factura está en otra moneda (una compañía en USD
+ya manda Bs por `foreign_price` y no cambia; las facturas en
 Bs no cambian):
 
 - **Líneas**: el monto de la línea en la moneda de la compañía tal como quedó en el
