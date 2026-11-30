@@ -44,6 +44,7 @@ class TestMoveActionPostAlertWizard(ForeignRateTransactionCase):
             'name': 'Cliente Test',
             'vat': 'J12345678',
             'prefix_vat': 'J',
+            'is_company': True,
             'country_id': self.env.ref('base.ve').id,
             'phone': '04141234567',
             'email': 'test@test.com',
