@@ -302,5 +302,5 @@ msgstr "Editar el nombre de contactos con transacciones"
 #. module: l10n_ve_contact
 #. odoo-python
 #: code:addons/l10n_ve_contact/models/res_partner.py:0
-msgid "The prefix %(prefix)s is not valid for %(name)s: use %(allowed)s."
-msgstr "El prefijo %(prefix)s no es válido para %(name)s: use %(allowed)s."
+msgid "The prefix %(prefix)s is not valid for %(name)s."
+msgstr "El prefijo %(prefix)s no es válido para %(name)s."
