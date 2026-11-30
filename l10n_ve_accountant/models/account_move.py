@@ -2519,6 +2519,11 @@ class AccountMove(models.Model):
                     continue
                 if move.currency_id == move.company_currency_id:
                     continue
+                if self.env.context.get('skip_real_portion_distribution'):
+                    # Reversal copies balances that were already distributed
+                    # on the original entry; redistributing over the
+                    # half-built credit note corrupts the term lines.
+                    continue
                 key = ('_real_portion_distributed', move.id)
                 if self.env.cr.cache.get(key):
                     continue
@@ -2708,7 +2713,13 @@ class AccountMove(models.Model):
         `foreign_*` computation untouched (see openspec for the full
         failure analysis).
         """
-        reverse_moves = super()._reverse_moves(default_values_list=default_values_list, cancel=cancel)
+        # The reversal only copies balances that already add up: skip the
+        # real-portion distribution while the credit note is being created.
+        reverse_moves = super(
+            AccountMove, self.with_context(skip_real_portion_distribution=True)
+        )._reverse_moves(default_values_list=default_values_list, cancel=cancel)
+        # Drop the flag from the returned records' environment.
+        reverse_moves = reverse_moves.with_env(self.env)
         for original, reversal in zip(self, reverse_moves):
             if not original.l10n_ve_exchange_foreign_diff_entry:
                 continue
