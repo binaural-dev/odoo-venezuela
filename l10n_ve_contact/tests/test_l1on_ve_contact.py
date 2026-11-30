@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from odoo.tests import TransactionCase, tagged
 from odoo.exceptions import ValidationError, MissingError
 
@@ -258,3 +260,49 @@ class TestResPartner(TransactionCase):
             {"name": "Another company", "is_company": True, "vat": "999999999"}
         )
         self.assertEqual(company.prefix_vat, "J")
+
+    def test_prefix_added_by_another_addon_is_not_judged(self):
+        # An addon (e.g. binaural_clinics) can add a prefix with selection_add;
+        # it is neither forbidden nor listed as the only choice by the contact type.
+        field = self.env["res.partner"]._fields["prefix_vat"]
+        values = ["V", "E", "J", "G", "P", "C", "H"]
+        with patch.object(type(field), "get_values", return_value=values):
+            person = self.env["res.partner"].new({"is_company": False})
+            company = self.env["res.partner"].new({"is_company": True})
+            self.assertEqual(person.allowed_prefix_vat, ["V", "E", "P", "H"])
+            self.assertEqual(company.allowed_prefix_vat, ["J", "G", "C", "H"])
+            self.assertNotIn("H", person._get_forbidden_prefix_vat())
+            self.assertNotIn("H", company._get_forbidden_prefix_vat())
+
+    def test_forbidden_prefix_is_rejected_by_contact_type(self):
+        with self.assertRaises(ValidationError):
+            self.env["res.partner"].create(
+                {"name": "Person J", "is_company": False, "prefix_vat": "J", "vat": "12345678"}
+            )
+        with self.assertRaises(ValidationError):
+            self.env["res.partner"].create(
+                {"name": "Company V", "is_company": True, "prefix_vat": "V", "vat": "123456789"}
+            )
+
+    def test_addon_prefix_can_be_forbidden_for_companies_with_super(self):
+        # Contract: whoever adds a prefix declares where it does not apply. This
+        # simulates what binaural_clinics does for H: a person prefix.
+        partner_class = type(self.env["res.partner"])
+        field = self.env["res.partner"]._fields["prefix_vat"]
+        values = ["V", "E", "J", "G", "P", "C", "H"]
+        original = partner_class._get_forbidden_prefix_vat
+
+        def forbid_h_for_companies(partner):
+            forbidden = set(original(partner))
+            if partner.is_company:
+                forbidden.add("H")
+            return forbidden
+
+        with patch.object(type(field), "get_values", return_value=values), \
+                patch.object(partner_class, "_get_forbidden_prefix_vat", forbid_h_for_companies):
+            company = self.env["res.partner"].new({"is_company": True})
+            person = self.env["res.partner"].new({"is_company": False})
+            self.assertEqual(company.allowed_prefix_vat, ["J", "G", "C"])
+            self.assertEqual(person.allowed_prefix_vat, ["V", "E", "P", "H"])
+            self.assertIn("H", company._get_forbidden_prefix_vat())
+            self.assertNotIn("H", person._get_forbidden_prefix_vat())
