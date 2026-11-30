@@ -41,7 +41,7 @@ En una compañía en Bs, los pagos que se envían a la máquina fiscal desde Con
 - **THEN** la diferencia no se envía como pago
 
 ### Requirement: Documentos sin pagar completos
-La compañía SHALL elegir qué hace la impresión fiscal con una factura o nota de débito que no está pagada completa: «Imprimir» (el saldo sale como Efectivo 1, como hasta ahora) o «No imprimir hasta que esté pagada». Las notas de crédito no se bloquean.
+La compañía SHALL elegir qué hace la impresión fiscal con una factura o nota de débito que no está pagada completa: «Imprimir» (el saldo sale por el medio de pago 01, como hasta ahora) o «No imprimir hasta que esté pagada». Las notas de crédito no se bloquean.
 
 #### Scenario: No imprimir hasta que esté pagada
 - **WHEN** la compañía está en «No imprimir hasta que esté pagada» y la factura no tiene pagos o está pagada en parte

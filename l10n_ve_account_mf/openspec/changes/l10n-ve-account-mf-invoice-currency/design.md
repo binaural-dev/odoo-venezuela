@@ -41,8 +41,8 @@ parte va como "01", la convención de una factura sin pagos (`101`).
 cobrado (pasar por lo conciliado en USD, redondeado al centavo, lo movía hasta Bs 4).
 
 **Sin pagar completo: imprimir o bloquear.** El manual no tiene un medio «crédito» y la MF
-solo cierra con los pagos cubiertos, así que el saldo siempre sale como un medio de pago
-(Efectivo 1). El usuario eligió que sea un ajuste entre dejarlo así o no imprimir hasta que
+solo cierra con los pagos cubiertos, así que el saldo siempre sale por un medio de pago:
+el 01, «Efectivo 1» de fábrica, cuyo nombre se puede cambiar en la MF con `PE`. El usuario eligió que sea un ajuste entre dejarlo así o no imprimir hasta que
 esté pagada; descartó un código configurable para crédito. Con «no imprimir», una factura a
 crédito se imprime ya pagada (se salta la regla de no imprimir una factura a crédito con
 pagos). Las NC no se bloquean: su "pago" es la conciliación con la factura.
