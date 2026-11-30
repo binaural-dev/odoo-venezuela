@@ -73,3 +73,19 @@ Esto es un paliativo de la migración (R-49): Odoo 20 instala `base_address_exte
 
 - **WHEN** se actualiza `l10n_ve_base` en una base donde la clave de `city_id` ya apunta a `res_city`
 - **THEN** Odoo maneja la clave como siempre y el módulo no la toca
+
+### Requirement: Los módulos retirados sin sucesor se desinstalan al actualizar
+
+Cuando la localización retira un módulo sin un sucesor que lo absorba, actualizar `l10n_ve_base` DEBE (MUST) desinstalar ese módulo en las bases que lo tengan instalado, junto con los módulos instalados que dependan de él, aunque su código ya no esté en el disco. La actualización que lo retira NO DEBE (MUST NOT) registrar errores por el módulo sin código. En 20 el módulo retirado es `l10n_ve_stock_reports` (migración 20.0.1.0.6): dependía de `stock.valuation.layer` y duplicaba el asistente `wizard.stock.book.report` de `l10n_ve_inventory_book`, que es el libro de inventario vigente.
+
+La desinstalación borra solo lo que declara el módulo retirado: un registro que otro módulo también declara, como el modelo del asistente que comparte con `l10n_ve_inventory_book`, se conserva.
+
+#### Scenario: Base con el módulo retirado instalado
+
+- **WHEN** se actualiza `l10n_ve_base` en una base donde `l10n_ve_stock_reports` sigue instalado sin su código
+- **THEN** la actualización termina sin errores, `l10n_ve_stock_reports` queda desinstalado y `l10n_ve_inventory_book` sigue funcionando con su asistente
+
+#### Scenario: Base sin el módulo retirado
+
+- **WHEN** se actualiza `l10n_ve_base` en una base que nunca instaló `l10n_ve_stock_reports`
+- **THEN** la migración no hace nada
