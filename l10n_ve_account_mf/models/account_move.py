@@ -318,7 +318,9 @@ class AccountMoveInh(models.Model):
                 amount = company_currency.round(abs(line.price_total) * rate)
             else:
                 amount = abs(line.balance)
-                excluded_tax = excluded_tax or bool(tax)
+                # Un exento (0 %) vale igual incluido o excluido: no impide que
+                # la última línea absorba el redondeo de los impuestos incluidos.
+                excluded_tax = excluded_tax or bool(tax.amount)
             invoice_lines.append(
                 {
                     "tax": tax.fiscal_code if tax else 0,
@@ -327,23 +329,29 @@ class AccountMoveInh(models.Model):
                     "name": self._mf_line_name(line),
                     "_amount": amount,
                     "_negative": line.price_subtotal < 0,
+                    "_included": bool(tax.price_include),
                 }
             )
 
         # Con todos los impuestos incluidos, la suma de los ítems es el total
-        # del documento: la última línea absorbe el redondeo de convertir cada
-        # total por separado.
+        # del documento: la última línea con IVA incluido absorbe el redondeo
+        # de convertir cada total por separado y el del IVA global. Una línea
+        # exenta no: su monto es su base exacta y moverlo pasaría Bs de la base
+        # gravada al exento.
         positive = [vals for vals in invoice_lines if vals["_amount"] and not vals["_negative"]]
-        if positive and not excluded_tax and not any(v["_negative"] for v in invoice_lines):
+        included = [vals for vals in positive if vals["_included"]]
+        if included and not excluded_tax and not any(v["_negative"] for v in invoice_lines):
             diff = company_currency.round(
                 abs(self.amount_total_signed) - sum(v["_amount"] for v in positive)
             )
-            if diff and positive[-1]["_amount"] + diff > 0:
-                positive[-1]["_amount"] = company_currency.round(positive[-1]["_amount"] + diff)
+            target = included[-1]
+            if diff and target["_amount"] + diff > 0:
+                target["_amount"] = company_currency.round(target["_amount"] + diff)
 
         for vals in invoice_lines:
             amount = vals.pop("_amount")
             negative = vals.pop("_negative")
+            vals.pop("_included")
             quantity = abs(vals["quantity"] or 0.0)
             if negative:
                 item = self._mf_company_item(amount, 1, rounding)

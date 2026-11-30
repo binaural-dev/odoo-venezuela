@@ -13,8 +13,13 @@ PdV), para que la MF imprima lo mismo que el asiento.
 impuesto de Odoo se configura alineado con el tipo de tasa de la MF. En otra moneda se
 manda lo equivalente: base (`balance`) con impuesto excluido, total con IVA
 (`price_total` × tasa de la factura) con impuesto incluido. Con todos los impuestos
-incluidos la última línea absorbe el redondeo para que los ítems sumen el total de la
-factura en la moneda de la compañía.
+incluidos (un exento cuenta como incluido: 0 % es igual de las dos formas) la última
+línea con IVA incluido absorbe el redondeo para que los ítems sumen el total de la
+factura en la moneda de la compañía; la exenta no, porque moverla pasaría Bs de la base
+gravada al exento.
+
+**Solo compañías en Bs.** Una compañía en USD ya manda Bs por `foreign_price` (su
+moneda alterna); sus facturas no se convierten a la moneda de la compañía.
 
 **Tasa.** La del propio asiento: `abs(amount_total_signed) / amount_total`.
 

@@ -1,5 +1,6 @@
 from odoo import fields
 from odoo.tests import TransactionCase, tagged
+from odoo.tools import float_round
 
 RATE = 803.34  # Bs por USD
 
@@ -63,6 +64,7 @@ class TestMfInvoiceCurrency(TransactionCase):
         )
         cls.tax_excluded = cls._tax("IVA 16 MF excluido", tax_group, "tax_excluded")
         cls.tax_included = cls._tax("IVA 16 MF incluido", tax_group, "tax_included")
+        cls.tax_exempt = cls._tax("Exento MF", tax_group, "tax_excluded", amount=0.0)
 
         cls.sale_journal = cls.env["account.journal"].search(
             [("type", "=", "sale"), ("company_id", "=", cls.company.id)], limit=1
@@ -142,7 +144,7 @@ class TestMfInvoiceCurrency(TransactionCase):
         )
 
     @classmethod
-    def _tax(cls, name, tax_group, price_include):
+    def _tax(cls, name, tax_group, price_include, amount=16.0):
         repartition = [
             (0, 0, {"repartition_type": "base", "factor_percent": 100.0}),
             (
@@ -161,13 +163,13 @@ class TestMfInvoiceCurrency(TransactionCase):
             .create(
                 {
                     "name": name,
-                    "amount": 16.0,
+                    "amount": amount,
                     "amount_type": "percent",
                     "type_tax_use": "sale",
                     "company_id": cls.company.id,
                     "tax_group_id": tax_group.id,
                     "price_include_override": price_include,
-                    "fiscal_code": 1,
+                    "fiscal_code": 1 if amount else 0,
                     "invoice_repartition_line_ids": repartition,
                     "refund_repartition_line_ids": repartition,
                 }
@@ -253,6 +255,35 @@ class TestMfInvoiceCurrency(TransactionCase):
             for vals in move._mf_build_invoice_lines()
         )
         self.assertAlmostEqual(amount, abs(move.amount_total_signed), places=2)
+
+    def test_usd_invoice_included_tax_with_exempt_line_rounds_on_a_taxed_line(self):
+        # Con IVA incluido, el redondeo lo absorbe la última línea con IVA, no
+        # la exenta (va al final): el exento se imprime por su base exacta y
+        # los ítems suman el total de la factura en Bs. Con 1,5 unidades el
+        # ítem cae en medio céntimo: se redondea hacia arriba, como supone
+        # _mf_company_item que lo hace la máquina fiscal.
+        move = self._invoice(
+            self.usd,
+            [
+                (5, 2.32, self.tax_included, 0),
+                (3, 12.95, self.tax_included, 0),
+                (1.5, 7.49, self.tax_included, 0),
+                (2, 4.15, self.tax_exempt, 0),
+            ],
+        )
+        payload = move._mf_build_invoice_lines()
+        amount = sum(
+            float_round(vals["price_unit"] * vals["quantity"], precision_digits=2) - vals.get("discount_amount", 0.0)
+            for vals in payload
+        )
+        self.assertAlmostEqual(amount, abs(move.amount_total_signed), places=2)
+        exempt = payload[-1]
+        exempt_line = move.invoice_line_ids.filtered(lambda line: line.tax_ids == self.tax_exempt)
+        self.assertAlmostEqual(
+            float_round(exempt["price_unit"] * exempt["quantity"], precision_digits=2) - exempt.get("discount_amount", 0.0),
+            abs(exempt_line.balance),
+            places=2,
+        )
 
     def test_usd_invoice_discount_is_not_applied_twice(self):
         move = self._invoice(self.usd, [(2, 10.0, self.tax_excluded, 50)])
