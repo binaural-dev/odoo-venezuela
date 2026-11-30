@@ -113,7 +113,9 @@ class RetentionLineReport(models.Model):
             JOIN res_partner p ON r.partner_id = p.id
             JOIN res_company co ON co.id = r.company_id
             JOIN res_partner cp ON cp.id = CASE
-                WHEN r.type IN ('out_invoice', 'out_refund', 'out_debit')
+                WHEN r.type IN (
+                    'out_invoice', 'out_refund', 'out_debit', 'out_contingence'
+                )
                 THEN co.partner_id
                 ELSE p.commercial_partner_id
             END
