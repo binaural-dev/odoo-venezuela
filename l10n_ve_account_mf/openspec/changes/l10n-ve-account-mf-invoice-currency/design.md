@@ -26,3 +26,16 @@ moneda alterna); sus facturas no se convierten a la moneda de la compañía.
 **Pagos a la tasa de la factura.** El documento fiscal es uno solo y va a la tasa de la
 factura; un pago a otra tasa genera diferencia en cambio en contabilidad, que no es un
 medio de pago y no se envía (antes se mandaba como un pago "01").
+
+**Pagos e IGTF.** Con pagos en divisas el driver manda todos como `2XX` y cierra con
+`199`, que la MF rechaza si no cubren subtotal + IVA + su IGTF (manual TFHKA pp. 82-83: el
+IGTF es 3 % de cada pago en divisas, en Bs; si el pago sobra, solo sobre lo que falta). El
+driver ya no ajusta con S25, así que Odoo manda el IGTF: los pagos en Bs primero, las
+divisas al final y el IGTF de todas en la última, que por ese tope cierra exacto. Cobra IGTF
+el diario IGTF en divisas de `l10n_ve_igtf` (sin dependencia: se mira el campo); si un
+código de divisa cae en un diario que no lo cobra, la MF cobraría un IGTF que la factura
+no tiene y no se imprime (como el PdV, tarea 85447). El saldo de una factura pagada en
+parte va como "01", la convención de una factura sin pagos (`101`).
+
+**Monto de cada pago.** El `amount` de la conciliación en Bs: un pago en Bs vale lo
+cobrado (pasar por lo conciliado en USD, redondeado al centavo, lo movía hasta Bs 4).

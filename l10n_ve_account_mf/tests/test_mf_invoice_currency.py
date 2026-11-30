@@ -1,4 +1,7 @@
+from unittest.mock import patch
+
 from odoo import fields
+from odoo.exceptions import ValidationError
 from odoo.tests import TransactionCase, tagged
 from odoo.tools import float_round
 
@@ -107,6 +110,35 @@ class TestMfInvoiceCurrency(TransactionCase):
                 ],
                 "outbound_payment_method_line_ids": [
                     (6, 0, lines.filtered(lambda l: l.payment_type == "outbound").ids)
+                ],
+            }
+        )
+        vef_lines = cls.env["account.payment.method.line"]
+        for xmlid, payment_type in (
+            ("account.account_payment_method_manual_in", "inbound"),
+            ("account.account_payment_method_manual_out", "outbound"),
+        ):
+            vef_lines |= vef_lines.create(
+                {
+                    "name": f"MF Bs {payment_type}",
+                    "payment_method_id": cls.env.ref(xmlid).id,
+                    "payment_type": payment_type,
+                    "payment_account_id": cls.acc_bank.id,
+                }
+            )
+        cls.bank_vef = cls.env["account.journal"].create(
+            {
+                "name": "Banco Bs MF",
+                "code": "BBMF",
+                "type": "bank",
+                "default_account_id": cls.acc_bank.id,
+                "company_id": cls.company.id,
+                "payment_method": "01",
+                "inbound_payment_method_line_ids": [
+                    (6, 0, vef_lines.filtered(lambda l: l.payment_type == "inbound").ids)
+                ],
+                "outbound_payment_method_line_ids": [
+                    (6, 0, vef_lines.filtered(lambda l: l.payment_type == "outbound").ids)
                 ],
             }
         )
@@ -315,18 +347,67 @@ class TestMfInvoiceCurrency(TransactionCase):
 
     # ---- Pagos ------------------------------------------------------------
 
-    def test_usd_invoice_payment_in_company_currency(self):
-        move = self._invoice(self.usd, [(5, 2.32, self.tax_excluded, 0)])
+    def _pay(self, move, journal, amount=None, currency=None):
+        vals = {"journal_id": journal.id, "payment_date": fields.Date.today()}
+        if amount is not None:
+            vals["amount"] = amount
+        if currency:
+            vals["currency_id"] = currency.id
         self.env["account.payment.register"].with_context(
             active_model="account.move", active_ids=move.ids
-        ).create(
-            {"journal_id": self.bank_usd.id, "payment_date": fields.Date.today()}
-        )._create_payments()
+        ).create(vals)._create_payments()
         move.invalidate_recordset()
-        payments = move._mf_build_payment_lines()
+
+    def _igtf_journal(self, charges=True):
+        """El diario en divisas cobra IGTF en Odoo (l10n_ve_igtf no está en
+        las dependencias): se simula su respuesta, 3 %."""
+        AccountMove = type(self.env["account.move"])
+        return (
+            patch.object(AccountMove, "_mf_journal_charges_igtf", return_value=charges),
+            patch.object(AccountMove, "_mf_igtf_rate", return_value=3.0),
+        )
+
+    def test_usd_invoice_payment_in_company_currency(self):
+        move = self._invoice(self.usd, [(5, 2.32, self.tax_excluded, 0)])
+        self._pay(move, self.bank_usd)
+        charges, rate = self._igtf_journal()
+        with charges, rate:
+            payments = move._mf_build_payment_lines()
+        total = abs(move.amount_total_signed)
         self.assertEqual(len(payments), 1)
         self.assertEqual(payments[0]["payment_method"], "20")
-        self.assertAlmostEqual(payments[0]["amount"], abs(move.amount_total_signed), places=2)
+        # La máquina cobra 3 % de IGTF sobre el pago en divisas: va sumado.
+        self.assertAlmostEqual(payments[0]["amount"], round(total * 1.03, 2), places=2)
+
+    def test_foreign_code_payment_without_igtf_is_not_printed(self):
+        # La máquina cobraría un IGTF que el pago no cobró.
+        move = self._invoice(self.usd, [(5, 2.32, self.tax_excluded, 0)])
+        self._pay(move, self.bank_usd)
+        charges, rate = self._igtf_journal(charges=False)
+        with charges, rate, self.assertRaises(ValidationError):
+            move._mf_build_payment_lines()
+
+    def test_national_payments_first_and_the_last_foreign_carries_the_igtf(self):
+        move = self._invoice(self.usd, [(5, 2.32, self.tax_excluded, 0)])
+        self._pay(move, self.bank_usd, amount=6.0)
+        self._pay(move, self.bank_vef)
+        charges, rate = self._igtf_journal()
+        with charges, rate:
+            payments = move._mf_build_payment_lines()
+        self.assertEqual([p["payment_method"] for p in payments], ["01", "20"])
+        foreign = abs(move.amount_total_signed) - payments[0]["amount"]
+        self.assertAlmostEqual(payments[1]["amount"], round(foreign * 1.03, 2), places=2)
+
+    def test_partial_payment_sends_the_residual_as_cash(self):
+        # Sin el saldo la máquina no cierra el documento.
+        move = self._invoice(self.usd, [(5, 2.32, self.tax_excluded, 0)])
+        self._pay(move, self.bank_vef, amount=1000.0, currency=self.vef)
+        payments = move._mf_build_payment_lines()
+        self.assertEqual([p["payment_method"] for p in payments], ["01", "01"])
+        self.assertAlmostEqual(payments[0]["amount"], 1000.0, places=2)
+        self.assertAlmostEqual(
+            sum(p["amount"] for p in payments), abs(move.amount_total_signed), places=2
+        )
 
     def test_usd_invoice_without_payments(self):
         move = self._invoice(self.usd, [(1, 1.0, self.tax_excluded, 0)])

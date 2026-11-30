@@ -16,9 +16,13 @@ Bs no cambian):
   asiento. Con impuesto excluido, la base (`balance`); con impuesto incluido, el total
   con IVA a la tasa de la factura. El unitario se redondea hacia arriba al céntimo y el
   exceso se descuenta con `q-` sobre el ítem (`discount_amount`).
-- **Pagos**: lo conciliado en la moneda de la factura llevado a la compañía a la tasa de
-  la factura; la diferencia en cambio no se envía; con la factura pagada completa el
-  último pago absorbe el redondeo.
+- **Pagos**: lo conciliado en la moneda de la compañía (Bs); la diferencia en cambio no
+  se envía; con la factura pagada completa el último pago absorbe el redondeo.
+- **IGTF y cierre** (toda compañía en Bs, también facturas en Bs): la MF cobra IGTF sobre
+  los pagos con código de divisa (20-24) y solo cierra (`199`) si los pagos lo cubren. Se
+  suma el IGTF al último pago en divisas (los de Bs van antes); un código de divisa en un
+  diario que no cobra IGTF en Odoo impide imprimir; el saldo de una factura pagada en
+  parte va como "01".
 - `toDriverOrder` (backend Web Serial) pasa `discount_amount` al driver.
 
 ## Impact

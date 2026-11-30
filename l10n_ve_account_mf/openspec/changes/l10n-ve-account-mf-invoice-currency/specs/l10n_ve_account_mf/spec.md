@@ -14,9 +14,28 @@ El documento que se envía a la máquina fiscal desde Contabilidad para una fact
 
 #### Scenario: Pagos
 - **WHEN** la factura en USD está pagada completa
-- **THEN** los pagos llegan en la moneda de la compañía a la tasa de la factura y suman el total de la factura
+- **THEN** cada pago llega en Bs por lo conciliado en la moneda de la compañía y entre todos suman el total de la factura
 - **AND** la diferencia en cambio no se envía como pago
 
 #### Scenario: Factura en la moneda de la compañía
 - **WHEN** se imprime una factura en Bs
 - **THEN** el documento se arma igual que antes
+
+### Requirement: Pagos que cierran el documento fiscal
+En una compañía en Bs, los pagos que se envían a la máquina fiscal desde Contabilidad SHALL sumar lo que la máquina cobra para cerrar el documento (`199`): el total más el IGTF que ella calcula sobre los pagos en divisas (códigos 20-24). Un pago con código de divisa cuyo diario no cobra IGTF en Odoo SHALL impedir la impresión.
+
+#### Scenario: Pago en divisas con IGTF
+- **WHEN** la factura se pagó una parte en Bs y el resto con un diario IGTF en divisas (código 20)
+- **THEN** el pago en Bs va primero y el de divisas al final, con el IGTF (3 % de lo pagado en divisas) sumado
+
+#### Scenario: Código de divisa sin IGTF
+- **WHEN** un pago usa un diario con código 20-24 que no cobra IGTF en Odoo
+- **THEN** la impresión se rechaza con un mensaje que nombra el diario
+
+#### Scenario: Factura pagada en parte
+- **WHEN** la factura tiene pagos pero no está pagada completa
+- **THEN** el saldo va como pago "01" y los pagos suman el total de la factura
+
+#### Scenario: Diferencia en cambio en una factura en Bs
+- **WHEN** una factura en Bs tiene una diferencia en cambio conciliada
+- **THEN** la diferencia no se envía como pago

@@ -191,40 +191,49 @@ class AccountMoveInh(models.Model):
         :param absolute: usar valor absoluto de los montos (NC)
         """
         self.ensure_one()
-        payment_lines = []
         payments = self.invoice_payments_widget
 
         if not payments:
-            payment_lines.append({"amount": 0, "payment_method": "01"})
-            return payment_lines
+            return [{"amount": 0, "payment_method": "01"}]
 
         if self._mf_in_other_currency():
-            return self._mf_build_company_payment_lines(payments["content"], absolute=absolute)
-
-        for payment in payments["content"]:
-            journal_id = self.env["account.journal"].search(
-                [("name", "=", payment["journal_name"])], limit=1
+            payment_lines = self._mf_build_company_payment_lines(
+                payments["content"], absolute=absolute
             )
-            amount = abs(payment["amount"]) if absolute else payment["amount"]
-            new_payment = {
-                "amount": amount,
-                "payment_method": journal_id["payment_method"] or "01",
-            }
-            if payment["currency_id"] != self.env.ref("base.VEF").id:
-                new_payment["amount"] = amount * self.foreign_inverse_rate
+        else:
+            payment_lines = []
+            in_vef = self.company_currency_id == self.env.ref("base.VEF")
+            for payment in payments["content"]:
+                if in_vef and payment.get("is_exchange"):
+                    # La diferencia en cambio no es un pago.
+                    continue
+                journal_id = self.env["account.journal"].search(
+                    [("name", "=", payment["journal_name"])], limit=1
+                )
+                amount = abs(payment["amount"]) if absolute else payment["amount"]
+                new_payment = {
+                    "amount": amount,
+                    "payment_method": journal_id["payment_method"] or "01",
+                    "_journal": journal_id,
+                }
+                if payment["currency_id"] != self.env.ref("base.VEF").id:
+                    new_payment["amount"] = amount * self.foreign_inverse_rate
 
-            payment_lines.append(new_payment)
+                payment_lines.append(new_payment)
 
-        return payment_lines
+        return self._mf_settle_payment_lines(payment_lines)
 
     def _mf_build_company_payment_lines(self, content, absolute=False):
         """Pagos de una factura en otra moneda, en la moneda de la compañía.
 
-        El widget trae lo conciliado en la moneda de la factura: se lleva a la
-        compañía a la tasa de la factura, la misma de las líneas del documento
-        fiscal. La diferencia en cambio no es un pago y no se envía. Si la
-        factura quedó pagada completa, el último pago absorbe el redondeo para
-        que la suma sea el total de la factura en la moneda de la compañía.
+        Cada pago vale lo conciliado en la moneda de la compañía (`amount` de
+        la conciliación): un pago en Bs vale lo que se cobró, sin pasar por
+        los centavos de la moneda de la factura (medio centavo de dólar son
+        Bs 4). Sin conciliación, lo conciliado en la moneda de la factura a la
+        tasa de la factura. La diferencia en cambio no es un pago y no se
+        envía. Si la factura quedó pagada completa, el último pago absorbe el
+        redondeo para que la suma sea el total de la factura en la moneda de
+        la compañía (es decir, a la tasa de la factura).
         """
         self.ensure_one()
         company_currency = self.company_currency_id
@@ -239,22 +248,107 @@ class AccountMoveInh(models.Model):
             )
             amount_currency = payment["amount"]
             paid_currency += amount_currency
-            amount = company_currency.round(amount_currency * rate)
+            partial = self.env["account.partial.reconcile"].browse(payment.get("partial_id") or [])
+            amount = abs(partial.amount) if partial else abs(amount_currency) * rate
+            amount = company_currency.round(-amount if amount_currency < 0 else amount)
             payment_lines.append(
                 {
                     "amount": abs(amount) if absolute else amount,
                     "payment_method": journal["payment_method"] or "01",
+                    "_journal": journal,
                 }
             )
-        if not payment_lines:
-            return [{"amount": 0, "payment_method": "01"}]
-        if self.currency_id.is_zero(paid_currency - self.amount_total):
+        if payment_lines and self.currency_id.is_zero(paid_currency - self.amount_total):
             total = abs(self.amount_total_signed)
             others = sum(abs(line["amount"]) for line in payment_lines[:-1])
             last = payment_lines[-1]
             sign = -1 if last["amount"] < 0 else 1
             last["amount"] = sign * company_currency.round(total - others)
         return payment_lines
+
+    @api.model
+    def _mf_is_foreign_payment_code(self, code):
+        """Código de pago en divisas (20-24): la máquina le cobra IGTF. Se lee
+        como TfhkaDriver._isDivisaPaymentMethod (solo los dígitos)."""
+        digits = "".join(char for char in str(code or "") if char.isdigit())
+        return bool(digits) and 20 <= int(digits) <= 24
+
+    @api.model
+    def _mf_journal_charges_igtf(self, journal):
+        """El diario cobra IGTF en Odoo: diario IGTF en divisas de
+        l10n_ve_igtf. Este módulo no depende de él; sin el campo, no cobra."""
+        return bool(
+            journal
+            and "is_igtf" in journal._fields
+            and journal.is_igtf
+            and journal.currency_id
+            and journal.currency_id != self.env.ref("base.VEF")
+        )
+
+    def _mf_igtf_rate(self):
+        """Porcentaje de IGTF de la compañía (l10n_ve_igtf); 3 % sin él."""
+        self.ensure_one()
+        company = self.company_id
+        return company.igtf_percentage if "igtf_percentage" in company._fields else 3.0
+
+    def _mf_settle_payment_lines(self, payment_lines):
+        """Ordena y completa los pagos para que la máquina cierre el documento
+        (`199`). Solo en compañías en Bs; en las demás quedan como estaban.
+
+        - Un pago con código de divisa (20-24) hace que la máquina le cobre
+          IGTF y lo sume al total. Si el diario cobra IGTF en Odoo, se suma ese
+          IGTF al pago; si no, no se imprime: la máquina cobraría un IGTF que
+          la factura no tiene (como el PdV con un método sin IGTF, tarea 85447).
+        - Primero los pagos en Bs, después el saldo y al final las divisas, con
+          el IGTF de todas en la última: la máquina calcula el IGTF de un pago
+          que sobra solo sobre lo que falta por pagar (manual TFHKA, p. 83),
+          así que la última cierra exacto.
+        - Si la factura no está pagada completa, el saldo va como "01", igual
+          que una factura sin pagos (`101`), para que el documento cierre.
+        """
+        self.ensure_one()
+        no_payment = [{"amount": 0, "payment_method": "01"}]
+        if self.company_currency_id != self.env.ref("base.VEF"):
+            for line in payment_lines:
+                line.pop("_journal", None)
+            return payment_lines or no_payment
+
+        currency = self.company_currency_id
+        national, foreign = [], []
+        for line in payment_lines:
+            journal = line.pop("_journal", None)
+            if not self._mf_is_foreign_payment_code(line["payment_method"]):
+                national.append(line)
+                continue
+            if not self._mf_journal_charges_igtf(journal):
+                raise ValidationError(
+                    _(
+                        "The payment from %(journal)s goes to the fiscal printer with the "
+                        "foreign currency code %(code)s: the printer charges IGTF on it, and "
+                        "this payment did not charge IGTF. Mark the journal as an IGTF journal "
+                        "or give it a national currency code (01-19).",
+                        journal=journal.display_name if journal else "?",
+                        code=line["payment_method"],
+                    )
+                )
+            foreign.append(line)
+        if not national and not foreign:
+            return no_payment
+
+        sign = -1 if (national or foreign)[0]["amount"] < 0 else 1
+        if not self.currency_id.is_zero(self.amount_residual):
+            paid = sum(abs(line["amount"]) for line in national + foreign)
+            residual = currency.round(abs(self.amount_total_signed) - paid)
+            if residual > 0:
+                national.append({"amount": sign * residual, "payment_method": "01"})
+
+        if foreign:
+            rate = self._mf_igtf_rate() / 100.0
+            igtf = sum(currency.round(abs(line["amount"]) * rate) for line in foreign)
+            last = foreign[-1]
+            last_sign = -1 if last["amount"] < 0 else 1
+            last["amount"] = last_sign * currency.round(abs(last["amount"]) + igtf)
+        return national + foreign
 
     def _mf_build_invoice_lines(self):
         """Construye las líneas de producto para la máquina fiscal.

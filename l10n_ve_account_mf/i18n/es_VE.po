@@ -20,3 +20,9 @@ msgstr ""
 #: code:addons/l10n_ve_account_mf/models/account_move.py:0
 msgid "This document comes from the PoS order %(order)s, and it is not known whether the fiscal printer printed it. It cannot be printed until it is verified: the PoS verifies it before its next print, or a PoS manager resolves it from the order."
 msgstr "Este documento viene del pedido del PdV %(order)s, y no se sabe si la máquina fiscal lo emitió. No se puede imprimir hasta verificarlo: el PdV lo verifica antes de su próxima impresión, o un gerente del PdV lo resuelve desde el pedido."
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "The payment from %(journal)s goes to the fiscal printer with the foreign currency code %(code)s: the printer charges IGTF on it, and this payment did not charge IGTF. Mark the journal as an IGTF journal or give it a national currency code (01-19)."
+msgstr "El pago de %(journal)s va a la máquina fiscal con el código de divisa %(code)s: la máquina le cobra IGTF y este pago no lo cobró. Marca el diario como diario de IGTF o ponle un código de moneda nacional (01-19)."
