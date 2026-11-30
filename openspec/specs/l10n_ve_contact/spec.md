@@ -27,22 +27,32 @@ Cada contacto DEBE (MUST) tener un campo `prefix_vat` de selección con los valo
 
 ### Requirement: Prefijo permitido según el tipo de contacto
 
-El prefijo del RIF DEBE (MUST) corresponder al tipo de contacto (tarea 87829), calculado en `allowed_prefix_vat` (JSON, no almacenado, dependiente de `is_company`): una empresa solo puede ser `J`, `G` o `C`; una persona solo puede ser `V`, `E` o `P`. El partner de una compañía de la base (`res.company`) DEBE (MUST) aceptar los seis, porque puede ser persona jurídica o firma personal. La restricción `_check_prefix_vat_by_contact_type` (`@api.constrains` sobre `prefix_vat`, `is_company` y `vat`) DEBE (MUST) rechazar con `ValidationError` el guardado, también por importación o API, de un contacto con RIF cuyo prefijo no esté permitido; un contacto sin `vat` o sin prefijo no se valida. Al cambiar `is_company`, el `onchange` DEBE (MUST) pasar el prefijo al primero permitido si el actual deja de serlo. La regla se evalúa sobre el propio contacto: un contacto hijo de una empresa se valida como persona o empresa según su propio `is_company`, y no hereda el prefijo del padre.
+El prefijo del RIF NO DEBE (MUST NOT) pertenecer a otro tipo de contacto (tarea 87829). `_get_forbidden_prefix_vat` devuelve los prefijos prohibidos: una empresa no puede ser `V`, `E` ni `P`; una persona no puede ser `J`, `G` ni `C`; el partner de una compañía de la base (`res.company`) no tiene prohibidos, porque puede ser persona jurídica o firma personal. `allowed_prefix_vat` (JSON, no almacenado, dependiente de `is_company`) se deriva de las opciones del campo `prefix_vat` menos los prohibidos, en el orden de la selección. La restricción `_check_prefix_vat_by_contact_type` (`@api.constrains` sobre `prefix_vat`, `is_company` y `vat`) DEBE (MUST) rechazar con `ValidationError` el guardado, también por importación o API, de un contacto con RIF cuyo prefijo esté prohibido para su tipo; un contacto sin `vat` o sin prefijo no se valida. Un prefijo que no conoce este módulo, agregado por otro addon con `selection_add`, no se juzga: el addon que lo agrega DEBE (MUST) sobrescribir `_get_forbidden_prefix_vat` con `super()` para prohibirlo en los tipos de contacto donde no aplique. Al cambiar `is_company`, el `onchange` DEBE (MUST) pasar el prefijo al primero permitido si el actual deja de serlo. La regla se evalúa sobre el propio contacto: un contacto hijo de una empresa se valida como persona o empresa según su propio `is_company`, y no hereda el prefijo del padre.
 
 #### Scenario: Prefijo de empresa en una persona
 
 - **WHEN** se guarda un contacto persona con prefijo `J` y `vat`
-- **THEN** se lanza `ValidationError` indicando que el prefijo no es válido y los permitidos (`V, E, P`)
+- **THEN** se lanza `ValidationError` indicando que el prefijo no es válido para ese contacto
 
 #### Scenario: Prefijo de persona en una empresa
 
 - **WHEN** se guarda un contacto con `is_company` verdadero, prefijo `V` y `vat`
-- **THEN** se lanza `ValidationError` con los permitidos `J, G, C`
+- **THEN** se lanza `ValidationError` indicando que el prefijo no es válido para ese contacto
 
 #### Scenario: Partner de la propia compañía
 
 - **WHEN** se guarda el partner de una compañía de la base con cualquiera de los seis prefijos
 - **THEN** el guardado se completa
+
+#### Scenario: Prefijo agregado por otro addon
+
+- **WHEN** otro addon agrega un prefijo con `selection_add` y no lo prohíbe en `_get_forbidden_prefix_vat`
+- **THEN** el prefijo aparece en `allowed_prefix_vat` y el guardado no se rechaza
+
+#### Scenario: Prefijo de otro addon prohibido para empresas
+
+- **WHEN** el addon que agrega el prefijo lo prohíbe para empresas con `super()` y se guarda una empresa con ese prefijo y `vat`
+- **THEN** se lanza `ValidationError` y el prefijo no aparece en `allowed_prefix_vat` de la empresa
 
 #### Scenario: Contacto sin número
 
