@@ -13,3 +13,8 @@
 
 - **WHEN** se abre otra vez una caja que ya tiene sesión abierta
 - **THEN** no se crea otra sesión y se entra a la existente
+
+#### Scenario: Apertura simultánea con varios cajeros
+
+- **WHEN** varios cajeros abren a la vez la misma caja sin sesión
+- **THEN** se crea una sola sesión, los demás entran a esa y no se muestra ningún error
