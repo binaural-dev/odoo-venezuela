@@ -81,28 +81,58 @@ class ResPartner(models.Model):
         string="Allowed Prefix VAT",
     )
 
+    def _get_own_company_partner_ids(self):
+        """Ids of the partners in self that are the partner of a company of the
+        database. One query per recordset (NewId records use their origin)."""
+        origin_ids = [pid for pid in self._origin.ids if pid]
+        if not origin_ids:
+            return set()
+        companies = self.env["res.company"].sudo().search(
+            [("partner_id", "in", origin_ids)]
+        )
+        return set(companies.partner_id.ids)
+
     def _is_own_company_partner(self):
         """True if the partner is the one of a company of the database. Its
         literal is free: a company can be a legal entity (J) or a sole
-        proprietorship of a person (V)."""
+        proprietorship of a person (V). Loops over a recordset pass the ids
+        already computed in the context to avoid one query per partner."""
         self.ensure_one()
-        company_partner_ids = self.env["res.company"].sudo().search([]).partner_id.ids
-        return self._origin.id in company_partner_ids
+        own_ids = self.env.context.get("own_company_partner_ids")
+        if own_ids is None:
+            own_ids = self._get_own_company_partner_ids()
+        return self._origin.id in own_ids
 
-    def _get_allowed_prefix_vat(self):
-        """A company is J (legal), G (government) or C (communal); a person is V
-        (Venezuelan), E (foreigner) or P (passport). A contact that belongs to a
-        company has its own fiscal data: it does not follow its parent."""
+    def _get_forbidden_prefix_vat(self):
+        """Prefixes that do not fit the contact type: a company is J (legal), G
+        (government) or C (communal); a person is V (Venezuelan), E (foreigner)
+        or P (passport). Any other prefix, e.g. one added by another addon with
+        selection_add, is not judged here.
+
+        Extension point and contract: an addon that adds a prefix with
+        selection_add owns the rule of where it does NOT apply. It overrides
+        this method with super() and adds the prefix to the returned set for
+        the contact types that must not use it (return a new collection, never
+        mutate the one received)."""
         self.ensure_one()
         if self._is_own_company_partner():
-            return ["V", "E", "J", "G", "P", "C"]
+            return set()
         if self.is_company:
-            return ["J", "G", "C"]
-        return ["V", "E", "P"]
+            return {"V", "E", "P"}
+        return {"J", "G", "C"}
+
+    def _get_allowed_prefix_vat(self):
+        """Every prefix of the selection that is not forbidden for the type,
+        in the order of the selection."""
+        self.ensure_one()
+        forbidden = self._get_forbidden_prefix_vat()
+        values = self._fields["prefix_vat"].get_values(self.env)
+        return [value for value in values if value not in forbidden]
 
     @api.depends("is_company")
     def _compute_allowed_prefix_vat(self):
-        for partner in self:
+        own_ids = self._get_own_company_partner_ids()
+        for partner in self.with_context(own_company_partner_ids=own_ids):
             partner.allowed_prefix_vat = partner._get_allowed_prefix_vat()
 
     @api.onchange("is_company")
@@ -113,19 +143,17 @@ class ResPartner(models.Model):
 
     @api.constrains("prefix_vat", "is_company", "vat")
     def _check_prefix_vat_by_contact_type(self):
-        """Task 87829: the literal of the RIF must match the contact type. A
-        partner without number is not checked yet."""
-        for partner in self:
-            if not partner.vat or not partner.prefix_vat:
-                continue
-            allowed = partner._get_allowed_prefix_vat()
-            if partner.prefix_vat not in allowed:
+        """Task 87829: the literal of the RIF must not belong to another contact
+        type. A partner without number is not checked yet."""
+        to_check = self.filtered(lambda p: p.vat and p.prefix_vat)
+        own_ids = to_check._get_own_company_partner_ids()
+        for partner in to_check.with_context(own_company_partner_ids=own_ids):
+            if partner.prefix_vat in partner._get_forbidden_prefix_vat():
                 raise ValidationError(
                     _(
-                        "The prefix %(prefix)s is not valid for %(name)s: use %(allowed)s.",
+                        "The prefix %(prefix)s is not valid for %(name)s.",
                         prefix=partner.prefix_vat,
                         name=partner.display_name,
-                        allowed=", ".join(allowed),
                     )
                 )
 
