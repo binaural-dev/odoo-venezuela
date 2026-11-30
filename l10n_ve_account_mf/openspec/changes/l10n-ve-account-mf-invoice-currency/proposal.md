@@ -23,6 +23,9 @@ Bs no cambian):
   suma el IGTF al último pago en divisas (los de Bs van antes); un código de divisa en un
   diario que no cobra IGTF en Odoo impide imprimir; el saldo de una factura pagada en
   parte va como "01".
+- **Documentos sin pagar completos**: ajuste de la compañía «Imprimir» (como hasta ahora,
+  el saldo sale como Efectivo 1) o «No imprimir hasta que esté pagada» (facturas y notas
+  de débito, también a crédito).
 - `toDriverOrder` (backend Web Serial) pasa `discount_amount` al driver.
 
 ## Impact

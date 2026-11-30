@@ -26,3 +26,9 @@ msgstr "Este documento viene del pedido del PdV %(order)s, y no se sabe si la m�
 #: code:addons/l10n_ve_account_mf/models/account_move.py:0
 msgid "The payment from %(journal)s goes to the fiscal printer with the foreign currency code %(code)s: the printer charges IGTF on it, and this payment did not charge IGTF. Mark the journal as an IGTF journal or give it a national currency code (01-19)."
 msgstr "El pago de %(journal)s va a la máquina fiscal con el código de divisa %(code)s: la máquina le cobra IGTF y este pago no lo cobró. Marca el diario como diario de IGTF o ponle un código de moneda nacional (01-19)."
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "%(document)s is not fully paid and the company prints documents on the fiscal printer only when they are paid. Register the remaining payment, or change the fiscal printer setting for unpaid documents."
+msgstr "%(document)s no está pagada completa y la compañía solo imprime por máquina fiscal los documentos pagados. Registra el pago que falta o cambia el ajuste de la máquina fiscal para documentos sin pagar."

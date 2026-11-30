@@ -33,9 +33,20 @@ En una compañía en Bs, los pagos que se envían a la máquina fiscal desde Con
 - **THEN** la impresión se rechaza con un mensaje que nombra el diario
 
 #### Scenario: Factura pagada en parte
-- **WHEN** la factura tiene pagos pero no está pagada completa
+- **WHEN** la factura tiene pagos pero no está pagada completa y la compañía está en «Imprimir»
 - **THEN** el saldo va como pago "01" y los pagos suman el total de la factura
 
 #### Scenario: Diferencia en cambio en una factura en Bs
 - **WHEN** una factura en Bs tiene una diferencia en cambio conciliada
 - **THEN** la diferencia no se envía como pago
+
+### Requirement: Documentos sin pagar completos
+La compañía SHALL elegir qué hace la impresión fiscal con una factura o nota de débito que no está pagada completa: «Imprimir» (el saldo sale como Efectivo 1, como hasta ahora) o «No imprimir hasta que esté pagada». Las notas de crédito no se bloquean.
+
+#### Scenario: No imprimir hasta que esté pagada
+- **WHEN** la compañía está en «No imprimir hasta que esté pagada» y la factura no tiene pagos o está pagada en parte
+- **THEN** la impresión se rechaza con un mensaje que dice que falta el pago
+
+#### Scenario: Factura a crédito pagada
+- **WHEN** la compañía está en «No imprimir hasta que esté pagada» y una factura a crédito ya está pagada completa
+- **THEN** se imprime con sus pagos

@@ -241,7 +241,9 @@ class TestMfInvoiceCurrency(TransactionCase):
                 }
             )
         )
-        move.action_post()
+        # Sin el contexto, l10n_ve_accountant abre un aviso y no publica.
+        move.with_context(move_action_post_alert=True).action_post()
+        self.assertEqual(move.state, "posted")
         return move
 
     # ---- Ítem en Bs -------------------------------------------------------
@@ -408,6 +410,24 @@ class TestMfInvoiceCurrency(TransactionCase):
         self.assertAlmostEqual(
             sum(p["amount"] for p in payments), abs(move.amount_total_signed), places=2
         )
+
+    # ---- Saldo sin pagar ---------------------------------------------------
+
+    def test_block_prints_only_paid_documents(self):
+        self.company.mf_unpaid_balance = "block"
+        unpaid = self._invoice(self.usd, [(5, 2.32, self.tax_excluded, 0)])
+        with self.assertRaisesRegex(ValidationError, "not fully paid"):
+            unpaid.check_print_out_invoice()
+        partial = self._invoice(self.usd, [(5, 2.32, self.tax_excluded, 0)])
+        self._pay(partial, self.bank_vef, amount=1000.0, currency=self.vef)
+        with self.assertRaisesRegex(ValidationError, "not fully paid"):
+            partial.check_print_out_invoice()
+        # A crédito: con «no imprimir hasta que esté pagada» se imprime ya pagada.
+        paid = self._invoice(self.usd, [(5, 2.32, self.tax_excluded, 0)])
+        paid.is_credit = True
+        self._pay(paid, self.bank_vef)
+        payload = paid.check_print_out_invoice()
+        self.assertEqual([p["payment_method"] for p in payload["payment_lines"]], ["01"])
 
     def test_usd_invoice_without_payments(self):
         move = self._invoice(self.usd, [(1, 1.0, self.tax_excluded, 0)])

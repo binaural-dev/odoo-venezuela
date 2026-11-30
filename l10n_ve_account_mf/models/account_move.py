@@ -291,6 +291,23 @@ class AccountMoveInh(models.Model):
         company = self.company_id
         return company.igtf_percentage if "igtf_percentage" in company._fields else 3.0
 
+    def _mf_check_unpaid_balance(self):
+        """Con la compañía en «no imprimir hasta que esté pagada», una factura
+        o nota de débito con saldo no se imprime: la máquina solo cierra el
+        documento si los pagos cubren el total."""
+        self.ensure_one()
+        if self.company_id.mf_unpaid_balance != "block":
+            return
+        if not self.currency_id.is_zero(self.amount_residual):
+            raise ValidationError(
+                _(
+                    "%(document)s is not fully paid and the company prints documents on the "
+                    "fiscal printer only when they are paid. Register the remaining payment, "
+                    "or change the fiscal printer setting for unpaid documents.",
+                    document=self.display_name,
+                )
+            )
+
     def _mf_settle_payment_lines(self, payment_lines):
         """Ordena y completa los pagos para que la máquina cierre el documento
         (`199`). Solo en compañías en Bs; en las demás quedan como estaban.
@@ -304,7 +321,9 @@ class AccountMoveInh(models.Model):
           que sobra solo sobre lo que falta por pagar (manual TFHKA, p. 83),
           así que la última cierra exacto.
         - Si la factura no está pagada completa, el saldo va como "01", igual
-          que una factura sin pagos (`101`), para que el documento cierre.
+          que una factura sin pagos (`101`), para que el documento cierre (con
+          la compañía en «no imprimir hasta que esté pagada» no se llega aquí:
+          `_mf_check_unpaid_balance`).
         """
         self.ensure_one()
         no_payment = [{"amount": 0, "payment_method": "01"}]
@@ -523,8 +542,13 @@ class AccountMoveInh(models.Model):
             raise ValidationError(_("Cannot print an invoice without validation"))
         if self.invoice_date != fields.Date.context_today(self):
             raise ValidationError(_("Cannot print an invoice with a future date"))
-        if self.is_credit and self.amount_residual != self.amount_total:
+        if (
+            self.is_credit
+            and self.company_id.mf_unpaid_balance != "block"
+            and self.amount_residual != self.amount_total
+        ):
             raise ValidationError(_("You cannot print a credit invoice with associated payments"))
+        self._mf_check_unpaid_balance()
 
         if not self.invoice_line_ids:
             return {"valid": False, "message": "La factura no tiene lineas"}
@@ -640,6 +664,7 @@ class AccountMoveInh(models.Model):
             raise ValidationError(
                 _("The original invoice has no fiscal machine number (mf_invoice_number)")
             )
+        self._mf_check_unpaid_balance()
 
         if not self.invoice_line_ids:
             return {"valid": False, "message": "La factura no tiene lineas"}
