@@ -1,6 +1,5 @@
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
-from odoo.tools import SQL
 
 # Integra 16 tiene varios campos con readonly=True, revisar para migrar
 
@@ -418,19 +417,6 @@ class PosConfig(models.Model):
             )
 
     def _action_to_open_ui(self):
-        if not self.current_session_id:
-            # Ticket 16394: dos cajeros abriendo la misma caja a la vez creaban
-            # 2 sesiones. Odoo corre en REPEATABLE READ: este UPDATE real (no-op)
-            # hace que la segunda transaccion falle por serializacion cuando la
-            # primera confirma; la capa RPC la reintenta y en el reintento ya ve
-            # la sesion y entra a ella. No usar FOR UPDATE: bloquear sin
-            # modificar la fila no la haria fallar y, con su snapshot viejo,
-            # crearia otra sesion. `open_ui` hace ensure_one, es una sola caja.
-            # Ese fallo es esperado y se reintenta: no se registra como ERROR.
-            self.env.cr.execute(
-                SQL("UPDATE pos_config SET write_date = write_date WHERE id = %s", self.id),
-                log_exceptions=False,
-            )
         res = super()._action_to_open_ui()
         if (
             not self.current_session_id.foreign_currency_id

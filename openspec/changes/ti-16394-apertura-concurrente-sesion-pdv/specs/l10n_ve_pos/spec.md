@@ -1,8 +1,8 @@
 ## ADDED Requirements
 
-### Requirement: Apertura concurrente de la caja
+### Requirement: Creación concurrente de sesiones
 
-`_action_to_open_ui` de `pos.config` DEBE (MUST), cuando la caja no tiene sesión actual, modificar la fila de la caja (UPDATE no-op) antes de crear la sesión, de modo que dos aperturas concurrentes se serialicen y solo quede una sesión abierta. NO DEBE (MUST NOT) usar un bloqueo sin escritura (`FOR UPDATE`).
+`create` de `pos.session` DEBE (MUST), para las cajas de los vals que no sean `rescue`, modificar la fila de la caja (UPDATE no-op) antes de crear la sesión, de modo que dos creaciones concurrentes se serialicen. Aplica a todos los caminos (`open_ui`, el asistente de `pos_self_order`, otros). NO DEBE (MUST NOT) usar un bloqueo sin escritura (`FOR UPDATE`).
 
 #### Scenario: Caja sin sesión
 
@@ -14,7 +14,12 @@
 - **WHEN** se abre otra vez una caja que ya tiene sesión abierta
 - **THEN** no se crea otra sesión y se entra a la existente
 
-#### Scenario: Apertura simultánea con varios cajeros
+#### Scenario: Apertura simultánea
 
-- **WHEN** varios cajeros abren a la vez la misma caja sin sesión
-- **THEN** se crea una sola sesión, los demás entran a esa y no se muestra ningún error
+- **WHEN** dos cajeros abren la misma caja a la vez desde la interfaz
+- **THEN** la segunda transacción se reintenta sola, ve la sesión de la primera y no queda un duplicado; la interfaz no muestra ningún error
+
+## Limitaciones y notas
+
+- Fuera de una petición RPC/HTTP con reintento (cron, shell) la segunda creación falla por serialización en vez de duplicar. «No se muestra ningún error» vale para la interfaz.
+- La ruta `/pos/ui` del núcleo ya bloquea con `FOR UPDATE NOWAIT`, pero el botón «Abrir caja registradora» no pasa por ahí.
