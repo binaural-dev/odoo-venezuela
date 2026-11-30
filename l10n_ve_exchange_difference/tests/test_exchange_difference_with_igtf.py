@@ -1,5 +1,5 @@
 from odoo import Command, fields
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
 from odoo.tests.common import TransactionCase
 from odoo.addons.l10n_ve_igtf.tests.form_helpers import set_payment_amount
@@ -629,14 +629,16 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
         self.assertEqual(note.date, fields.Date.today())
 
     def test_payment_with_future_date_is_rejected_before_exchange_note(self):
-        """Un pago con fecha futura se rechaza al registrarlo (#15682): no
-        llega a la conciliacion ni genera nota de diferencial."""
+        """Un pago con fecha futura se rechaza (#15682): no llega a la conciliacion ni
+        genera nota de diferencial. La tasa se busca solo para la fecha exacta y no puede
+        existir una de mañana, así que el asistente lo rechaza al elegir la fecha, con el
+        aviso de que no hay tasa asignada para ese día."""
         yesterday = fields.Date.subtract(fields.Date.today(), days=1)
         tomorrow = fields.Date.add(fields.Date.today(), days=1)
         invoice = self._create_invoice_usd(1000.00, date=yesterday)
         invoice.with_context(move_action_post_alert=True).action_post()
 
-        with self.assertRaisesRegex(ValidationError, "cannot be later than today"):
+        with self.assertRaisesRegex(UserError, "no rate assigned for USD"):
             with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
                 pay_form.journal_id = self.bank_journal_usd
                 pay_form.payment_date = tomorrow

@@ -302,7 +302,10 @@ class TestExchangeNoteForeignResidual(ExchangeNoteCommon):
         installments = self._receivable(invoice)
         self.assertEqual(len(installments), 2, "Setup: la factura debía quedar con dos cuotas")
 
-        payment = self._pay(invoice, 100.0, "2026-08-01")
+        # Las cuotas vencen a partir de la fecha contable de la factura (hoy), después del pago:
+        # el asistente solo paga la próxima cuota, así que el pago de las dos se cruza desde el
+        # widget, que concilia contra todas las cuotas en un mismo cruce.
+        payment = self._pay_by_widget(invoice, 100.0, "2026-08-01")
 
         notes = self._notes(invoice)
         self.assertEqual(len(notes), 2, "Debía emitirse una nota por cuota")
