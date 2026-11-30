@@ -25,3 +25,4 @@ from . import test_pos_line_foreign_price_backfill
 from . import test_pos_sale_foreign_price_scenarios
 from . import test_pos_session_opening_rate
 from . import test_pos_order_report
+from . import test_pos_session_concurrent_open
