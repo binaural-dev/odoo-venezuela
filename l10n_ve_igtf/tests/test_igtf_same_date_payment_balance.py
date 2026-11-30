@@ -5,6 +5,7 @@ from odoo import Command
 from odoo.tests import Form, tagged
 
 from odoo.addons.l10n_ve_accountant.tests.test_indexed_payments import TestIndexedPayments
+from .form_helpers import set_payment_amount
 
 _logger = logging.getLogger(__name__)
 
@@ -168,10 +169,10 @@ class TestIgtfSameDatePaymentBalance(TestIndexedPayments):
             form.save()
             proposed = form.amount
             if amount is not None:
-                form.amount = amount
+                set_payment_amount(form, amount)
                 form.save()
             elif delta:
-                form.amount = proposed + delta
+                set_payment_amount(form, proposed + delta)
                 form.save()
             if writeoff:
                 form.payment_difference_handling = "reconcile"
@@ -351,21 +352,30 @@ class TestIgtfSameDatePaymentBalance(TestIndexedPayments):
         # Ajuste esperado en Bs. (valor absoluto) por lado y caso. En el código
         # anterior ventas escribía Bs. 856.005,86 (C04x) y Bs. 1.831.906,77 (C05x),
         # compras Bs. 975.900,91 (C04x) y dejaba Bs. 0 con USD 121,04 (C05x).
+        # Con el IGTF calculado sobre el importe pagado (monto digitado entre 1 + %), el ajuste es
+        # la diferencia entre la deuda y ese importe, y es IGUAL en ventas y en compras:
+        # C04x EUR 1,43 (Bs. 1.392,20) y C05x USD 5,11 (Bs. 4.380,78). Antes dependía del lado
+        # (compras daba Bs. 4.252,23 y 0,00) porque el IGTF se calculaba sobre el monto con IGTF.
         expected_writeoff_bs = {
-            ("ven", "C04x"): 1343.36, ("ven", "C05x"): 5595.59,
-            ("com", "C04x"): 4252.23, ("com", "C05x"): 0.0,
+            ("ven", "C04x"): 1392.20, ("ven", "C05x"): 4380.78,
+            ("com", "C04x"): 1392.20, ("com", "C05x"): 4380.78,
         }
         for side in ("ven", "com"):
             for label, inv_cur, journal_key, pay_cur, amount in cases:
                 with self.subTest(side=side, case=label), self.env.cr.savepoint():
                     self.company.tax_calculation_rounding_method = "round_globally"
                     invoice = self._document(side, inv_cur, "incl", invoice_date=invoice_date)
+                    # solo las líneas de ajuste que crea ESTE pago: los casos anteriores
+                    # dejan las suyas en la base y no deben sumarse
+                    before = self.env["account.move.line"].search([
+                        ("account_id", "=", self.account_writeoff.id)]).ids
                     self._pay(invoice, journal_key, pay_cur, amount=amount, writeoff=True)
                     self.assertIn(invoice.payment_state, ("paid", "in_payment"),
                                   "La factura debe quedar pagada.")
                     writeoff_lines = self.env["account.move.line"].search([
                         ("account_id", "=", self.account_writeoff.id),
                         ("move_id.state", "=", "posted"),
+                        ("id", "not in", before),
                     ])
                     self.assertAlmostEqual(
                         abs(sum(writeoff_lines.mapped("balance"))),

@@ -1,4 +1,4 @@
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 from odoo.tools import float_is_zero, float_compare
 from odoo.exceptions import UserError
 
@@ -41,7 +41,18 @@ class IGTFUtils(models.AbstractModel):
         if float_compare(residual_igtf, 0.0, precision_rounding=precision) == 0.0:
             return 0.0
 
-        if igtf > residual_igtf and not float_is_zero(residual_igtf, precision_rounding=precision):
+        # `igtf` está en la moneda de la factura, pero `igtf_top_aply` y
+        # `alter_bi_igtf` (y por tanto `residual_igtf`) están en Bs. Recortar
+        # `igtf` con ese residual solo es válido si la factura es en Bs.; en una
+        # factura en divisa comparaba USD/EUR contra Bs. (nunca recortaba, o con
+        # un residual negativo por diferencia de tasas dejaba un IGTF negativo).
+        # En divisa el tope ya lo da `principal_amount = min(pago, saldo)`: el
+        # IGTF total no pasa de % x total porque el principal no pasa del saldo.
+        if (
+            currency == invoice.company_id.currency_id
+            and igtf > residual_igtf
+            and not float_is_zero(residual_igtf, precision_rounding=precision)
+        ):
             igtf = residual_igtf
 
         if float_compare(igtf_top, 0.0, precision_rounding=precision) >= 0.0 \
@@ -53,6 +64,72 @@ class IGTFUtils(models.AbstractModel):
                 return igtf
             return currency._convert(igtf, payment_currency, company, date_conver)
         return igtf
+
+    @api.model
+    def check_advance_config(self, company, partner, is_customer, need_account=True):
+        """Avisa con un mensaje claro si falta lo necesario para dejar un saldo como
+        anticipo: el diario de anticipos de la compañía y la cuenta de anticipo del
+        tercero. Se llama ANTES de crear el pago o el cruce, para no dejar nada a
+        medias ni mostrar un error técnico de base de datos."""
+        missing = []
+        if not company.advance_payment_igtf_journal_id:
+            missing.append(_(
+                "the advance payment journal of the company %(company)s "
+                "(Accounting settings > IGTF > Advance Payment)",
+                company=company.display_name,
+            ))
+        if need_account:
+            account = (
+                partner.default_advance_customer_account_id if is_customer
+                else partner.default_advance_supplier_account_id
+            )
+            if not account:
+                missing.append(_(
+                    "the %(kind)s advance account of %(partner)s (partner form)",
+                    kind=_("customer") if is_customer else _("supplier"),
+                    partner=partner.display_name or "",
+                ))
+        if missing:
+            raise UserError(_(
+                "The payment leaves a balance that must be kept as an advance, but "
+                "%(missing)s is not configured. Configure it, or choose 'Mark as fully "
+                "paid' to send the difference to an adjustment account.",
+                missing=_(" and ").join(missing),
+            ))
+
+    @api.model
+    def igtf_for_principal(self, invoice, principal, payment_currency, payment_date,
+                           company=None, indexed_default=True, rounded=True):
+        """IGTF (en la moneda del pago) de pagar `principal` de la factura.
+
+        `principal` es el IMPORTE que abona a la deuda, sin IGTF. El IGTF es
+        `importe x %`, nunca un % del monto con IGTF incluido. El pago que cierra
+        la factura cobra lo que falta para llegar al tope (% x total), de modo que
+        el IGTF de todos los pagos suma exactamente el % de la factura aunque
+        cada pago se redondee por separado.
+        """
+        company = company or invoice.company_id
+        currency = invoice.currency_id
+        if not principal or principal <= 0:
+            return 0.0
+        date_conver = payment_date if indexed_default else invoice.invoice_date
+        convert = currency._convert
+        if payment_currency == currency:
+            principal_inv, tolerance = principal, currency.rounding
+        else:
+            principal_inv = payment_currency._convert(principal, currency, company, date_conver)
+            tolerance = max(currency.rounding, payment_currency._convert(
+                payment_currency.rounding, currency, company, date_conver))
+        cap, charged = invoice._igtf_cap_state()
+        remaining = max(cap - charged, 0.0)
+        due = abs(invoice.amount_residual)
+        if principal_inv >= due - tolerance:
+            igtf_inv = remaining  # cierra la factura: lo que falta del tope
+        else:
+            igtf_inv = min(currency.round(principal_inv * (company.igtf_percentage or 0.0) / 100.0), remaining)
+        if payment_currency != currency:
+            igtf_inv = convert(igtf_inv, payment_currency, company, date_conver)
+        return payment_currency.round(igtf_inv) if rounded else igtf_inv
 
     @api.model
     def _convert_to_company_currency(self, from_currency, amount, date, company, invoice_currency=None):

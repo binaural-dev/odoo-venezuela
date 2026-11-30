@@ -31,3 +31,6 @@ from . import test_igtf_payment_force_balance
 from . import test_igtf_same_date_payment_balance
 from . import test_igtf_bi_igtf_payment_state_order
 from . import test_igtf_payments_widget_open_move
+from . import test_igtf_partial_payments_cap
+from . import test_igtf_principal_matrix
+from . import test_igtf_edit_order
