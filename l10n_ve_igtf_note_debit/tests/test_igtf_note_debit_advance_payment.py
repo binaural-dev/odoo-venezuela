@@ -3,6 +3,7 @@ from odoo.tools import float_compare
 from odoo import fields
 
 from odoo.addons.l10n_ve_igtf.tests.test_igtf_common_partner_formal_VEF import IGTFTestCommon
+from odoo.addons.l10n_ve_igtf.tests.form_helpers import set_payment_amount
 
 
 @tagged("igtf_note_debit", "-at_install", "post_install")
@@ -65,7 +66,7 @@ class TestIgtfNoteDebitAdvancePayment(IGTFTestCommon):
         with Form(self.env['account.payment'].with_context(context)) as pay_form:
             pay_form.partner_id = self.partner
             pay_form.journal_id = journal
-            pay_form.amount = amount
+            set_payment_amount(pay_form, amount)
         payment = pay_form.save()
         payment.action_post()
         return payment
@@ -254,7 +255,7 @@ class TestIgtfNoteDebitAdvancePayment(IGTFTestCommon):
             pay_form.journal_id = self.bank_journal_usd
             pay_form.payment_date = fields.Date.today()
             pay_form.save()
-            pay_form.amount = 1500.00
+            set_payment_amount(pay_form, 1500.00)
             pay_form.save()
         action = pay_form.record.action_create_payments()
         payment = self.env["account.payment"].browse(action.get("res_id"))
@@ -299,7 +300,7 @@ class TestIgtfNoteDebitAdvancePayment(IGTFTestCommon):
             pay_form.journal_id = self.bank_journal_usd
             pay_form.payment_date = fields.Date.today()
             pay_form.save()
-            pay_form.amount = 1000.00
+            set_payment_amount(pay_form, 1000.00)
             pay_form.save()
         action = pay_form.record.action_create_payments()
         payment = self.env["account.payment"].browse(action.get("res_id"))
@@ -361,7 +362,7 @@ class TestIgtfNoteDebitAdvancePayment(IGTFTestCommon):
             pay_form.journal_id = self.bank_journal_usd
             pay_form.payment_date = fields.Date.today()
             pay_form.save()
-            pay_form.amount = 1000.00
+            set_payment_amount(pay_form, 1000.00)
             pay_form.save()
         action = pay_form.record.action_create_payments()
         payment = self.env["account.payment"].browse(action.get("res_id"))

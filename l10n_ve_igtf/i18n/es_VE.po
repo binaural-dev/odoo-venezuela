@@ -792,3 +792,81 @@ msgid ""
 msgstr ""
 "El asiento de cruce de anticipo %s no tiene pago origen, por lo que no puede "
 "publicarse."
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/models/l10n_ve_igtf_utils.py:0
+msgid " and "
+msgstr " y "
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/models/l10n_ve_igtf_utils.py:0
+msgid "customer"
+msgstr "cliente"
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/models/l10n_ve_igtf_utils.py:0
+msgid "supplier"
+msgstr "proveedor"
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/models/l10n_ve_igtf_utils.py:0
+msgid ""
+"the %(kind)s advance account of %(partner)s (partner form)"
+msgstr ""
+"la cuenta de anticipo de %(kind)s de %(partner)s (ficha del tercero)"
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/models/l10n_ve_igtf_utils.py:0
+msgid ""
+"the advance payment journal of the company %(company)s (Accounting settings "
+"> IGTF > Advance Payment)"
+msgstr ""
+"el diario de anticipos de la compañía %(company)s (Ajustes de Contabilidad > "
+"IGTF > Anticipos)"
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/models/l10n_ve_igtf_utils.py:0
+msgid ""
+"The payment leaves a balance that must be kept as an advance, but "
+"%(missing)s is not configured. Configure it, or choose 'Mark as fully paid' "
+"to send the difference to an adjustment account."
+msgstr ""
+"El pago deja un saldo que debe quedar como anticipo, pero no está "
+"configurado %(missing)s. Configúralo, o elige 'Marcar como totalmente "
+"pagado' para enviar la diferencia a una cuenta de ajuste."
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.view_account_payment_register_form_igtf
+msgid "Amount"
+msgstr "Importe"
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.view_account_payment_register_form_igtf
+msgid "Total to Pay"
+msgstr "Total a pagar"
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.view_account_payment_register_form_igtf
+msgid "IGTF to Declare"
+msgstr "IGTF a declarar"
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.view_account_payment_register_form_igtf
+msgid "Difference to Collect"
+msgstr "Diferencia por Cobrar"
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.view_account_payment_register_form_igtf
+msgid "Difference to Pay"
+msgstr "Diferencia por Pagar"
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.view_account_payment_register_form_igtf
+msgid "Credit Balance"
+msgstr "Saldo a Favor"

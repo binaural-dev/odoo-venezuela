@@ -123,11 +123,9 @@ class TestIgtfWizardAmounts(TestIndexedPayments):
         wizard.payment_difference_handling = "reconcile"
         wizard.amount = 50.0
 
-        igtf_on_amount = 0.0
-        for rec in wizard.get_moves():
-            igtf_on_amount += wizard.calculate_igtf_for_payment(
-                rec, wizard.amount, wizard.currency_id, wizard.payment_date,
-            )
+        # El monto digitado incluye el IGTF: se separa el importe y el IGTF
+        # sale del importe, no del monto completo.
+        igtf_on_amount = wizard._igtf_split_total(abs(wizard.amount))[1]
         effective_amount = abs(wizard.amount) - abs(igtf_on_amount)
 
         self.assertAlmostEqual(

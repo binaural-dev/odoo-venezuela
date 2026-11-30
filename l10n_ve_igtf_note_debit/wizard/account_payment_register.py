@@ -76,6 +76,22 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
             wizard.amount = wizard.amount_without_difference
             wizard.last_computed_amount = wizard.amount
 
+    def _igtf_total_to_pay(self, principal, igtf):
+        """Con el IGTF cobrado aparte (ND), el pago cubre solo el importe."""
+        self.ensure_one()
+        if self.igtf_note_debit_mode == "debit_note" and not self.igtf_note_debit_include_in_payment:
+            return principal
+        return super()._igtf_total_to_pay(principal, igtf)
+
+    def _igtf_split_total(self, amount):
+        """Con la ND y 'Incluir IGTF en el pago' desmarcado, el monto del asistente
+        ya es el IMPORTE puro de la factura (el IGTF va aparte, en la ND): no hay
+        nada que separar, el IGTF es importe x %."""
+        self.ensure_one()
+        if self.igtf_note_debit_mode == "debit_note" and not self.igtf_note_debit_include_in_payment:
+            return amount, self._igtf_for_principal(amount)
+        return super()._igtf_split_total(amount)
+
     # Ver nota en `_compute_amount` sobre por qué hace falta esta bandera:
     # el write de `amount` de arriba retrigger este `_onchange_amount`
     # (heredado, reacciona a 'amount') dentro del mismo ciclo de onchange.

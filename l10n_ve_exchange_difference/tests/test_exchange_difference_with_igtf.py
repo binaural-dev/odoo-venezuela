@@ -2,6 +2,7 @@ from odoo import Command, fields
 from odoo.exceptions import ValidationError
 from odoo.tests import Form, tagged
 from odoo.tests.common import TransactionCase
+from odoo.addons.l10n_ve_igtf.tests.form_helpers import set_payment_amount
 
 
 @tagged("l10n_ve_exchange_difference", "-at_install", "post_install")
@@ -509,7 +510,7 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
             pay_form.partner_id = self.partner
             pay_form.journal_id = self.bank_journal_usd
             pay_form.date = "2015-06-01"
-            pay_form.amount = advance_amount
+            set_payment_amount(pay_form, advance_amount)
         advance_payment = pay_form.save()
         advance_payment.action_post()
 
@@ -695,24 +696,16 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
 
         invoice.invalidate_recordset()
 
-        # NO se asierta `foreign_bi_igtf == 1000.0` (lo que uno esperaría
-        # ingenuamente): `compute_bi_igtf` (`l10n_ve_igtf/models/account_move.py`)
-        # tiene una limitación PREEXISTENTE, ajena a este módulo, cuando
-        # factura y pago caen en fechas con tasas de cambio DISTINTAS:
-        # `foreign_bi_igtf` termina en `1000 * (380/390.2944)` en vez de
-        # `1000.0`. Se PINEA ese valor exacto para que cualquier cambio
-        # futuro en ese cálculo quede detectado acá -- no se investiga ni
-        # se corrige `compute_bi_igtf` en sí (fuera del alcance de
-        # TI-14119).
-        expected_foreign_bi_igtf = 1000.00 * (380.0 / self.rate)
+        # La base de IGTF en moneda extranjera sale de lo APLICADO a la factura (importes
+        # en la moneda de la factura), no de reconvertir los Bs. a la tasa de otro día.
+        # Antes, con factura y pago en fechas de tasas DISTINTAS, `compute_bi_igtf`
+        # dejaba `1000 * (380/390.2944)` en vez de 1.000: limitación que este módulo
+        # fijaba aquí y que `l10n_ve_igtf` ya corrige (TA-88006).
+        expected_foreign_bi_igtf = 1000.00
         self.assertAlmostEqual(
             invoice.foreign_bi_igtf, expected_foreign_bi_igtf, places=2,
-            msg="La base de IGTF en moneda extranjera debió mantener el mismo "
-            "valor (con la misma limitación preexistente y documentada de "
-            "`compute_bi_igtf`) con la ND/NC de diferencial presente en la "
-            "conciliación -- si este valor cambió, o bien `compute_bi_igtf` "
-            "cambió, o bien la presencia de la ND/NC ahora sí lo distorsiona "
-            "de otra forma.",
+            msg="La base de IGTF en moneda extranjera debió ser la aplicada (1.000) "
+            "aun con la ND/NC de diferencial presente en la conciliación.",
         )
 
     def test_ves_invoice_paid_in_usd_generates_rounding_exchange_difference_note(self):
@@ -886,7 +879,7 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
             pay_form.journal_id = bank_journal_vef
             pay_form.payment_date = fields.Date.today()
             pay_form.save()
-            pay_form.amount = invoice_amount - 0.01
+            set_payment_amount(pay_form, invoice_amount - 0.01)
         action = pay_form.record.action_create_payments()
         payment = self.env["account.payment"].browse(action.get("res_id"))
         self.assertFalse(payment.is_advance_payment, "Precondición: pago normal, no anticipo.")
@@ -979,7 +972,7 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
             pay_form.journal_id = bank_journal_vef
             pay_form.payment_date = fields.Date.today()
             pay_form.save()
-            pay_form.amount = invoice_amount - 0.01
+            set_payment_amount(pay_form, invoice_amount - 0.01)
         action = pay_form.record.action_create_payments()
         payment = self.env["account.payment"].browse(action.get("res_id"))
         self.assertFalse(payment.is_advance_payment, "Precondición: pago normal, no anticipo.")

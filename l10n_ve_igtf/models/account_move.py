@@ -382,6 +382,9 @@ class AccountMove(models.Model):
         
         advance_line = advance_line.account_id[:1]
 
+        self.env["l10n_ve_igtf.utils"].check_advance_config(
+            self.company_id, self.partner_id, is_customer, need_account=not advance_line,
+        )
         if not advance_line:
             if is_customer: # O usa tu lógica de partner_type
                 advance_line = self.partner_id.default_advance_customer_account_id
@@ -415,34 +418,25 @@ class AccountMove(models.Model):
             "name": name_rp,
             "account_id": account_rp,
         }   
+        igtf_in_invoice_curr = 0.0
         if is_igtf_journal:
-                 
-            igtf_amount = abs(payment.calculate_igtf_for_payment(self, applied_payment_curr,  payment.currency_id ,conversion_date))
-
-        if is_igtf_journal:
-            igtf_in_invoice_curr = payment.currency_id._convert(igtf_amount, self.currency_id, self.company_id, conversion_date)
-            # Strict `<` never fires on a full reapply: both amounts come from
-            # rounded VEF<->USD conversions, so they end up EQUAL, not "less
-            # than" -- IGTF then got carved out of the CxC line instead of the
-            # advance's leftover. compare_amounts() uses rounding tolerance.
-            if self.currency_id.compare_amounts(base_amount_applied + igtf_in_invoice_curr, advance_amount) <= 0: ## include igtf in base
-                base_amount_applied = self.currency_id.round(base_amount_applied + igtf_in_invoice_curr)
-                if advance_amount > 0:
-                    applied_payment_curr = payment.currency_id.round(
-                        advance_amount_payment_curr * (base_amount_applied / advance_amount))
-                
+            # El anticipo trae el monto con IGTF incluido; se consume importe +
+            # IGTF. El IGTF sale del importe que se cruza (no del monto bruto del
+            # anticipo) y el último consumo toma lo que resta, sin céntimos sueltos.
+            applied_payment_curr, base_amount_applied, igtf_amount, igtf_in_invoice_curr = \
+                self._igtf_advance_cross_amounts(
+                    payment, advance_amount, advance_amount_payment_curr,
+                    advance_amount_residual, conversion_date,
+                )
 
         # --- Forzar balance cuando el cruce cubre exactamente el residual ---
         factura_line = receivable_payable_line
-        if is_igtf_journal:
-            total_in_invoice_curr = base_amount_applied + igtf_in_invoice_curr
-        else:
-            total_in_invoice_curr = base_amount_applied
-
         force_balance = None
-        if (abs(total_in_invoice_curr - advance_amount_residual) <= self.currency_id.rounding
+        if (not is_igtf_journal
+                and abs(base_amount_applied - advance_amount_residual) <= self.currency_id.rounding
                 and payment.currency_id == self.currency_id):
-            force_balance = abs(factura_line.amount_residual)
+            force_balance = self._igtf_cross_force_balance(
+                payment, applied_payment_curr, factura_line, conversion_date)
 
         # --- Construcción de las Líneas base ---
         line_vals = self.prepare_advance_payment_vals(
@@ -458,7 +452,7 @@ class AccountMove(models.Model):
             )
                
         # --- Entry Creation ---
-        advance_journal = self.env.company.advance_payment_igtf_journal_id
+        advance_journal = self.company_id.advance_payment_igtf_journal_id
         
         return self.env["account.move"].create({
             "journal_id": advance_journal.id,
@@ -470,6 +464,72 @@ class AccountMove(models.Model):
             "currency_id": payment.currency_id.id,
             "origin_payment_advanced_payment_id": payment.id, 
         })
+
+    def _igtf_cross_force_balance(self, payment, applied_payment_curr, invoice_line, conversion_date):
+        """Bs. a forzar en el cruce de un anticipo que cubre exactamente el saldo de la
+        factura, o None.
+
+        Forzar los Bs. del cruce a los del saldo de la factura solo sirve para absorber
+        céntimos de redondeo. Si la diferencia es una diferencia REAL de tasa (el
+        anticipo y la factura son de días distintos), forzarla manda todo el diferencial
+        a la cuenta de anticipo y las cuentas por cobrar cierran sin diferencia: nunca
+        sale la nota de diferencial en ventas y el asiento interno cae en el anticipo,
+        distinto de un pago normal. Con fechas distintas la diferencia queda entonces en
+        las cuentas por cobrar de la factura, donde la ve la lógica de notas o el asiento
+        de diferencial, igual que en un pago por el asistente.
+        """
+        self.ensure_one()
+        company = self.company_id
+        company_currency = company.currency_id
+        residual_bs = abs(invoice_line.amount_residual)
+        if payment.currency_id == company_currency:
+            unforced = abs(applied_payment_curr)
+        else:
+            unforced = payment.currency_id._convert(
+                abs(applied_payment_curr), company_currency, company,
+                fields.Date.to_date(conversion_date),
+            )
+        # misma tolerancia que el asistente (`_same_date_payment_covers_residual`)
+        if abs(unforced - residual_bs) <= 0.10 + 1e-6:
+            return residual_bs
+        return None
+
+    def _igtf_advance_cross_amounts(self, payment, advance_amount, advance_amount_payment_curr,
+                                    invoice_residual, conversion_date):
+        """Montos del cruce de un anticipo con IGTF contra esta factura.
+
+        El anticipo guarda el monto bruto (importe + IGTF). Se cruza el importe
+        que cierra la factura (o todo lo que alcance) y el IGTF de ese importe:
+
+        * Si el anticipo alcanza: importe = saldo de la factura e IGTF = el que
+          corresponde a cerrarla (lo que falta del tope).
+        * Si no alcanza: se consume todo el anticipo; importe = bruto / (1 + %) e
+          IGTF = bruto - importe. Es el único punto donde se separa dividiendo, y
+          el IGTF queda como resta para que la suma sea exacta.
+
+        Devuelve (consumido en moneda del pago, consumido en moneda de la
+        factura, IGTF en moneda del pago, IGTF en moneda de la factura).
+        """
+        self.ensure_one()
+        company = self.company_id
+        cur_inv, cur_pay = self.currency_id, payment.currency_id
+        pct = (company.igtf_percentage or 0.0) / 100.0
+        ratio = (advance_amount / advance_amount_payment_curr) if advance_amount_payment_curr else 1.0
+        if cur_pay == cur_inv:
+            ratio = 1.0
+        principal_close = cur_pay.round(invoice_residual / ratio) if ratio else invoice_residual
+        igtf_close = self.env["l10n_ve_igtf.utils"].igtf_for_principal(
+            self, principal_close, cur_pay, conversion_date, company=company,
+        )
+        if cur_pay.compare_amounts(principal_close + igtf_close, advance_amount_payment_curr) <= 0:
+            principal_pay, igtf_pay = principal_close, igtf_close
+        else:
+            principal_pay = cur_pay.round(advance_amount_payment_curr / (1.0 + pct))
+            igtf_pay = cur_pay.round(advance_amount_payment_curr - principal_pay)
+        consumed_pay = cur_pay.round(principal_pay + igtf_pay)
+        consumed_inv = cur_inv.round(consumed_pay * ratio)
+        igtf_inv = cur_inv.round(igtf_pay * ratio)
+        return consumed_pay, consumed_inv, igtf_pay, igtf_inv
 
     def prepare_advance_payment_vals(self, payment, amount, advance_values, counter_part_values, date, common_vals, amount_payment_curr=None, force_balance=None):
         self.ensure_one()
@@ -777,6 +837,55 @@ class AccountMove(models.Model):
         partial_reconcile.write({'origin_payment_advanced_payment_id': False})
         origin_payment_id.write({'advanced_move_ids': [(3, partial_reconcile.id)]})
 
+    def _igtf_move_pays_igtf_apart(self, move):
+        """True si el pago/cruce `move` paga IGTF pero sin una línea de IGTF en su
+        asiento. `l10n_ve_igtf_note_debit` lo sobrescribe: ahí el IGTF va en una
+        nota de débito aparte."""
+        return False
+
+    def _igtf_cap_state(self):
+        """Tope de IGTF de la factura y lo ya cobrado, en la moneda de la factura.
+
+        Sale de lo APLICADO (los parciales de conciliación de la factura), no de
+        lo guardado en cada pago: un pago puede estar aplicado solo en parte o a
+        varias facturas, y su IGTF se atribuye a esta factura en proporción a lo
+        que se cruzó con ella.
+
+        * tope  = % x (total de la factura - lo pagado SIN IGTF)
+        * cobrado = IGTF de los pagos/cruces con IGTF, prorrateado por lo aplicado
+        """
+        self.ensure_one()
+        company = self.company_id
+        pct = (company.igtf_percentage or 0.0) / 100.0
+        igtf_accounts = company.customer_account_igtf_id | company.supplier_account_igtf_id
+        lines = self.line_ids.filtered(
+            lambda l: l.account_id.account_type in ("asset_receivable", "liability_payable"))
+        partials = (lines.matched_debit_ids | lines.matched_credit_ids).sudo()
+        exchange_moves = partials.exchange_move_id
+        without_igtf = 0.0
+        charged = 0.0
+        for partial in partials:
+            if partial.debit_move_id in lines:
+                inv_amount, other = partial.debit_amount_currency, partial.credit_move_id
+            else:
+                inv_amount, other = partial.credit_amount_currency, partial.debit_move_id
+            move = other.move_id
+            if move in exchange_moves:
+                continue
+            igtf_lines = move.line_ids.filtered(lambda l: l.account_id in igtf_accounts)
+            if not igtf_lines:
+                if self._igtf_move_pays_igtf_apart(move):
+                    continue  # el IGTF de este pago se cobra aparte (nota de débito)
+                without_igtf += abs(inv_amount)
+                continue
+            counterpart = move.line_ids.filtered(
+                lambda l: l.account_id.account_type in ("asset_receivable", "liability_payable"))
+            principal = abs(sum(counterpart.mapped("amount_currency")))
+            if principal:
+                charged += abs(sum(igtf_lines.mapped("amount_currency"))) * abs(inv_amount) / principal
+        cap = pct * max(abs(self.amount_total) - without_igtf, 0.0)
+        return cap, charged
+
     def _igtf_base_is_computable(self):
         """¿Se calcula la base de IGTF de esta factura?
 
@@ -852,6 +961,7 @@ class AccountMove(models.Model):
                     
                     igtf_amount = 0.0
                     amount_base_payment = 0.0
+                    foreign_base_exact = None
                     if bank_line and partner_line:
 
                         factura_lines = rec.line_ids.filtered(lambda l: l.account_id.id == target_account.id)
@@ -881,8 +991,41 @@ class AccountMove(models.Model):
                             
                         
                         if igtf_line and bank_line and partial:
+                            # Pago/cruce con el IGTF calculado sobre el IMPORTE (regla
+                            # actual): su IGTF es el % del importe que cancela la deuda. Se
+                            # detecta por el monto (a un céntimo de la moneda del pago) y no
+                            # por heurísticas de redondeo. Se atribuye a esta factura en
+                            # proporción a lo aplicado: un pago aplicado a medias, o a varias
+                            # facturas, no le carga a esta el IGTF completo del pago.
+                            pct_igtf = rec.company_id.igtf_percentage / 100
+                            # montos en la moneda del pago: lo aplicado a esta factura, lo
+                            # que el pago tiene en cuentas por cobrar y lo que realmente
+                            # entregó el cliente sin IGTF (banco - IGTF)
+                            applied_cur = sum(
+                                abs(p.debit_amount_currency if p.debit_move_id in partner_line else p.credit_amount_currency)
+                                for p in partial
+                            )
+                            cxc_cur = abs(sum(partner_line.mapped('amount_currency')))
+                            share = min(applied_cur / cxc_cur, 1.0) if cxc_cur else 1.0
+                            paid_principal_cur = max(bank_amount - igtf_amount_currency, 0.0)
+                            base_cur = min(paid_principal_cur * share, applied_cur)
+                            on_principal = bool(
+                                base_cur and applied_cur
+                                and abs(igtf_amount_currency * share - base_cur * pct_igtf)
+                                <= bank_line[0].currency_id.rounding * 1.1
+                            )
+                            if on_principal:
+                                # con ajuste (write-off) lo aplicado incluye la diferencia
+                                # ajustada: la base es lo que el cliente pagó con IGTF
+                                ratio = base_cur / applied_cur
+                                amount_base_payment = partial_amount * ratio
+                                igtf_amount = igtf_amount * share
+                                foreign_base_exact = sum(
+                                    abs(p.debit_amount_currency if p.debit_move_id in factura_lines else p.credit_amount_currency)
+                                    for p in partial
+                                ) * ratio
 
-                            if payment_move.origin_payment_id and payment_move.origin_payment_id.reconciled_invoices_count > 1:
+                            elif payment_move.origin_payment_id and payment_move.origin_payment_id.reconciled_invoices_count > 1:
 
                                 amount_base_payment = partial_amount
 
@@ -919,12 +1062,17 @@ class AccountMove(models.Model):
                     if total_bi_igtf > abs(rec.amount_total_signed):
                         total_bi_igtf = abs(rec.amount_total_signed)
 
-                    foreign_bi_igtf += rec.company_id.currency_id._convert(
-                        amount_base_payment, 
-                        rec.currency_id, 
-                        rec.company_id, 
-                        conversion_date,
-                    )
+                    if foreign_base_exact is not None:
+                        # base en la moneda de la factura tomada de lo aplicado, no de
+                        # reconvertir los Bs. a la tasa de otro día (daba 996,22 de 1.000)
+                        foreign_bi_igtf += foreign_base_exact
+                    else:
+                        foreign_bi_igtf += rec.company_id.currency_id._convert(
+                            amount_base_payment,
+                            rec.currency_id,
+                            rec.company_id,
+                            conversion_date,
+                        )
 
                     if foreign_bi_igtf > abs(rec.amount_total):
                         foreign_bi_igtf = abs(rec.amount_total)

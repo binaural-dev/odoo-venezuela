@@ -91,3 +91,31 @@ El cálculo DEBE (MUST) ejecutarse cuando `_igtf_base_is_computable` es verdader
 - **THEN** el cálculo se completa sin `AccessError`, incluyendo ese pago en la base imponible
 
 **Nota sobre la decisión de no recalcular facturas cerradas:** se mantiene la decisión vigente (sin migración): los campos se recalculan cuando la factura vuelve a tocarse. La nota anterior que describía `payment_state` como una simplificación sin escenario conocido queda sustituida por esta compuerta: sí había un escenario (el orden de recálculo entre procesos) y se corrige quitando `payment_state` de la compuerta.
+
+
+### Requirement: El IGTF se calcula sobre el importe y el total es la suma
+
+El IGTF de un pago o cruce con diario de IGTF DEBE (MUST) ser el porcentaje del IMPORTE que se abona a la deuda, nunca del monto con el IGTF incluido. El asistente expone «Monto sin IGTF» como el campo editable; el total a pagar (`amount`) es importe más IGTF. Un total digitado se separa dividiendo entre 1 + porcentaje. El IGTF de todos los pagos de una factura NO DEBE (MUST NOT) pasar de porcentaje × (total de la factura − lo pagado sin IGTF); el pago que cierra la factura cobra lo que falta del tope.
+
+#### Scenario: Pago parcial
+
+- **GIVEN** una factura de USD 1.000 y un diario con IGTF al 3 %
+- **WHEN** el usuario escribe un importe de 400
+- **THEN** el IGTF es 12,00, el total a pagar 412,00 y la factura queda debiendo 600,00; el segundo pago propone importe 600,00, IGTF 18,00 y total 618,00
+
+#### Scenario: Pago con ajuste de menos o de más
+
+- **WHEN** el importe es 995 con «Marcar como pagado», o 1.070 con «Marcar como pagado»
+- **THEN** el IGTF es 29,85 (el % de lo pagado) o 30,00 (el tope), y la diferencia va a la cuenta de ajuste sin incluir IGTF
+
+### Requirement: Cruce de anticipos con IGTF
+
+El cruce de un anticipo con IGTF DEBE (MUST) consumir importe más IGTF: si el anticipo alcanza, el importe es el saldo de la factura y el IGTF lo que falta del tope; si no alcanza, el importe es el bruto entre 1 + porcentaje y el IGTF la resta. Al desconciliar y volver a aplicar el mismo pago el IGTF y la base del libro DEBEN (MUST) ser los del pago original. Sin diario de anticipos configurado DEBE (MUST) avisar con un mensaje claro antes de crear el asiento.
+
+El cruce de un anticipo sin IGTF solo DEBE (MUST) forzar los Bs. al saldo de la factura cuando la diferencia es de redondeo; con una diferencia real de tasa el diferencial queda en las cuentas por cobrar de la factura.
+
+#### Scenario: Anticipo aplicado en otra fecha
+
+- **GIVEN** un anticipo de USD 1.000 del día 0 (855,6625) y una factura de USD 1.000 del día 3 (857,0058)
+- **WHEN** se aplica el anticipo a la factura
+- **THEN** el diferencial de Bs. 1.343,30 queda en las cuentas por cobrar (nota de diferencial en ventas con la opción activa; asiento interno en compras) y la cuenta de anticipo cierra en cero
