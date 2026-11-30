@@ -40,3 +40,21 @@ class TestRetentionLineReportCurrency(TransactionCase):
                 row.currency_id,
                 "una fila del reporte no puede venir sin moneda",
             )
+
+    def test_every_sale_retention_type_reads_the_company_withholding(self):
+        """Una retencion de venta toma el tipo de la compania, sea cual sea.
+
+        La consulta decide con `r.type` si la retencion es de venta o de
+        compra. Si el tipo de retencion agrega un valor de venta (como
+        `out_contingence`) y la consulta no, esa retencion leeria el tipo del
+        cliente en vez del de la compania.
+        """
+        selection = self.env["account.retention"]._fields["type"].get_values(self.env)
+        sale_types = [value for value in selection if value.startswith("out_")]
+        self.assertIn("out_contingence", sale_types)
+        source = self.env["retention.line.report"]._from()
+        for sale_type in sale_types:
+            self.assertIn(
+                "'%s'" % sale_type, source,
+                "%s es de venta y la consulta del reporte no lo trata asi" % sale_type,
+            )
