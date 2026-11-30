@@ -8,7 +8,7 @@
     "support": "contacto@binaural.dev",
     "category": "Point of Sale",
     "website": "https://binauraldev.com/",
-    "version": "19.0.1.32.7",
+    "version": "19.0.1.33.0",
     # any module necessary for this one to work correctly
     "depends": [
         "base",
@@ -31,7 +31,6 @@
         "views/pos_session_views.xml",
         "views/res_partner_views.xml",
         "views/report_saledetails.xml",
-        "views/pos_order_report_views.xml",
         "security/res_group.xml",
         "wizard/payment_report.xml",
         "report/payment_report.xml",
