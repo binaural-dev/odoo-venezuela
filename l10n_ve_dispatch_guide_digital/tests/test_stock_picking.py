@@ -72,7 +72,7 @@ class TestStockPickingApiCalls(TransactionCase):
         self.customer = self.env["res.partner"].create(
             {
                 "name": "Cliente Prueba",
-                "vat": "V12345678",
+                "vat": "12345678",
                 "prefix_vat": "V",
                 "country_id": self.env.ref("base.ve").id,
                 "phone": "04141234567",

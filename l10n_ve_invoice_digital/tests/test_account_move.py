@@ -191,7 +191,7 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
         # ───────────────────────────────────────────────── partner/product
         self.partner = self.env['res.partner'].create({
             'name': 'Cliente Prueba',
-            'vat': 'J12345678',
+            'vat': '12345678',
             'prefix_vat': 'J',
             'country_id': self.env.ref('base.ve').id,
             'phone': '04141234567',
@@ -1169,7 +1169,7 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
     def test_21_get_buyer_missing_phone(self):
         partner = self.env['res.partner'].create({
             'name': 'Sin Telefono',
-            'vat': 'E12345679',
+            'vat': '12345679',
             'prefix_vat': 'E',
             'country_id': self.env.ref('base.ve').id,
             'email': 'test@test.com',
@@ -1185,7 +1185,7 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
     def test_22_get_buyer_missing_email(self):
         partner = self.env['res.partner'].create({
             'name': 'Sin Email',
-            'vat': 'G12345679',
+            'vat': '12345679',
             'prefix_vat': 'G',
             'country_id': self.env.ref('base.ve').id,
             'phone': '04141234567',
@@ -1387,7 +1387,7 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
     def test_36_get_buyer_prefix_vat(self):
         partner = self.env['res.partner'].create({
             'name': 'Cliente Prefijo',
-            'vat': 'V12345678',
+            'vat': '12345678',
             'prefix_vat': 'V',
             'country_id': self.env.ref('base.ve').id,
             'phone': '04141234567',
@@ -2182,13 +2182,19 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
     def test_100_get_buyer_empty_prefix_vat(self):
         partner = self.env['res.partner'].create({
             'name': 'Cliente Sin Prefijo',
-            'vat': 'J12345679',
+            'vat': '12345679',
             'prefix_vat': '',
             'country_id': self.env.ref('base.ve').id,
             'phone': '04141234567',
             'email': 'test@test.com',
             'street': 'Calle',
         })
+        # Dato viejo, de antes de que l10n_ve_contact exigiera solo dígitos:
+        # la letra del RIF quedó en el vat y el prefijo vacío.
+        self.env.cr.execute(
+            "UPDATE res_partner SET vat = %s WHERE id = %s", ("J12345679", partner.id)
+        )
+        partner.invalidate_recordset(["vat"])
         inv = self.env["account.move"].create({
             "move_type": "out_invoice",
             "partner_id": partner.id,
@@ -3602,7 +3608,7 @@ class TestAccountMoveSequenceValidation(TransactionCase):
         })
         self.partner = self.env["res.partner"].create({
             "name": "Cliente Test",
-            "vat": "J12345678",
+            "vat": "12345678",
             "prefix_vat": "J",
             "country_id": self.env.ref("base.ve").id,
             "phone": "04141234567",
@@ -3784,7 +3790,7 @@ class TestAccountMovePaymentModeRequired(TransactionCase):
         })
         self.partner = self.env["res.partner"].create({
             "name": "Cliente Test",
-            "vat": "J12345678",
+            "vat": "12345678",
             "prefix_vat": "J",
             "country_id": self.env.ref("base.ve").id,
             "phone": "04141234567",

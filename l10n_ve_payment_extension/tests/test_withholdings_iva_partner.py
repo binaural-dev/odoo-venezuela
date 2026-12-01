@@ -270,7 +270,7 @@ class TestRetention(RetentionTestCommon):
             "name": "50%", "value": 50.0, "state": True,
         })
         partner_50 = self.env["res.partner"].create({
-            "name": "Cliente 50%", "vat": "J500000001",
+            "name": "Cliente 50%", "prefix_vat": "J", "vat": "500000001",
             "property_account_receivable_id": self.acc_receivable.id,
             "property_account_payable_id": self.acc_payable.id,
             "taxpayer_type": "formal",

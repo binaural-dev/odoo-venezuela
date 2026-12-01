@@ -167,7 +167,8 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
 
         self.partner = self.env["res.partner"].create({
             "name": "Cliente IGTF Own",
-            "vat": "J123XIGTF",
+            "prefix_vat": "J",
+            "vat": "1230099",
             "property_account_receivable_id": self.acc_receivable.id,
             "property_account_payable_id": self.acc_payable.id,
             "taxpayer_type": "formal",

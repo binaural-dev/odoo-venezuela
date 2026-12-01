@@ -228,7 +228,7 @@ class TestRetentionTi14548Rules(RetentionTestCommon):
         retention once the first is already 'emitted', naming it."""
         invoice = self._create_in_invoice_with_lines([(self.product_iva, 100.0)])
         self.assertEqual(invoice.state, "posted")
-        other_partner = self.partner_pnr_75.copy({"name": "Third party 2", "vat": "J-00000002-0"})
+        other_partner = self.partner_pnr_75.copy({"name": "Third party 2", "prefix_vat": "J", "vat": "000000020"})
 
         line_vals = {
             "move_id": invoice.id,
@@ -348,7 +348,7 @@ class TestRetentionTi14548Rules(RetentionTestCommon):
         introduced."""
         invoice = self._create_in_invoice_with_lines([(self.product_islr_one, 500.0)])
         self.assertEqual(invoice.state, "posted")
-        other_partner = self.partner_pnr_75.copy({"name": "Third party 2", "vat": "J-00000002-0"})
+        other_partner = self.partner_pnr_75.copy({"name": "Third party 2", "prefix_vat": "J", "vat": "000000020"})
 
         line_1 = {
             "move_id": invoice.id,
@@ -531,7 +531,7 @@ class TestRetentionTi14548Rules(RetentionTestCommon):
         )
         invoice.write({"foreign_rate": 1.0, "foreign_inverse_rate": 1.0})
         invoice.action_post()
-        other_partner = self.partner_pnr_75.copy({"name": "Third party 2", "vat": "J-00000002-0"})
+        other_partner = self.partner_pnr_75.copy({"name": "Third party 2", "prefix_vat": "J", "vat": "000000020"})
 
         line_vals = {
             "move_id": invoice.id,

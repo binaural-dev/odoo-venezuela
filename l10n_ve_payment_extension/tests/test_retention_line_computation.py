@@ -87,7 +87,7 @@ class TestRetentionLineComputation(TransactionCase):
 
         cls.partner = cls.env["res.partner"].create({
             "name": "Proveedor Test",
-            "vat": "J123456789",
+            "prefix_vat": "J", "vat": "123456789",
             "property_account_receivable_id": cls.acc_receivable.id,
             "property_account_payable_id": cls.acc_payable.id,
             "taxpayer_type": "formal",

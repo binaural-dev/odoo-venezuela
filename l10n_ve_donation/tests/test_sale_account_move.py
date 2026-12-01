@@ -646,7 +646,7 @@ class TestSaleAccountMove(TestDonationCommon):
         company that appears in the lines."""
         beneficiary = self.env["res.partner"].create({
             "name": "Fundación Beneficiaria Test",
-            "vat": "J-12345678-9",
+            "prefix_vat": "J", "vat": "123456789",
         })
         vals = self._entry_vals()
         vals["partner_id"] = beneficiary.id

@@ -34,7 +34,7 @@ class TestRetentionIslrPartnerChange(RetentionTestCommon):
 
         other_partner = self.env["res.partner"].create({
             "name": "Otro Proveedor ISLR Test",
-            "vat": "J000111333",
+            "prefix_vat": "J", "vat": "000111333",
         })
 
         with Form(
@@ -66,7 +66,7 @@ class TestRetentionIslrPartnerChange(RetentionTestCommon):
 
         other_partner = self.env["res.partner"].create({
             "name": "Otro Proveedor ISLR Test 2",
-            "vat": "J000111444",
+            "prefix_vat": "J", "vat": "000111444",
         })
 
         with self.assertRaises(ValidationError):

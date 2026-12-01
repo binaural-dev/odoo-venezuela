@@ -81,7 +81,7 @@ class TestAccountingReportsBranchesMoves(TransactionCase):
             {"name": "Pay Branch", "code": "992004", "account_type": "liability_payable",
              "reconcile": True, "company_ids": [Command.set(cls.companies.ids)]}
         )
-        cls.partner = env["res.partner"].create({"name": "Cliente Branch", "vat": "V12345678"})
+        cls.partner = env["res.partner"].create({"name": "Cliente Branch", "prefix_vat": "V", "vat": "12345678"})
         for company in cls.companies:
             cls.partner.with_company(company).write(
                 {

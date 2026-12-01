@@ -32,7 +32,7 @@ class TestAccountRetentionAlertWizard(TransactionCase):
     def test_01_wizard_action_confirm(self, mock_call):
         partner = self.env["res.partner"].create({
             "name": "Test",
-            "vat": "J12345678",
+            "vat": "12345678",
             "prefix_vat": "J",
             "country_id": self.env.ref("base.ve").id,
             "phone": "04141234567",
