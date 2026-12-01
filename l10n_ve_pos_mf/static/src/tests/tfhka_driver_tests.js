@@ -2389,6 +2389,111 @@ QUnit.test("C3 (revisión formal): camino OFF (campaña compuesta con composeDis
 });
 
 // Registrar tests en el registry de Odoo
+// ---------------------------------------------------------------------------
+// Líneas con cantidad 0 (ticket Diesel Chacao, orden Tienda/0211): Odoo no las
+// cobra ni mueve inventario, pero `line.quantity || 1` las registraba como una
+// unidad y la factura fiscal cobraba de más (Bs 61.695,52 = 88.642,99 x 0,60 x
+// 1,16). Ahora el driver las omite, en factura, NC y ND.
+// ---------------------------------------------------------------------------
+QUnit.module("TFHKA - Líneas con cantidad 0");
+
+const ZERO_QTY_LINE = {
+    product_name: "FRANELA XXL BLACK",
+    product_code: "FRA01",
+    fiscal_code: "1",
+    quantity: 0,
+    price_unit: 53185.79,          // neto con 40 %
+    gross_price_unit: 88642.99,    // bruto
+    discount_amount: 35457.2,
+};
+
+QUnit.test("Factura: una línea con cantidad 0 no se registra ni emite su q-", async (assert) => {
+    const driver = await buildConnectedDriver();
+    const order = buildLineDiscountOrder([
+        {
+            product_name: "PROD COBRADO",
+            product_code: "A001",
+            fiscal_code: "1",
+            quantity: 1,
+            price_unit: 100,
+            gross_price_unit: 100,
+            discount_amount: 0,
+        },
+        ZERO_QTY_LINE,
+    ]);
+
+    await primeDriver(driver, 1100);
+    const result = await driver.printInvoice(order);
+    assert.ok(result.success, "La factura se imprime");
+
+    const history = fiscalAscii(driver);
+    assert.ok(history.some((cmd) => cmd.includes("PROD COBRADO")), "La línea con cantidad se registra");
+    assert.notOk(history.some((cmd) => cmd.includes("FRANELA")), "La línea en cantidad 0 no se registra");
+    assert.notOk(
+        history.some((cmd) => cmd.startsWith("<STX>q-")),
+        "No se emite el q- de la línea en cantidad 0"
+    );
+});
+
+QUnit.test("Factura: la cantidad 0 ya no se convierte en 1 aunque sea la única línea con descuento", async (assert) => {
+    const driver = await buildConnectedDriver();
+    const order = buildLineDiscountOrder([
+        { product_name: "PROD A", product_code: "A001", fiscal_code: "1", quantity: 2, price_unit: 50, gross_price_unit: 50, discount_amount: 0 },
+        { ...ZERO_QTY_LINE, quantity: "0" },
+    ]);
+
+    await primeDriver(driver, 1100);
+    await driver.printInvoice(order);
+
+    const items = fiscalAscii(driver).filter((cmd) => cmd.startsWith("<STX>!"));
+    assert.strictEqual(items.length, 1, "Sólo se registra un ítem");
+    assert.ok(items[0].startsWith("<STX>!0000005000" + "00002000"), "PROD A: 50,00 x 2");
+});
+
+QUnit.test("Sin cantidad informada se mantiene el histórico de 1 unidad", async (assert) => {
+    const driver = new TfhkaDriver();
+    assert.strictEqual(driver._lineQuantity({}), 1, "Sin `quantity` se asume 1");
+    assert.strictEqual(driver._lineQuantity({ quantity: null }), 1, "`null` se asume 1");
+    assert.strictEqual(driver._lineQuantity({ quantity: 3 }), 3, "Una cantidad informada se respeta");
+    assert.notOk(driver._isZeroQuantityLine({}), "Sin `quantity` no es una línea en 0");
+    assert.ok(driver._isZeroQuantityLine({ quantity: 0 }), "0 es una línea en 0");
+    assert.ok(driver._isZeroQuantityLine({ quantity: -0 }), "-0 es una línea en 0");
+    assert.notOk(driver._isZeroQuantityLine({ quantity: 0.001 }), "Una fracción no es una línea en 0");
+});
+
+QUnit.test("NC y ND: una línea con cantidad 0 no se registra", async (assert) => {
+    for (const [method, prefix] of [["printCreditNote", "<STX>d"], ["printDebitNote", "<STX>`"]]) {
+        const driver = await buildConnectedDriver();
+        const order = {
+            partner: { vat: "V17527041", name: "Cliente" },
+            invoice_affected: { number: "863", serial_machine: "Z1F0022949", date: "20/06/2026" },
+            lines: [
+                { product_name: "Producto Devuelto", product_code: "P001", fiscal_code: "1", quantity: 1, price_unit: 50 },
+                ZERO_QTY_LINE,
+            ],
+            payment_lines: [{ payment_method_code: "01", amount: 50 }],
+            additional_lines: [],
+            flag_21: "00",
+            has_cashbox: false,
+        };
+        driver.connection.setNextResponse("STATUS");
+        driver.connection.setResponseSequence(new Array(30).fill("ACK"));
+        driver.connection.setS1Payload(buildS1Payload({
+            lastInvoiceNumber: 863,
+            lastNCNumber: 1234,
+            lastDebtNoteNumber: 10,
+            dailyClosureCounter: 18,
+            serialMachine: "Z1F0022949",
+        }));
+
+        const result = await driver[method](order);
+        assert.ok(result.success, `${method}: se imprime`);
+        const items = fiscalAscii(driver).filter((cmd) => cmd.startsWith(prefix));
+        assert.ok(items.some((cmd) => cmd.includes("Producto Devue")), `${method}: la línea con cantidad se registra`);
+        assert.notOk(items.some((cmd) => cmd.includes("FRANELA")), `${method}: la línea en cantidad 0 no se registra`);
+    }
+});
+
 registry.category("web_tour.tours").add("tfhka_driver_tests", {
     test: true,
     url: "/web",

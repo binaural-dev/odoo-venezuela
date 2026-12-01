@@ -89,6 +89,17 @@ patch(PosStore.prototype, {
   },
 
   /**
+   * Líneas de la orden con cantidad 0. Odoo no las cobra ni mueve inventario,
+   * pero el driver fiscal las registraba como 1 unidad (ticket Diesel Chacao,
+   * orden Tienda/0211): nunca deben llegar a la máquina fiscal.
+   */
+  _getZeroQuantityLines(order) {
+    return (order?.get_orderlines?.() || []).filter((line) =>
+      this.isProductQtyZero(line.get_quantity())
+    );
+  },
+
+  /**
    * Construye el objeto de datos de la factura para enviar a la máquina fiscal
    * @param {Object} order - Orden del POS
    * @returns {Promise<Object>}
@@ -202,7 +213,12 @@ patch(PosStore.prototype, {
         return !floatIsZero(rounded, decimalPlaces) && rounded < 0
       }
 
-      invoice['invoice_lines'] = order.orderlines.map((el) => {
+      // Las líneas en cantidad 0 no se envían: la impresora las facturaría
+      // como una unidad (ver `_getZeroQuantityLines`).
+      const zeroQuantityLines = this._getZeroQuantityLines(order)
+      invoice['invoice_lines'] = order.orderlines
+        .filter((el) => !zeroQuantityLines.includes(el))
+        .map((el) => {
         if (!!el.customerNote) {
           let split = el.customerNote.split("\n")
           for (let i = 0; i < split.length; i++) {
@@ -821,6 +837,11 @@ patch(PosStore.prototype, {
 
     for (const line of allLines) {
       const priceUnit = Number(line.price_unit || 0);
+      // Resguardo: una línea con cantidad explícita 0 no se imprime (el
+      // driver la registraría como 1 unidad).
+      if (line.quantity != null && !Number(line.quantity)) {
+        continue;
+      }
       if (priceUnit < 0) {
         if (!preAppliedMeta) {
           globalDiscountAmount += Math.abs(priceUnit);

@@ -1,5 +1,6 @@
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
+from odoo.tools import float_is_zero
 
 import logging
 
@@ -138,7 +139,36 @@ class PosOrderInherit(models.Model):
         }
 
     @api.model
+    def _check_zero_quantity_lines(self, orders):
+        """Rechaza órdenes del PdV con alguna línea en cantidad 0.
+
+        Una línea en 0 no se cobra ni mueve inventario en Odoo, pero si llega a
+        la máquina fiscal se factura como una unidad y descuadra el Reporte Z
+        contra el detalle de ventas (ticket Diesel Chacao, orden Tienda/0211).
+        El cajero debe eliminar la línea o corregir la cantidad.
+        """
+        precision = self.env["decimal.precision"].precision_get("Product Unit of Measure")
+        products = []
+        for order in orders or []:
+            for line in (order.get("data") or {}).get("lines") or []:
+                vals = line[2] if isinstance(line, (list, tuple)) and len(line) > 2 else line
+                if not isinstance(vals, dict):
+                    continue
+                if float_is_zero(vals.get("qty") or 0.0, precision_digits=precision):
+                    name = vals.get("full_product_name") or self.env["product.product"].browse(
+                        vals.get("product_id")
+                    ).exists().display_name
+                    products.append(name or _("(sin nombre)"))
+        if products:
+            raise UserError(_(
+                "La orden tiene productos con cantidad 0: %s.\n"
+                "Elimine esas líneas o corrija la cantidad antes de validar.",
+                ", ".join(products),
+            ))
+
+    @api.model
     def validate_order_dry_run(self, orders):
+        self._check_zero_quantity_lines(orders)
         session_id = False
         if orders and isinstance(orders, list):
             session_id = orders[0].get('data', {}).get('pos_session_id')

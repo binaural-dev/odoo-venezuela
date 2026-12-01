@@ -1,6 +1,10 @@
 {
     "name": "Venezuela - Integración de Punto de Venta con Maquina Fiscal",
+<<<<<<< HEAD
     "version": "17.0.2.1.5",
+=======
+    "version": "17.0.2.1.7",
+>>>>>>> 106bc410a ([FIX] l10n_ve_mf_base,l10n_ve_pos_mf: línea en cantidad 0)
     "category": "Accounting",
     "summary": "Venezuela - Integración de Punto de Venta con Maquina Fiscal",
     "sequence": "1",
