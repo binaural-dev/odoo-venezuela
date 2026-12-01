@@ -1740,9 +1740,22 @@ class AccountMove(models.Model):
         "foreign_inverse_rate",
         "foreign_currency_id",
         "foreign_rate",
+        "invoice_date_display",
+        "invoice_payment_term_id",
     )
     def _compute_needed_terms(self):
-        res = super()._compute_needed_terms()
+        # El core cuenta el plazo de pago desde `invoice_date` (aqui, la Fecha de
+        # tasa). El vencimiento debe contarse desde la Fecha de factura
+        # (`invoice_date_display`); se agrupa por esa fecha y se pasa al
+        # `account.payment.term._compute_terms` por contexto.
+        by_date = defaultdict(lambda: self.browse())
+        for invoice in self:
+            ref = invoice.invoice_date_display if invoice.is_invoice(include_receipts=True) else False
+            by_date[ref] |= invoice
+        for ref, invoices in by_date.items():
+            if ref:
+                invoices = invoices.with_context(l10n_ve_term_date_ref=ref)
+            super(AccountMove, invoices)._compute_needed_terms()
         for invoice in self:
             if not isinstance(invoice.needed_terms, dict):
                 continue
@@ -1758,9 +1771,6 @@ class AccountMove(models.Model):
                         balance, invoice.foreign_currency_id,
                         invoice.company_id, rate_date
                     )
-        return res
-
-   
 
     @api.constrains("invoice_line_ids")
     def _check_product_id(self):
@@ -2493,6 +2503,11 @@ class AccountMove(models.Model):
                     continue
                 if move.currency_id == move.company_currency_id:
                     continue
+                if self.env.context.get('skip_real_portion_distribution'):
+                    # Reversal copies balances that were already distributed
+                    # on the original entry; redistributing over the
+                    # half-built credit note corrupts the term lines.
+                    continue
                 key = ('_real_portion_distributed', move.id)
                 if self.env.cr.cache.get(key):
                     continue
@@ -2682,7 +2697,13 @@ class AccountMove(models.Model):
         `foreign_*` computation untouched (see openspec for the full
         failure analysis).
         """
-        reverse_moves = super()._reverse_moves(default_values_list=default_values_list, cancel=cancel)
+        # The reversal only copies balances that already add up: skip the
+        # real-portion distribution while the credit note is being created.
+        reverse_moves = super(
+            AccountMove, self.with_context(skip_real_portion_distribution=True)
+        )._reverse_moves(default_values_list=default_values_list, cancel=cancel)
+        # Drop the flag from the returned records' environment.
+        reverse_moves = reverse_moves.with_env(self.env)
         for original, reversal in zip(self, reverse_moves):
             if not original.l10n_ve_exchange_foreign_diff_entry:
                 continue
