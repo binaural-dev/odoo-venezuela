@@ -5,6 +5,7 @@ from . import test_donation_bank_statement
 from . import test_donation_credit_note_regression
 from . import test_donation_expense_accounts
 from . import test_donation_security_views
+from . import test_migration_scrap_action
 from . import test_product_warehouse
 from . import test_received_donation
 from . import test_sale_account_move
