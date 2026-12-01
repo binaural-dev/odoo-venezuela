@@ -1,12 +1,12 @@
 
 from odoo import fields
-from odoo.tests import TransactionCase, tagged
-
-from .common import RateSeedMixin
+from odoo.tests import tagged
 from odoo.exceptions import ValidationError
 
+from .common import ForeignRateTransactionCase
+
 @tagged("post_install", "-at_install", "l10n_ve_invoice")
-class TestInvoiceTaxConstraint(RateSeedMixin, TransactionCase):
+class TestInvoiceTaxConstraint(ForeignRateTransactionCase):
     def setUp(self):
         super(TestInvoiceTaxConstraint, self).setUp()
         self.company = self.env.ref("base.main_company")
@@ -19,7 +19,6 @@ class TestInvoiceTaxConstraint(RateSeedMixin, TransactionCase):
                 "foreign_currency_id": self.currency_vef.id,
             }
         )
-        self._seed_foreign_rates(fields.Date.today())
 
         self.partner = self.env["res.partner"].create({"name": "Test customer"})
         

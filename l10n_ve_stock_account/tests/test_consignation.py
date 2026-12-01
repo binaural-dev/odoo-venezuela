@@ -5,8 +5,6 @@ from odoo.tests import TransactionCase, tagged
 from odoo.exceptions import ValidationError
 from odoo import Command, fields
 
-from odoo.addons.l10n_ve_accountant.tests.common_rates import set_rate
-
 _logger = logging.getLogger(__name__)
 
 
@@ -142,9 +140,15 @@ class TestConsignationSaleOrder(TransactionCase):
             "currency_id": cls.currency_vef.id,
             "foreign_currency_id": cls.currency_usd.id,
         })
-        # `sale.order.default_rate` busca la tasa USD de hoy (fecha exacta) y una
-        # BD sin demo no la trae.
-        set_rate(cls.env, cls.currency_usd, fields.Date.today(), cls.company, 40.0)
+        # sale.order.create() siempre compara contra la tasa vigente
+        # (l10n_ve_sale.models.sale_order.create()), y compute_rate() exige
+        # una tasa con fecha exacta desde que l10n_ve_rate empezo a exigirlo.
+        cls.env["res.currency.rate"].create({
+            "currency_id": cls.currency_usd.id,
+            "company_id": cls.company.id,
+            "name": fields.Date.today(),
+            "rate": 1.0 / 380.0,
+        })
 
         cls.partner = cls.env["res.partner"].create({
             "name": "Consignation Customer",

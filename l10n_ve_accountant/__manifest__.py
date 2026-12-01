@@ -7,11 +7,12 @@
     "author": "binaural-dev",
     "website": "https://binauraldev.com/",
     "category": "Accounting/Localizations/Account Chart",
-    "version": "19.0.1.0.37",
+    "version": "19.0.1.0.51",
     "depends": [
         "base",
         "web",
         "account",
+        "account_accountant",
         "account_reports",
         "purchase",
         "sale",
@@ -57,6 +58,7 @@
     "images": ["static/description/icon.png"],
     "assets": {
         "web.assets_backend": ["l10n_ve_accountant/static/src/components/**/*"],
+        "web.assets_unit_tests": ["l10n_ve_accountant/static/tests/unit/**/*.js"],
     },
     "application": True,
     "pre_init_hook": "pre_init_hook",
