@@ -1,7 +1,41 @@
 from odoo import fields
 from odoo.tests import TransactionCase
+from odoo.tools import float_round
 
 RATE = 803.34  # Bs por USD
+
+# Alícuota de cada código fiscal (TFHKA): 0 exento, 1 general, 2 reducida,
+# 3 adicional.
+MF_RATES = {0: 0.0, 1: 0.16, 2: 0.08, 3: 0.31}
+
+
+def mf_simulate(payload, included):
+    """Lo que imprime la MF TFHKA con ese payload (handoff de cálculos de la
+    MF, verificado con máquinas reales): cada ítem es unitario (2 decimales) ×
+    cantidad SIN redondear y la suma de cada alícuota no se redondea por
+    línea. Excluido: IVA = round(base × tasa), total por suma. Incluido: base
+    = round(total ÷ (1 + tasa)), IVA por diferencia. El total del documento es
+    la suma exacta redondeada una vez. El driver salta los ítems sin precio.
+    ({código fiscal: (base impresa, IVA impreso)}, total)."""
+    sums = {}
+    for item in payload:
+        price = float_round(item["price_unit"], precision_digits=2)
+        if price <= 0:
+            continue
+        sums[item["tax"]] = sums.get(item["tax"], 0.0) + price * item["quantity"]
+    printed, exact_total = {}, 0.0
+    for code, amount in sums.items():
+        amount = float_round(amount, precision_digits=6)
+        rate = MF_RATES[code]
+        if included and rate:
+            base = float_round(amount / (1 + rate), precision_digits=2)
+            printed[code] = (base, float_round(amount - base, precision_digits=2))
+            exact_total += amount
+        else:
+            vat = float_round(amount * rate, precision_digits=2)
+            printed[code] = (float_round(amount, precision_digits=2), vat)
+            exact_total += amount + vat
+    return printed, float_round(exact_total, precision_digits=2)
 
 
 class MfInvoiceCurrencyCommon(TransactionCase):

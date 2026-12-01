@@ -371,10 +371,13 @@ class TestMfCompanyUnitPrice(MfInvoiceCurrencyCommon):
             label,
         )
 
-    def test_08a_company_currency_invoice_unchanged(self):
+    def test_08a_company_currency_invoice_same_amounts(self):
+        """Una factura en Bs también se valora como la MF
+        (test_mf_bs_unit_price); con IVA excluido, cantidades enteras y sin
+        descuento, los montos son los mismos."""
         lines = [(5, 1863.75, self.tax_excluded, 0), (3, 10403.25, self.tax_excluded, 0)]
         draft = self._invoice(self.vef, lines, post=False)
-        self.assertFalse(draft._mf_company_unit_applies())
+        self.assertTrue(draft._mf_company_unit_applies())
         self._post(draft)
         with self._without_mf_unit():
             before = self._invoice(self.vef, lines)

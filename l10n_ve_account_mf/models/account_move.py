@@ -163,8 +163,11 @@ class AccountMoveInh(models.Model):
         la factura. En la moneda alterna de la compañía (USD) es la «Tasa» del
         documento (`foreign_rate`, la que ve y puede cambiar el usuario); en
         otra moneda (EUR), la tasa cargada de esa moneda para la fecha de tasa
-        de la factura."""
+        de la factura. Una factura en la moneda de la compañía (Bs) no se
+        convierte: 1."""
         self.ensure_one()
+        if self.currency_id == self.company_currency_id:
+            return 1.0
         if self.currency_id == self.company_id.foreign_currency_id:
             return self.foreign_rate
         rate = (
@@ -177,7 +180,9 @@ class AccountMoveInh(models.Model):
     def _mf_company_unit_price(self, line):
         """Unitario en Bs de una línea de una factura en otra moneda: precio
         neto de descuento × tasa de la factura (`_mf_company_unit_rate`),
-        redondeado con «Product Price».
+        redondeado con «Product Price». En una factura en Bs (`_mf_bs_valued`)
+        es el precio neto redondeado: 1.999,00 −12,34 % → 1.752,32, no
+        1.752,3234.
 
         Es lo que recibe la máquina fiscal y de donde sale el asiento en Bs
         (`_mf_company_unit_amounts`): la MF solo sabe imprimir unitario ×
@@ -191,16 +196,43 @@ class AccountMoveInh(models.Model):
         price = line.price_unit * (1 - line._get_effective_discount_percent() / 100.0)
         return float_round(price * self._mf_company_unit_rate(), precision_digits=digits)
 
+    def _mf_bs_valued(self):
+        """Factura en Bs, la moneda de la compañía. Odoo redondea el total de
+        cada línea y, con IVA incluido, `l10n_ve_accountant` también la base de
+        cada línea; la MF redondea el unitario, lo multiplica por la cantidad
+        sin redondear y redondea una vez por alícuota:
+        - con descuento: 2 × 1.752,32 = 3.504,64, no round(2 × 1.752,3234) =
+          3.504,65 (ticket 636: MF 9.028,50, Odoo 9.028,51);
+        - con IVA incluido y cantidades fraccionarias, el total (ticket 631 en
+          incluido: MF 62.807,05, Odoo 62.807,06);
+        - con IVA incluido, la base y el IVA de la alícuota (MF-17: base
+          round(4.260 ÷ 1,16) = 3.672,41 e IVA 587,59; Odoo 3.672,42 y 587,58).
+        """
+        self.ensure_one()
+        vef = self.env.ref("base.VEF")
+        return self.company_currency_id == vef and self.currency_id == vef
+
+    def _mf_product_lines(self):
+        """Líneas de producto, de donde las toma el core para los impuestos
+        (`_get_rounded_base_and_tax_lines`): del asiento si el documento está
+        guardado; en el formulario, antes de guardar, las de la factura (las
+        del asiento todavía no las tienen)."""
+        self.ensure_one()
+        lines = self.line_ids if self.id or not self.is_invoice(True) else self.invoice_line_ids
+        return lines.filtered(lambda line: line.display_type == "product")
+
     def _mf_company_unit_valued(self):
         """El documento se valora como la máquina fiscal: factura o nota de
-        crédito de cliente, en otra moneda, de una compañía en Bs que imprime
-        por máquina fiscal."""
+        crédito de cliente de una compañía en Bs que imprime por máquina
+        fiscal, en otra moneda o en Bs (`_mf_bs_valued`)."""
         self.ensure_one()
         return (
             self.move_type in ("out_invoice", "out_refund")
             and self.company_id.invoice_print_type == "fiscal"
-            and self._mf_in_other_currency()
-            and bool(self._mf_company_unit_rate())
+            and (
+                (self._mf_in_other_currency() and bool(self._mf_company_unit_rate()))
+                or self._mf_bs_valued()
+            )
         )
 
     def _mf_company_unit_applies(self):
@@ -254,7 +286,7 @@ class AccountMoveInh(models.Model):
         self.ensure_one()
         cc = self.company_currency_id
         entries_by_tax = {}
-        for line in self.line_ids.filtered(lambda line: line.display_type == "product"):
+        for line in self._mf_product_lines():
             tax = line.tax_ids
             if len(tax) > 1 or (tax and (tax.amount_type != "percent" or tax.include_base_amount)):
                 return None
@@ -333,19 +365,27 @@ class AccountMoveInh(models.Model):
         """Las bases e IVA en Bs que calcula Odoo para el bloque de totales, la
         cuenta por cobrar y las líneas de impuesto son los de la MF
         (`_mf_company_line_amounts`), como montos fijos del core en la moneda de
-        la compañía. Los de la moneda de la factura no cambian."""
+        la compañía. Los de la moneda de la factura no cambian, salvo en una
+        factura en Bs, donde son los mismos: el subtotal de la línea
+        (`price_subtotal`) y los totales de la factura también son los de la
+        MF."""
         base_line = super()._prepare_product_base_line_for_taxes_computation(product_line)
         amounts = self._mf_company_line_amounts(product_line)
         if not amounts:
             return base_line
         base, vat = amounts
-        base_line["manual_total_excluded"] = base
+        suffixes = [""]
+        if self.currency_id == self.company_currency_id:
+            suffixes.append("_currency")
+        for suffix in suffixes:
+            base_line[f"manual_total_excluded{suffix}"] = base
         manual = dict(base_line.get("manual_tax_amounts") or {})
         for tax in product_line.tax_ids:
             values = dict(manual.get(str(tax.id)) or {})
-            values["base_amount"] = base
-            if vat is not None:
-                values["tax_amount"] = vat
+            for suffix in suffixes:
+                values[f"base_amount{suffix}"] = base
+                if vat is not None:
+                    values[f"tax_amount{suffix}"] = vat
             manual[str(tax.id)] = values
         base_line["manual_tax_amounts"] = manual or None
         return base_line
@@ -431,11 +471,15 @@ class AccountMoveInh(models.Model):
         el asiento ni sus líneas.
 
         Los montos en la moneda de la factura (`amount_currency`) y en la
-        alterna no cambian. Un reverso (NC desde la factura) conserva los
-        saldos copiados de la factura (`skip_real_portion_distribution`).
+        alterna no cambian. En una factura en Bs la moneda de la factura es la
+        de la compañía: `amount_currency` es el mismo saldo y el subtotal de
+        cada línea se vuelve a calcular (el reparto de una alícuota entre sus
+        líneas depende de las demás). Un reverso (NC desde la factura) conserva
+        los saldos copiados de la factura (`skip_real_portion_distribution`).
         """
         if self.env.context.get("skip_real_portion_distribution"):
             return
+        Line = self.env["account.move.line"]
         for move in self:
             if not isinstance(move.id, int) or not move._mf_company_unit_applies():
                 continue
@@ -443,10 +487,17 @@ class AccountMoveInh(models.Model):
             if not balances:
                 continue
             cc = move.company_currency_id
+            same_currency = move.currency_id == cc
             commands = [
-                Command.update(line.id, {"balance": balance})
+                Command.update(
+                    line.id,
+                    {"balance": balance, "amount_currency": balance}
+                    if same_currency
+                    else {"balance": balance},
+                )
                 for line, balance in balances.items()
                 if cc.compare_amounts(line.balance, balance)
+                or (same_currency and cc.compare_amounts(line.amount_currency, balance))
             ]
             if commands:
                 # Sin la sincronización de la línea: la de l10n_ve_accountant
@@ -455,6 +506,10 @@ class AccountMoveInh(models.Model):
                 move.with_context(skip_invoice_sync=True, skip_invoice_line_sync=True).write(
                     {"line_ids": commands}
                 )
+            if same_currency:
+                products = move.line_ids.filtered(lambda line: line.display_type == "product")
+                for fname in ("price_subtotal", "price_total"):
+                    self.env.add_to_compute(Line._fields[fname], products)
 
     @contextmanager
     def _sync_dynamic_lines(self, container):
@@ -656,7 +711,9 @@ class AccountMoveInh(models.Model):
         formateo/redondeo final lo hace el driver Web Serial.
         """
         self.ensure_one()
-        if self._mf_in_other_currency():
+        if self._mf_in_other_currency() or self._mf_company_unit_valued():
+            # En otra moneda o en Bs de una compañía fiscal: el unitario de donde sale
+            # el asiento (`_mf_company_unit_price`).
             return self._mf_build_company_invoice_lines()
 
         invoice_lines = []
@@ -689,7 +746,8 @@ class AccountMoveInh(models.Model):
         return self._normalize_product_name(line.name)
 
     def _mf_build_company_invoice_lines(self):
-        """Líneas de una factura en otra moneda, en la moneda de la compañía.
+        """Líneas de una factura en otra moneda, en la moneda de la compañía,
+        o de una factura en Bs (`_mf_bs_valued`).
 
         Cada ítem es el unitario en Bs (`_mf_company_unit_price`, con el
         descuento % de la línea dentro) × la cantidad: lo mismo de lo que sale

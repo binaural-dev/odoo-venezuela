@@ -12,7 +12,8 @@ class AccountMoveLine(models.Model):
         `l10n_ve_accountant`, que rehace la base de estas líneas en cada
         sincronización y calcula su IVA como total − base, deja los mismos
         montos que `_mf_sync_company_unit_amounts`. Los montos en la moneda de
-        la factura no cambian."""
+        la factura no cambian, salvo en una factura en Bs, donde son los
+        mismos."""
         split = super()._price_included_split()
         move = self.move_id
         if split is None or not move._mf_company_unit_applies():
@@ -21,10 +22,14 @@ class AccountMoveLine(models.Model):
         if not groups:
             return split
         sign = move.direction_sign
+        same_currency = move.currency_id == move.company_currency_id
         for group in groups.values():
             for line, base, vat in group["lines"]:
                 if line == self:
-                    return (split[0], sign * base, split[2], sign * (base + vat))
+                    base, included = sign * base, sign * (base + vat)
+                    if same_currency:
+                        return (base, base, included, included)
+                    return (split[0], base, split[2], included)
         return split
 
     @api.model

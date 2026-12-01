@@ -75,7 +75,7 @@ EXPECTED_TOTALS = {
         "MF-08": 389635.91,
         "MF-09": 83046.29,
         "MF-10": 91825.92,
-        "MF-11": 9028.51,
+        "MF-11": 9028.50,
         "MF-14": 389635.91,
         "MF-15": 45453.95,
         "MF-16": 45453.95,
@@ -94,7 +94,7 @@ EXPECTED_TOTALS = {
         "MF-08": 331504.04,
         "MF-09": 71591.63,
         "MF-10": 82094.19,
-        "MF-11": 7783.20,
+        "MF-11": 7783.19,
         "MF-12": 36040.00,
         "MF-14": 331504.04,
         "MF-15": 39184.44,
@@ -325,16 +325,17 @@ class TestMfPhysicalScenarios(MfInvoiceCurrencyCommon):
         )
         self.assertAlmostEqual(total_bs, mf_total, places=2, msg=f"{ref} total")
         entry = self._entry_by_code(move)
-        in_other_currency = currency_code != "VEF"
+        # En otra moneda o en Bs, el documento se valora como la MF.
+        valued = move._mf_company_unit_valued()
         for code in set(mf) | set(entry):
             ours, theirs = entry.get(code, (0.0, 0.0)), mf.get(code, (0.0, 0.0))
-            if in_other_currency:
+            if valued:
                 # Lo que la MF redondea es igual; lo que no, ±0,01 para sumar su total.
                 rounded, free = (0, 1) if included and MF_RATES[code] else (1, 0)
                 self.assertAlmostEqual(ours[rounded], theirs[rounded], places=2, msg=f"{ref} {code}")
                 self.assertLessEqual(abs(ours[free] - theirs[free]), 0.0101, msg=f"{ref} {code}")
             else:
-                # Facturas en Bs: fuera de la regla; base e IVA pueden ir 0,01 cruzados
+                # Documento no valorado como la MF: base e IVA pueden ir 0,01 cruzados
                 # (reparto por línea de l10n_ve_accountant), el total cuadra.
                 self.assertLessEqual(abs(ours[0] - theirs[0]), 0.0101, msg=f"{ref} {code}")
                 self.assertLessEqual(abs(ours[1] - theirs[1]), 0.0101, msg=f"{ref} {code}")
@@ -352,8 +353,6 @@ class TestMfPhysicalScenarios(MfInvoiceCurrencyCommon):
 
     def _run_scenarios(self, mode):
         for ref, currency_code, lines, scale, pays, credit in SCENARIOS:
-            if ref == "MF-11":
-                continue  # Bs con descuento: test_bs_line_discount_matches_mf
             if ref == "MF-12" and mode == "excluido":
                 continue  # sin total validado en la MF en este modo
             with self.subTest(mode=mode, ref=ref):
@@ -367,13 +366,12 @@ class TestMfPhysicalScenarios(MfInvoiceCurrencyCommon):
     def test_scenarios_vat_included(self):
         self._run_scenarios("incluido")
 
-    def test_bs_line_discount_known_gap(self):
+    def test_bs_line_discount_matches_mf(self):
         """MF-11 en Bs con descuento (ticket 636): la MF imprime 9.028,50 (2 ×
-        1.752,32) y Odoo 9.028,51 (redondea 2 × 1.752,3234 al final). Diferencia
-        conocida, pendiente de arreglo aparte: cuando entre, este test falla y hay que
-        dejarlo en Odoo = MF = 9.028,50."""
+        1.752,32), y Odoo también: el unitario neto se redondea antes de
+        multiplicar (test_mf_bs_line_discount)."""
         _ref, currency_code, lines, scale, _pays, credit = SCENARIOS[10]
         move = self._scenario_invoice("excluido", currency_code, lines, scale, credit)
         _mf, mf_total = self._mf_simulate(move._mf_build_invoice_lines(), False)
         self.assertAlmostEqual(mf_total, 9028.50, places=2)
-        self.assertAlmostEqual(abs(move.amount_total_signed), 9028.51, places=2)
+        self.assertAlmostEqual(abs(move.amount_total_signed), 9028.50, places=2)

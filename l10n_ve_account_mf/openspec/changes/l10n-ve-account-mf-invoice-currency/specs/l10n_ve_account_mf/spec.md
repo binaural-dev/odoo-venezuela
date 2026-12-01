@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Documento fiscal en la moneda de la compañía para facturas en otra moneda
-En una compañía en Bs con `invoice_print_type == 'fiscal'`, las facturas y notas de crédito de cliente en otra moneda SHALL enviarse a la máquina fiscal en Bs, con el unitario igual al precio neto de descuento × la tasa de la factura (`foreign_rate` si está en la moneda alterna; la tasa de la moneda si es otra), redondeado con «Product Price», sin descuentos por monto ni ítems partidos. El asiento en Bs SHALL salir de esos mismos unitarios; los montos en la moneda de la factura no cambian. Las facturas en Bs, las de una compañía en otra moneda (que ya van en Bs por `foreign_price`), las de forma libre y los reversos no cambian.
+En una compañía en Bs con `invoice_print_type == 'fiscal'`, las facturas y notas de crédito de cliente en otra moneda SHALL enviarse a la máquina fiscal en Bs, con el unitario igual al precio neto de descuento × la tasa de la factura (`foreign_rate` si está en la moneda alterna; la tasa de la moneda si es otra), redondeado con «Product Price», sin descuentos por monto ni ítems partidos. El asiento en Bs SHALL salir de esos mismos unitarios; los montos en la moneda de la factura no cambian. Las de una compañía en otra moneda (que ya van en Bs por `foreign_price`), las de forma libre y los reversos no cambian.
 
 #### Scenario: Impuesto excluido
 - **WHEN** se imprime una factura en USD de 5 × $ 2,32 con IVA 16 % excluido y tasa 803,34
@@ -17,9 +17,21 @@ En una compañía en Bs con `invoice_print_type == 'fiscal'`, las facturas y not
 - **THEN** cada pago llega en Bs por lo conciliado en la moneda de la compañía y entre todos suman el total de la factura
 - **AND** la diferencia en cambio no se envía como pago
 
-#### Scenario: Factura en la moneda de la compañía
-- **WHEN** se imprime una factura en Bs
-- **THEN** el documento se arma igual que antes
+### Requirement: Facturas en Bs valoradas como la máquina fiscal
+En una compañía en Bs con `invoice_print_type == 'fiscal'`, las facturas y notas de crédito de cliente en Bs SHALL valorarse como la MF, con el unitario igual al precio neto de descuento redondeado con «Product Price». Como la moneda de la factura es la de la compañía, el subtotal de cada línea, los totales y `amount_currency` SHALL ser los del asiento. Las facturas ya publicadas conservan su asiento.
+
+#### Scenario: Descuento por línea (ticket 636)
+- **WHEN** se imprime una factura en Bs de 2 × 1.999,00 con 12,34 % de descuento, entre otras líneas, con IVA 16 % excluido
+- **THEN** la MF recibe 1.752,32 como unitario y el subtotal de la línea es 3.504,64
+- **AND** el total de la factura es 9.028,50, como el ticket de la MF
+
+#### Scenario: IVA incluido sin descuento (MF-17)
+- **WHEN** se publica una factura en Bs de 4 × 333,00, 1 × 2.730,00 y 2 × 99,00 con IVA 16 % incluido
+- **THEN** la base es round(4.260,00 ÷ 1,16) = 3.672,41 y el IVA 587,59
+
+#### Scenario: Factura publicada antes del cambio
+- **WHEN** se abre o se imprime una factura en Bs publicada con el cálculo anterior
+- **THEN** su asiento y su bloque de totales no cambian
 
 ### Requirement: Asiento en Bs calculado como la máquina fiscal
 El asiento en Bs de estos documentos SHALL sumar lo que imprime la MF: el ítem es unitario × cantidad sin redondear; en impuesto excluido se redondea el IVA de cada alícuota y no la base; en incluido se redondea la base (total ÷ (1 + tasa)) y el IVA sale por diferencia; el total es la suma exacta redondeada una vez. Lo que la MF no redondea SHALL llevarse a céntimos con el mayor residuo para que el asiento sume el total de la MF. Solo en borrador; las líneas de producto, IVA y cuenta por cobrar se escriben juntas. El bloque de totales SHALL mostrar las bases del asiento.

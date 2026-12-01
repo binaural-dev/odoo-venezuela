@@ -38,15 +38,28 @@ redondeo de efectivo, descuento por pronto pago) el asiento queda como lo calcul
   (`manual_total_excluded` / `manual_tax_amounts`) para que el bloque de totales muestre
   las bases del asiento.
 
-**Impuesto incluido o excluido.** Las facturas en Bs mandan `price_unit` tal cual y el
-impuesto de Odoo se configura alineado con el tipo de tasa de la MF. En otra moneda el
-unitario en Bs lleva o no el IVA según el impuesto. El comando `PT` y el estado S3 usan
+**Impuesto incluido o excluido.** El unitario en Bs lleva o no el IVA según el impuesto,
+que se configura alineado con el tipo de tasa de la MF. El comando `PT` y el estado S3 usan
 códigos opuestos (manual TFHKA: en `PT` el tipo 1 es excluida y el 2 incluida, Tabla 19,
 p. 63; en el S3, 1 = incluido y 2 = excluido, §19.3, p. 64). El impuesto de Odoo tiene que
 estar en el mismo modo que la MF; si no, sale el IVA doble.
 
-**No cambia.** Los montos en USD (`amount_currency`), las facturas en Bs, las compañías
-en USD, las de forma libre y los reversos.
+**Facturas en Bs también.** Odoo redondea el total de cada línea y, con IVA incluido,
+`l10n_ve_accountant` también la base de cada línea; la MF redondea el unitario y una vez
+por alícuota. Así, con descuento difiere el total (ticket 636: 2 × 1.752,32 = 3.504,64,
+no 3.504,65), con IVA incluido y cantidades fraccionarias también, y con IVA incluido la
+base y el IVA quedan cruzados 0,01 (MF-17). En 64 facturas en Bs sin descuento, con IVA
+incluido 17 tenían otro total y 20 la base cruzada; valoradas como la MF, ninguna. Por eso
+toda factura en Bs de una compañía fiscal se valora igual (`_mf_bs_valued`, tasa 1). Como
+la moneda de la factura es la de la compañía, los montos fijos van en las dos monedas,
+`amount_currency` es el mismo saldo y el subtotal de cada línea se vuelve a calcular; en
+el formulario, antes de guardar, las líneas salen de `invoice_line_ids`
+(`_mf_product_lines`) y el resumen no se rehace línea por línea
+(`account.tax._fix_price_included_summary_from_base_lines`). Validado en la MF física
+(INV/2026/0138–0140 de poscon2, IVA incluido).
+
+**No cambia.** Los montos en USD (`amount_currency`) de una factura en otra moneda, las
+compañías en USD, las de forma libre, los reversos y las facturas ya publicadas.
 
 **Solo compañías en Bs.** Una compañía en USD ya manda Bs por `foreign_price` (su
 moneda alterna); sus facturas no se convierten a la moneda de la compañía.
@@ -76,6 +89,6 @@ crédito se imprime ya pagada (se salta la regla de no imprimir una factura a cr
 pagos). Las NC no se bloquean: su "pago" es la conciliación con la factura.
 
 **Fuera de alcance y efectos conocidos.** El driver salta los ítems con precio <= 0, así
-que el descuento global no llega a la MF. Las facturas en Bs con descuento % y cantidad
-distinta de 1 difieren 0,01 de la MF (ticket 636). Si el total en Bs de la MF queda por
-debajo de USD × tasa, un pago en Bs por ese total deja $0,01 abierto.
+que el descuento global no llega a la MF. Si el total en Bs de la MF queda por debajo de
+USD × tasa, un pago en Bs por ese total deja $0,01 abierto. Las facturas en Bs que genera
+el PdV también se valoran como la MF; falta probar la conciliación de sus pagos.
