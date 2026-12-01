@@ -1,16 +1,16 @@
 ## ADDED Requirements
 
 ### Requirement: Documento fiscal en la moneda de la compañía para facturas en otra moneda
-El documento que se envía a la máquina fiscal desde Contabilidad para una factura en otra moneda de una compañía en Bs SHALL ir en Bs, con cada línea por su monto en el asiento (base si el impuesto es excluido, total con IVA si es incluido); las facturas en Bs y las de una compañía en otra moneda (que ya van en Bs por `foreign_price`) no cambian.
+En una compañía en Bs con `invoice_print_type == 'fiscal'`, las facturas y notas de crédito de cliente en otra moneda SHALL enviarse a la máquina fiscal en Bs, con el unitario igual al precio neto de descuento × la tasa de la factura (`foreign_rate` si está en la moneda alterna; la tasa de la moneda si es otra), redondeado con «Product Price», sin descuentos por monto ni ítems partidos. El asiento en Bs SHALL salir de esos mismos unitarios; los montos en la moneda de la factura no cambian. Las facturas en Bs, las de una compañía en otra moneda (que ya van en Bs por `foreign_price`), las de forma libre y los reversos no cambian.
 
 #### Scenario: Impuesto excluido
 - **WHEN** se imprime una factura en USD de 5 × $ 2,32 con IVA 16 % excluido y tasa 803,34
-- **THEN** la MF recibe 5 × 1.863,75 con un descuento por monto de 0,01 sobre el ítem
-- **AND** la base impresa (9.318,74) es igual a la del asiento
+- **THEN** la MF recibe 5 × 1.863,75 sin descuento por monto
+- **AND** la base del asiento es 9.318,75
 
 #### Scenario: Impuesto incluido
 - **WHEN** se imprime una factura en USD de 1 × $ 12,45 con IVA 16 % incluido y tasa 803,34
-- **THEN** la MF recibe el total con IVA en Bs (10.001,58), no la base
+- **THEN** la MF recibe el total con IVA en Bs como unitario, no la base
 
 #### Scenario: Pagos
 - **WHEN** la factura en USD está pagada completa
@@ -20,6 +20,27 @@ El documento que se envía a la máquina fiscal desde Contabilidad para una fact
 #### Scenario: Factura en la moneda de la compañía
 - **WHEN** se imprime una factura en Bs
 - **THEN** el documento se arma igual que antes
+
+### Requirement: Asiento en Bs calculado como la máquina fiscal
+El asiento en Bs de estos documentos SHALL sumar lo que imprime la MF: el ítem es unitario × cantidad sin redondear; en impuesto excluido se redondea el IVA de cada alícuota y no la base; en incluido se redondea la base (total ÷ (1 + tasa)) y el IVA sale por diferencia; el total es la suma exacta redondeada una vez. Lo que la MF no redondea SHALL llevarse a céntimos con el mayor residuo para que el asiento sume el total de la MF. Solo en borrador; las líneas de producto, IVA y cuenta por cobrar se escriben juntas. El bloque de totales SHALL mostrar las bases del asiento.
+
+#### Scenario: Ticket 631
+- **WHEN** se valora el documento del ticket 631 a 919,8227
+- **THEN** el IVA G es 7.424,81, el R 826,74 y el total 71.058,60 (no 71.058,61)
+- **AND** la base R8 es 10.334,20
+
+#### Scenario: Nota de crédito y reversos
+- **WHEN** se crea una nota de crédito de cliente en otra moneda
+- **THEN** se valora igual que una factura
+- **AND** la NC copiada de una factura conserva los saldos de la factura
+
+#### Scenario: Documento que la MF no imprime
+- **WHEN** el documento tiene redondeo de efectivo, descuento por pronto pago o un impuesto no porcentual
+- **THEN** el asiento queda como lo calculó Odoo
+
+#### Scenario: IVA incluido y bloque de totales
+- **WHEN** una factura tiene líneas con IVA incluido
+- **THEN** `l10n_ve_accountant` usa la misma base por línea y el IVA es total menos base
 
 ### Requirement: Pagos que cierran el documento fiscal
 En una compañía en Bs, los pagos que se envían a la máquina fiscal desde Contabilidad SHALL sumar lo que la máquina cobra para cerrar el documento (`199`): el total más el IGTF que ella calcula sobre los pagos en divisas (códigos 20-24). Un pago con código de divisa cuyo diario no cobra IGTF en Odoo SHALL impedir la impresión.

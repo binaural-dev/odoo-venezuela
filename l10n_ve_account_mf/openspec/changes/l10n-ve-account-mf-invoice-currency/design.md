@@ -3,28 +3,56 @@
 **En el módulo base, no en un puente.** El fallo es de `l10n_ve_account_mf` (decide por
 la moneda de la compañía) y no depende del PdV ni de multimoneda.
 
-**El monto del asiento manda.** La MF arma el ítem como unitario (2 decimales) ×
-cantidad; el asiento valora la línea completa sin redondear el unitario (5 × $ 2,32 a
-803,34 = 9.318,74; 5 × 1.863,75 = 9.318,75). Se manda el unitario redondeado hacia arriba
-y un `q-` por el exceso (`_mf_company_item`, espejo de `mfCompanyItem` del puente del
-PdV), para que la MF imprima lo mismo que el asiento.
+**La MF manda: el asiento sale de lo que ella imprime.** La MF arma el ítem como
+unitario (2 decimales) × cantidad. El unitario en Bs es el precio neto de descuento ×
+la tasa de la factura, redondeado con «Product Price» (`_mf_company_unit_price`), y de ahí
+salen la MF y el asiento (5 × $ 2,32 a 803,34 = 5 × 1.863,75 = 9.318,75). Se descartó el
+enfoque de unitario redondeado hacia arriba más un descuento por monto `q-`
+(`_mf_company_item`) con la última línea absorbiendo el redondeo: el usuario no acepta
+líneas DESC ni ítems partidos.
+
+**Tasa de la línea.** `_mf_company_unit_rate`: el `foreign_rate` del documento si la
+factura está en la moneda alterna (USD); la tasa cargada de la moneda si es otra (EUR).
+Siempre se multiplica, nunca se divide.
+
+**Cálculo de la MF** (handoff verificado con máquinas reales y tickets físicos). El
+ítem es unitario × cantidad sin redondear y la MF suma cada alícuota exacta.
+- Excluido: se redondea el IVA de cada alícuota y la base no.
+- Incluido: se redondea la base (total ÷ (1 + tasa)) y el IVA sale por diferencia.
+- El total es la suma exacta redondeada una vez. Ticket 631 a 919,8227: IVA G 7.424,81 y
+  R 826,74, total 71.058,60 (Odoo daba 71.058,61); la base R8 queda en 10.334,20.
+
+Lo que la MF no redondea se lleva a céntimos con el mayor residuo (`_mf_round_to_total`)
+para que el asiento sume el total de la MF (`_mf_company_unit_groups`). Si el documento
+tiene algo que la MF no imprime (varios impuestos en una línea, impuesto no porcentual,
+redondeo de efectivo, descuento por pronto pago) el asiento queda como lo calculó Odoo.
+
+**Ganchos.**
+- Paso final de `_sync_dynamic_lines` (`_mf_sync_company_unit_amounts`): escribe producto,
+  IVA y cuenta por cobrar en una sola escritura con `skip_invoice_sync` y
+  `skip_invoice_line_sync`, solo en borrador. Un reverso conserva los saldos copiados.
+- `account.move.line._price_included_split`: `l10n_ve_accountant` usa la misma base del
+  IVA incluido.
+- `_apply_product_real_portion` se salta estas facturas.
+- `_prepare_product_base_line_for_taxes_computation` manda montos fijos del core
+  (`manual_total_excluded` / `manual_tax_amounts`) para que el bloque de totales muestre
+  las bases del asiento.
 
 **Impuesto incluido o excluido.** Las facturas en Bs mandan `price_unit` tal cual y el
-impuesto de Odoo se configura alineado con el tipo de tasa de la MF. En otra moneda se
-manda lo equivalente: base (`balance`) con impuesto excluido, total con IVA
-(`price_total` × tasa de la factura) con impuesto incluido. Con todos los impuestos
-incluidos (un exento cuenta como incluido: 0 % es igual de las dos formas) la última
-línea con IVA incluido absorbe el redondeo para que los ítems sumen el total de la
-factura en la moneda de la compañía; la exenta no, porque moverla pasaría Bs de la base
-gravada al exento.
+impuesto de Odoo se configura alineado con el tipo de tasa de la MF. En otra moneda el
+unitario en Bs lleva o no el IVA según el impuesto. El comando `PT` y el estado S3 usan
+códigos opuestos (manual TFHKA: en `PT` el tipo 1 es excluida y el 2 incluida, Tabla 19,
+p. 63; en el S3, 1 = incluido y 2 = excluido, §19.3, p. 64). El impuesto de Odoo tiene que
+estar en el mismo modo que la MF; si no, sale el IVA doble.
+
+**No cambia.** Los montos en USD (`amount_currency`), las facturas en Bs, las compañías
+en USD, las de forma libre y los reversos.
 
 **Solo compañías en Bs.** Una compañía en USD ya manda Bs por `foreign_price` (su
 moneda alterna); sus facturas no se convierten a la moneda de la compañía.
 
-**Tasa.** La del propio asiento: `abs(amount_total_signed) / amount_total`.
-
 **Pagos a la tasa de la factura.** El documento fiscal es uno solo y va a la tasa de la
-factura; un pago a otra tasa genera diferencia en cambio en contabilidad, que no es un
+factura (`_mf_company_rate`: `abs(amount_total_signed) / amount_total`); un pago a otra tasa genera diferencia en cambio en contabilidad, que no es un
 medio de pago y no se envía (antes se mandaba como un pago "01").
 
 **Pagos e IGTF.** Con pagos en divisas el driver manda todos como `2XX` y cierra con
@@ -46,3 +74,8 @@ el 01, «Efectivo 1» de fábrica, cuyo nombre se puede cambiar en la MF con `PE
 esté pagada; descartó un código configurable para crédito. Con «no imprimir», una factura a
 crédito se imprime ya pagada (se salta la regla de no imprimir una factura a crédito con
 pagos). Las NC no se bloquean: su "pago" es la conciliación con la factura.
+
+**Fuera de alcance y efectos conocidos.** El driver salta los ítems con precio <= 0, así
+que el descuento global no llega a la MF. Las facturas en Bs con descuento % y cantidad
+distinta de 1 difieren 0,01 de la MF (ticket 636). Si el total en Bs de la MF queda por
+debajo de USD × tasa, un pago en Bs por ese total deja $0,01 abierto.

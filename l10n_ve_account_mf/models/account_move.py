@@ -1,8 +1,9 @@
 import logging
 import re
 import unicodedata
+from contextlib import contextmanager
 
-from odoo import _, api, fields, models
+from odoo import Command, _, api, fields, models
 from odoo.exceptions import ValidationError
 from odoo.tools import float_round
 
@@ -155,34 +156,312 @@ class AccountMoveInh(models.Model):
             return abs(self.amount_total_signed) / self.amount_total
         return 1 / self.invoice_currency_rate if self.invoice_currency_rate else 0.0
 
-    @api.model
-    def _mf_company_item(self, amount, quantity, rounding=0.01):
-        """Unitario y descuento por monto (`q-`) de un ítem cuyo monto en la
-        moneda de la compañía es `amount` y su cantidad `quantity` (magnitudes).
+    # ---- Unitario en Bs: asiento igual a la máquina fiscal ------------------
 
-        La MF arma el ítem como unitario (2 decimales) × cantidad; el asiento
-        valora la línea sin redondear el unitario. El unitario se redondea
-        hacia ARRIBA al céntimo y el exceso se descuenta sobre el ítem, para
-        que la MF imprima el mismo monto que el asiento
-        (5 × $ 2,32 a 803,34 = 9.318,74 → 5 × 1.863,75 − 0,01).
-
-        KEEP IN SYNC WITH: binaural_pos_multicurrency_mf (integra-addons)
-        static/src/utils/mf_company_amounts.js :: mfCompanyItem
-        """
-        amount = float_round(amount or 0.0, precision_rounding=rounding)
-        quantity = quantity or 0.0
-        if amount <= 0 or quantity <= 0:
-            return {"price_unit": 0.0, "discount_amount": 0.0}
-        # Se quita el ruido de coma flotante antes de subir al céntimo.
-        steps = float_round(
-            float_round(amount / quantity / rounding, precision_digits=6),
-            precision_digits=0,
-            rounding_method="UP",
+    def _mf_company_unit_rate(self):
+        """Tasa de la factura como multiplicador: Bs por unidad de la moneda de
+        la factura. En la moneda alterna de la compañía (USD) es la «Tasa» del
+        documento (`foreign_rate`, la que ve y puede cambiar el usuario); en
+        otra moneda (EUR), la tasa cargada de esa moneda para la fecha de tasa
+        de la factura."""
+        self.ensure_one()
+        if self.currency_id == self.company_id.foreign_currency_id:
+            return self.foreign_rate
+        rate = (
+            self.env["res.currency.rate"]
+            .with_company(self.company_id)
+            .compute_rate(self.currency_id.id, self._get_rate_date(), raise_if_not_found=False)
         )
-        price_unit = float_round(max(steps, 1) * rounding, precision_rounding=rounding)
-        item_amount = float_round(price_unit * quantity, precision_rounding=rounding)
-        discount = float_round(item_amount - amount, precision_rounding=rounding)
-        return {"price_unit": price_unit, "discount_amount": max(discount, 0.0)}
+        return rate.get("foreign_rate", 0.0)
+
+    def _mf_company_unit_price(self, line):
+        """Unitario en Bs de una línea de una factura en otra moneda: precio
+        neto de descuento × tasa de la factura (`_mf_company_unit_rate`),
+        redondeado con «Product Price».
+
+        Es lo que recibe la máquina fiscal y de donde sale el asiento en Bs
+        (`_mf_company_unit_amounts`): la MF solo sabe imprimir unitario ×
+        cantidad, así que el asiento se valora igual
+        (5 × $ 2,32 a 803,34 → 5 × 1.863,75 = 9.318,75, no 9.318,74).
+        """
+        self.ensure_one()
+        if line.display_type != "product":
+            return 0.0
+        digits = self.env["decimal.precision"].precision_get("Product Price")
+        price = line.price_unit * (1 - line._get_effective_discount_percent() / 100.0)
+        return float_round(price * self._mf_company_unit_rate(), precision_digits=digits)
+
+    def _mf_company_unit_valued(self):
+        """El documento se valora como la máquina fiscal: factura o nota de
+        crédito de cliente, en otra moneda, de una compañía en Bs que imprime
+        por máquina fiscal."""
+        self.ensure_one()
+        return (
+            self.move_type in ("out_invoice", "out_refund")
+            and self.company_id.invoice_print_type == "fiscal"
+            and self._mf_in_other_currency()
+            and bool(self._mf_company_unit_rate())
+        )
+
+    def _mf_company_unit_applies(self):
+        """El asiento en Bs se recalcula como la máquina fiscal: documento
+        valorado así (`_mf_company_unit_valued`) y en borrador."""
+        self.ensure_one()
+        return self.state == "draft" and self._mf_company_unit_valued()
+
+    @api.model
+    def _mf_round_to_total(self, values, total, currency):
+        """Lleva a céntimos los montos exactos `values` para que sumen `total`:
+        cada uno a su redondeo, y lo que falta o sobra, céntimo a céntimo, a
+        los de mayor residuo (el que más perdió al redondear recibe primero)."""
+        rounded = [currency.round(value) for value in values]
+        if not values:
+            return rounded
+        steps = round((total - sum(rounded)) / currency.rounding)
+        if steps:
+            direction = 1 if steps > 0 else -1
+            order = sorted(
+                range(len(values)),
+                key=lambda i: (direction * (values[i] - rounded[i]), abs(values[i])),
+                reverse=True,
+            )
+            for k in range(abs(steps)):
+                i = order[k % len(order)]
+                rounded[i] = currency.round(rounded[i] + direction * currency.rounding)
+        return rounded
+
+    def _mf_company_unit_groups(self):
+        """Montos en Bs por impuesto como los calcula la máquina fiscal TFHKA
+        (handoff de cálculos de la MF, verificado con máquinas reales):
+        {impuesto: {"base", "vat", "lines": [(línea, base, IVA)]}}, montos en
+        Bs sin signo; o None si alguna línea tiene algo que la MF no sabe
+        imprimir.
+
+        - Cada ítem es unitario en Bs × cantidad, SIN redondear, y la MF suma
+          los ítems de cada alícuota sin redondear nada por línea.
+        - Excluido: la base es esa suma; se redondea el IVA
+          (round(base × tasa)) y el total sale por suma.
+        - Incluido: la suma es el total de la alícuota; se redondea la base
+          (round(total ÷ (1 + tasa))) y el IVA sale por diferencia.
+        - El total del documento es la suma exacta redondeada una vez (ticket
+          631: IVA G 7.424,81 + R 826,74, total 71.058,60, no 71.058,61).
+
+        Lo que la MF no redondea (la base en excluido, el IVA en incluido) se
+        lleva a céntimos para que el asiento sume el total de la MF
+        (`_mf_round_to_total`); después cada alícuota se reparte entre sus
+        líneas igual.
+        """
+        self.ensure_one()
+        cc = self.company_currency_id
+        entries_by_tax = {}
+        for line in self.line_ids.filtered(lambda line: line.display_type == "product"):
+            tax = line.tax_ids
+            if len(tax) > 1 or (tax and (tax.amount_type != "percent" or tax.include_base_amount)):
+                return None
+            exact = float_round(
+                self._mf_company_unit_price(line) * line.quantity, precision_digits=6
+            )
+            entries_by_tax.setdefault(tax, []).append((line, exact))
+        if not entries_by_tax:
+            return {}
+
+        taxes = list(entries_by_tax)
+        info = {}
+        for tax in taxes:
+            total = float_round(sum(x for _line, x in entries_by_tax[tax]), precision_digits=6)
+            rate = tax.amount / 100.0 if tax else 0.0
+            included = bool(tax.price_include and rate)
+            if included:
+                base = cc.round(total / (1 + rate))
+                info[tax] = {"rate": rate, "included": True, "base": base, "free": total - base}
+            else:
+                info[tax] = {"rate": rate, "included": False, "vat": cc.round(total * rate), "free": total}
+        doc_total = cc.round(
+            sum(
+                values["base"] + values["free"] if values["included"] else values["free"] + values["vat"]
+                for values in info.values()
+            )
+        )
+        fixed = sum(
+            values["base"] if values["included"] else values["vat"] for values in info.values()
+        )
+        free = self._mf_round_to_total(
+            [info[tax]["free"] for tax in taxes], cc.round(doc_total - fixed), cc
+        )
+
+        groups = {}
+        for tax, free_amount in zip(taxes, free, strict=True):
+            values = info[tax]
+            rate = values["rate"]
+            entries = entries_by_tax[tax]
+            if values["included"]:
+                base, vat = values["base"], free_amount
+                bases = self._mf_round_to_total([x / (1 + rate) for _l, x in entries], base, cc)
+                vats = self._mf_round_to_total(
+                    [x - b for (_l, x), b in zip(entries, bases, strict=True)], vat, cc
+                )
+            else:
+                base, vat = free_amount, values["vat"]
+                bases = self._mf_round_to_total([x for _l, x in entries], base, cc)
+                vats = self._mf_round_to_total([b * rate for b in bases], vat, cc)
+            groups[tax] = {
+                "base": base,
+                "vat": vat,
+                "lines": [
+                    (line, line_base, line_vat)
+                    for (line, _x), line_base, line_vat in zip(entries, bases, vats, strict=True)
+                ],
+            }
+        return groups
+
+    def _mf_company_line_amounts(self, line):
+        """(base, IVA) en Bs de una línea de producto de un documento valorado
+        como la MF, o None: en borrador, los de `_mf_company_unit_groups`; ya
+        publicado, la base del asiento (el IVA lo dan sus líneas de impuesto)."""
+        self.ensure_one()
+        if not self._mf_company_unit_valued():
+            return None
+        if self.state != "draft":
+            return line.balance * self.direction_sign, None
+        for group in (self._mf_company_unit_groups() or {}).values():
+            for group_line, base, vat in group["lines"]:
+                if group_line == line:
+                    return base, vat
+        return None
+
+    def _prepare_product_base_line_for_taxes_computation(self, product_line):
+        """Las bases e IVA en Bs que calcula Odoo para el bloque de totales, la
+        cuenta por cobrar y las líneas de impuesto son los de la MF
+        (`_mf_company_line_amounts`), como montos fijos del core en la moneda de
+        la compañía. Los de la moneda de la factura no cambian."""
+        base_line = super()._prepare_product_base_line_for_taxes_computation(product_line)
+        amounts = self._mf_company_line_amounts(product_line)
+        if not amounts:
+            return base_line
+        base, vat = amounts
+        base_line["manual_total_excluded"] = base
+        manual = dict(base_line.get("manual_tax_amounts") or {})
+        for tax in product_line.tax_ids:
+            values = dict(manual.get(str(tax.id)) or {})
+            values["base_amount"] = base
+            if vat is not None:
+                values["tax_amount"] = vat
+            manual[str(tax.id)] = values
+        base_line["manual_tax_amounts"] = manual or None
+        return base_line
+
+    def _mf_company_unit_amounts(self):
+        """Saldo en Bs de cada línea, calculado como la máquina fiscal
+        (`_mf_company_unit_groups`): {línea: balance}, o None si el documento
+        tiene algo que la MF no sabe imprimir (deja el asiento como lo calculó
+        Odoo). La cuenta por cobrar es lo que suma lo demás, con el signo
+        contrario.
+        """
+        self.ensure_one()
+        cc = self.company_currency_id
+        lines = self.line_ids
+        pt_lines = lines.filtered(lambda line: line.display_type == "payment_term")
+        tax_lines = lines.filtered("tax_repartition_line_id")
+        handled = {
+            "product",
+            "tax",
+            "payment_term",
+            "cogs",
+            "line_section",
+            "line_subsection",
+            "line_note",
+        }
+        if not pt_lines:
+            return None
+        # Redondeo de efectivo, descuento por pronto pago, asignación de
+        # descuentos, etc.: la MF no los imprime como ítems.
+        if any(line.display_type not in handled for line in lines - tax_lines):
+            return None
+        groups = self._mf_company_unit_groups()
+        if not groups:
+            return None
+
+        sign = self.direction_sign
+        balances = {}
+        for tax, group in groups.items():
+            vat = group["vat"]
+            for line, base, _vat in group["lines"]:
+                balances[line] = sign * base
+            own_tax_lines = tax_lines.filtered(lambda line, tax=tax: line.tax_line_id == tax)
+            if not own_tax_lines:
+                if not cc.is_zero(vat):
+                    return None
+                continue
+            if len(own_tax_lines) > 1 or own_tax_lines.tax_repartition_line_id.factor_percent != 100:
+                return None
+            balances[own_tax_lines] = sign * vat
+
+        # Un impuesto que no sale de las líneas de producto (manual, de otro
+        # tipo): no se sabe cómo lo imprimiría la MF.
+        if tax_lines - self.env["account.move.line"].union(*balances):
+            return None
+
+        others = lines - pt_lines - self.env["account.move.line"].union(*balances)
+        receivable = -cc.round(sum(balances.values()) + sum(others.mapped("balance")))
+        diff = cc.round(receivable - sum(pt_lines.mapped("balance")))
+        for line in pt_lines:
+            balances[line] = line.balance
+        if diff:
+            target = max(pt_lines, key=lambda line: abs(line.balance))
+            balances[target] = cc.round(target.balance + diff)
+        return balances
+
+    def _mf_invoice_sync_disabled(self):
+        """Hay otra sincronización de líneas en curso (o se pidió saltarla):
+        mismo criterio que `_disable_recursion` del core. La de afuera recalcula
+        al terminar."""
+        stack = self.env.cr.cache.get("account_disable_recursion_stack")
+        if stack is not None:
+            try:
+                return bool(stack["skip_invoice_sync"])
+            except KeyError:
+                pass
+        return bool(self.env.context.get("skip_invoice_sync"))
+
+    def _mf_sync_company_unit_amounts(self):
+        """Lleva el asiento en Bs a lo que imprime la máquina fiscal
+        (`_mf_company_unit_amounts`). Corre al final de la sincronización de
+        líneas, después de `l10n_ve_accountant`, y escribe todo junto: el
+        asiento queda cuadrado en una sola escritura, sin volver a sincronizar
+        el asiento ni sus líneas.
+
+        Los montos en la moneda de la factura (`amount_currency`) y en la
+        alterna no cambian. Un reverso (NC desde la factura) conserva los
+        saldos copiados de la factura (`skip_real_portion_distribution`).
+        """
+        if self.env.context.get("skip_real_portion_distribution"):
+            return
+        for move in self:
+            if not isinstance(move.id, int) or not move._mf_company_unit_applies():
+                continue
+            balances = move._mf_company_unit_amounts()
+            if not balances:
+                continue
+            cc = move.company_currency_id
+            commands = [
+                Command.update(line.id, {"balance": balance})
+                for line, balance in balances.items()
+                if cc.compare_amounts(line.balance, balance)
+            ]
+            if commands:
+                # Sin la sincronización de la línea: la de l10n_ve_accountant
+                # vuelve a partir la base del IVA incluido línea por línea
+                # (`_fix_price_included_base_per_line`) y deshace el reparto.
+                move.with_context(skip_invoice_sync=True, skip_invoice_line_sync=True).write(
+                    {"line_ids": commands}
+                )
+
+    @contextmanager
+    def _sync_dynamic_lines(self, container):
+        with super()._sync_dynamic_lines(container):
+            yield
+        if not self._mf_invoice_sync_disabled():
+            container["records"]._mf_sync_company_unit_amounts()
 
     def _mf_build_payment_lines(self, absolute=False):
         """Construye las líneas de pago para la máquina fiscal desde el
@@ -412,69 +691,24 @@ class AccountMoveInh(models.Model):
     def _mf_build_company_invoice_lines(self):
         """Líneas de una factura en otra moneda, en la moneda de la compañía.
 
-        Igual que con las facturas en Bs (que mandan `price_unit` tal cual), el
-        precio lleva o no el IVA según el impuesto, que se configura alineado
-        con el tipo de tasa de la MF: con impuesto excluido va la base de la
-        línea (su `balance` del asiento) y la MF le suma el IVA; con impuesto
-        incluido va el total con IVA y la MF lo separa. El descuento % ya está
-        en esos montos.
+        Cada ítem es el unitario en Bs (`_mf_company_unit_price`, con el
+        descuento % de la línea dentro) × la cantidad: lo mismo de lo que sale
+        el asiento en Bs, así que lo que imprime la MF cuadra con el asiento sin
+        descuentos por monto (`q-`) ni repartir redondeos. Igual que con las
+        facturas en Bs, el precio lleva o no el IVA según el impuesto, que se
+        configura alineado con el tipo de tasa de la MF.
         """
         self.ensure_one()
-        company_currency = self.company_currency_id
-        rounding = company_currency.rounding
-        rate = self._mf_company_rate()
-        invoice_lines = []
-        excluded_tax = False
-        for line in self.invoice_line_ids:
-            tax = line.tax_ids[:1]
-            if tax.price_include:
-                amount = company_currency.round(abs(line.price_total) * rate)
-            else:
-                amount = abs(line.balance)
-                # Un exento (0 %) vale igual incluido o excluido: no impide que
-                # la última línea absorba el redondeo de los impuestos incluidos.
-                excluded_tax = excluded_tax or bool(tax.amount)
-            invoice_lines.append(
-                {
-                    "tax": tax.fiscal_code if tax else 0,
-                    "quantity": line.quantity,
-                    "code": False,
-                    "name": self._mf_line_name(line),
-                    "_amount": amount,
-                    "_negative": line.price_subtotal < 0,
-                    "_included": bool(tax.price_include),
-                }
-            )
-
-        # Con todos los impuestos incluidos, la suma de los ítems es el total
-        # del documento: la última línea con IVA incluido absorbe el redondeo
-        # de convertir cada total por separado y el del IVA global. Una línea
-        # exenta no: su monto es su base exacta y moverlo pasaría Bs de la base
-        # gravada al exento.
-        positive = [vals for vals in invoice_lines if vals["_amount"] and not vals["_negative"]]
-        included = [vals for vals in positive if vals["_included"]]
-        if included and not excluded_tax and not any(v["_negative"] for v in invoice_lines):
-            diff = company_currency.round(
-                abs(self.amount_total_signed) - sum(v["_amount"] for v in positive)
-            )
-            target = included[-1]
-            if diff and target["_amount"] + diff > 0:
-                target["_amount"] = company_currency.round(target["_amount"] + diff)
-
-        for vals in invoice_lines:
-            amount = vals.pop("_amount")
-            negative = vals.pop("_negative")
-            vals.pop("_included")
-            quantity = abs(vals["quantity"] or 0.0)
-            if negative:
-                item = self._mf_company_item(amount, 1, rounding)
-                vals["price_unit"] = -item["price_unit"] / quantity if quantity else 0.0
-                continue
-            item = self._mf_company_item(amount, quantity, rounding)
-            vals["price_unit"] = item["price_unit"]
-            if item["discount_amount"]:
-                vals["discount_amount"] = item["discount_amount"]
-        return invoice_lines
+        return [
+            {
+                "tax": line.tax_ids[:1].fiscal_code if line.tax_ids else 0,
+                "price_unit": self._mf_company_unit_price(line),
+                "quantity": line.quantity,
+                "code": False,
+                "name": self._mf_line_name(line),
+            }
+            for line in self.invoice_line_ids
+        ]
 
     def _mf_build_base_payload(self):
         """Bloques comunes del payload para el driver Web Serial."""

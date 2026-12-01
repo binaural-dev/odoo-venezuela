@@ -12,12 +12,16 @@ Solo en una compañía en Bs, cuando la factura está en otra moneda (una compa�
 ya manda Bs por `foreign_price` y no cambia; las facturas en
 Bs no cambian):
 
-- **Líneas**: el monto de la línea en la moneda de la compañía tal como quedó en el
-  asiento. Con impuesto excluido, la base (`balance`); con impuesto incluido, el total
-  con IVA a la tasa de la factura. El unitario se redondea hacia arriba al céntimo y el
-  exceso se descuenta con `q-` sobre el ítem (`discount_amount`).
+- **Líneas**: el unitario en Bs es el precio neto de descuento × la tasa de la factura,
+  redondeado con «Product Price». Es lo que va a la MF y de donde sale el asiento en
+  Bs (solo facturas y notas de crédito de cliente con `invoice_print_type == 'fiscal'`,
+  en borrador). Sin descuentos `q-` ni ítems partidos. Los montos en USD no cambian.
+- **Asiento como la MF**: base, IVA y total se calculan como la máquina (ítem sin
+  redondear, IVA redondeado por alícuota en excluido, base redondeada en incluido, total
+  redondeado una vez); lo que la MF no redondea se lleva a céntimos para que el asiento
+  sume el total de la MF. Ticket 631: total 71.058,60 en lugar de 71.058,61.
 - **Pagos**: lo conciliado en la moneda de la compañía (Bs); la diferencia en cambio no
-  se envía; con la factura pagada completa el último pago absorbe el redondeo.
+  se envía; con la factura pagada completa los pagos suman el total de la factura.
 - **IGTF y cierre** (toda compañía en Bs, también facturas en Bs): la MF cobra IGTF sobre
   los pagos con código de divisa (20-24) y solo cierra (`199`) si los pagos lo cubren. Se
   suma el IGTF al último pago en divisas (los de Bs van antes); un código de divisa en un
@@ -26,11 +30,15 @@ Bs no cambian):
 - **Documentos sin pagar completos**: ajuste de la compañía «Imprimir» (como hasta ahora,
   el saldo sale por el medio de pago 01) o «No imprimir hasta que esté pagada» (facturas y notas
   de débito, también a crédito).
-- `toDriverOrder` (backend Web Serial) pasa `discount_amount` al driver.
 
 ## Impact
 
 - `l10n_ve_account_mf` 19.0.1.4.0: `models/account_move.py`,
-  `static/src/backend/mf_webserial_service.js`, tests nuevos.
+  `models/account_move_line.py`, tests nuevos.
 - Fuera de alcance: la NC de una orden del PdV impresa desde Contabilidad sigue tomando
   `pos.payment.amount` (en una caja en USD, dólares).
+- Fuera de alcance: el driver salta los ítems con precio <= 0, así que el descuento global
+  no llega a la MF. Las facturas en Bs con descuento % y cantidad distinta de 1 difieren
+  0,01 de la MF (ticket 636); se tratan aparte.
+- Efecto conocido: si el total en Bs de la MF queda por debajo de USD × tasa, un pago en
+  Bs por ese total deja $0,01 abierto.
