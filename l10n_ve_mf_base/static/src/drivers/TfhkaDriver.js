@@ -995,6 +995,30 @@ export class TfhkaDriver {
     }
 
     /**
+     * Cantidad de la línea a registrar. Si no viene informada se asume 1 (los
+     * llamadores históricos no siempre la mandan), pero una cantidad
+     * EXPLÍCITA en 0 no se convierte en 1: esas líneas se omiten antes (ver
+     * `_isZeroQuantityLine`).
+     * @param {Object} line
+     * @returns {number}
+     */
+    _lineQuantity(line) {
+        return line.quantity == null || line.quantity === "" ? 1 : Number(line.quantity);
+    }
+
+    /**
+     * ¿La línea trae cantidad 0? Odoo no la cobra ni mueve inventario, así que
+     * no se registra en la máquina fiscal. Antes `line.quantity || 1` la
+     * convertía en una unidad y la factura fiscal cobraba de más (ticket
+     * Diesel Chacao, orden Tienda/0211).
+     * @param {Object} line
+     * @returns {boolean}
+     */
+    _isZeroQuantityLine(line) {
+        return Math.abs(this._lineQuantity(line)) < 1e-9;
+    }
+
+    /**
      * ¿El número cabe en el campo de ancho fijo que el Flag 21 reserva?
      *
      * NO basta con comparar `num < 10 ** intPart`: `_formatAmount` redondea con
@@ -1459,6 +1483,7 @@ export class TfhkaDriver {
             let documentGrossOverflow = false;
             if (lineDiscountViaQ) {
                 for (const line of orderData.lines || []) {
+                    if (this._isZeroQuantityLine(line)) continue;
                     if (line.gross_price_unit == null) {
                         continue;
                     }
@@ -1480,6 +1505,7 @@ export class TfhkaDriver {
             }
 
             for (const line of orderData.lines || []) {
+                if (this._isZeroQuantityLine(line)) continue;
                 // `gross_price_unit` es el precio antes de descuento (lo pone
                 // _convertOrderForDriver). Fallback a `price_unit` (neto) para
                 // no romper si algún llamador no populó el campo nuevo.
@@ -1519,7 +1545,7 @@ export class TfhkaDriver {
 
                 const taxChar = this._getTaxCharacter(line.fiscal_code || "1");
                 const price = this._formatAmount(linePrice, config.max_amount_int, config.max_amount_decimal);
-                const qty   = this._formatAmount(line.quantity || 1, config.max_qty_int, config.max_qty_decimal);
+                const qty   = this._formatAmount(this._lineQuantity(line), config.max_qty_int, config.max_qty_decimal);
                 const code  = line.product_code ? `|${line.product_code}|` : "";
                 let desc  = (line.product_name || "PRODUCTO")
                     .replace(/Ñ/g, 'N')
@@ -1852,12 +1878,13 @@ export class TfhkaDriver {
             // más abajo) sigue mostrando el monto para referencia visual: es un
             // comando `iXX`, no mueve el total.
             for (const line of orderData.lines || []) {
+                if (this._isZeroQuantityLine(line)) continue;
                 const linePrice = Number(line.price_unit || 0);
                 if (linePrice <= 0) continue;
 
                 const fiscalCode = String(line.fiscal_code || "1");
                 const price = this._formatAmount(linePrice, config.max_amount_int, config.max_amount_decimal);
-                const qty   = this._formatAmount(line.quantity || 1, config.max_qty_int, config.max_qty_decimal);
+                const qty   = this._formatAmount(this._lineQuantity(line), config.max_qty_int, config.max_qty_decimal);
                 const code  = line.product_code ? `|${line.product_code}|` : "";
                 let desc  = (line.product_name || "PRODUCTO")
                     .replace(/Ñ/g, 'N').replace(/ñ/g, 'n')
@@ -2044,12 +2071,13 @@ export class TfhkaDriver {
             // línea informativa "DESC. GLOBAL = X" del pie sigue mostrando el
             // monto para referencia visual sin afectar el total.
             for (const line of orderData.lines || []) {
+                if (this._isZeroQuantityLine(line)) continue;
                 const linePrice = Number(line.price_unit || 0);
                 if (linePrice <= 0) continue;
 
                 const fiscalCode = String(line.fiscal_code || "1");
                 const price = this._formatAmount(linePrice, config.max_amount_int, config.max_amount_decimal);
-                const qty   = this._formatAmount(line.quantity || 1, config.max_qty_int, config.max_qty_decimal);
+                const qty   = this._formatAmount(this._lineQuantity(line), config.max_qty_int, config.max_qty_decimal);
                 const code  = line.product_code ? `|${line.product_code}|` : "";
                 let desc  = (line.product_name || "PRODUCTO")
                     .replace(/Ñ/g, 'N').replace(/ñ/g, 'n')

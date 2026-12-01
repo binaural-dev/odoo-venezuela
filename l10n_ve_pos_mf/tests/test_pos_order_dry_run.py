@@ -94,3 +94,39 @@ class TestPosOrderDryRun(TransactionCase):
             original_next,
             "The POS billing sequence increased during successful simulation."
         )
+    def _order_with_lines(self, *quantities):
+        return [{'data': {
+            'name': 'Test Order Qty',
+            'pos_session_id': 1,
+            'lines': [
+                [0, 0, {'qty': qty, 'product_id': False, 'full_product_name': 'Producto %s' % index}]
+                for index, qty in enumerate(quantities, start=1)
+            ],
+        }}]
+
+    def test_04_validate_order_dry_run_rejects_zero_quantity_line(self):
+        """Una línea en cantidad 0 bloquea la validación antes de simular la orden:
+        la máquina fiscal la facturaría como una unidad (ticket Diesel Chacao)."""
+        orders = self._order_with_lines(1, 0)
+
+        with patch.object(self.pos_order_model.__class__, 'create_from_ui') as create_from_ui_mock:
+            with self.assertRaises(UserError) as error:
+                self.pos_order_model.validate_order_dry_run(orders)
+
+        create_from_ui_mock.assert_not_called()
+        self.assertIn('Producto 2', str(error.exception))
+        self.assertNotIn('Producto 1', str(error.exception))
+
+    def test_05_validate_order_dry_run_allows_fractional_and_refund_quantities(self):
+        """Las cantidades fraccionarias y negativas (devoluciones) se aceptan."""
+        orders = self._order_with_lines(0.5, -1, 2)
+
+        session_mock = MagicMock()
+        session_mock.config_id.sequence_id = self.sequence
+
+        with patch.object(type(self.env['pos.session']), 'browse', return_value=session_mock):
+            with patch.object(self.pos_order_model.__class__, 'create_from_ui', return_value=None) as create_from_ui_mock:
+                result = self.pos_order_model.validate_order_dry_run(orders)
+
+        create_from_ui_mock.assert_called_once_with(orders)
+        self.assertTrue(result)
