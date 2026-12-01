@@ -115,9 +115,13 @@ class TestPosOrderDryRun(TransactionCase):
 
         create_from_ui_mock.assert_not_called()
 <<<<<<< HEAD
+<<<<<<< HEAD
         self.assertIn('cantidad inválida', str(error.exception))
 =======
 >>>>>>> 106bc410a ([FIX] l10n_ve_mf_base,l10n_ve_pos_mf: línea en cantidad 0)
+=======
+        self.assertIn('cantidad inválida', str(error.exception))
+>>>>>>> 1c3f80959 ([FIX] l10n_ve_pos_mf: alerta con cantidad menor a 1)
         self.assertIn('Producto 2', str(error.exception))
         self.assertNotIn('Producto 1', str(error.exception))
 
@@ -135,6 +139,9 @@ class TestPosOrderDryRun(TransactionCase):
         create_from_ui_mock.assert_called_once_with(orders)
         self.assertTrue(result)
 <<<<<<< HEAD
+<<<<<<< HEAD
+=======
+>>>>>>> 1c3f80959 ([FIX] l10n_ve_pos_mf: alerta con cantidad menor a 1)
 
     def test_06_validate_order_dry_run_rejects_less_than_one_unit(self):
         """Menos de 1 de un producto que se vende por unidades bloquea la
@@ -178,5 +185,8 @@ class TestPosOrderDryRun(TransactionCase):
         uoms = {uom['id']: uom for uom in session._get_pos_ui_uom_uom(params)}
         self.assertTrue(uoms[self.env.ref('uom.product_uom_unit').id]['mf_unit_category'])
         self.assertFalse(uoms[self.env.ref('uom.product_uom_kgm').id]['mf_unit_category'])
+<<<<<<< HEAD
 =======
 >>>>>>> 106bc410a ([FIX] l10n_ve_mf_base,l10n_ve_pos_mf: línea en cantidad 0)
+=======
+>>>>>>> 1c3f80959 ([FIX] l10n_ve_pos_mf: alerta con cantidad menor a 1)
