@@ -48,7 +48,7 @@ def _overwritten_note(partner, root, overwritten):
         for fname, old, new in overwritten
     )
     return Markup(
-        "<p>Migration 19.0.2.2.10 (ticket 16438) overwrote these fiscal fields with the values "
+        "<p>Migration 19.0.2.2.14 (ticket 16438) overwrote these fiscal fields with the values "
         "of the root company %s (previous value &rarr; new value):</p><ul>%s</ul>"
     ) % (root.name, Markup(lines))
 
