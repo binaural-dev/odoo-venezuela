@@ -87,6 +87,15 @@ class AccountMoveLine(models.Model):
             return 0.0
         return (self.discount_fixed / gross_subtotal) * 100.0
 
+    def _get_effective_discount_percent(self):
+        """With a fixed-amount discount the native `discount` (%) is 0, so
+        the % that really applies is the exact equivalent of discount_fixed.
+        Feeds every place l10n_ve_accountant rebuilds line amounts by hand
+        (e.g. the discount column of the Sales Details report)."""
+        if self._uses_discount_fixed():
+            return self._get_exact_discount_percentage()
+        return super()._get_effective_discount_percent()
+
     @api.constrains("discount_fixed", "price_unit", "quantity")
     def _check_discount_fixed_not_exceeding_subtotal(self):
         precision = self.env["decimal.precision"].precision_get("Product Price")
@@ -145,15 +154,3 @@ class AccountMoveLine(models.Model):
                 line.foreign_price_total = line.foreign_subtotal = foreign_subtotal
 
         return super(AccountMoveLine, self - fixed_lines)._compute_foreign_subtotal()
-
-    @api.constrains("product_id", "price_unit", "quantity", "discount")
-    def _check_refund_line_against_origin(self):
-        """A write() on the line itself does not trigger the parent
-        account.move constrains on invoice_line_ids, so the same check
-        (see account.move._check_refund_against_origin) is repeated here.
-        """
-        moves = self.mapped("move_id").filtered(
-            lambda m: m.move_type in ("out_refund", "in_refund") and m.reversed_entry_id
-        )
-        if moves:
-            moves._check_refund_against_origin()

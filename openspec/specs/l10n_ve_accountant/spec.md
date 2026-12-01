@@ -17,27 +17,42 @@ Los asientos (`account.move`), pagos (`account.payment`) y el wizard de registro
 
 ### Requirement: Cálculo automático de la tasa según la fecha del documento
 
-El sistema DEBE (MUST) calcular `foreign_rate` y `foreign_inverse_rate` de cada `account.move` invocando `res.currency.rate.compute_rate` sobre la moneda alterna del documento (`foreign_currency_id`) con la fecha del documento: para documentos de venta usa `invoice_date` y para el resto (compras, asientos) usa `date`; si la fecha no está definida usa la fecha actual. El recálculo (`_compute_rate`) DEBE (MUST) depender tanto de `invoice_date` como de `date`, precisamente porque el propio método lee uno u otro campo según el tipo de documento: si dependiera solo de `invoice_date`, editar únicamente `date` en un documento de compra (o cualquier documento que no sea de venta) nunca dispararía el recompute, dejando `foreign_rate`/`foreign_inverse_rate` obsoletos respecto a la fecha realmente usada para buscarlos. En la creación del asiento se omite para los documentos `in_invoice`, que conservan la tasa por defecto calculada a la fecha de hoy. Los documentos con `manually_set_rate` activo quedan excluidos del recálculo. `compute_rate` busca la tasa únicamente en la fecha exacta del documento (sin usar la más cercana, anterior ni posterior): si esa fecha no tiene tasa cargada, la creación o contabilización del documento se bloquea con un `UserError` que indica la moneda y la fecha.
+El sistema DEBE (MUST) calcular `foreign_rate` y `foreign_inverse_rate` de cada `account.move` invocando `res.currency.rate.compute_rate` sobre la moneda alterna del documento (`foreign_currency_id`) con la fecha de tasa del documento: `invoice_date` ("Rate Date") para todas las facturas, ventas y compras por igual, con `date` como respaldo si está vacía; los asientos (`entry`) usan siempre `date`, porque su `invoice_date` solo trae el "hoy" por defecto; si ninguna está definida usa la fecha actual del usuario (`context_today`). La regla es la misma para todos los tipos de documento: `_compute_rate_for_documents` recibe solo los documentos, sin distinguir ventas de compras. El recálculo (`_compute_rate`) DEBE (MUST) depender tanto de `invoice_date` como de `date`, porque `date` es el respaldo cuando `invoice_date` está vacía: editar únicamente `date` en un documento sin `invoice_date` DEBE (MUST) recalcular la tasa, mientras que en un documento con `invoice_date` (por ejemplo una compra) cambiar solo `date` NO DEBE (MUST NOT) moverla. `foreign_rate` y `foreign_inverse_rate` NO TIENEN (MUST NOT) un `default=` propio: se calculan siempre con la fecha del documento, incluso en la creación (`create`) de cualquier tipo, `in_invoice` incluido. Los documentos con `manually_set_rate` activo y con tasa ya fijada quedan excluidos del recálculo; uno marcado manual sin tasa se calcula. Ticket #16148. `compute_rate` busca la tasa únicamente en la fecha exacta del documento (sin usar la más cercana, anterior ni posterior): si esa fecha no tiene tasa cargada, la creación o contabilización del documento se bloquea con un `UserError` que indica la moneda y la fecha.
 
 #### Scenario: Factura de venta
 
 - **WHEN** se establece o cambia la fecha de factura de un documento de venta sin tasa manual
 - **THEN** `foreign_rate` y `foreign_inverse_rate` se recalculan con la tasa vigente a esa fecha
 
+#### Scenario: Factura de compra con la fecha de tasa editada
+
+- **WHEN** se edita `invoice_date` (Rate Date) en un documento de compra (`in_invoice`) sin tasa manual, incluso restablecido a borrador desde el formulario
+- **THEN** `foreign_rate` y `foreign_inverse_rate` se recalculan con la tasa vigente a esa fecha, igual que en una factura de venta, y al guardar el formulario queda esa tasa
+
 #### Scenario: Factura de compra con solo la fecha contable editada
 
-- **WHEN** se edita únicamente `date` (sin tocar `invoice_date`) en un documento que no es de venta (por ejemplo `in_invoice`), sin tasa manual
-- **THEN** `foreign_rate` y `foreign_inverse_rate` se recalculan con la tasa vigente a la nueva `date`, en vez de quedar congelados con la tasa de la fecha anterior
+- **WHEN** se edita únicamente `date` (sin tocar `invoice_date`) en un documento de compra con `invoice_date` definida, sin tasa manual
+- **THEN** `foreign_rate` y `foreign_inverse_rate` conservan la tasa de `invoice_date`
 
-#### Scenario: Factura de proveedor recién creada
+#### Scenario: Asiento sin fecha de tasa con solo la fecha contable editada
 
-- **WHEN** se crea un documento `in_invoice`
-- **THEN** la creación no dispara el recálculo de tasa y el documento conserva la tasa por defecto de la fecha actual
+- **WHEN** se edita `date` en un asiento (`entry`), o en un documento sin `invoice_date`, sin tasa manual
+- **THEN** `foreign_rate` y `foreign_inverse_rate` se recalculan con la tasa vigente a la nueva `date`
+
+#### Scenario: Factura de proveedor o de cliente creada con fecha pasada
+
+- **WHEN** se crea un documento `in_invoice` u `out_invoice` (por código o desde el formulario) con `invoice_date` pasada y sin tasa manual
+- **THEN** el documento toma la tasa de esa fecha y no la de hoy
 
 #### Scenario: Tasa fijada manualmente
 
 - **WHEN** un documento tiene `manually_set_rate` en verdadero
 - **THEN** el recálculo automático no modifica su tasa
+
+#### Scenario: Tasa manual sin valor útil
+
+- **WHEN** un documento tiene `manually_set_rate` en verdadero pero su `foreign_rate` es cero, o un residuo menor a la precisión `Tasa` (6 decimales)
+- **THEN** se trata como "sin tasa" y se calcula por la Rate Date; la comparación contra la tasa vigente para avisar un cambio manual usa esa misma precisión
 
 #### Scenario: Documento con fecha sin tasa cargada
 
@@ -48,6 +63,80 @@ El sistema DEBE (MUST) calcular `foreign_rate` y `foreign_inverse_rate` de cada 
 
 - **WHEN** se modifica el registro de tasa de la fecha de un documento ya contabilizado y luego se recalcula y cancela el documento
 - **THEN** el asiento sigue cuadrado (débito igual a crédito)
+
+### Requirement: Restablecer a borrador conserva la tasa de confirmación
+
+La tasa que muestra el documento (`move_currency_to_company_currency_rate`) DEBE (MUST) salir de la tasa guardada en él (`invoice_currency_rate`, o `foreign_rate` cuando el documento está en la moneda de la compañía) y solo usar la tasa vigente de la fecha cuando el documento no tiene ninguna guardada. Editar después el registro de tasa del día de un documento ya contabilizado NO DEBE (MUST NOT) cambiar la tasa mostrada, `foreign_rate`, `foreign_inverse_rate` ni `invoice_currency_rate`, y restablecer ese documento a borrador DEBE (MUST) conservarlas junto con los importes de todas sus líneas (ventas, impuestos y cuenta por cobrar), de modo que el histórico de la tasa no se pierde y el asiento no se descuadra.
+
+`foreign_rate` y `foreign_inverse_rate` (`_compute_rate`, que depende de `invoice_date` y `date`) e `invoice_currency_rate` (campo del core, que depende de `invoice_date`, `taxable_supply_date`, `currency_id` y `company_id`) son campos calculados guardados, y Odoo los recalcula cada vez que se **escribe** una de sus dependencias, aunque el valor escrito sea el que ya tenía. Para que un documento que ya se confirmó (`posted_before`) conserve sus tasas, el sistema DEBE (MUST):
+
+1. Comparar en `_apply_product_real_portion` (al sincronizar el borrador) contra `invoice_currency_rate`, no contra la tasa vigente de la fecha.
+2. Descartar, mediante `_drop_unchanged_rate_dates` invocado al inicio de `write` de `account.move`, las escrituras de `invoice_date`, `invoice_date_display` y `date` cuyo valor es igual al actual, siempre que **todos** los documentos escritos tengan `posted_before` y ninguno esté `posted` (en un lote mixto no se descarta nada; sobre un documento `posted` el core sigue lanzando su error de campos de solo lectura). Así una escritura que no cambia la fecha (RPC, importación u otro módulo) no recalcula las tres tasas.
+
+Límites de esa protección, tal como los implementa el código:
+
+- Solo cubre esas tres fechas: escribir el mismo `currency_id`, `company_id` o `taxable_supply_date` sigue recalculando `invoice_currency_rate`.
+- Una fecha que sí cambia nunca se descarta y las tasas la siguen; un borrador que nunca se confirmó (`posted_before` falso) sigue recalculando como siempre.
+- No distingue `manually_set_rate`: aplica también a esos documentos. Un documento `posted` queda fuera de la protección, así que escribirle la misma fecha sigue lanzando el error de campos de solo lectura del core.
+- El cliente web solo envía los campos que el usuario cambió y la vista del formulario de la factura no incluye `foreign_rate`, por lo que guardar el formulario no escribe la tasa alterna; la protección del punto 2 es para los demás llamadores.
+
+#### Scenario: Restablecer a borrador tras editar la tasa del día
+
+- **GIVEN** una factura en USD confirmada con la tasa 884,75 y luego la tasa de ese mismo día editada a 900
+- **WHEN** se restablece la factura a borrador
+- **THEN** el cambio de estado se permite, el asiento queda balanceado y todas sus líneas conservan los importes calculados con 884,75
+
+#### Scenario: Restablecer a borrador con un pago conciliado o una nota de crédito
+
+- **GIVEN** una factura confirmada con la tasa 884,75, con un pago conciliado (o una nota de crédito aplicada) y la tasa de ese día editada después a 900
+- **WHEN** se restablece la factura a borrador
+- **THEN** el cambio de estado se permite y las tasas y los balances de todas sus líneas siguen siendo los de la confirmación
+
+#### Scenario: Factura de proveedor con pago normal conciliado
+
+- **GIVEN** una factura de proveedor confirmada, sin retenciones, con un pago normal conciliado y la tasa de ese día editada después
+- **WHEN** se restablece a borrador
+- **THEN** el cambio de estado se permite y las tasas y los balances siguen siendo los de la confirmación (el bloqueo por pago real de `l10n_ve_payment_extension` solo aplica a facturas con retenciones)
+
+#### Scenario: Volver a confirmar tras restablecer a borrador
+
+- **GIVEN** la factura del escenario anterior, ya en borrador
+- **WHEN** se confirma de nuevo
+- **THEN** `foreign_rate`, `foreign_inverse_rate`, `invoice_currency_rate` y los balances siguen siendo los de la primera confirmación
+
+#### Scenario: Guardar el formulario del borrador
+
+- **GIVEN** una factura restablecida a borrador tras editar la tasa de su día
+- **WHEN** en el formulario se cambia la fecha del documento y se devuelve a la original antes de guardar
+- **THEN** `foreign_rate` y `foreign_inverse_rate` siguen siendo los de la confirmación y la fecha de tasa queda en la original
+
+#### Scenario: Escritura de la misma fecha en un borrador ya confirmado antes
+
+- **GIVEN** una factura restablecida a borrador tras editar la tasa de su día
+- **WHEN** se escribe `invoice_date` y `date` con los valores que ya tienen
+- **THEN** las escrituras se descartan y las tres tasas no cambian
+
+#### Scenario: Cambio real de fecha
+
+- **GIVEN** una factura restablecida a borrador, y una tasa registrada para el día anterior
+- **WHEN** se escribe `invoice_date` con el día anterior
+- **THEN** `foreign_rate` y la tasa mostrada pasan a la tasa de ese día
+
+#### Scenario: Borrador que nunca se confirmó
+
+- **GIVEN** una factura en borrador con `posted_before` falso y la tasa de su día editada
+- **WHEN** se escribe `invoice_date` con el mismo valor
+- **THEN** `foreign_rate` se recalcula con la tasa vigente
+
+#### Scenario: Tasa mostrada de un documento contabilizado
+
+- **WHEN** se abre una factura contabilizada cuya tasa del día se editó después de confirmarla
+- **THEN** el formulario muestra la tasa con la que se confirmó y no la tasa vigente
+
+#### Scenario: Factura en la moneda de la compañía
+
+- **WHEN** se restablece a borrador una factura en la moneda de la compañía tras editar la tasa de su día
+- **THEN** sus columnas de la moneda alterna (`foreign_debit`, `foreign_credit`, `foreign_balance`) y su `foreign_rate` no cambian
 
 ### Requirement: Prohibición de tasas negativas o cero
 
@@ -213,7 +302,7 @@ Al sincronizar las líneas dinámicas de una factura **en borrador** (`_distribu
 
 Para facturas en moneda distinta a la de la compañía, el sistema DEBE (MUST) corregir las diferencias de redondeo introducidas por el redondeo línea a línea, en dos pasos independientes que corren en etapas distintas del ciclo de sincronización:
 
-1. Durante `_sync_invoice` (`account.move.line._apply_product_real_portion`), sobre las líneas de producto en moneda foránea: compara la suma de sus balances con la conversión de la suma de `amount_currency` a la tasa cruda del documento (`currency_id._convert` a la fecha de factura), y si difieren reparte esa diferencia entre las líneas de producto proporcionalmente a su balance (`_adjust_product_distribution`).
+1. Durante `_sync_invoice` (`account.move.line._apply_product_real_portion`), sobre las líneas de producto en moneda foránea: compara la suma de sus balances con la conversión de la suma de `amount_currency` a la tasa guardada del documento (`invoice_currency_rate`; solo si el documento no la tiene cae a `currency_id._convert` a la fecha de factura, nunca a la tasa vigente de esa fecha si esta se editó después de contabilizar), y si difieren reparte esa diferencia entre las líneas de producto proporcionalmente a su balance (`_adjust_product_distribution`).
 2. Durante `_sync_tax_lines` (bloque "Fix multi-currency rounding" de `account.move`), tras calcular `tax_results` con el motor estándar de impuestos: el balance de cada línea de impuesto cuyo repartition line pertenece a un impuesto `amount_type = 'percent'` se recalcula NATIVAMENTE en VEF, sumando el `balance` fresco (ya calculado en este mismo ciclo, NO el campo `record.balance` desactualizado) de las líneas de producto que usan ese impuesto y aplicando `% del impuesto x factor_percent de la línea de reparto`; `amount_currency` se deriva multiplicando ese balance por `move.invoice_currency_rate` y redondeando con `move.currency_id` (la moneda del documento, NO la de la compañía -- VEF es el monto "maestro" para `balance`, pero `amount_currency` debe respetar la precisión de la moneda en la que está la factura). El match de las líneas de producto que usan el impuesto considera tanto el impuesto directo (`tax in record.tax_ids`) como su `group_tax_id`: `record.tax_ids` trae el impuesto tal como lo eligió el usuario, que para un `percent` hijo de un `amount_type = 'group'` es el grupo, no el hijo -- sin este segundo criterio la base salía en 0 para esos hijos, sin romper el cuadre del asiento (ver "Requirement" de este mismo bloque, punto 3, que ancla la contrapartida al resto). Para impuestos `fixed`/`division`/`group`, y para las líneas base, se mantiene `amount_currency / rate` como antes. Esto evita que el % del impuesto visible en el asiento diverja de la base real de las líneas de producto (ver `l10n_ve_accountant/tests/test_multi_currency_rounding.py`, tests 15-22, 26 y 27).
 3. Durante `_sync_dynamic_lines`, ya con el recompute del core aplicado (`account.move._distribute_invoice_real_portion`): recorre las líneas de impuesto y, para las de un impuesto `fixed`/`division`/`group`, fija `balance = amount_currency / rate` redondeado (ruta real de cálculo para esos tipos). Para impuestos `amount_type = 'percent'` este paso hace `continue` explícito y NO toca el balance -- **no son idempotentes** entre sí: `amount_currency / rate` divide por una tasa pequeña (VEF hacia la moneda del documento), lo que amplifica el redondeo de 2 decimales de `amount_currency` a un error de varios bolívares en VEF (confirmado empíricamente con precios a 6 decimales y cantidades no enteras, `l10n_ve_accountant/tests/test_multi_currency_rounding.py::test_24_distribute_invoice_real_portion_would_diverge_without_the_skip`); si este paso recalculara el balance de esas líneas, revertiría el cálculo VEF-nativo del paso 2. Luego ancla la contrapartida (las líneas de término de pago si existen; si no, el resto de líneas sin `tax_repartition_line_id`) a `-actual_non_pt`, donde `actual_non_pt` es la suma REAL de los balances de todas las líneas que no son de término de pago, COGS, ni sección/subsección/nota (`line_section`/`line_subsection`/`line_note`, excluidas para no violar el `CHECK` de líneas no contables) tal como quedaron después del recompute — NO una conversión directa del total del documento. El ajuste se acumula en `real_portion_amount` e incrementa `real_portion_count`.
 
@@ -225,6 +314,12 @@ Este tercer paso NO recalcula ni fuerza un total "esperado" a partir de `amount_
 
 - **WHEN** la suma de balances redondeados de las líneas de producto difiere de la conversión redondeada del total de esas líneas en la unidad de redondeo
 - **THEN** la diferencia se reparte entre las líneas de producto (`_apply_product_real_portion`) y, al sincronizar las líneas dinámicas, la contrapartida se ancla a la suma real de las líneas no-PT resultante
+
+#### Scenario: Restablecer a borrador tras editar la tasa del día no recalcula las líneas de producto
+
+- **GIVEN** una factura en divisa confirmada con una tasa y luego la tasa de su fecha editada
+- **WHEN** se restablece a borrador y `_apply_product_real_portion` compara los balances con la conversión esperada
+- **THEN** la conversión esperada usa `invoice_currency_rate`, la diferencia es solo de redondeo y no se reescribe ninguna línea de producto ni la contrapartida
 
 #### Scenario: Cambio de fecha a una fecha con la misma tasa vigente no descuadra el asiento (ticket 15089)
 
@@ -882,3 +977,122 @@ formulario de pagos, desde el asistente y desde cualquier otro flujo. Ticket #15
 
 - **WHEN** se abre el asistente de registrar pago y se fija una fecha posterior a hoy
 - **THEN** se lanza un error de validación antes de crear ningún pago
+
+### Requirement: Las fechas de tasa de facturas, asientos y pagos son las del usuario
+
+Todo cálculo de tasa o conversión de `account.move` y `account.payment` que use una fecha de respaldo (`invoice_date`, `date` o `l10n_ve_conversion_date` vacíos) DEBE (MUST) usar `fields.Date.context_today`, nunca `fields.Date.today()`. Las facturas, asientos y pagos creados sin fecha explícita ya toman su fecha de `invoice_date_display` / `date`, que usan `context_today`, y DEBEN (MUST) seguir haciéndolo.
+
+#### Scenario: Factura, asiento o pago a las 8:30 pm en Caracas
+
+- **WHEN** se crea una factura de venta o compra, un asiento o un pago sin fecha explícita a las 00:30 UTC del día siguiente, con tasa del día del usuario y no del día UTC
+- **THEN** el documento toma la tasa del día del usuario y no se lanza error de tasa
+
+#### Scenario: Asiento con fecha contable distinta de hoy
+
+- **WHEN** se crea un asiento (`entry`) con `date` pasada o futura, hay tasa para esa fecha y no la hay para el día de hoy
+- **THEN** el asiento toma la tasa de su `date`; la consulta de tasa del `create` usa `date` en los asientos y `invoice_date` (o el «hoy» del usuario) en los demás documentos
+
+### Requirement: Los campos de tasa viajan en el formulario de la factura
+
+El formulario de `account.move` DEBE (MUST) incluir `foreign_rate` y `foreign_inverse_rate` ocultos (`invisible="1"`) con `force_save="1"`, para que el onchange de `invoice_date` / `invoice_date_display` los recalcule en el formulario y lo calculado sea lo que se guarda. Ticket #16148.
+
+#### Scenario: Cambio de la fecha en el formulario
+
+- **WHEN** se cambia la fecha de una factura (nueva o guardada en borrador) desde el formulario
+- **THEN** el formulario ya muestra la tasa de esa fecha y al guardar se persiste esa misma tasa
+
+#### Scenario: Borrador que vuelve a su fecha original
+
+- **WHEN** en un borrador ya guardado la fecha se cambia y se devuelve a la original dentro del mismo formulario
+- **THEN** la tasa vuelve a la que el documento ya tenía y no se recalcula con la tasa actual del día
+
+### Requirement: La fecha tasa de la factura la fija la configuración al crearla
+
+La fecha tasa (`invoice_date`, "Rate Date") es la única que determina la tasa de la factura; la configuración solo decide qué fecha se le pone al crearla desde una orden y si queda bloqueada. Con el ajuste "usar la tasa de la orden en la factura" de su tipo (ventas→`out_invoice`, compras→`in_invoice`) y una sola orden vinculada, la factura nace con la fecha de tasa de la orden y la Rate Date queda en solo lectura con un aviso arriba; sin el ajuste, la factura nace con su propia fecha y se recalcula si esta cambia. `account.move` expone el gancho `_is_rate_date_locked()` (falso por defecto) que ventas implementa para que `_onchange_invoice_date_display` no copie la fecha de la factura a la Rate Date cuando está bloqueada. Activar o desactivar el ajuste NO DEBE (MUST NOT) recalcular ningún documento existente: solo afecta a las facturas que se creen después. `manually_set_rate` no interviene en este flujo y nunca se establece desde él. La vista decide el bloqueo con el ajuste, el tipo de documento y el contador de órdenes vinculadas del core (`sale_order_count` / `purchase_order_count`). Ticket #16148.
+
+#### Scenario: Ajuste desactivado
+
+- **WHEN** el ajuste del tipo de documento no está activo
+- **THEN** la tasa sigue a `invoice_date` y se recalcula si esta cambia
+
+#### Scenario: Ajuste activo
+
+- **WHEN** el ajuste está activo y se cambia la fecha de la factura
+- **THEN** la Rate Date no se mueve y la tasa sigue siendo la de la orden
+
+#### Scenario: Cambio del ajuste con facturas existentes
+
+- **WHEN** se activa o desactiva el ajuste de la compañía
+- **THEN** ninguna factura existente (borrador o publicada) cambia su tasa
+### Requirement: Segundo bloque de totales con la moneda alterna cuando el documento está en la moneda de la compañía
+
+El widget `account-tax-ves-totals-field` (segundo bloque de totales de la pestaña principal, debajo del nativo) DEBE (MUST) mostrar los montos de `tax_totals` según la moneda del documento: si `currency_id` es distinta de la moneda de la compañía muestra los montos en VES (`*_currency_ves`); si `currency_id` es la moneda de la compañía muestra los montos en la moneda alterna (`foreign_currency_id`: claves `*_foreign_currency` de subtotal, Total G de cada grupo de impuestos, impuesto y total), formateados con esa moneda. Si el documento está en la moneda de la compañía y la compañía no tiene `foreign_currency_id`, el bloque NO DEBE (MUST NOT) mostrarse. En la vista de factura el grupo contenedor (`o_ve_invoice_totals`) solo se oculta con `currency_id == company_currency_id and not foreign_currency_id`. El widget solo presenta los montos que `_get_tax_totals_summary` ya calcula; no los recalcula (ti-85450). El bloque alterno NO DEBE (MUST NOT) mostrar ningún monto adeudado: el formulario no incluye `amount_residual_company` ("residual amount" / "Importe adeudado" en la moneda de la compañía), con el documento en cualquier moneda. El único monto adeudado visible es el nativo (`amount_residual`). Motivo: `amount_residual_company` está en la moneda de la compañía (VEF) y no corresponde a los montos alternos que calcula `tax_totals` (moneda de referencia), ni necesariamente a la moneda del documento; por ejemplo, con un documento en EUR el bloque alterno está en USD, `amount_residual_company` en VEF y `amount_residual` en EUR, tres monedas distintas, por lo que no se usa en este bloque.
+
+#### Scenario: Factura en la moneda de la compañía con moneda alterna configurada
+
+- **GIVEN** una compañía con moneda VEF y `foreign_currency_id` USD, y una factura en VEF
+- **WHEN** se abre la pestaña principal de la factura
+- **THEN** debajo de los totales en VEF aparece el bloque con subtotal, Total G, impuesto y total en USD (`total_amount_foreign_currency`), no los montos en VEF (`test_alternate_totals_block`)
+
+#### Scenario: Factura en moneda extranjera
+
+- **GIVEN** una factura en USD en una compañía con moneda VEF
+- **WHEN** se abre la pestaña principal de la factura
+- **THEN** el bloque inferior muestra los totales en VEF, sin cambios respecto al comportamiento previo (`test_alternate_totals_block`)
+
+#### Scenario: Monto adeudado
+
+- **GIVEN** una factura en cualquier moneda
+- **WHEN** se abre la pestaña principal
+- **THEN** el bloque alterno solo muestra `tax_totals`; el único monto adeudado es el nativo y `amount_residual_company` no está en el formulario (`test_alternate_totals_block`)
+
+#### Scenario: Compañía sin moneda alterna
+
+- **GIVEN** una factura en la moneda de la compañía y una compañía sin `foreign_currency_id`
+- **WHEN** se abre la pestaña principal
+- **THEN** el bloque inferior no se muestra
+
+### Requirement: El asiento de base efectivo trae el monto alterno en todas sus líneas
+
+Con la base efectivo activa, el asiento que genera el core al conciliar el pago de una factura (`tax_cash_basis_origin_move_id`) DEBE (MUST) traer el monto alterno (`foreign_debit`, `foreign_credit` y `foreign_balance`) en todas sus líneas, incluidas las de impuesto. Sus líneas `tax` copian el `display_type` de la factura pero nacen con `foreign_balance = 0`, por lo que NO DEBEN (MUST NOT) valorarse con ese saldo: se valoran por `amount_currency` o por la tasa, como el resto de los asientos que no son factura. Las facturas conservan su cálculo.
+
+#### Scenario: Cobro de una factura con impuesto exigible al pagar
+
+- **WHEN** se cobra una factura de 100 USD + 16% de IVA con impuesto exigible al pagar, a tasa 889,5754
+- **THEN** el asiento de base efectivo tiene 4 líneas con monto alterno: base 100 USD (débito y crédito) e IVA 16 USD (débito en la cuenta transitoria y crédito en la definitiva)
+- **AND** el asiento cuadra en bolívares y en moneda alterna
+
+#### Scenario: Cobro parcial
+
+- **WHEN** se cobra el 50% de la factura
+- **THEN** el asiento de base efectivo mueve 8 USD de IVA, también en moneda alterna
+
+### Requirement: El Detalle de ventas agrupa por moneda y cierra en la moneda de la compañía
+
+El reporte Detalle de ventas (`account.invoices.details`) DEBE (MUST) poder imprimirse con facturas y pagos en cualquier combinación de monedas. `_compute_detailed_amounts` DEBE (MUST) formatear cada factura con su propia moneda aunque el campo se calcule por lote. Facturas y pagos se agrupan por moneda dentro de cada plazo y diario; cada grupo lleva su subtotal en esa moneda, sin convertir. El reporte DEBE (MUST) cerrar con el total general de ventas y de pagos en la moneda de la compañía, convertido con la tasa de cada documento (`tax_totals['total_amount']` y `amount_company_currency_signed`). NO DEBE (MUST NOT) sumar montos de monedas distintas en un mismo total. Los pagos incluidos son los publicados (`in_process` y `paid`). Los impuestos y el total de cada documento se leen de `tax_totals` (`tax_amount_currency`, `total_amount_currency`) y `gross_discount_amount` es el bruto menos el descuento.
+
+#### Scenario: Facturas en VEF y USD en el mismo período
+
+- **GIVEN** dos facturas en VEF y dos en USD con IVA 16% publicadas el mismo día
+- **WHEN** se imprime el Detalle de ventas
+- **THEN** el reporte no falla con `Expected singleton`
+- **AND** hay un grupo por moneda, cada uno con su subtotal en esa moneda
+- **AND** la última fila "Total Sales" está en la moneda de la compañía y suma cada factura con su tasa
+
+#### Scenario: Pagos en distintas monedas
+
+- **GIVEN** pagos publicados de 2.320 Bs.F, 100 USD y 30 USD en el mismo diario
+- **WHEN** se imprime el Detalle de ventas
+- **THEN** el diario muestra un subtotal de 130 USD y otro de 2.320 Bs.F
+- **AND** "Total Payments" está en la moneda de la compañía y suma los tres con su tasa
+
+#### Scenario: Pago en borrador
+
+- **WHEN** existe un pago en borrador en el período
+- **THEN** no aparece en el reporte
+
+#### Scenario: Lote con un asiento sin totales
+
+- **GIVEN** un asiento contable (sin `tax_totals`) y una factura en el mismo recordset, el asiento primero
+- **WHEN** se calcula `detailed_amounts` sobre el lote
+- **THEN** el asiento queda con `detailed_amounts` vacío y la factura se calcula igual

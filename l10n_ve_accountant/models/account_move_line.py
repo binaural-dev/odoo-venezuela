@@ -1,6 +1,6 @@
 from contextlib import contextmanager
 from odoo import api, fields, models, Command, _
-from odoo.tools import float_compare ,float_round, float_is_zero
+from odoo.tools import float_round, float_is_zero
 from odoo.exceptions import UserError, ValidationError
 import logging
 
@@ -61,6 +61,12 @@ class AccountMoveLine(models.Model):
     international_purchase_exent_product = fields.Boolean(string="International Purchase Exent Product")
     is_purchase_international = fields.Boolean(related="move_id.journal_id.is_purchase_international")
 
+    technical_price_unit = fields.Float(
+        copy=False,
+        help="Technical field for price computation: last unit price computed "
+        "from the product or the pricelist.",
+    )
+
     def _get_foreign_rate_date(self):
         """Fecha con la que se busca la tasa para convertir montos de esta linea.
 
@@ -71,9 +77,29 @@ class AccountMoveLine(models.Model):
         localizacion es la fecha de la tasa (la fecha visible del documento es
         invoice_date_display). Asientos manuales y de pago: la fecha contable
         (date), que es la unica que tienen.
+
+        Reversos (NC/ND y reintegro/reembolso del asiento de un pago): se valoran
+        a la fecha de tasa del asiento ORIGINAL revertido, para que el reverso
+        devuelva EXACTAMENTE el monto en moneda alterna que quedo registrado,
+        aunque la tasa haya cambiado entre la fecha del original y la del
+        reverso. Sin esto, el reverso del asiento de un pago (move_type 'entry')
+        recalculaba el USD a la tasa del dia del reverso y descuadraba la moneda
+        alterna (ticket #15114). El caso NC/ND ya quedaba correcto porque su
+        invoice_date se hereda del original; aqui se unifica el criterio para
+        que el reverso del pago tambien lo herede.
         """
         self.ensure_one()
-        move = self.move_id
+        return self._foreign_rate_date_for_move(self.move_id)
+
+    def _foreign_rate_date_for_move(self, move):
+        """Fecha de tasa de un asiento, siguiendo la cadena de reversos.
+
+        Un reverso apunta con reversed_entry_id a su asiento original (siempre
+        hacia atras en el tiempo, sin ciclos), asi que hereda la fecha del
+        original recursivamente.
+        """
+        if move.reversed_entry_id:
+            return self._foreign_rate_date_for_move(move.reversed_entry_id)
         if move.is_invoice(include_receipts=True):
             return move.invoice_date or move.date or fields.Date.context_today(self)
         return move.date or fields.Date.context_today(self)
@@ -111,6 +137,36 @@ class AccountMoveLine(models.Model):
             and l.account_id.account_type == "asset_receivable"
         ):
             line.name = line.move_id.name
+        return res
+
+    def _has_manual_price(self):
+        """The unit price is not the last one computed from the product or the
+        pricelist: it was typed by hand or came from another document (reversed
+        invoice, sale order, synchronization). technical_price_unit is not
+        copied, so a line created or copied with a price is flagged as manual.
+        """
+        self.ensure_one()
+        currency = (
+            self.currency_id
+            or self.move_id.currency_id
+            or self.company_id.currency_id
+            or self.env.company.currency_id
+        )
+        return bool(currency.compare_amounts(self.technical_price_unit, self.price_unit))
+
+    def _compute_price_unit(self):
+        """account_invoice_pricelist adds `quantity` as a trigger, so changing
+        the quantity reset the price to the pricelist one even when it was typed
+        by hand or came from the reversed invoice (task 84438). Same rule as
+        Odoo's sale.order.line: a manual price is only recomputed with
+        force_price_recomputation ("Update prices" button).
+        """
+        lines = self
+        if not self.env.context.get("force_price_recomputation"):
+            lines = self.filtered(lambda line: not line._has_manual_price())
+        res = super(AccountMoveLine, lines)._compute_price_unit()
+        for line in lines:
+            line.technical_price_unit = line.price_unit
         return res
 
     @api.depends(
@@ -183,16 +239,33 @@ class AccountMoveLine(models.Model):
         # fixed here. Force it to be recomputed from them.
         self.env.add_to_compute(self._fields["foreign_balance"], self)
 
-    def _get_non_invoice_foreign_value(self):
-        """Foreign value (signed) for non-invoice entries."""
+    def _get_foreign_sibling_values(self):
+        """Return (number of lines in the company currency, sum of the amount in the alternate
+        currency of the lines in that currency) of the entry of this line.
+
+        While `_compute_foreign_debit_credit` runs they are read once per entry
+        (`foreign_sibling_cache` in the context) and not once per line: reading the sibling
+        lines for every line is quadratic in the number of lines of the entry.
+        """
+        cache = self.env.context.get("foreign_sibling_cache")
+        key = self.move_id.id
+        if cache is not None and key in cache:
+            return cache[key]
         foreign_lines = self.move_id.line_ids.filtered(
             lambda l: l.currency_id == l.company_id.foreign_currency_id
         )
         currency_lines = self.move_id.line_ids.filtered(
             lambda l: l.currency_id == l.company_id.currency_id
         )
-        balance = sum(foreign_lines.mapped("amount_currency"))
-        if balance and len(currency_lines) == 1:
+        result = (len(currency_lines), sum(foreign_lines.mapped("amount_currency")))
+        if cache is not None:
+            cache[key] = result
+        return result
+
+    def _get_non_invoice_foreign_value(self):
+        """Foreign value (signed) for non-invoice entries."""
+        currency_lines_count, balance = self._get_foreign_sibling_values()
+        if balance and currency_lines_count == 1:
             return -balance
 
         return self.company_id.currency_id._convert(
@@ -212,7 +285,16 @@ class AccountMoveLine(models.Model):
         # cambia `move_currency_to_company_currency_rate` -- esa escritura
         # dispara `_inverse_foreign_balance`, que fija foreign_debit/credit.
         # Ya no hace falta re-derivar el valor aca con `_convert()`.
-        if self.display_type in ("payment_term", "tax"):
+        #
+        # Excepcion: el asiento de base efectivo (IMBEF) que genera el core al
+        # conciliar copia el display_type 'tax' de la factura, pero sus lineas
+        # nacen con foreign_balance = 0. Devolverlo dejaba el monto alterno del
+        # impuesto en 0 (ticket 10703 en v17). Esas lineas se valoran por la
+        # ruta de asiento no-factura (amount_currency / tasa).
+        if (
+            self.display_type in ("payment_term", "tax")
+            and not self.move_id.tax_cash_basis_origin_move_id
+        ):
             return self.foreign_balance
 
         # 2 — Section / Subsection / Note: zero. `line_subsection` is the
@@ -268,9 +350,18 @@ class AccountMoveLine(models.Model):
         "foreign_credit_adjustment",
         "move_id.invoice_date",
         "move_id.date",
+        # `_get_non_invoice_foreign_value` looks at the sibling lines: when the
+        # others are in the alternate currency, the only line in the company
+        # currency takes their amount with the opposite sign. Without these
+        # dependencies, moving the counterpart to USD after the entry was created
+        # (e.g. when reconciling a bank statement line in Bs) left the bank line
+        # at the rate of the day and the entry unbalanced in the alternate
+        # currency (ticket #16410).
+        "move_id.line_ids.amount_currency",
+        "move_id.line_ids.currency_id",
     )
     def _compute_foreign_debit_credit(self):
-        for line in self:
+        for line in self.with_context(foreign_sibling_cache={}):
             if line._skip_foreign_compute():
                 continue
             value = line._get_foreign_value()
@@ -293,37 +384,51 @@ class AccountMoveLine(models.Model):
 
 
     def _prepare_analytic_distribution_line(
-        self, distribution, account_id, distribution_on_each_plan
+        self, distribution, account_ids, distribution_on_each_plan
     ):
         """
         This method adds the foreign_amount in the foreign currency to the analytical account line
         """
         self.ensure_one()
         res = super()._prepare_analytic_distribution_line(
-            distribution, account_id, distribution_on_each_plan
+            distribution, account_ids, distribution_on_each_plan
         )
-        account_id = int(account_id)
-        account = self.env["account.analytic.account"].browse(account_id)
-        distribution_plan = (
-            distribution_on_each_plan.get(account.root_plan_id, 0) + distribution
-        )
-        decimal_precision = self.env["decimal.precision"].precision_get(
-            "Percentage Analytic"
-        )
-        if (
-            float_compare(distribution_plan, 100, precision_digits=decimal_precision)
-            == 0
-        ):
-            foreign_amount = (
-                -self.foreign_balance
-                * (100 - distribution_on_each_plan.get(account.root_plan_id, 0))
-                / 100.0
-            )
+        # Proporcional al monto que ya calculo el core para esta linea.
+        if self.balance:
+            res["foreign_amount"] = res["amount"] * self.foreign_balance / self.balance
         else:
-            foreign_amount = -self.foreign_balance * distribution / 100.0
-
-        res["foreign_amount"] = foreign_amount
+            res["foreign_amount"] = -self.foreign_balance * distribution / 100.0
         return res
+
+    def _round_analytic_distribution_line(self, analytic_lines_vals):
+        """Redondea foreign_amount y reparte su error igual que el core hace con amount.
+
+        El core solo ajusta `amount`; sin esto, al guardar cada linea se redondea por
+        separado y la suma en moneda alterna puede descuadrar centavos.
+        """
+        super()._round_analytic_distribution_line(analytic_lines_vals)
+        currency = self.foreign_currency_id
+        vals_list = [vals for vals in analytic_lines_vals or [] if "foreign_amount" in vals]
+        if not currency or not vals_list:
+            return
+        rounding_error = 0.0
+        for vals in vals_list:
+            rounded = currency.round(vals["foreign_amount"])
+            rounding_error += rounded - vals["foreign_amount"]
+            vals["foreign_amount"] = rounded
+        for vals in vals_list:
+            if currency.is_zero(rounding_error):
+                break
+            step = max(
+                currency.rounding,
+                abs(currency.round(rounding_error / len(vals_list))),
+            )
+            if rounding_error < 0.0:
+                vals["foreign_amount"] += step
+                rounding_error += step
+            else:
+                vals["foreign_amount"] -= step
+                rounding_error -= step
 
     @api.model
     def abs_amount_lines_ids_adjust(self):
@@ -474,9 +579,9 @@ class AccountMoveLine(models.Model):
         the raw exchange rate. This method distributes that difference across
         product lines proportionally so the entry remains balanced.
 
-        The expected total is computed via ``_convert`` (the raw rate from
-        ``res.currency.rate``), not from ``line.currency_rate`` (which is
-        derived from an already-rounded balance and amplifies the error).
+        The expected total uses the document's stored ``invoice_currency_rate``,
+        not ``line.currency_rate`` (derived from an already-rounded balance) nor
+        the rate of the date, which may have been edited after posting.
         """
         for move in lines.move_id:
             if not move.is_invoice(include_receipts=True):
@@ -499,9 +604,13 @@ class AccountMoveLine(models.Model):
 
             total_currency = sum(product_lines.mapped('amount_currency'))
             rate_date = move.invoice_date or move.date or fields.Date.context_today(move)
-            expected = cc.round(move.currency_id._convert(
-                total_currency, cc, move.company_id, rate_date
-            ))
+            move_rate = move.invoice_currency_rate
+            if move_rate:
+                expected = cc.round(total_currency / move_rate)
+            else:
+                expected = cc.round(move.currency_id._convert(
+                    total_currency, cc, move.company_id, rate_date
+                ))
             actual = sum(product_lines.mapped('balance'))
             diff = cc.round(expected - actual)
 
@@ -630,10 +739,8 @@ class AccountMoveLine(models.Model):
         if not debit_line or not credit_line or not (res or {}).get('partial_values'):
             return res
 
-        # Reuse core's own exchange-move date, or `max(debit, credit)` if
-        # it built none -- never "today" (wrong rate for past partials).
         # Ver openspec: design-notes.md § _prepare_reconciliation_single_partial
-        exchange_date = exchange_values.get('move_values', {}).get('date') or max(debit_line.date, credit_line.date)
+        exchange_date = self._get_alt_exchange_date(debit_line, credit_line, exchange_values)
 
         # Prefer the invoice side as rate source (core's own convention);
         # fall back to the earlier-dated side when neither is an invoice.
@@ -678,6 +785,27 @@ class AccountMoveLine(models.Model):
 
         self._queue_standalone_foreign_exchange_difference(rate_source, counterpart, alt_diff, exchange_date)
         return res
+
+    def _get_alt_exchange_date(self, debit_line, credit_line, exchange_values):
+        """Date for the alternate-currency exchange difference entry.
+
+        Reuses core's own exchange-move date. If it built none, applies the
+        SAME rule core uses for its own entry (`journal.accounting_date`,
+        which keeps the exchange journal's sequence/lock dates coherent) over
+        `max(debit, credit)` -- never "today" (wrong rate for past partials)
+        and never the raw date, or this standalone entry would be dated
+        differently from the native one in the same reconciliation. Without
+        an exchange journal there is no rule to apply: the raw date is kept.
+        Ver openspec: design-notes.md § _prepare_reconciliation_single_partial
+        """
+        exchange_date = (exchange_values.get('move_values') or {}).get('date')
+        if exchange_date:
+            return exchange_date
+        exchange_date = max(debit_line.date, credit_line.date)
+        exchange_journal = self._get_exchange_journal(debit_line.company_id)
+        if not exchange_journal:
+            return exchange_date
+        return exchange_journal.with_context(move_date=exchange_date).accounting_date
 
     def _get_settled_company_amount(self, debit_line, new_residual, initial_residual):
         """Signed company-currency amount settled in this partial, from the
