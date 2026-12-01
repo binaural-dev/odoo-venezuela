@@ -29,6 +29,12 @@ Los ids se guardan en `MF_IDS` (variable de entorno) o, por omisión, en
 usa un directorio montado en `MF_IDS` y `MF_PAYLOADS` (payloads, por omisión
 `mf_payloads.json`). Pásalas con `docker exec -e MF_IDS=/ruta -i ...`.
 
+### Solo algunos escenarios
+
+`MF_SOLO` con las claves separadas por coma crea solo esos escenarios (por ejemplo,
+las facturas en Bs: `-e MF_SOLO=MF-11,MF-12,MF-17`). `verificar_facturas.py` revisa
+las que estén en el JSON de ids.
+
 ### Ensayo sin dejar datos
 
 `MF_DRY_RUN=1` crea y verifica en la misma transacción y hace rollback al
@@ -60,6 +66,9 @@ Montos y pagos: ver listas `S01`–`S06` y `S15` en `crear_facturas.py`.
 | 19 | USD, S15, pago parcial Bs 1000 |
 
 (No existe MF-13.)
+
+Lo que se imprimió en la MF física, con sus tickets y lo que se aprendió, está en
+`RESULTADOS.md`.
 
 ## Qué se espera
 

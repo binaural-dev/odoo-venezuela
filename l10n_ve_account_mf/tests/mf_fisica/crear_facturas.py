@@ -24,6 +24,8 @@ from odoo.tests import Form
 MODO = "incluido"
 
 DRY = os.environ.get("MF_DRY_RUN") == "1"
+# MF_SOLO=MF-11,MF-12: solo esos escenarios (vacío = todos).
+SOLO = {key.strip() for key in os.environ.get("MF_SOLO", "").split(",") if key.strip()}
 INCL = MODO == "incluido"
 LAB = "incl" if INCL else "excl"
 
@@ -237,7 +239,8 @@ def mk(key, desc, cur, spec, scale, pays, credit):
 
 P("MODO", MODO, "| fecha", TODAY, "| dry-run" if DRY else "")
 for esc in ESCENARIOS:
-    mk(*esc)
+    if not SOLO or esc[0] in SOLO:
+        mk(*esc)
 
 if DRY:
     P("DRY-RUN: sin commit ni JSON; verifica en el mismo run (README) o se descarta al salir")
