@@ -139,36 +139,47 @@ class PosOrderInherit(models.Model):
         }
 
     @api.model
-    def _check_zero_quantity_lines(self, orders):
-        """Rechaza órdenes del PdV con alguna línea en cantidad 0.
+    def _check_invalid_quantity_lines(self, orders):
+        """Rechaza órdenes del PdV con líneas en cantidad inválida.
 
-        Una línea en 0 no se cobra ni mueve inventario en Odoo, pero si llega a
-        la máquina fiscal se factura como una unidad y descuadra el Reporte Z
-        contra el detalle de ventas (ticket Diesel Chacao, orden Tienda/0211).
-        El cajero debe eliminar la línea o corregir la cantidad.
+        Es inválida una línea en cantidad 0, de cualquier producto, y una
+        línea con menos de 1 (pero más de 0) de un producto que se vende por
+        unidades. Una línea en 0 no se cobra ni mueve inventario en Odoo, pero
+        si llega a la máquina fiscal se factura como una unidad y descuadra el
+        Reporte Z contra el detalle de ventas (ticket 16793, Diesel Chacao,
+        orden Tienda/0211). Las cantidades negativas (devoluciones) y las
+        fracciones de peso, volumen, etc. se aceptan.
         """
         precision = self.env["decimal.precision"].precision_get("Product Unit of Measure")
+        unit_category = self.env.ref("uom.product_uom_categ_unit", raise_if_not_found=False)
         products = []
         for order in orders or []:
             for line in (order.get("data") or {}).get("lines") or []:
                 vals = line[2] if isinstance(line, (list, tuple)) and len(line) > 2 else line
                 if not isinstance(vals, dict):
                     continue
-                if float_is_zero(vals.get("qty") or 0.0, precision_digits=precision):
-                    name = vals.get("full_product_name") or self.env["product.product"].browse(
-                        vals.get("product_id")
-                    ).exists().display_name
-                    products.append(name or _("(sin nombre)"))
+                qty = vals.get("qty") or 0.0
+                product = self.env["product.product"].browse(vals.get("product_id")).exists()
+                is_zero = float_is_zero(qty, precision_digits=precision)
+                below_one_unit = (
+                    unit_category
+                    and product.uom_id.category_id == unit_category
+                    and 0 < qty < 1
+                )
+                if is_zero or below_one_unit:
+                    name = vals.get("full_product_name") or product.display_name or _("(sin nombre)")
+                    products.append("%s (%s)" % (name, qty))
         if products:
             raise UserError(_(
-                "La orden tiene productos con cantidad 0: %s.\n"
-                "Elimine esas líneas o corrija la cantidad antes de validar.",
+                "La orden tiene productos con una cantidad inválida: %s.\n"
+                "La cantidad debe ser 1 o mayor. Elimine esas líneas o corrija la "
+                "cantidad antes de validar.",
                 ", ".join(products),
             ))
 
     @api.model
     def validate_order_dry_run(self, orders):
-        self._check_zero_quantity_lines(orders)
+        self._check_invalid_quantity_lines(orders)
         session_id = False
         if orders and isinstance(orders, list):
             session_id = orders[0].get('data', {}).get('pos_session_id')
