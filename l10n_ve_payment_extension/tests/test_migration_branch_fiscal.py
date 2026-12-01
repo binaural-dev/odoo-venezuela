@@ -4,14 +4,14 @@ from unittest.mock import patch
 
 from odoo.tests import TransactionCase, tagged
 
-MIGRATION_VERSION = "19.0.2.2.10"
+MIGRATION_VERSION = "19.0.2.2.14"
 MIGRATION_FILE = "post-propagate_fiscal_fields_to_branches.py"
 FNAMES = ("type_person_id", "withholding_type_id", "taxpayer_type")
 
 
 @tagged("post_install", "-at_install", "branch_fiscal_migration")
 class TestMigrationBranchFiscal(TransactionCase):
-    """Cases of the 19.0.2.2.10 migration: every combination of the value of the root company
+    """Cases of the 19.0.2.2.14 migration: every combination of the value of the root company
     contact and of its branches, for each synced field, and the guarantees around it."""
 
     @classmethod
@@ -58,7 +58,7 @@ class TestMigrationBranchFiscal(TransactionCase):
         """Run the migration and return the messages of the warnings it logged."""
         migration = self._load_migration()
         with patch.object(migration._logger, "warning") as warning:
-            migration.migrate(self.env.cr, "19.0.2.2.9")
+            migration.migrate(self.env.cr, "19.0.2.2.13")
         self.env.invalidate_all()
         messages = [call.args[0] % call.args[1:] for call in warning.call_args_list]
         # Only the companies of these tests, whatever else the database has.
