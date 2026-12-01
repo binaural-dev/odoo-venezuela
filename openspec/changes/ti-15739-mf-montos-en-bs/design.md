@@ -27,16 +27,62 @@ para que el asiento sume el total de la MF (`_mf_company_unit_groups`). Si el do
 tiene algo que la MF no imprime (varios impuestos en una línea, impuesto no porcentual,
 redondeo de efectivo, descuento por pronto pago) el asiento queda como lo calculó Odoo.
 
-**Ganchos.**
-- Paso final de `_sync_dynamic_lines` (`_mf_sync_company_unit_amounts`): escribe producto,
-  IVA y cuenta por cobrar en una sola escritura con `skip_invoice_sync` y
-  `skip_invoice_line_sync`, solo en borrador. Un reverso conserva los saldos copiados.
-- `account.move.line._price_included_split`: `l10n_ve_accountant` usa la misma base del
-  IVA incluido.
-- `_apply_product_real_portion` se salta estas facturas.
-- `_prepare_product_base_line_for_taxes_computation` manda montos fijos del core
-  (`manual_total_excluded` / `manual_tax_amounts`) para que el bloque de totales muestre
-  las bases del asiento.
+**Cómo se calcula por detrás.** Solo en borradores de facturas y notas de crédito de
+cliente de una compañía en Bs con impresión fiscal, en otra moneda o en Bs
+(`_mf_company_unit_valued`, `_mf_company_unit_applies`):
+
+1. **Unitario** (`_mf_company_unit_price`): round(precio × (1 − desc %) × tasa, «Product
+   Price»); la tasa es 1 en una factura en Bs. Es el mismo que va en el payload
+   (`_mf_build_company_invoice_lines`).
+2. **Cálculo de la MF** (`_mf_company_unit_groups`): ítem = unitario × cantidad sin
+   redondear; suma exacta por alícuota; en excluido IVA = round(base × tasa); en incluido
+   base = round(total ÷ (1 + tasa)) e IVA = total − base; total del documento = suma
+   exacta redondeada una vez.
+3. **Reparto** (`_mf_round_to_total`): lo que la MF no redondea se lleva a céntimos para
+   sumar su total, y cada alícuota se reparte entre sus líneas; el céntimo que falta va a
+   la línea que más perdió al redondear.
+4. **Motor de impuestos de Odoo** (`_prepare_product_base_line_for_taxes_computation`):
+   por cada línea de producto, `_mf_company_line_amounts` da su base y su IVA de la MF, y
+   se pasan como montos fijos del core: `manual_total_excluded` (la base) y
+   `manual_tax_amounts` (`base_amount` y `tax_amount` del impuesto de la línea); en una
+   factura en Bs, también las claves `_currency`. Odoo los usa en lugar de precio ×
+   cantidad, y de ahí salen la línea de IVA, el bloque de totales y, en Bs,
+   `price_subtotal` / `price_total`. En una factura publicada la base que se pasa es su
+   saldo, sin IVA fijo, así que nada cambia; si la MF no sabe imprimir el documento, no se
+   pasa nada y Odoo calcula como siempre.
+5. **Escritura final** (`_sync_dynamic_lines` → `_mf_sync_company_unit_amounts`, con los
+   montos de `_mf_company_unit_amounts`): al terminar cada sincronización, una sola
+   escritura con `skip_invoice_sync` y `skip_invoice_line_sync` fija el saldo de cada
+   línea de producto (su base), el de la línea de IVA de cada alícuota (su IVA) y el de la
+   cuenta por cobrar (lo que suman los demás, con el signo contrario; si hay varias
+   cuotas, la diferencia va a la más grande). En una factura en Bs también
+   `amount_currency` = saldo, y se recalculan `price_subtotal` / `price_total`. Hace falta
+   porque `l10n_ve_accountant` rehace la base del IVA incluido línea por línea en cada
+   sincronización. No escribe nada si un impuesto tiene más de una línea de IVA, no
+   reparte el 100 % a una cuenta o hay un impuesto que no sale de las líneas de producto.
+   Un reverso (NC desde la factura) conserva los saldos copiados
+   (`skip_real_portion_distribution`).
+6. **`l10n_ve_accountant`**: `account.move.line._price_included_split` devuelve la base y
+   el total de la MF, para que no la rehaga; `_apply_product_real_portion` se salta estas
+   facturas; en el formulario, `account.tax._fix_price_included_summary_from_base_lines`
+   no rehace el resumen línea por línea.
+
+Se fijan los productos y también el IVA: si solo se fijaran los productos, Odoo calcularía
+el IVA con sus propios decimales (precio × cantidad sin redondear) y, con IVA incluido, la
+base y el IVA quedarían cruzados (MF-17: base 3.672,42 e IVA 587,58 contra 3.672,41 y
+587,59 de la MF).
+
+Ejemplo, factura en Bs con IVA 16 % incluido (calculada en poscon2): harina 2 × 1.250,00
+−5 %, queso 1,35 × 3.890,00, aceite 3 × 2.199,90 −12 % y arroz exento 2 × 980,00. Unitario
+del aceite: round(2.199,90 × 0,88 = 1.935,912) = 1.935,91; ítem 3 × 1.935,91 = 5.807,73
+(Odoo antes: round(5.807,736) = 5.807,74). Alícuota 16 %: 2.375,00 + 5.251,50 + 5.807,73 =
+13.434,23; base round(13.434,23 ÷ 1,16) = 11.581,23; IVA 1.853,00. Con el arroz, total
+15.394,23 (antes 15.394,24). En el asiento cambian el crédito del aceite (5.006,66, antes
+5.006,67) y el débito de la cuenta por cobrar (15.394,23, antes 15.394,24).
+
+No cambian: el precio, el descuento y la cantidad de la línea; los montos en USD de una
+factura en otra moneda; los montos en moneda alterna (`foreign_*`, que salen de
+`foreign_price`); las facturas publicadas.
 
 **Impuesto incluido o excluido.** El unitario en Bs lleva o no el IVA según el impuesto,
 que se configura alineado con el tipo de tasa de la MF. El comando `PT` y el estado S3 usan
