@@ -114,6 +114,7 @@ class TestPosOrderDryRun(TransactionCase):
                 self.pos_order_model.validate_order_dry_run(orders)
 
         create_from_ui_mock.assert_not_called()
+        self.assertIn('cantidad inválida', str(error.exception))
         self.assertIn('Producto 2', str(error.exception))
         self.assertNotIn('Producto 1', str(error.exception))
 
@@ -130,3 +131,46 @@ class TestPosOrderDryRun(TransactionCase):
 
         create_from_ui_mock.assert_called_once_with(orders)
         self.assertTrue(result)
+
+    def test_06_validate_order_dry_run_rejects_less_than_one_unit(self):
+        """Menos de 1 de un producto que se vende por unidades bloquea la
+        validación; la misma fracción en un producto por peso se acepta."""
+        unit_product = self.env['product.product'].create({
+            'name': 'Franela por unidad',
+            'uom_id': self.env.ref('uom.product_uom_unit').id,
+            'uom_po_id': self.env.ref('uom.product_uom_unit').id,
+        })
+        kg_product = self.env['product.product'].create({
+            'name': 'Producto por kilo',
+            'uom_id': self.env.ref('uom.product_uom_kgm').id,
+            'uom_po_id': self.env.ref('uom.product_uom_kgm').id,
+        })
+
+        def order(product, qty):
+            return [{'data': {
+                'name': 'Test Order Qty',
+                'pos_session_id': 1,
+                'lines': [[0, 0, {'qty': qty, 'product_id': product.id, 'full_product_name': product.name}]],
+            }}]
+
+        with patch.object(self.pos_order_model.__class__, 'create_from_ui') as create_from_ui_mock:
+            with self.assertRaises(UserError) as error:
+                self.pos_order_model.validate_order_dry_run(order(unit_product, 0.5))
+        create_from_ui_mock.assert_not_called()
+        self.assertIn('Franela por unidad (0.5)', str(error.exception))
+
+        session_mock = MagicMock()
+        session_mock.config_id.sequence_id = self.sequence
+        with patch.object(type(self.env['pos.session']), 'browse', return_value=session_mock):
+            with patch.object(self.pos_order_model.__class__, 'create_from_ui', return_value=None) as create_from_ui_mock:
+                self.assertTrue(self.pos_order_model.validate_order_dry_run(order(kg_product, 0.5)))
+                self.assertTrue(self.pos_order_model.validate_order_dry_run(order(unit_product, 1)))
+        self.assertEqual(create_from_ui_mock.call_count, 2)
+
+    def test_07_pos_ui_uom_marks_unit_category(self):
+        """Las UdM que se cargan en el PdV indican si son de la categoría Unidad."""
+        session = self.env['pos.session']
+        params = session._loader_params_uom_uom()
+        uoms = {uom['id']: uom for uom in session._get_pos_ui_uom_uom(params)}
+        self.assertTrue(uoms[self.env.ref('uom.product_uom_unit').id]['mf_unit_category'])
+        self.assertFalse(uoms[self.env.ref('uom.product_uom_kgm').id]['mf_unit_category'])
