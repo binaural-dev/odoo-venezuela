@@ -100,42 +100,6 @@ patch(PosStore.prototype, {
   },
 
   /**
-   * ¿El producto de la línea se vende por unidades (UdM de la categoría
-   * Unidad)? Lo marca el backend en `mf_unit_category` al cargar las UdM.
-   */
-  _isUnitQuantityLine(line) {
-    return Boolean(line?.get_unit?.()?.mf_unit_category);
-  },
-
-  /**
-   * Cantidad inválida para una línea: 0 en cualquier producto, o menos de 1
-   * (pero más de 0) en un producto que se vende por unidades. Las cantidades
-   * negativas (devoluciones) y las fracciones de peso, volumen, etc. se
-   * aceptan. Ticket 16793.
-   */
-  _isInvalidQuantity(line, quantity) {
-    if (this.isProductQtyZero(quantity)) {
-      return true;
-    }
-    return this._isUnitQuantityLine(line) && quantity > 0 && quantity < 1;
-  },
-
-  /** Líneas de la orden con cantidad inválida (ver `_isInvalidQuantity`). */
-  _getInvalidQuantityLines(order) {
-    return (order?.get_orderlines?.() || []).filter((line) =>
-      this._isInvalidQuantity(line, line.get_quantity())
-    );
-  },
-
-  /** "PRODUCTO (0,5)" para los avisos de cantidad inválida. */
-  _formatInvalidQuantityLine(line) {
-    const quantity = this.env.utils?.formatProductQty
-      ? this.env.utils.formatProductQty(line.get_quantity())
-      : String(line.get_quantity());
-    return `${line.get_full_product_name()} (${quantity})`;
-  },
-
-  /**
    * Construye el objeto de datos de la factura para enviar a la máquina fiscal
    * @param {Object} order - Orden del POS
    * @returns {Promise<Object>}
