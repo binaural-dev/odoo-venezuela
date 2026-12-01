@@ -38,8 +38,13 @@ class ResCompany(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        # As Odoo does: the default_parent_id of the "Branches" action is a
+        # company, not the parent of this partner.
+        Partner = self.env["res.partner"].with_context(
+            default_parent_id=False, default_company_id=False
+        )
         for vals in vals_list:
-            partner = self.env["res.partner"].create(
+            partner = Partner.create(
                 {
                     "name": vals["name"],
                     "is_company": False,
@@ -47,7 +52,10 @@ class ResCompany(models.Model):
                     "email": vals.get("email"),
                     "phone": vals.get("phone"),
                     "website": vals.get("website"),
-                    "vat": vals.get("vat"),
+                    # No "vat" here: the related res.company.vat writes it once
+                    # the company exists, and then the partner is the company's
+                    # (res.partner._vat_owners), so a branch may share the RIF of
+                    # its main company.
                     "country_id": vals.get("country_id"),
                 }
             )
