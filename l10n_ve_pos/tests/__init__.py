@@ -26,3 +26,4 @@ from . import test_pos_sale_foreign_price_scenarios
 from . import test_pos_session_opening_rate
 from . import test_pos_order_report
 from . import test_pos_payment_report_view
+from . import test_pos_payment_method_validations
