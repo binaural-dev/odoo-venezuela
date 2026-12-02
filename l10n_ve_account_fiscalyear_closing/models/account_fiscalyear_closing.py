@@ -68,7 +68,9 @@ class AccountFiscalyearClosingConfig(models.Model):
             )
         )
 
-        config_a = (
+        # Destination: the result account chosen in the closing, so the
+        # mappings show the same account that calculate() will use.
+        config_a = self.fyc_id.result_account_id or (
             self.env["account.account"]
             .with_company(company)
             .search(
@@ -78,7 +80,7 @@ class AccountFiscalyearClosingConfig(models.Model):
                 ],
                 limit=1,
             )
-        )  # esta es la de destino siempre es la misma preguntar cual es
+        )
         maps = []
         cont = 1
         if self.l_map:
@@ -176,6 +178,62 @@ class AccountFiscalyearClosingConfig(models.Model):
 class AccountFiscalyearClosing(models.Model):
     _inherit = ["account.fiscalyear.closing", "mail.thread", "mail.activity.mixin"]
 
+    result_account_id = fields.Many2one(
+        comodel_name="account.account",
+        string="Result Account",
+        domain="[('account_type', '=', 'equity_unaffected'),"
+        " ('company_ids', 'parent_of', company_id)]",
+        tracking=True,
+        help="Account that receives the profit or loss of the period. If "
+        "empty, the first 'Current Year Earnings' account of the company "
+        "is used.",
+    )
+
+    @api.constrains("result_account_id", "company_id")
+    def _check_result_account_id(self):
+        Account = self.env["account.account"]
+        for closing in self.filtered("result_account_id"):
+            account = closing.result_account_id
+            if account.account_type != "equity_unaffected":
+                raise ValidationError(
+                    _(
+                        "The result account %(account)s must be of type "
+                        "'Current Year Earnings'.",
+                        account=account.display_name,
+                    )
+                )
+            if not Account.search_count(
+                [
+                    ("id", "=", account.id),
+                    ("company_ids", "parent_of", closing.company_id.ids),
+                ]
+            ):
+                raise ValidationError(
+                    _(
+                        "The result account %(account)s does not belong to "
+                        "the company %(company)s.",
+                        account=account.display_name,
+                        company=closing.company_id.display_name,
+                    )
+                )
+
+    def _get_result_account(self):
+        """Account that receives the result of the period.
+
+        The one chosen in the closing; if empty, the first 'Current Year
+        Earnings' account of the closing company, as before.
+        """
+        self.ensure_one()
+        if self.result_account_id:
+            return self.result_account_id
+        return self.env["account.account"].search(
+            [
+                ("account_type", "=", "equity_unaffected"),
+                ("company_ids", "in", [self.company_id.id, False]),
+            ],
+            limit=1,
+        )
+
     def draft_moves_check(self):
         for closing in self:
             draft_moves = self.env["account.move"].search(
@@ -220,16 +278,7 @@ class AccountFiscalyearClosing(models.Model):
             # (y potencialmente multi-compania) self.company_id no tiene
             # sentido, y self.env.company es la compania activa de sesion
             # del usuario, no necesariamente la del cierre que se procesa.
-            dest_account = (
-                self.env["account.account"]
-                .search(
-                    [
-                        ("account_type", "=", "equity_unaffected"),
-                        ("company_ids", "in", [closing.company_id.id, False]),
-                    ],
-                    limit=1,
-                )
-            )
+            dest_account = closing._get_result_account()
             if not dest_account:
                 raise UserError(
                     _(
