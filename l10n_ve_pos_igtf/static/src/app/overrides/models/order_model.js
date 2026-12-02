@@ -19,11 +19,19 @@ patch(PosOrder.prototype, {
     this.foreign_igtf_amount = 0;
     this.bi_igtf = 0;
     this.foreign_bi_igtf = 0;
-    // Datos del IGTF cobrado en las órdenes originales de un reembolso (mapa
-    // id original -> dict de `get_refund_igtf`). Prop plana, NO reactiva y NO
-    // serializada, igual que los campos IGTF (ver serializeForORM).
-    this.refund_igtf_data = null;
+    this._initRefundIgtfData();
     this.update_igtf();
+  },
+  // Datos del IGTF cobrado en las órdenes originales de un reembolso (mapa
+  // id original -> dict de `get_refund_igtf`). Prop plana, NO reactiva y NO
+  // serializada, igual que los campos IGTF (ver serializeForORM).
+  //
+  // En Odoo 19 `setup()` corre al CREAR el registro y también en cada
+  // ACTUALIZACIÓN desde el servidor (al sincronizar): reiniciar a null aquí
+  // borraría los datos y update_igtf() caería al cálculo por pagos (el recibo
+  // mostraba un «Change» igual al IGTF). Solo se inicializa si no existe.
+  _initRefundIgtfData() {
+    this.refund_igtf_data ??= null;
   },
   init_from_JSON(json) {
     super.init_from_JSON(...arguments);
