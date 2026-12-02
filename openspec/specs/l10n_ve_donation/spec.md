@@ -6,7 +6,6 @@ Gestiona el flujo completo de donaciones: pedidos de venta marcados como donaci�
 
 ## Requirements
 
-
 ### Requirement: Cuenta de donación por compañía
 
 Cada compañía (`res.company`) DEBE (MUST) poder definir una cuenta de donación en el campo `donation_account_id` (Many2one a `account.account`, con dominio restringido a cuentas de tipo `expense`), editable desde los ajustes generales (campo related `donation_account_id` en `res.config.settings` con `readonly=False`).
@@ -237,7 +236,6 @@ Una ubicación nueva de tipo `inventory` bajo el almacén de donación DEBE (MUS
 - **Dado** el almacén de donación y una cuenta de donación en la compañía
 - **Cuando** se crea una ubicación `inventory` debajo
 - **Entonces** su `valuation_account_id` es la cuenta de donación
-
 
 ### Requirement: REQ-DON-010 · Almacén de donación único por compañía y sucursal
 El sistema DEBE (MUST) impedir que exista más de un almacén marcado `is_donation_warehouse` por compañía (y por sucursal, cuando existe `subsidiary_id`).
