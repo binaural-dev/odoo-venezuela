@@ -542,14 +542,26 @@ class SerialFiscalDriver(SerialDriver):
         event_manager.device_changed(self)
         return self.data["value"]
 
-    def format_invoice_line(self, item, max_amount_decimal, max_qty_decimal, max_amount_int, max_qty_int):
-        """Formatea una línea de la factura."""
+    def format_invoice_line(
+        self, item, max_amount_decimal, max_qty_decimal, max_amount_int, max_qty_int,
+        disc_int=7, disc_decimal=2,
+    ):
+        """Formatea una línea de la factura.
+
+        Returns
+        -------
+        tuple(list, float)
+            Comandos de la línea (el ítem y, si tiene descuento, su ``p-``) y el
+            monto de las líneas de descuento (precio negativo), que se imprime
+            como ``q-`` sobre el subtotal.
+        """
         tax_value = TAX.get(str(item.get("tax", "")), "")
         
-        # Manejo de descuento (precio negativo)
+        # Línea de descuento (precio negativo, p. ej. recompensas de lealtad):
+        # no se imprime como ítem, su monto va al q- del subtotal.
         price_unit = item.get("price_unit", 0)
         if price_unit < 0:
-            return None, abs(price_unit)
+            return [], abs(price_unit * (item.get("quantity") or 1))
         
         code = f'|{item["default_code"]}|' if item.get("default_code") else ""
         
@@ -564,7 +576,35 @@ class SerialFiscalDriver(SerialDriver):
             f"{item.get('name', '')[:127].strip().replace('Ñ', 'N').replace('ñ', 'n')}"
         )
         
-        return formatted_line, None
+        return [formatted_line] + self._format_line_discount(
+            item, price_unit, disc_int, disc_decimal
+        ), 0
+
+    def _format_line_discount(self, item, price_unit, disc_int, disc_decimal):
+        """Comando del descuento por línea (%) para el ítem recién enviado.
+
+        Se envía ``p-NNNN`` (descuento porcentual sobre el último ítem, 2 enteros
+        y 2 decimales). Un 100% no cabe en ``p-`` y se envía como ``q-`` por el
+        monto completo de la línea.
+        """
+        discount = item.get("discount") or 0
+        if discount <= 0:
+            return []
+        if discount < 100:
+            amount_i, amount_d = self.split_amount(round(discount, 2), dec=2)
+            return [f"p-{amount_i.zfill(2)}{amount_d.zfill(2)}"]
+        return [
+            self._format_amount_discount(
+                price_unit * (item.get("quantity") or 1), disc_int, disc_decimal
+            )
+        ]
+
+    def _format_amount_discount(self, amount, disc_int, disc_decimal):
+        """Comando ``q-`` (descuento por monto) con el ancho del flag 21."""
+        amount_i, amount_d = self.split_amount(
+            round(abs(amount), disc_decimal), dec=disc_decimal
+        )
+        return f"q-{amount_i.zfill(disc_int)}{amount_d.zfill(disc_decimal)}"
 
     def group_payments(self, payment_lines):
         """Agrupa los pagos por método.
@@ -677,13 +717,17 @@ class SerialFiscalDriver(SerialDriver):
             discount = 0
             
             for item in invoice_data["invoice_lines"]:
-                line_cmd, line_discount = self.format_invoice_line(
-                    item, max_amount_decimal, max_qty_decimal, max_amount_int, max_qty_int
+                line_cmds, line_discount = self.format_invoice_line(
+                    item, max_amount_decimal, max_qty_decimal, max_amount_int, max_qty_int,
+                    disc_int, disc_decimal,
                 )
-                
-                cmd.append(line_cmd)            
+                cmd.extend(line_cmds)
+                discount += line_discount
             
             cmd.append("3")
+
+            if discount > 0:
+                cmd.append(self._format_amount_discount(discount, disc_int, disc_decimal))
             
             closing_method = self.get_closing_method(
                 payment_lines=payment_lines,
@@ -1059,15 +1103,22 @@ class SerialFiscalDriver(SerialDriver):
 
         return response
 
-    def format_refund_line(self, item, max_amount_int, max_amount_decimal, max_qty_int, max_qty_decimal):
+    def format_refund_line(
+        self, item, max_amount_int, max_amount_decimal, max_qty_int, max_qty_decimal,
+        disc_int=7, disc_decimal=2,
+    ):
         """
         Formatea una línea de nota de crédito (refund) para impresión fiscal.
+
+        Devuelve los comandos de la línea (ítem y su ``p-`` si tiene descuento)
+        y el monto de las líneas de descuento (precio negativo), que se imprime
+        como ``q-`` sobre el subtotal.
         """
         TAX = {}
 
         price_unit = item.get("price_unit", 0)
         if price_unit < 0:
-            return None, abs(price_unit)
+            return [], abs(price_unit * (item.get("quantity") or 1))
 
         code = f'|{item["default_code"]}|' if item.get("default_code") else ""
 
@@ -1084,7 +1135,9 @@ class SerialFiscalDriver(SerialDriver):
             f"{code}"
             f"{item.get('name', '')[:127].strip().replace('Ñ', 'N').replace('ñ', 'n')}"
         )
-        return formatted_line, None
+        return [formatted_line] + self._format_line_discount(
+            item, price_unit, disc_int, disc_decimal
+        ), 0
 
     def _print_out_refund(self, invoice):
         """
@@ -1172,16 +1225,25 @@ class SerialFiscalDriver(SerialDriver):
 
             invoice_lines = invoice.get('invoice_lines', [])
             product_lines = []
+            discount_amount = 0
             for line in invoice_lines:
-                formatted_line, discount = self.format_refund_line(
+                line_cmds, line_discount = self.format_refund_line(
                     line,
                     max_amount_int,
                     max_amount_decimal,
                     max_qty_int,
-                    max_qty_decimal
+                    max_qty_decimal,
+                    disc_int,
+                    disc_decimal,
                 )
-                if formatted_line:
-                    product_lines.append(formatted_line)          
+                product_lines.extend(line_cmds)
+                discount_amount += line_discount
+
+            subtotal_commands = ['3']
+            if discount_amount > 0:
+                subtotal_commands.append(
+                    self._format_amount_discount(discount_amount, disc_int, disc_decimal)
+                )          
 
             payment_lines, change_lines = self.group_payments(invoice.get("payment_lines", []))
             payment_commands = []
@@ -1211,7 +1273,7 @@ class SerialFiscalDriver(SerialDriver):
                     cmd_serial,
                     cmd_vat,
                     cmd_name
-                ] + aditional_lines + product_lines + ['3'] + payment_commands + [str("1" + closing_method), '199']
+                ] + aditional_lines + product_lines + subtotal_commands + payment_commands + [str("1" + closing_method), '199']
             
             status = self.ReadFpStatus(True)
             if status["data"]["error"]["code"] != "0":
