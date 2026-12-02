@@ -1,6 +1,6 @@
 from odoo import api, fields, models,  Command, _
 from odoo.tools.sql import column_exists, create_column
-from odoo.tools import float_repr
+from odoo.tools import float_repr, float_is_zero
 from odoo.exceptions import UserError
 
 import logging
@@ -450,6 +450,8 @@ class AccountMove(models.Model):
             line_vals = self.prepare_igtf_payment_vals(
                 line_vals, payment, igtf_amount, igtf_account, conversion_date, common_vals
             )
+            line_vals = self._igtf_cross_rounding_line(
+                line_vals, payment, igtf_amount, conversion_date, is_customer)
                
         # --- Entry Creation ---
         advance_journal = self.company_id.advance_payment_igtf_journal_id
@@ -530,6 +532,86 @@ class AccountMove(models.Model):
         consumed_inv = cur_inv.round(consumed_pay * ratio)
         igtf_inv = cur_inv.round(igtf_pay * ratio)
         return consumed_pay, consumed_inv, igtf_pay, igtf_inv
+
+    def _igtf_rounding_absorbable(self, payment_currency, conversion_date):
+        """¿La diferencia de centavos entre el pago (o cruce) y estas facturas es solo redondeo?
+
+        * Factura en bolívares: sí. No cambia con la tasa; los Bs. de más o de menos salen de
+          redondear a centavos la base en dólares (C01 y C02), aunque las fechas sean distintas.
+        * Factura en divisa del mismo día del pago, o con la misma tasa en días distintos: sí.
+        * Factura en divisa con otra fecha y otra tasa: no. Cada día tiene su tasa y esa
+          diferencia es un diferencial cambiario legítimo que debe quedar como tal."""
+        if not self:
+            return True
+        company = self[:1].company_id
+        company_currency = company.currency_id
+        if all(invoice.currency_id == company_currency for invoice in self):
+            return True
+        invoice_dates = {invoice.invoice_date or invoice.date for invoice in self}
+        if invoice_dates == {conversion_date}:
+            return True
+        Currency = self.env["res.currency"]
+        foreign = (self.mapped("currency_id") | payment_currency) - company_currency
+        for invoice_date in invoice_dates:
+            for currency in foreign:
+                at_invoice = Currency._get_conversion_rate(currency, company_currency, company, invoice_date)
+                at_payment = Currency._get_conversion_rate(currency, company_currency, company, conversion_date)
+                if not float_is_zero(at_invoice - at_payment, precision_digits=6):
+                    return False
+        return True
+
+    def _igtf_cross_rounding_line(self, line_vals, payment, igtf_amount, conversion_date, is_customer):
+        """Cruce de anticipo con IGTF: si la compañía activó las cuentas de redondeo y el cruce
+        cierra la factura con una diferencia que es solo redondeo de centavos, el abono a la
+        factura queda en sus Bs. exactos, el IGTF vale divisa x tasa del día y los centavos van a
+        un renglón propio del cruce (solo en Bs., importe en moneda 0,00), igual que en un pago.
+        El cruce siempre cuadra. Con otra fecha y otra tasa, con una diferencia mayor que el
+        redondeo o con la opción apagada no cambia nada: la diferencia queda en la factura, donde
+        la ve el diferencial o la nota."""
+        self.ensure_one()
+        company = self.company_id
+        if not company.igtf_rounding_diff_enabled:
+            return line_vals
+        account = (
+            company.igtf_rounding_diff_customer_account_id
+            if is_customer else company.igtf_rounding_diff_supplier_account_id
+        )
+        rp_line = self.line_ids.filtered(
+            lambda l: l.account_id.account_type in ("asset_receivable", "liability_payable"))
+        if not account or len(line_vals) < 3 or not rp_line:
+            return line_vals
+        if not self._igtf_rounding_absorbable(payment.currency_id, conversion_date):
+            return line_vals
+        company_currency = company.currency_id
+        pay_currency = payment.currency_id
+        date = fields.Date.to_date(conversion_date)
+        vals = [line[2] for line in line_vals]
+        advance, counterpart, igtf = vals[0], vals[1], vals[2]
+        residual_bs = company_currency.round(abs(sum(rp_line.mapped("amount_residual"))))
+        # el cruce debe cerrar la factura: sus Bs. sin redondeo solo difieren en los centavos
+        tolerance = company_currency.round(pay_currency._convert(
+            pay_currency.rounding, company_currency, company, date)) + company_currency.rounding
+        if abs(abs(counterpart["balance"]) - residual_bs) > tolerance:
+            return line_vals
+        igtf_exact = company_currency.round(pay_currency._convert(
+            pay_currency.round(igtf_amount), company_currency, company, date))
+        counterpart["balance"] = residual_bs if counterpart["balance"] > 0 else -residual_bs
+        igtf["balance"] = igtf_exact if igtf["balance"] > 0 else -igtf_exact
+        rounding = company_currency.round(-(advance["balance"] + counterpart["balance"] + igtf["balance"]))
+        if abs(rounding) > tolerance:
+            return line_vals
+        if not company_currency.is_zero(rounding):
+            line_vals.append(Command.create({
+                "name": _("IGTF rounding difference"),
+                "currency_id": pay_currency.id,
+                "amount_currency": 0.0,
+                "balance": rounding,
+                "account_id": account.id,
+                "partner_id": self.partner_id.id,
+                "date": conversion_date,
+                "reconciled": False,
+            }))
+        return line_vals
 
     def prepare_advance_payment_vals(self, payment, amount, advance_values, counter_part_values, date, common_vals, amount_payment_curr=None, force_balance=None):
         self.ensure_one()

@@ -57,6 +57,22 @@ class TestIgtfPrincipalMatrix(_Fixtures):
         self._set_rate(self.currency_eur, self.d_invoice, 972.648677)
         self._set_rate(self.currency_eur, self.d_pay1, 976.90091142)
         self._set_rate(self.currency_eur, self.d_pay2, 976.84087593)
+        # El asiento de diferencial cambiario se fecha en min(hoy, fin de mes del pago): si el pago
+        # cae en un mes anterior al de hoy queda en un día sin tasa propia y la tasa se busca solo
+        # para la fecha exacta. Cada día intermedio hereda la última tasa conocida.
+        known = {
+            self.d_invoice: (RATES_USD[0], 972.648677),
+            self.d_pay1: (RATES_USD[1], 976.90091142),
+            self.d_pay2: (RATES_USD[2], 976.84087593),
+        }
+        day, last = self.d_invoice, known[self.d_invoice]
+        while day < self.d_pay2:
+            day += timedelta(days=1)
+            if day in known:
+                last = known[day]
+            else:
+                self._set_rate(self.currency_usd, day, last[0])
+                self._set_rate(self.currency_eur, day, last[1])
 
     # -- configuración opcional: nota de diferencial para ventas --------------
 
@@ -507,6 +523,8 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                     if side == "ven" and nd_nc:
                         self.assertEqual([round(n.amount_total, 2) for n in notes], [1343.30],
                                          "Una nota por el diferencial real del anticipo.")
+                        self.assertEqual(notes.mapped("date"), [self.d_pay1],
+                                         "La nota lleva la fecha de la factura (la más reciente), no la del anticipo.")
                         self.assertFalse(exch, "Con nota no debe quedar asiento de diferencial.")
                     else:
                         self.assertFalse(notes)
