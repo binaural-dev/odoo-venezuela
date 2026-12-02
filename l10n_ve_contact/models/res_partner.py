@@ -182,17 +182,21 @@ class ResPartner(models.Model):
                     if not flag:
                         continue
                     vals["name"] = name
-            if "vat" in vals or "prefix_vat" in vals:
-                self.check_duplicate_vat(vals.get("prefix_vat"), vals.get("vat"))
             if "email" in vals:
                 self.check_duplicate_email(vals.get("email"), parent_id=vals.get("parent_id"))
-        return super(ResPartner, self).create(vals_list)
+        partners = super(ResPartner, self).create(vals_list)
+        # The VAT is validated once created, with the final values of the record: a
+        # payload that only carries ``vat`` (or only ``prefix_vat``) is validated too.
+        for vals, partner in zip(vals_list, partners):
+            if "vat" in vals or "prefix_vat" in vals:
+                partner.check_duplicate_vat(partner.prefix_vat, partner.vat)
+        return partners
 
     def write(self, vals):
         res = super().write(vals)
         if "vat" in vals or "prefix_vat" in vals:
             for record in self:
-                record.check_duplicate_vat(vals.get("prefix_vat"), vals.get("vat"))
+                record.check_duplicate_vat(record.prefix_vat, record.vat)
         if "email" in vals:
             for record in self:
                 actual_parent_id = vals.get("parent_id", record.parent_id.id)

@@ -161,3 +161,115 @@ class TestResPartner(TransactionCase):
         self.partner.write({"name": "Allowed Rename"})
 
         self.assertEqual(self.partner.name, "Allowed Rename")
+
+    def _set_validations(self, by_company=False, general=False):
+        self.company.write({
+            "validate_user_creation_by_company": by_company,
+            "validate_user_creation_general": general,
+        })
+
+    def _duplicate_vat_vals(self, **extra):
+        vals = {
+            "name": "Duplicate VAT",
+            "prefix_vat": "V",
+            "vat": "27436422",
+            "country_id": self.env.ref("base.ve").id,
+        }
+        vals.update(extra)
+        return vals
+
+    def test_duplicate_vat_validations_off_create(self):
+        """Con las validaciones apagadas un NIF duplicado se puede crear sin error"""
+        self._set_validations(by_company=False, general=False)
+        duplicate = self.env["res.partner"].create(self._duplicate_vat_vals())
+        self.assertEqual(duplicate.vat, self.partner.vat)
+
+    def test_duplicate_vat_validations_off_write(self):
+        """Con las validaciones apagadas escribir un NIF duplicado no falla"""
+        self._set_validations(by_company=False, general=False)
+        other = self.env["res.partner"].create({
+            "name": "Other",
+            "prefix_vat": "V",
+            "vat": "11111111",
+            "country_id": self.env.ref("base.ve").id,
+        })
+        other.write({"vat": self.partner.vat})
+        self.assertEqual(other.vat, self.partner.vat)
+
+    def test_duplicate_email_validations_off(self):
+        """Con las validaciones apagadas un correo duplicado no lanza error vacío"""
+        self._set_validations(by_company=False, general=False)
+        duplicate = self.env["res.partner"].create({
+            "name": "Duplicate Email",
+            "email": self.partner.email,
+        })
+        self.assertEqual(duplicate.email, self.partner.email)
+        other = self.env["res.partner"].create({"name": "Other Email"})
+        other.write({"email": self.partner.email})
+        self.assertEqual(other.email, self.partner.email)
+
+    def test_duplicate_vat_by_company_error_message(self):
+        """Con validación por compañía el NIF duplicado falla con mensaje"""
+        self._set_validations(by_company=True, general=False)
+        with self.assertRaisesRegex(
+            ValidationError, "same VAT number for this company"
+        ):
+            self.env["res.partner"].create(self._duplicate_vat_vals())
+
+    def test_duplicate_email_by_company_error_message(self):
+        """Con validación por compañía el correo duplicado falla con mensaje"""
+        self._set_validations(by_company=True, general=False)
+        with self.assertRaisesRegex(ValidationError, "same email address"):
+            self.env["res.partner"].create({
+                "name": "Duplicate Email",
+                "email": self.partner.email,
+            })
+
+    def test_duplicate_vat_general_error(self):
+        """Con validación general el NIF duplicado falla con mensaje"""
+        self._set_validations(by_company=False, general=True)
+        with self.assertRaisesRegex(ValidationError, "VAT number already exists"):
+            self.env["res.partner"].create(self._duplicate_vat_vals())
+
+    def test_duplicate_email_general_error(self):
+        """Con validación general el correo duplicado falla con mensaje"""
+        self._set_validations(by_company=False, general=True)
+        with self.assertRaisesRegex(ValidationError, "same email already exists"):
+            self.env["res.partner"].create({
+                "name": "Duplicate Email",
+                "email": self.partner.email,
+            })
+
+    def test_duplicate_vat_only_vat_in_create(self):
+        """Un create que solo envía vat (prefix_vat por defecto) también valida"""
+        self._set_validations(by_company=True, general=False)
+        with self.assertRaises(ValidationError):
+            self.env["res.partner"].create({
+                "name": "Only VAT",
+                "vat": self.partner.vat,
+                "country_id": self.env.ref("base.ve").id,
+            })
+
+    def test_duplicate_vat_only_vat_in_write(self):
+        """Un write que solo envía vat valida contra el prefijo del contacto"""
+        self._set_validations(by_company=True, general=False)
+        other = self.env["res.partner"].create({
+            "name": "Other",
+            "prefix_vat": "V",
+            "vat": "11111111",
+            "country_id": self.env.ref("base.ve").id,
+        })
+        with self.assertRaises(ValidationError):
+            other.write({"vat": self.partner.vat})
+
+    def test_duplicate_vat_only_prefix_in_write(self):
+        """Un write que solo envía prefix_vat valida contra el vat del contacto"""
+        self._set_validations(by_company=True, general=False)
+        other = self.env["res.partner"].create({
+            "name": "Other",
+            "prefix_vat": "E",
+            "vat": self.partner.vat,
+            "country_id": self.env.ref("base.ve").id,
+        })
+        with self.assertRaises(ValidationError):
+            other.write({"prefix_vat": "V"})
