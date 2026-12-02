@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="account_loan_form_view_multicurrency" model="ir.ui.view">
+        <field name="name">account.loan.form.multicurrency</field>
+        <field name="model">account.loan</field>
+        <field name="inherit_id" ref="account_loans.account_loan_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='currency_id']" position="after">
+                <field name="alternate_currency_id" invisible="1"/>
+                <field name="company_currency_id" invisible="1"/>
+                <field name="is_foreign_loan" invisible="1"/>
+            </xpath>
+            <xpath expr="//field[@name='amount_borrowed']" position="after">
+                <field name="amount_borrowed_alt" widget="monetary" invisible="not alternate_currency_id"/>
+            </xpath>
+            <xpath expr="//field[@name='interest']" position="after">
+                <field name="interest_alt" widget="monetary" invisible="not alternate_currency_id"/>
+            </xpath>
+            <xpath expr="//field[@name='outstanding_balance']" position="after">
+                <field name="outstanding_balance_alt" widget="monetary" invisible="not alternate_currency_id"/>
+            </xpath>
+            <xpath expr="//field[@name='duration']/.." position="after">
+                <field name="duration_display" string="Term" invisible="duration &lt; 12"/>
+                <field name="loan_currency_id" readonly="state != 'draft'" options="{'no_create': True}"/>
+                <field name="alternate_currency_id" readonly="state != 'draft'" options="{'no_create': True}"/>
+                <field name="disbursement_rate" readonly="state != 'draft'"/>
+                <field name="exchange_difference_total" widget="monetary" invisible="not is_foreign_loan"/>
+            </xpath>
+            <xpath expr="//field[@name='skip_until_date']" position="before">
+                <field name="rate_source" readonly="state != 'draft'"/>
+                <field name="revaluation" readonly="state != 'draft'"/>
+                <field name="exchange_loss_account_id" readonly="state != 'draft'" invisible="not is_foreign_loan"/>
+                <field name="exchange_gain_account_id" readonly="state != 'draft'" invisible="not is_foreign_loan"/>
+                <field name="disbursement_account_id" readonly="state != 'draft'"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="account_loan_line_list_view_multicurrency" model="ir.ui.view">
+        <field name="name">account.loan.line.list.multicurrency</field>
+        <field name="model">account.loan.line</field>
+        <field name="inherit_id" ref="account_loans.account_loan_line_list_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='currency_id']" position="after">
+                <field name="alternate_currency_id" column_invisible="1"/>
+            </xpath>
+            <xpath expr="//field[@name='outstanding_balance']" position="after">
+                <field name="rate" column_invisible="not parent.alternate_currency_id"/>
+                <field name="principal_alt" widget="monetary" options="{'currency_field': 'alternate_currency_id'}" sum="Total principals (alternate)" column_invisible="not parent.alternate_currency_id"/>
+                <field name="interest_alt" widget="monetary" options="{'currency_field': 'alternate_currency_id'}" sum="Total interests (alternate)" column_invisible="not parent.alternate_currency_id"/>
+                <field name="payment_alt" widget="monetary" options="{'currency_field': 'alternate_currency_id'}" sum="Total payments (alternate)" column_invisible="not parent.alternate_currency_id"/>
+                <field name="outstanding_balance_alt" widget="monetary" options="{'currency_field': 'alternate_currency_id'}" column_invisible="not parent.alternate_currency_id"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>
