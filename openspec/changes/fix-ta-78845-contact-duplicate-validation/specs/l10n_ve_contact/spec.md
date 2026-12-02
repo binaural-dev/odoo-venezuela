@@ -55,13 +55,13 @@ validar otro contacto.
 #### Scenario: Segundo contacto hijo de una empresa
 
 - **WHEN** hay una validacion activa (por compania o general) y se crea un segundo contacto hijo
-  de una empresa con NIF J-312345678
+  de una empresa con NIF J-900000001
 - **THEN** la creacion se completa sin error y el hijo conserva el `vat` de la empresa
 
 #### Scenario: Primer contacto hijo de una persona
 
 - **WHEN** hay una validacion activa y se crea el primer contacto hijo de un padre con NIF
-  V-27436422
+  V-99000001
 - **THEN** la creacion se completa sin error y el hijo conserva el `vat` del padre
 
 #### Scenario: Cambio del NIF de una empresa con varios hijos
@@ -70,11 +70,52 @@ validar otro contacto.
   contactos hijos
 - **THEN** la edicion se completa sin error y los hijos reciben el nuevo `vat`
 
+#### Scenario: Direccion de entrega hija de una empresa
+
+- **WHEN** hay una validacion activa y se crea una direccion de entrega (`type = delivery`)
+  hija de una empresa
+- **THEN** la creacion se completa sin error
+
+#### Scenario: Cambio de padre de un contacto
+
+- **WHEN** hay una validacion activa y un contacto hijo pasa de un padre a otro
+- **THEN** la edicion se completa sin error, porque sigue siendo un contacto y recibe el `vat`
+  del nuevo padre
+
 #### Scenario: Una entidad con hijos sigue siendo detectada como duplicada
 
 - **WHEN** hay una validacion activa y se crea otra entidad comercial con el mismo NIF que una
   empresa que ya tiene contactos hijos
 - **THEN** el sistema rechaza la operacion con el mensaje de NIF duplicado
+
+#### Scenario: Una persona con hijos sigue siendo detectada como duplicada
+
+- **WHEN** hay una validacion activa y se crea otra entidad comercial con el mismo NIF que una
+  persona (prefijo V) que ya tiene contactos hijos
+- **THEN** el sistema rechaza la operacion con el mensaje de NIF duplicado
+
+### Requirement: Un contacto que pasa a ser entidad comercial se valida
+
+El sistema DEBE validar el NIF duplicado cuando una edicion convierte a un contacto hijo en
+entidad comercial (se separa de su padre o pasa a ser empresa), porque conserva el `vat`
+heredado con su propio `prefix_vat`. Un contacto que solo cambia de padre NO DEBE validarse.
+
+#### Scenario: Separar un hijo de su padre
+
+- **WHEN** hay una validacion activa y se separa (`parent_id` vacio) un contacto hijo cuyo `vat`
+  heredado y `prefix_vat` coinciden con el NIF de otra entidad (p. ej. su ex padre)
+- **THEN** el sistema rechaza la operacion con el mensaje de NIF duplicado
+
+#### Scenario: Convertir un hijo en empresa
+
+- **WHEN** hay una validacion activa y un contacto hijo pasa a ser empresa (`is_company`) con
+  un NIF que coincide con el de otra entidad
+- **THEN** el sistema rechaza la operacion con el mensaje de NIF duplicado
+
+#### Scenario: Separar un hijo con las validaciones apagadas
+
+- **WHEN** ambas validaciones estan apagadas y se separa un contacto hijo con NIF repetido
+- **THEN** la edicion se completa sin error
 
 ### Requirement: El correo duplicado se valida aunque falle la consulta al CNE
 

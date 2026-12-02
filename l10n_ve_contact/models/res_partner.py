@@ -205,9 +205,12 @@ class ResPartner(models.Model):
 
     def write(self, vals):
         res = super().write(vals)
-        if "vat" in vals or "prefix_vat" in vals:
-            # Only commercial entities: the core syncs ``vat`` (not ``prefix_vat``)
-            # from the entity to its contacts, which would look like duplicates.
+        if {"vat", "prefix_vat", "parent_id", "is_company"} & set(vals):
+            # Only the resulting commercial entities: the core syncs ``vat`` (not
+            # ``prefix_vat``) from the entity to its contacts, which would look like
+            # duplicates. A contact that is detached from its parent or becomes a
+            # company turns into an entity keeping the inherited ``vat``, so it is
+            # validated too; a contact that only changes parent is still a contact.
             for record in self.filtered(lambda p: p.commercial_partner_id == p):
                 record.check_duplicate_vat(record.prefix_vat, record.vat)
         if "email" in vals:
