@@ -12,6 +12,7 @@
         "base",
         "web",
         "account",
+        "account_accountant",
         "account_reports",
         "purchase",
         "sale",
