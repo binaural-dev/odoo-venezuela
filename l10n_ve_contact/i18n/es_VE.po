@@ -195,6 +195,13 @@ msgstr ""
 #. odoo-python
 #: code:addons/l10n_ve_contact/models/res_partner.py:0
 #, python-format
+msgid "The passport only accepts letters and numbers"
+msgstr "El pasaporte solo admite letras y números"
+
+#. module: l10n_ve_contact
+#. odoo-python
+#: code:addons/l10n_ve_contact/models/res_partner.py:0
+#, python-format
 msgid "The vat field only accepts numbers"
 msgstr "El campo Identificación fiscal solo admite números"
 

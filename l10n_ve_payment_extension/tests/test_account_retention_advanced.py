@@ -49,7 +49,7 @@ class TestAccountRetentionAdvanced(RetentionTestCommon):
 
     def test_02_validate_islr_retention_fields_type_person(self):
         partner_no_type = self.env["res.partner"].create({
-            "name": "No Type", "vat": "J999",
+            "name": "No Type", "prefix_vat": "J", "vat": "999",
             "property_account_receivable_id": self.acc_receivable.id,
             "property_account_payable_id": self.acc_payable.id,
         })

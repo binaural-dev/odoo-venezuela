@@ -556,7 +556,7 @@ class TestReceivedDonationPicking(TestDonationCommon):
     def setUpClass(cls):
         super().setUpClass()
         cls.company.donation_income_account_ids = cls.account_income
-        cls.donor = cls.env["res.partner"].create({"name": "Donor Test", "vat": "V12345678"})
+        cls.donor = cls.env["res.partner"].create({"name": "Donor Test", "prefix_vat": "V", "vat": "12345678"})
         cls.location_received = cls.env["stock.location"].create({
             "name": "Donations received",
             "usage": "inventory",

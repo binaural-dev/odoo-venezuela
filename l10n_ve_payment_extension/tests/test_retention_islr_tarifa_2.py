@@ -112,7 +112,7 @@ class TestRetentionISLRTarifa2(TransactionCase):
             'is_company': True,
             'type_person_id': cls.type_person_pjnd.id,
             'country_id': cls.env.ref('base.us').id,
-            'vat': 'J000000001',
+            'prefix_vat': 'J', 'vat': '000000001',
             'property_account_payable_id': cls.payable_account.id,
             'property_account_receivable_id': cls.receivable_account.id,
         })

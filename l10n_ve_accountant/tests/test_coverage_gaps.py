@@ -378,9 +378,9 @@ class TestCoverageGaps(TransactionCase):
     def test_11_compute_vat(self):
         """_compute_vat: verifica que el vat del partner se
         propaga al move."""
-        self.partner.write({"vat": "J-12345678-0"})
+        self.partner.write({"prefix_vat": "J", "vat": "123456780"})
         invoice = self._create_invoice(self.currency_vef, 100.0)
-        self.assertEqual(invoice.vat, "VJ-12345678-0")
+        self.assertEqual(invoice.vat, "J123456780")
 
     # ═══════════════════════════════════════════════════════════════
     # account_move.py - _compute_total_debit_credit con tercera moneda

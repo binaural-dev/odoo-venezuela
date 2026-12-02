@@ -556,7 +556,7 @@ class TestWizardIslrBranches(RetentionTestCommon):
     def test_03_get_retention_islr_excel_row_no_concept_match(self):
         partner_no_match = self.env["res.partner"].create({
             "name": "No Match Partner",
-            "vat": "J999",
+            "prefix_vat": "J", "vat": "999",
             "property_account_receivable_id": self.acc_receivable.id,
             "property_account_payable_id": self.acc_payable.id,
             "taxpayer_type": "formal",

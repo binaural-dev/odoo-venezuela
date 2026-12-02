@@ -139,7 +139,7 @@ class TestAccountingReports(TransactionCase):
         self.partner = self.env["res.partner"].create(
             {
                 "name": "Test Partner Report",
-                "vat": "J-12345678-9",
+                "prefix_vat": "J", "vat": "123456789",
                 "property_account_receivable_id": self.account_receivable.id,
                 "property_account_payable_id": self.account_payable.id,
             }
