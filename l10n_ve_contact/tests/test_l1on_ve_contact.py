@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from odoo.tests import TransactionCase, tagged
 from odoo.exceptions import ValidationError, MissingError
 
@@ -273,3 +275,96 @@ class TestResPartner(TransactionCase):
         })
         with self.assertRaises(ValidationError):
             other.write({"prefix_vat": "V"})
+
+    # ------------------------------------------------------------------
+    # Contactos hijos: ``vat`` se sincroniza del padre (campo comercial del
+    # core) pero ``prefix_vat`` no, y no debe verse como NIF duplicado.
+    # ------------------------------------------------------------------
+
+    def _create_child(self, parent, name, **extra):
+        vals = {
+            "name": name,
+            "is_company": False,
+            "parent_id": parent.id,
+            "country_id": self.env.ref("base.ve").id,
+        }
+        vals.update(extra)
+        return self.env["res.partner"].create(vals)
+
+    def test_children_of_company_do_not_clash_by_company(self):
+        """Dos contactos hijos de una empresa J no chocan entre sí ni con ella
+        (validación por compañía)"""
+        self._set_validations(by_company=True, general=False)
+        child_1 = self._create_child(self.partner_company, "Hijo 1")
+        child_2 = self._create_child(self.partner_company, "Hijo 2")
+        self.assertEqual(child_1.vat, self.partner_company.vat)
+        self.assertEqual(child_2.vat, self.partner_company.vat)
+
+    def test_children_of_company_do_not_clash_general(self):
+        """Dos contactos hijos de una empresa J no chocan entre sí ni con ella
+        (validación general)"""
+        self._set_validations(by_company=False, general=True)
+        child_1 = self._create_child(self.partner_company, "Hijo 1")
+        child_2 = self._create_child(self.partner_company, "Hijo 2")
+        self.assertEqual(child_1.vat, self.partner_company.vat)
+        self.assertEqual(child_2.vat, self.partner_company.vat)
+
+    def test_first_child_of_person_parent_no_false_duplicate(self):
+        """El primer hijo de un padre V-27436422 hereda el vat con el prefijo V
+        por defecto y no choca con el padre"""
+        for by_company, general in ((True, False), (False, True)):
+            self._set_validations(by_company=by_company, general=general)
+            child = self._create_child(
+                self.partner, "Hijo de persona %s" % ("c" if by_company else "g")
+            )
+            self.assertEqual(child.vat, self.partner.vat)
+            self.assertEqual(child.prefix_vat, "V")
+
+    def test_change_parent_vat_with_two_children(self):
+        """Cambiar el VAT de una empresa con dos hijos no da duplicado: el core
+        reescribe el vat de los hijos y eso no se valida"""
+        self._set_validations(by_company=True, general=False)
+        child_1 = self._create_child(self.partner_company, "Hijo 1")
+        child_2 = self._create_child(self.partner_company, "Hijo 2")
+        self.partner_company.write({"vat": "312345679"})
+        self.assertEqual(self.partner_company.vat, "312345679")
+        self.assertEqual(child_1.vat, "312345679")
+        self.assertEqual(child_2.vat, "312345679")
+
+    def test_change_parent_vat_with_two_children_general(self):
+        """Igual que el caso anterior con validación general y un padre V"""
+        self._set_validations(by_company=False, general=True)
+        child_1 = self._create_child(self.partner, "Hijo 1")
+        child_2 = self._create_child(self.partner, "Hijo 2")
+        self.partner.write({"vat": "27436423"})
+        self.assertEqual(child_1.vat, "27436423")
+        self.assertEqual(child_2.vat, "27436423")
+
+    def test_duplicate_vat_still_detected_with_children(self):
+        """Una empresa con hijos sigue siendo detectada como NIF duplicado"""
+        self._set_validations(by_company=True, general=False)
+        self._create_child(self.partner_company, "Hijo 1")
+        with self.assertRaisesRegex(ValidationError, "same VAT number"):
+            self.env["res.partner"].create({
+                "name": "Otra Empresa, C.A.",
+                "is_company": True,
+                "prefix_vat": "J",
+                "vat": self.partner_company.vat,
+                "country_id": self.env.ref("base.ve").id,
+            })
+
+    def test_duplicate_email_checked_when_cne_query_fails(self):
+        """Si la consulta al CNE falla, el correo duplicado igual se valida"""
+        self._set_validations(by_company=True, general=False)
+        with patch(
+            "odoo.addons.l10n_ve_contact.models.res_partner."
+            "binaural_cne_query.get_default_name_by_vat",
+            return_value=("", False),
+        ):
+            with self.assertRaisesRegex(ValidationError, "same email address"):
+                self.env["res.partner"].create({
+                    "prefix_vat": "V",
+                    "vat": "11112222",
+                    "email": self.partner.email,
+                    "country_id": self.env.ref("base.ve").id,
+                })

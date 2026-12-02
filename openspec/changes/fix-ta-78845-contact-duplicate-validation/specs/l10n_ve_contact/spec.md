@@ -43,3 +43,46 @@ y `vat` del registro, tambien cuando la creacion o la edicion envia solo `vat` o
 - **WHEN** hay una validacion activa y se edita el `prefix_vat` de un contacto de modo que,
   junto con su `vat` actual, coincide con el NIF de otro contacto
 - **THEN** el sistema rechaza la operacion con el mensaje de NIF duplicado
+
+### Requirement: Los contactos hijos no se validan como NIF duplicado
+
+El sistema DEBE validar el NIF duplicado solo para las entidades comerciales (contactos cuyo
+`commercial_partner_id` es ellos mismos). Los contactos hijos reciben `vat` de su entidad
+comercial por sincronizacion del core, pero no `prefix_vat`; por eso NO DEBEN considerarse
+duplicados de su entidad ni de sus hermanos, y NO DEBEN ser reportados como NIF duplicado al
+validar otro contacto.
+
+#### Scenario: Segundo contacto hijo de una empresa
+
+- **WHEN** hay una validacion activa (por compania o general) y se crea un segundo contacto hijo
+  de una empresa con NIF J-312345678
+- **THEN** la creacion se completa sin error y el hijo conserva el `vat` de la empresa
+
+#### Scenario: Primer contacto hijo de una persona
+
+- **WHEN** hay una validacion activa y se crea el primer contacto hijo de un padre con NIF
+  V-27436422
+- **THEN** la creacion se completa sin error y el hijo conserva el `vat` del padre
+
+#### Scenario: Cambio del NIF de una empresa con varios hijos
+
+- **WHEN** hay una validacion activa y se cambia el `vat` de una empresa que tiene dos o mas
+  contactos hijos
+- **THEN** la edicion se completa sin error y los hijos reciben el nuevo `vat`
+
+#### Scenario: Una entidad con hijos sigue siendo detectada como duplicada
+
+- **WHEN** hay una validacion activa y se crea otra entidad comercial con el mismo NIF que una
+  empresa que ya tiene contactos hijos
+- **THEN** el sistema rechaza la operacion con el mensaje de NIF duplicado
+
+### Requirement: El correo duplicado se valida aunque falle la consulta al CNE
+
+El sistema DEBE validar el correo duplicado de un contacto nuevo aunque la consulta al CNE para
+obtener su nombre falle. La falla del CNE NO DEBE omitir la validacion del correo.
+
+#### Scenario: Consulta al CNE fallida con correo duplicado
+
+- **WHEN** hay una validacion de correo activa y se crea un contacto con NIF y sin nombre, la
+  consulta al CNE falla y el correo ya lo tiene otro contacto
+- **THEN** el sistema rechaza la operacion con el mensaje de correo duplicado

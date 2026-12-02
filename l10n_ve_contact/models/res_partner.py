@@ -122,7 +122,12 @@ class ResPartner(models.Model):
             else:
                 return
 
-            existing_partner = self.env["res.partner"].search(domain)
+            # ``vat`` is a commercial field: the core copies it from the commercial
+            # entity to its contacts, but ``prefix_vat`` is not synced. Those contacts
+            # only mirror the VAT of their entity, so they are not duplicates of it.
+            existing_partner = self.env["res.partner"].search(domain).filtered(
+                lambda p: p.commercial_partner_id == p
+            )
             if existing_partner:
                 raise ValidationError(error_message)
 
@@ -179,23 +184,31 @@ class ResPartner(models.Model):
                     name, flag = binaural_cne_query.get_default_name_by_vat(
                         self, prefix_vat, vat
                     )
-                    if not flag:
-                        continue
-                    vals["name"] = name
+                    # If the CNE query fails the name is left as is: the email check
+                    # below must run anyway.
+                    if flag:
+                        vals["name"] = name
             if "email" in vals:
                 self.check_duplicate_email(vals.get("email"), parent_id=vals.get("parent_id"))
         partners = super(ResPartner, self).create(vals_list)
         # The VAT is validated once created, with the final values of the record: a
         # payload that only carries ``vat`` (or only ``prefix_vat``) is validated too.
+        # Only commercial entities are validated: a contact inherits ``vat`` from its
+        # entity (core sync) but keeps its own default ``prefix_vat``.
         for vals, partner in zip(vals_list, partners):
-            if "vat" in vals or "prefix_vat" in vals:
+            if (
+                ("vat" in vals or "prefix_vat" in vals)
+                and partner.commercial_partner_id == partner
+            ):
                 partner.check_duplicate_vat(partner.prefix_vat, partner.vat)
         return partners
 
     def write(self, vals):
         res = super().write(vals)
         if "vat" in vals or "prefix_vat" in vals:
-            for record in self:
+            # Only commercial entities: the core syncs ``vat`` (not ``prefix_vat``)
+            # from the entity to its contacts, which would look like duplicates.
+            for record in self.filtered(lambda p: p.commercial_partner_id == p):
                 record.check_duplicate_vat(record.prefix_vat, record.vat)
         if "email" in vals:
             for record in self:

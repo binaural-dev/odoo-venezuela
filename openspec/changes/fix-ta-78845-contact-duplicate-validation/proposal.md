@@ -10,6 +10,10 @@ solo campo no se validaba.
 - Con ambas validaciones apagadas, la verificacion de NIF y de correo duplicado no hace nada.
 - El NIF se valida despues de crear o escribir, con los valores finales del contacto
   (`prefix_vat` y `vat` del registro), aunque el envio traiga solo uno de los dos campos.
+- Solo se validan las entidades comerciales (`commercial_partner_id == partner`): el core copia
+  `vat` a los contactos hijos pero no `prefix_vat`, y esos hijos se veian como duplicados de su
+  padre o entre si. La busqueda de duplicados tambien descarta a los contactos hijos.
+- En `create`, si la consulta al CNE falla ya no se omite la validacion del correo duplicado.
 - Tests para los tres modos: validaciones apagadas, por compania y general.
 - Version de `l10n_ve_contact` a `17.0.0.0.8`.
 
