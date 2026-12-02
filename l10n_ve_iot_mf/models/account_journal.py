@@ -1,6 +1,8 @@
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError
 
+from ..constants import IGTF_FISCAL_CODES
+
 
 class AccountJournal(models.Model):
     _inherit = "account.journal"
@@ -15,7 +17,7 @@ class AccountJournal(models.Model):
             if not record.is_igtf:
                 continue
             code = record.payment_method
-            if not code or not code.isdecimal() or not 20 <= int(code) <= 24:
+            if code not in IGTF_FISCAL_CODES:
                 raise ValidationError(_(
                     "Journal '%(name)s' has \"Is a IGTF journal?\" enabled. "
                     "The \"Payment Method\" must be a code between 20 and 24. "

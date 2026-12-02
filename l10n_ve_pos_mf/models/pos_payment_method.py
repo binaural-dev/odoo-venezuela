@@ -1,6 +1,8 @@
 from odoo import fields, models, api, _
 from odoo.exceptions import ValidationError
 
+from odoo.addons.l10n_ve_iot_mf.constants import IGTF_FISCAL_CODES
+
 
 class PosPaymentMethod(models.Model):
     _inherit = "pos.payment.method"
@@ -15,7 +17,7 @@ class PosPaymentMethod(models.Model):
             if not record.apply_igtf:
                 continue
             code = record.code_fiscal_printer
-            if not code or not code.isdecimal() or not 20 <= int(code) <= 24:
+            if code not in IGTF_FISCAL_CODES:
                 raise ValidationError(_(
                     "Payment method '%(name)s' has \"Apply Igtf\" enabled. "
                     "The \"Code Fiscal Printer\" must be a code between 20 and 24. "
