@@ -8,7 +8,7 @@
 
 - [x] 2.1 Test de regresion: `_compute_foreign_debit_credit` no depende de `foreign_balance` (`l10n_ve_accountant/tests/test_coverage_gaps.py`)
 - [x] 2.2 Test del invariante (no de regresion): `foreign_balance == foreign_debit - foreign_credit` tras recalculos consecutivos y publicacion; factura en VEF (unica moneda permitida por `_check_currency_id`) con moneda alterna USD (`l10n_ve_accountant/tests/test_coverage_gaps.py`)
-- [x] 2.3 Test de regresion sensible al bug: `foreign_debit`/`foreign_credit` de lineas de termino de pago e impuesto no se sobrescriben desde un `foreign_balance` corrupto por SQL (`test_foreign_debit_credit_not_overwritten_by_stale_foreign_balance`) (`l10n_ve_accountant/tests/test_coverage_gaps.py`)
+- [x] 2.3 Descartado un test de comportamiento (corromper `foreign_balance` por SQL y forzar el recalculo): pasa tambien con el codigo anterior (comprobado en v17); la regresion la cubre el estructural 2.1 (`l10n_ve_accountant/tests/test_coverage_gaps.py`)
 - [x] 2.4 Etiquetar `test_coverage_gaps` con el tag `l10n_ve_accountant` (`l10n_ve_accountant/tests/test_coverage_gaps.py`)
 
 ## 3. Version y spec
@@ -21,5 +21,6 @@
 ## 4. Pendientes
 
 - [x] 4.1 Ejecutar los tests en una instancia v17: `-u l10n_ve_accountant --test-tags l10n_ve_accountant` (corrida previa a esta ronda: 199 tests OK, 0 fallos)
-- [ ] 4.2 Repetir la corrida en v17 con el test nuevo `test_foreign_debit_credit_not_overwritten_by_stale_foreign_balance` (sin archivo; validacion)
+- [x] 4.2 Corrida en v17 antes de descartar el test 2.3: 200 tests OK; con la produccion de la base (sin el fix) el test estructural 2.1 falla, como debe
+- [x] 4.2b Suite completa tras descartar el test 2.3: 199 tests OK, 0 fallos, 0 errores (`-u l10n_ve_accountant --test-tags l10n_ve_accountant`)
 - [ ] 4.3 Archivar el change al mergear: mover a `openspec/specs/l10n_ve_accountant/spec.md` (`openspec/changes/fix-ti-14979-foreign-balance-circular/`)

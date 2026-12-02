@@ -16,10 +16,11 @@ una dependencia circular entre `_compute_foreign_debit_credit` y `_compute_forei
   en `account_move.py`) escriben `foreign_balance` junto con `foreign_debit`/`foreign_credit`.
   `_distribute_foreign_pt_residual` ya escribia `foreign_balance` en las lineas de termino de
   pago, por lo que no cambia.
-- Tests: uno estructural (el compute no depende de `foreign_balance`), uno de comportamiento
-  (`foreign_debit`/`foreign_credit` no se sobrescriben desde un `foreign_balance` desactualizado)
-  y uno del invariante `foreign_balance == foreign_debit - foreign_credit` (no detecta el bug por
-  si solo).
+- Tests: uno estructural (el compute no depende de `foreign_balance`; es el que falla con el
+  codigo anterior, comprobado en una instancia v17) y uno del invariante
+  `foreign_balance == foreign_debit - foreign_credit` (no detecta el bug por si solo). Se probo
+  un test de comportamiento que corrompia `foreign_balance` por SQL y forzaba el recalculo, pero
+  pasaba tambien con el codigo anterior, asi que se descarto.
 
 ## Impact
 

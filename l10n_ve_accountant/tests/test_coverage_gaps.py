@@ -1156,9 +1156,8 @@ class TestCoverageGaps(TransactionCase):
         `foreign_debit - foreign_credit`) y los `write` de `price_unit` solo
         recalculan la linea de producto, asi que NO detecta el bug. La
         regresion se cubre con `test_compute_foreign_debit_credit_does_not_
-        depend_on_foreign_balance` (estructural) y con
-        `test_foreign_debit_credit_not_overwritten_by_stale_foreign_balance`
-        (comportamiento).
+        depend_on_foreign_balance` (estructural): falla si `foreign_balance`
+        vuelve al `@api.depends` de `_compute_foreign_debit_credit`.
         """
         # Facturas solo en moneda de la compania (VEF, ver `_check_currency_id`);
         # el foreign_* se calcula en USD, la moneda alterna del setUp.
@@ -1178,67 +1177,6 @@ class TestCoverageGaps(TransactionCase):
                     f"(cuenta {line.account_id.code}): "
                     f"{line.foreign_balance} != {line.foreign_debit} - {line.foreign_credit}"
                 ),
-            )
-
-    def test_foreign_debit_credit_not_overwritten_by_stale_foreign_balance(self):
-        """Regression (ticket 14979): recomputing `foreign_debit`/`foreign_credit`
-        of a payment_term or tax line must NOT copy them from `foreign_balance`.
-        Con el codigo anterior `_get_foreign_value` devolvia `self.foreign_balance`
-        para esas lineas y `_set_foreign` lo copiaba a debit/credit: con un
-        `foreign_balance` desactualizado (aqui 0 por SQL) el recalculo borraba
-        `foreign_debit`/`foreign_credit`. Ahora esas lineas conservan sus valores.
-
-        El recalculo se dispara escribiendo `not_foreign_recalculate` (dependencia
-        de `_compute_foreign_debit_credit` que no esta entre los campos protegidos
-        de un asiento publicado): True -> False deja la linea recalculable.
-        """
-        # Facturas solo en moneda de la compania (VEF, ver `_check_currency_id`);
-        # el foreign_* se calcula en USD, la moneda alterna del setUp.
-        invoice = self._create_invoice(self.currency_vef, 100.0)
-        invoice.with_context(move_action_post_alert=True).action_post()
-        lines = invoice.line_ids.filtered(
-            lambda l: l.display_type in ('payment_term', 'tax')
-        )
-        self.assertTrue(lines.filtered(lambda l: l.display_type == 'payment_term'))
-        self.assertTrue(lines.filtered(lambda l: l.display_type == 'tax'))
-
-        expected = {}
-        for line in lines:
-            self.assertTrue(
-                line.foreign_debit or line.foreign_credit,
-                "la linea debe tener un monto alterno distinto de cero para que "
-                "el test sea sensible al bug",
-            )
-            expected[line.id] = (line.foreign_debit, line.foreign_credit)
-
-        # Linea no recalculable (el recalculo se omite), se corrompe
-        # `foreign_balance` por SQL y se vuelve recalculable: eso dispara
-        # `_compute_foreign_debit_credit` con un `foreign_balance` desactualizado.
-        lines.write({'not_foreign_recalculate': True})
-        self.env.flush_all()
-        self.env.cr.execute(
-            "UPDATE account_move_line SET foreign_balance = 0 WHERE id IN %s",
-            [tuple(lines.ids)],
-        )
-        lines.invalidate_recordset()
-        for line in lines:
-            self.assertEqual(line.foreign_balance, 0.0)
-
-        lines.write({'not_foreign_recalculate': False})
-        self.env.flush_all()
-        lines.invalidate_recordset()
-
-        for line in lines:
-            exp_debit, exp_credit = expected[line.id]
-            self.assertAlmostEqual(
-                line.foreign_debit, exp_debit, places=2,
-                msg=f"foreign_debit sobrescrito desde un foreign_balance obsoleto "
-                    f"({line.display_type}, cuenta {line.account_id.code})",
-            )
-            self.assertAlmostEqual(
-                line.foreign_credit, exp_credit, places=2,
-                msg=f"foreign_credit sobrescrito desde un foreign_balance obsoleto "
-                    f"({line.display_type}, cuenta {line.account_id.code})",
             )
 
     # ═══════════════════════════════════════════════════════════════
