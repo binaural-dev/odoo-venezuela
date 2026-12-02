@@ -113,6 +113,8 @@ El resultado se acumula en `igtf_amount`/`bi_igtf` de la orden (con signo, negat
 
 Excepción para reembolsos: cuando la orden es un reembolso y el PdV tiene los datos de `get_refund_igtf`, `update_igtf()` NO DEBE (MUST NOT) calcular el IGTF con los pagos. Toma el IGTF y la base fijos de las órdenes originales (ver «Reembolso devuelve el IGTF cobrado en la orden original») aunque todavía no haya líneas de pago, y los reparte entre las líneas (no vuelto, no cero): primero las de `apply_igtf`, luego el resto en su orden, cada una con `min(pendiente, su monto)`. Con IGTF fijo en 0 ninguna línea lleva IGTF. Sin datos, rige el cálculo descrito arriba.
 
+Una orden ya validada (`finalized`, estado distinto de borrador) cuyo IGTF ya se calculó NO DEBE (MUST NOT) recalcularse cuando el servidor la actualiza (`setup()` corre en cada actualización en Odoo 19): `update_igtf()` devuelve su `igtf_amount` sin tocar la orden ni los pagos, y `setup()` solo inicializa los montos IGTF si no existen. Los pagos pueden volver en otro orden y el cálculo por pagos daría otro IGTF y un «Change» negativo. La primera vez que se calcula una orden (p. ej. cargada tras recargar la página) se calcula normal.
+
 #### Scenario: Pago completo con método IGTF
 
 - **WHEN** una línea con `apply_igtf` cubre exactamente toda la base de la factura
@@ -132,6 +134,13 @@ Excepción para reembolsos: cuando la orden es un reembolso y el PdV tiene los d
 
 - **WHEN** parte de la base se paga con un método sin `apply_igtf` y el resto con uno con `apply_igtf`
 - **THEN** solo la porción de base cubierta por el método con `apply_igtf` genera recargo
+
+#### Scenario: Venta validada que se actualiza desde el servidor
+
+- **GIVEN** una venta mixta validada (Efectivo $ para la base y Efectivo Bs. para el IGTF) con su IGTF ya calculado
+- **WHEN** el servidor la actualiza y los pagos vuelven con el de Bs. primero
+- **THEN** el IGTF de la orden y de los pagos no cambia
+- **AND** el banner y el recibo no muestran un «Change» negativo
 
 #### Scenario: Reembolso con IGTF fijo
 

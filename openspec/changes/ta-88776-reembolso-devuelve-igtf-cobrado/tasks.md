@@ -28,6 +28,7 @@
 - [x] 2.10 `refund_igtf_data` se inicializa solo si no existe (sobrevive a `setup()` al sincronizar)
 - [x] 2.11 `l10n_ve_igtf`: gancho `_igtf_compute_applies` (19.0.1.2.26); `l10n_ve_pos_igtf/models/account_move.py` lo
       amplía para la NC del PdV en `reversed`
+- [x] 2.12 Orden validada no se recalcula (`setup` con `??=`, guarda en `update_igtf` con `finalized`) y prueba Hoot
 - [x] 2.9 Traducciones en `i18n/es_VE.po` (mensaje del tope y aviso del PdV)
 
 ## 3. Pruebas (escritas, no ejecutadas por indicación del usuario)

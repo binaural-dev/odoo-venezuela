@@ -84,6 +84,11 @@ y el core deja la NC del PdV (`reversed_entry_id`) en `reversed`. Se saca el cri
 **D12. `refund_igtf_data` y `setup()`.** En Odoo 19 `setup()` corre también al actualizar el registro desde el
 servidor; los datos se inicializan solo si no existen (`_initRefundIgtfData`) para no perderlos al sincronizar.
 
+**D13. Orden validada no se recalcula.** `setup()` corre en cada actualización desde el servidor y reiniciaba los montos
+IGTF; los pagos vuelven en otro orden y el cálculo por pagos daba otro IGTF (3% de base - IGTF). Ahora `setup()` usa
+`??=` y `update_igtf()` sale sin tocar nada si `finalized` (estado distinto de `draft`) y ya se calculó
+(`_igtfComputed`). La bandera evita que una orden cargada por primera vez tras recargar quede en 0.
+
 ## Riesgos / Trade-offs
 
 - **`binaural_pos_multicurrency`** excluye los pagos con `include_igtf` de sus ajustes de montos de compañía.
