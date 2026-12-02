@@ -348,6 +348,22 @@ describe("l10n_ve_pos_igtf: reparto del IGTF y datos faltantes", () => {
         expect(bs.foreign_igtf_amount).toBe(-0.18);
     });
 
+    test("volver a correr el setup (sincronización) no pierde los datos del IGTF", () => {
+        const bs = makePayment(-12.31);
+        const order = makeRefund({ lines: [makeRefundLine(11.95)], payments: [bs] });
+        order.setRefundIgtfData([
+            igtfRecord({ amount_total: 11.95, igtf_amount: 0.36, bi_igtf: 11.95 }),
+        ]);
+
+        // setup() corre de nuevo al actualizar el registro desde el servidor.
+        order._initRefundIgtfData();
+        order.update_igtf();
+
+        expect(order.refund_igtf_data).not.toBe(null);
+        expect(order.igtf_amount).toBe(-0.36);
+        expect(order.change).toBe(0);
+    });
+
     test("sin datos del IGTF cobrado, la validación reintenta y no valida", async () => {
         const order = makeRefund({ lines: [makeRefundLine(11.95)] });
         let retries = 0;

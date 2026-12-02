@@ -317,6 +317,45 @@ class TestPosIgtfRefund(TestPosIgtfRefundCommon):
             refund.action_pos_order_paid()
 
     # ------------------------------------------------------------------
+    # Gancho de compute_bi_igtf para la NC del PdV
+    # ------------------------------------------------------------------
+    def _credit_note(self, *, set_reversed=True):
+        note = self.env["account.move"].create(
+            {
+                "move_type": "out_refund",
+                "journal_id": self.invoice_journal.id,
+                "partner_id": self.company.partner_id.id,
+            }
+        )
+        if set_reversed:
+            # payment_state es calculado y almacenado: se fija en SQL para
+            # reproducir el estado que le deja el core a la NC del PdV.
+            note.flush_recordset()
+            self.env.cr.execute(
+                "UPDATE account_move SET payment_state = 'reversed' WHERE id = %s",
+                [note.id],
+            )
+            note.invalidate_recordset(["payment_state"])
+        return note
+
+    def test_igtf_compute_applies_to_pos_credit_note_reversed(self):
+        """La NC del PdV en 'reversed' sí calcula la base del IGTF."""
+        session = self._new_session()
+        note = self._credit_note()
+        order = self._draft_sale(session, amount=12.0, igtf=0.36)
+        order.write({"account_move": note.id})
+
+        self.assertEqual(note.payment_state, "reversed")
+        self.assertTrue(note._igtf_compute_applies())
+
+    def test_igtf_compute_does_not_apply_to_non_pos_credit_note_reversed(self):
+        """Una NC que no es del PdV en el mismo estado sigue sin calcularla."""
+        note = self._credit_note()
+
+        self.assertEqual(note.payment_state, "reversed")
+        self.assertFalse(note._igtf_compute_applies())
+
+    # ------------------------------------------------------------------
     # Asiento de pago
     # ------------------------------------------------------------------
     def test_refund_payment_move_igtf_on_method_without_apply_igtf(self):
