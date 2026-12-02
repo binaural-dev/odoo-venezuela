@@ -1,4 +1,5 @@
 import logging
+from ._statement_compat import MISMATCH_MSG, statement_field_mismatch
 from odoo.tests import TransactionCase, tagged
 from odoo import fields, Command
 from odoo.exceptions import UserError, ValidationError
@@ -338,6 +339,8 @@ class TestCoverageGaps(TransactionCase):
     def test_09_bank_statement_line_foreign(self):
         """_prepare_move_line_default_vals: con foreign_amount
         debe setear foreign_debit/credit."""
+        if statement_field_mismatch(self.env):
+            self.skipTest(MISMATCH_MSG)
         st_line = self.env['account.bank.statement.line'].create({
             "date": fields.Date.today(),
             "payment_ref": "Test foreign",
