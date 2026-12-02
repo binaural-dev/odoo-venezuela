@@ -242,8 +242,8 @@ msgstr ""
 #: code:addons/l10n_ve_iot_mf/models/account_journal.py:0
 #, python-format
 msgid ""
-"El diario '%(name)s' tiene activado IGTF. El Método de Pago Fiscal debe "
-"estar entre 20 y 24. Valor actual: '%(code)s'."
+"Journal '%(name)s' has IGTF enabled. The Fiscal Payment Method must be "
+"between 20 and 24. Current value: '%(code)s'."
 msgstr ""
 "El diario '%(name)s' tiene activado IGTF. El Método de Pago Fiscal debe "
 "estar entre 20 y 24. Valor actual: '%(code)s'."

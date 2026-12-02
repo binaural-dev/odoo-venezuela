@@ -16,8 +16,8 @@ class AccountJournal(models.Model):
                 continue
             if not record.payment_method.isdigit() or not (20 <= int(record.payment_method) <= 24):
                 raise ValidationError(_(
-                    "El diario '%(name)s' tiene activado IGTF. "
-                    "El Método de Pago Fiscal debe estar entre 20 y 24. "
-                    "Valor actual: '%(code)s'.",
+                    "Journal '%(name)s' has IGTF enabled. "
+                    "The Fiscal Payment Method must be between 20 and 24. "
+                    "Current value: '%(code)s'.",
                     name=record.name, code=record.payment_method,
                 ))

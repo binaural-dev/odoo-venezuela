@@ -16,8 +16,8 @@ class PosPaymentMethod(models.Model):
                 continue
             if not record.code_fiscal_printer.isdigit() or not (20 <= int(record.code_fiscal_printer) <= 24):
                 raise ValidationError(_(
-                    "El método de pago '%(name)s' tiene activado IGTF. "
-                    "El Código de Impresora Fiscal debe estar entre 20 y 24. "
-                    "Valor actual: '%(code)s'.",
+                    "Payment method '%(name)s' has IGTF enabled. "
+                    "The Fiscal Printer Code must be between 20 and 24. "
+                    "Current value: '%(code)s'.",
                     name=record.name, code=record.code_fiscal_printer,
                 ))
