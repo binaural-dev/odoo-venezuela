@@ -40,13 +40,11 @@ patch(Order.prototype, {
       return this._original_conversion_rate;
     }
     //FIXME :Buscar una manera de esto sea por id y no por name
-    if (this.pos.currency.name == "VEF" || this.pos.currency.name == "VES") {
-      // IMPORTANT: do not round inverse rate for Bolivar base.
-      // Small values (e.g. 0.0018...) rounded to 2 decimals become 0.00.
-      return this.pos.config.foreign_inverse_rate;
-    }
-    if (this.pos.currency.name == "USD") {
-      // foreign_rate is display-only (2 decimals); use foreign_inverse_rate for calculations.
+    if (["VEF", "VES", "USD"].includes(this.pos.currency.name)) {
+      // IMPORTANT: always use the full-precision foreign_inverse_rate.
+      // foreign_rate is display-only (rounded to the "Tasa" precision): for Bolivar
+      // base, small values (e.g. 0.0018...) rounded to 2 decimals become 0.00, and
+      // for USD base the rounded rate makes the Bs total differ from the invoice's.
       return this.pos.config.foreign_inverse_rate;
     }
   },
