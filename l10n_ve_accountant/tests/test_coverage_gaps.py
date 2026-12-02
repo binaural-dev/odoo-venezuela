@@ -1155,7 +1155,9 @@ class TestCoverageGaps(TransactionCase):
         leave every line's `foreign_balance` equal to
         `foreign_debit - foreign_credit`.
         """
-        invoice = self._create_invoice(self.currency_usd, 100.0)
+        # Facturas solo en moneda de la compania (VEF, ver `_check_currency_id`);
+        # el foreign_* se calcula en USD, la moneda alterna del setUp.
+        invoice = self._create_invoice(self.currency_vef, 100.0)
         product_line = invoice.line_ids.filtered(lambda l: l.display_type == 'product')
         product_line.write({'price_unit': 150.0})
         product_line.write({'price_unit': 200.0})
