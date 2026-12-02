@@ -25,6 +25,9 @@
 
 - [x] 2.7 `order_payment_validation.js`: sin datos, reintentar y bloquear la validación con aviso
 - [x] 2.8 Todo el IGTF a una línea de pago y alterna con la conversión de los pagos del reembolso
+- [x] 2.10 `refund_igtf_data` se inicializa solo si no existe (sobrevive a `setup()` al sincronizar)
+- [x] 2.11 `l10n_ve_igtf`: gancho `_igtf_compute_applies` (19.0.1.2.26); `l10n_ve_pos_igtf/models/account_move.py` lo
+      amplía para la NC del PdV en `reversed`
 - [x] 2.9 Traducciones en `i18n/es_VE.po` (mensaje del tope y aviso del PdV)
 
 ## 3. Pruebas (escritas, no ejecutadas por indicación del usuario)
@@ -33,7 +36,9 @@
       último parcial toma el resto, fallback sin datos
 - [x] 3.2 Python `tests/test_pos_igtf_refund.py` (más import en `tests/__init__.py`): `get_refund_igtf`, tope,
       asiento en caja Bs. y en caja USD (venta y reembolso)
-- [ ] 3.4 Prueba de `compute_bi_igtf` en una NC (out_refund) conciliada con el asiento del reembolso: NO escrita.
+- [x] 3.5 Gancho `_igtf_compute_applies` de la NC del PdV en `reversed` (l10n_ve_igtf y l10n_ve_pos_igtf): prueba del
+      gancho escrita; los datos del reembolso sobreviven a `setup()` (Hoot)
+- [ ] 3.4 Prueba de que `compute_bi_igtf` llena la NC (out_refund) conciliada con el asiento del reembolso: NO escrita.
       Exige armar una factura de cliente publicada, una NC con líneas e impuestos y la conciliación con el asiento
       de pago, y su `amount_residual`/`payment_state` dependen del flujo completo; sin poder ejecutarla aquí no
       se arriesga una prueba que no se pueda validar. Queda para la prueba funcional 4.1
@@ -41,7 +46,7 @@
 
 ## 4. Prueba funcional en poscon2
 
-- [ ] 4.1 88206: venta Efectivo $ con IGTF, reembolso con Efectivo Bs.: precarga -12,31, desglose, NC con IGTF
+- [x] 4.1 (Caja Bs. hecha en poscon2_igtf) 88206: venta Efectivo $ con IGTF, reembolso con Efectivo Bs.: precarga -12,31, desglose, NC con IGTF
       0,36 y cuenta de IGTF revertida
 - [ ] 4.2 88207: replicar pagos, IGTF devuelto 2,12 y sin cambio foráneo espurio
 - [ ] 4.3 Escenario 2-B y mixta ($40 con IGTF + $60 Bs.)

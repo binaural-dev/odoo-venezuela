@@ -39,6 +39,9 @@ orden original, sin importar con qué métodos se reembolse.
   distinto de cero. El XML no cambia.
 - `l10n_ve_pos_igtf` (`pos_payment.py`, `_create_payment_moves`): el IGTF del pago se convierte a la moneda de la
   compañía con la tasa del pago, y la cuenta de IGTF sale de la compañía de la orden.
+- `l10n_ve_igtf` (`account_move.py`, 19.0.1.2.26): gancho `_igtf_compute_applies()` en `compute_bi_igtf`;
+  `l10n_ve_pos_igtf/models/account_move.py` lo amplía para la NC del PdV en `reversed`, que si no quedaba con
+  `bi_igtf` en 0.
 - Todo el IGTF de un reembolso va a UNA línea de pago (la primera `apply_igtf` que lo supere, si no la de mayor
   monto que lo supere, y solo si ninguna lo supera, reparto proporcional). La alterna del IGTF usa la conversión
   de los pagos del reembolso.
@@ -52,6 +55,7 @@ orden original, sin importar con qué métodos se reembolse.
 
 ### Modified Capabilities
 
+- `l10n_ve_igtf`: «Base imponible del IGTF acumulada en la factura» (gancho de aplicabilidad).
 - `l10n_ve_pos_igtf`: requirement nuevo «Reembolso devuelve el IGTF cobrado en la orden original». Se modifican
   «IGTF calculado sobre la base cubierta por cada pago», «El restante de la orden incluye la deuda IGTF»,
   «Orden pagada solo cuando cubre el total con IGTF» y «Panel de estado de pago con desglose IGTF». Requirement

@@ -76,6 +76,20 @@ redondeo de la moneda, sin exigir igualdad.
 - **THEN** el PdV reintenta la carga y, si sigue sin datos, muestra un aviso y no valida
 - **AND** el cálculo con los pagos del reembolso solo se usa mientras se arma la orden
 
+#### Scenario: Los datos del reembolso sobreviven a la sincronización
+
+- **GIVEN** un reembolso con los datos de `get_refund_igtf` cargados
+- **WHEN** la orden se sincroniza y el servidor actualiza el registro (se vuelve a ejecutar `setup()`)
+- **THEN** `refund_igtf_data` se conserva y el IGTF sigue fijo, sin caer al cálculo por pagos
+- **AND** el recibo no muestra un «Change» igual al IGTF
+
+#### Scenario: NC del PdV en estado reversed
+
+- **GIVEN** la nota de crédito de un reembolso del PdV, con `reversed_entry_id`, que el core deja en `payment_state = 'reversed'` aunque se salda con el asiento de pago con IGTF
+- **WHEN** se recomputa `compute_bi_igtf`
+- **THEN** `_igtf_compute_applies()` devuelve verdadero y la NC queda con la base y el tope del IGTF del asiento conciliado
+- **AND** una NC que no es del PdV en el mismo estado no se calcula
+
 #### Scenario: Todo el IGTF en una línea
 
 - **GIVEN** un reembolso con varias líneas de pago

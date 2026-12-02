@@ -76,6 +76,14 @@ mayor monto que lo supere; solo si ninguna lo supera, reparto proporcional. La a
 valida: el cálculo por pagos podría pasar del tope y dejar la orden sin sincronizar con el dinero ya entregado. (El
 core de Odoo 19 no tiene `PaymentScreen._isOrderValid`; la validación vive en `OrderPaymentValidation`.)
 
+**D11. NC del PdV en `reversed`.** `compute_bi_igtf` solo calcula con residual distinto de cero o `paid`/`in_payment`,
+y el core deja la NC del PdV (`reversed_entry_id`) en `reversed`. Se saca el criterio a `_igtf_compute_applies()` en
+`l10n_ve_igtf` (mismo booleano de hoy, versión 19.0.1.2.26) y `l10n_ve_pos_igtf` lo amplía para `out_refund` en
+`reversed` con órdenes del PdV (`sudo().pos_order_ids`). Así no cambia el comportamiento contable general.
+
+**D12. `refund_igtf_data` y `setup()`.** En Odoo 19 `setup()` corre también al actualizar el registro desde el
+servidor; los datos se inicializan solo si no existen (`_initRefundIgtfData`) para no perderlos al sincronizar.
+
 ## Riesgos / Trade-offs
 
 - **`binaural_pos_multicurrency`** excluye los pagos con `include_igtf` de sus ajustes de montos de compañía.
