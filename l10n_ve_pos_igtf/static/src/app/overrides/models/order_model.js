@@ -15,10 +15,14 @@ const _coreRemainingDue = Object.getOwnPropertyDescriptor(
 patch(PosOrder.prototype, {
   setup(_defaultObj, options) {
     super.setup(...arguments);
-    this.igtf_amount = 0;
-    this.foreign_igtf_amount = 0;
-    this.bi_igtf = 0;
-    this.foreign_bi_igtf = 0;
+    // `setup()` también corre en cada ACTUALIZACIÓN del registro desde el
+    // servidor (Odoo 19): los montos IGTF ya calculados no se reinician, solo
+    // se inicializan si no existen.
+    this.igtf_amount ??= 0;
+    this.foreign_igtf_amount ??= 0;
+    this.bi_igtf ??= 0;
+    this.foreign_bi_igtf ??= 0;
+    this._igtfComputed ??= false;
     this._initRefundIgtfData();
     this.update_igtf();
   },
@@ -212,6 +216,15 @@ patch(PosOrder.prototype, {
     return { igtf: this._igtfRoundLocal(igtf), base: this._igtfRoundLocal(base) };
   },
   update_igtf() {
+    // Una orden ya validada y calculada no se recalcula: al actualizarse desde
+    // el servidor los pagos pueden volver en otro orden (el de Bs. primero) y
+    // el cálculo por pagos daría otro IGTF (3% de base - IGTF), con un
+    // «Change» negativo en banner y recibo. La primera vez (p. ej. una orden
+    // cargada tras recargar la página) sí se calcula.
+    if (this.finalized && this._igtfComputed) {
+      return this.igtf_amount;
+    }
+    this._igtfComputed = true;
     const paymentlines = this.get_paymentlines();
 
     this.igtf_amount = 0;
