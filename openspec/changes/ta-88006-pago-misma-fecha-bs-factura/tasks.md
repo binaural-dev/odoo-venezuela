@@ -17,7 +17,8 @@
 - [x] 3.3 `compute_bi_igtf` proporcional a lo aplicado (ambos módulos) y libros con el IGTF cobrado
 - [x] 3.4 Aviso claro por falta del diario de anticipos (`check_advance_config`)
 - [x] 3.5 `test_igtf_principal_matrix.py` y `test_igtf_partial_payments_cap.py`; montos de las pruebas existentes actualizados
-- [ ] 3.6 Pendiente: desconciliar y reaplicar con `Form` (total, parcial, otra factura), anticipos con IGTF a fechas distintas (D10/D11), C04/C05 y el ciclo con nota de débito
+- [x] 3.6 `test_igtf_unreconcile_reapply.py` (con `Form`): desconciliar y reaplicar un pago total, parcial y a otra factura, y un anticipo con IGTF a otra fecha; ciclo con nota de débito (pagar, desconciliar, reaplicar) en `l10n_ve_igtf_note_debit`
+- [x] 3.7 `l10n_ve_igtf_note_debit`: las notas de IGTF van siempre en bolívares. La NC que reversa la ND toma la moneda de la ND y se concilia con ella (antes nacía en USD con el monto en Bs. y la ND seguía contando como IGTF cobrado, lo que impedía reaplicar el pago). Con «Incluir IGTF en el pago» el total digitado se separa en importe e IGTF (el cruce de IGTF aplica el importe a la factura y cobra la ND con el mismo pago); solo facturas de una cuota
 
 ## 3b. Cuenta para la diferencia de redondeo del IGTF (opcional)
 

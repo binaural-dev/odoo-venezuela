@@ -311,13 +311,13 @@ class TestIgtfNoteDebitWizard(IGTFTestCommon):
             float_compare(invoice.alter_bi_igtf, abs(dn.amount_total_signed), precision_digits=2), 0,
             "alter_bi_igtf debe calzar con la ND generada aun en pago parcial.",
         )
-        # Valor exacto (prueba de protección: con la ND el monto escrito es el importe y el
-        # IGTF se cobra aparte, así que este valor no cambió con la regla nueva): la base
-        # de IGTF es lo pagado, 400,00.
+        # Con «Incluir IGTF en el pago» el 400 digitado es importe + IGTF: la factura recibe el
+        # importe (400 / 1,03 = 388,35) y el IGTF (11,65) sale con la ND en el mismo pago.
         self.assertEqual(
-            float_compare(invoice.foreign_bi_igtf, 400.00, precision_digits=2), 0,
-            f"La base de IGTF debe ser el importe pagado (400,00), no {invoice.foreign_bi_igtf}.",
+            float_compare(invoice.foreign_bi_igtf, 388.35, precision_digits=2), 0,
+            f"La base de IGTF debe ser el importe (388,35), no {invoice.foreign_bi_igtf}.",
         )
+        self.assertEqual(dn.payment_state, "paid", "El IGTF de la ND sale del mismo pago.")
 
     def test_bi_igtf_values_different_dates_uses_payment_date_rate(self):
         """Factura fechada AYER (tasa 380.0) pagada HOY (tasa 390.2944).

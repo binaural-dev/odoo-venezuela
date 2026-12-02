@@ -202,6 +202,21 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
                 "invoice separately."
             ))
 
+    def _igtf_redo_payment_with_cross(self, payment, invoice, payment_lines):
+        """Deshace la conciliación nativa del pago con la factura y lo aplica por el cruce de IGTF
+        (`js_assign_outstanding_line`): el importe cierra la deuda y el IGTF sale con su ND en Bs."""
+        if not (payment_lines.matched_debit_ids | payment_lines.matched_credit_ids):
+            return False
+        if len(invoice.line_ids.filtered(
+                lambda l: l.account_type in ("asset_receivable", "liability_payable"))) != 1:
+            return False  # el cruce de IGTF aún no admite facturas con varias cuotas
+        payment_lines.remove_move_reconcile()
+        line = payment_lines.filtered(lambda l: not l.reconciled)[:1]
+        if not line:
+            return False
+        invoice.with_context({}).js_assign_outstanding_line(line.id)
+        return True
+
     def _create_payments(self):
         self._check_igtf_note_debit_group_payment()
 
@@ -241,6 +256,17 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
             
             payment_total_base = payment.move_id.amount_total_signed
             payment_residual_base = reconcilable_lines.amount_residual
+
+            # El monto digitado incluye el IGTF (importe + IGTF): la factura solo recibe el
+            # importe y el IGTF va a la ND. Si la conciliación nativa se comió todo el pago en
+            # la factura (el total no pasa de la deuda) no queda nada para cobrar la ND: se
+            # reaplica el pago por el cruce de IGTF, que separa el IGTF del importe.
+            if (
+                self.igtf_note_debit_include_in_payment
+                and company_currency.is_zero(payment_residual_base)
+                and self._igtf_redo_payment_with_cross(payment, invoice, reconcilable_lines)
+            ):
+                continue
 
             # `payment.igtf_amount` (calculado por la base con
             # `indexed_default`) respeta si el pago es indexado o no, pero

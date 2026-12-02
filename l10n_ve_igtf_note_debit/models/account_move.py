@@ -792,7 +792,18 @@ class AccountMove(models.Model):
             reversal_action = move_reversal.refund_moves()
             reversal_move = self.env['account.move'].browse(reversal_action['res_id'])
             reversal_move.origin_payment_id = False
+            if reversal_move.currency_id != target_debit_note.currency_id:
+                # La ND de IGTF se emite en la moneda de la compañía, pero la reversión
+                # nacía en la de la factura de origen (USD) con el monto en Bs.: la NC
+                # valía Bs. x tasa y no cancelaba a la ND. Se alinea con la de la ND.
+                reversal_move.write({"currency_id": target_debit_note.currency_id.id})
             reversal_move._post(soft=False)
+            # La NC y la ND se concilian entre sí: la ND queda cancelada (reversada) y deja de
+            # contar como IGTF cobrado de la factura.
+            pending = (target_debit_note | reversal_move).line_ids.filtered(
+                lambda l: l.account_type in ("asset_receivable", "liability_payable") and not l.reconciled)
+            if len(pending.account_id) == 1 and len(pending) == 2:
+                pending.reconcile()
             _logger.info(
                 "IGTF: credit note %s (id=%s) created and posted for debit note %s (id=%s)",
                 reversal_move.name, reversal_move.id, target_debit_note.name, target_debit_note.id)

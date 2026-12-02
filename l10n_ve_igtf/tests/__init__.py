@@ -35,3 +35,4 @@ from . import test_igtf_partial_payments_cap
 from . import test_igtf_principal_matrix
 from . import test_igtf_edit_order
 from . import test_igtf_rounding_account
+from . import test_igtf_unreconcile_reapply
