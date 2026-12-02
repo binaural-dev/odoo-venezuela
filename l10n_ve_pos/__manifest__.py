@@ -3,8 +3,15 @@
     "summary": """
         Módulo de POS (Punto de Venta) en Venezuela
     """,
+    "description": """
+Propósito
+---------
+Adaptaciones del Punto de Venta (PoS) a la normativa venezolana: moneda
+alterna en pagos y cierre de sesión, retenciones y comprobantes fiscales
+propios del PoS, y validaciones de stock por almacén.
+""",
     "license": "LGPL-3",
-    "author": "binaural-dev",
+    "author": "Binauraldev",
     "support": "contacto@binaural.dev",
     "category": "Point of Sale",
     "website": "https://binauraldev.com/",
