@@ -137,3 +137,29 @@ msgstr "Resultado"
 msgid "Se encontraron uno o más movimientos sin asentar: \n"
 msgstr "Se encontraron uno o más movimientos sin asentar: \n"
 
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__result_account_id
+msgid "Result Account"
+msgstr "Cuenta de resultado"
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__result_account_id
+msgid "Account that receives the profit or loss of the period. If empty, the first 'Current Year Earnings' account of the company is used."
+msgstr "Cuenta que recibe la utilidad o pérdida del ejercicio. Si se deja vacía, se usa la primera cuenta de tipo «Ganancias del año» de la compañía."
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscal_year_closing_inherit_binaural
+msgid "First 'Current Year Earnings' account"
+msgstr "Primera cuenta «Ganancias del año»"
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "The result account %(account)s must be of type 'Current Year Earnings'."
+msgstr "La cuenta de resultado %(account)s debe ser de tipo «Ganancias del año»."
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "The result account %(account)s does not belong to the company %(company)s."
+msgstr "La cuenta de resultado %(account)s no pertenece a la compañía %(company)s."
