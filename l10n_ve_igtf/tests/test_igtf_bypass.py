@@ -7,6 +7,12 @@ _logger = logging.getLogger(__name__)
 @tagged("igtf_bypass", "post_install", "-at_install")
 class TestIGTFBypass(IGTFTestCommonPurchaseBook):
 
+    def _igtf_journal_vals(self):
+        """l10n_ve_iot_mf (si está instalado) exige un código de 20 a 24 con IGTF."""
+        if "payment_method" in self.Journal._fields:
+            return {"payment_method": "20"}
+        return {}
+
     def setUp(self):
         super().setUp()
         # Ensure no international journal exists from base setup
@@ -53,6 +59,7 @@ class TestIGTFBypass(IGTFTestCommonPurchaseBook):
             'company_id': self.company.id,
             'currency_id': self.currency_usd.id,
             'is_igtf': True,  # Enabled IGTF but should be bypassed
+            **self._igtf_journal_vals(),
             'is_purchase_international': True,
             'default_account_id': self.account_bank.id,
             'outbound_payment_method_line_ids': [(6, 0, self.pm_line_out_usd.ids)],
@@ -128,6 +135,7 @@ class TestIGTFBypass(IGTFTestCommonPurchaseBook):
             'company_id': self.company.id,
             'currency_id': self.currency_usd.id,
             'is_igtf': True,  # Enabled IGTF but should be bypassed
+            **self._igtf_journal_vals(),
             'is_purchase_international': True,
             'default_account_id': self.account_bank.id,
             'outbound_payment_method_line_ids': [(6, 0, self.pm_line_out_usd.ids)],

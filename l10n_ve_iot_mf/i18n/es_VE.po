@@ -238,6 +238,18 @@ msgstr ""
 "                                y es usado para pagar facturas y notas de credito"
 
 #. module: l10n_ve_iot_mf
+#. odoo-python
+#: code:addons/l10n_ve_iot_mf/models/account_journal.py:0
+#, python-format
+msgid ""
+"Journal '%(name)s' has \"Is a IGTF journal?\" enabled. The \"Payment "
+"Method\" must be a code between 20 and 24. Current value: '%(code)s'."
+msgstr ""
+"El diario '%(name)s' tiene activado \"¿Es un diario de IGTF?\". El "
+"\"Método de pago\" debe ser un código entre 20 y 24. Valor actual: "
+"'%(code)s'."
+
+#. module: l10n_ve_iot_mf
 #: model:ir.model.fields,field_description:l10n_ve_iot_mf.field_account_tax__fiscal_code
 msgid "Fiscal Code"
 msgstr "Código en Maquina fiscal"
