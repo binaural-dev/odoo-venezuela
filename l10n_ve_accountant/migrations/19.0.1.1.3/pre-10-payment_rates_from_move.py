@@ -23,7 +23,11 @@ Why: databases of the operativa line (binaural_* base modules, no odoo-venezuela
 
     It does not depend on the version the module comes from: the operativa databases arrive with
     the binaural_* versions (16.0.x or 17.0.x). On a database of the homologated line, or one
-    born in 19, the column already exists and nothing is done.
+    born in 19, the column already exists and nothing is done. It does not need upgrade-util.
+
+    The move and company columns it reads come from the same v16/v17 module, so the service may
+    have dropped them too: each one is only read if it exists. A payment whose move has no rate
+    left keeps its columns empty, and the count is logged.
 
 If it does not run: on an operativa database the update stops in l10n_ve_accountant with
     "There is no rate assigned for USD on <date>" as soon as one payment falls on a day without a
@@ -36,23 +40,54 @@ Task: https://binaural.odoo.com/odoo/action-1963/4199/action-345/82849
 
 import logging
 
-from odoo.upgrade import util
+from odoo.tools.sql import column_exists, create_column
 
 _logger = logging.getLogger(__name__)
 
-
-COLUMNS = {
-    "foreign_currency_id": ("int4", "COALESCE(m.foreign_currency_id, c.foreign_currency_id)"),
-    "foreign_rate": (
-        "numeric",
-        """CASE
-               WHEN COALESCE(m.foreign_rate, 0) = 0 AND COALESCE(m.foreign_inverse_rate, 0) <> 0
-                   THEN 1 / m.foreign_inverse_rate
-               ELSE m.foreign_rate
-           END""",
-    ),
-    "foreign_inverse_rate": ("numeric", "m.foreign_inverse_rate"),
+TABLE = "account_payment"
+COLUMN_TYPES = {
+    "foreign_currency_id": "int4",
+    "foreign_rate": "numeric",
+    "foreign_inverse_rate": "numeric",
 }
+
+
+def _source_expressions(cr):
+    """Return the SQL that gives each payment column from the move (m) and its company (c).
+
+    Only the source columns that exist are used; a column with no source left is NULL.
+    """
+    move = {
+        name: column_exists(cr, "account_move", name)
+        for name in ("foreign_currency_id", "foreign_rate", "foreign_inverse_rate")
+    }
+    currencies = [
+        source
+        for source, exists in (
+            ("m.foreign_currency_id", move["foreign_currency_id"]),
+            ("c.foreign_currency_id", column_exists(cr, "res_company", "foreign_currency_id")),
+        )
+        if exists
+    ]
+    from_inverse = "NULL::numeric"
+    inverse = "NULL::numeric"
+    if move["foreign_inverse_rate"]:
+        from_inverse = (
+            "CASE WHEN COALESCE(m.foreign_inverse_rate, 0) <> 0 THEN 1 / m.foreign_inverse_rate END"
+        )
+        inverse = "m.foreign_inverse_rate"
+    rate = from_inverse
+    if move["foreign_rate"]:
+        rate = "COALESCE(CASE WHEN COALESCE(m.foreign_rate, 0) = 0 THEN %s END, m.foreign_rate)" % (
+            from_inverse
+        )
+        if not move["foreign_inverse_rate"]:
+            inverse = "CASE WHEN COALESCE(m.foreign_rate, 0) <> 0 THEN 1 / m.foreign_rate END"
+    return {
+        "foreign_currency_id": "COALESCE(%s)" % ", ".join(currencies) if currencies else "NULL",
+        "foreign_rate": rate,
+        "foreign_inverse_rate": inverse,
+    }
 
 
 def migrate(cr, version):
@@ -61,12 +96,13 @@ def migrate(cr, version):
     The two rates share _compute_rate: if only one is missing, the ORM would create it and
     recompute both.
     """
-    missing = [name for name in COLUMNS if not util.column_exists(cr, "account_payment", name)]
+    missing = [name for name in COLUMN_TYPES if not column_exists(cr, TABLE, name)]
     if not missing:
         return
 
     for name in missing:
-        util.create_column(cr, "account_payment", name, COLUMNS[name][0])
+        create_column(cr, TABLE, name, COLUMN_TYPES[name])
+    sources = _source_expressions(cr)
     cr.execute(
         """
         UPDATE account_payment p
@@ -75,13 +111,13 @@ def migrate(cr, version):
           JOIN res_company c ON c.id = m.company_id
          WHERE m.id = p.move_id
         """
-        % ", ".join("%s = %s" % (name, COLUMNS[name][1]) for name in missing)
+        % ", ".join("%s = %s" % (name, sources[name]) for name in missing)
     )
     _logger.info(
         "Payment columns %s taken from their move on %s payments", ", ".join(missing), cr.rowcount
     )
 
-    if "foreign_currency_id" in missing:
+    if "foreign_currency_id" in missing and column_exists(cr, "res_company", "foreign_currency_id"):
         cr.execute(
             """
             UPDATE account_payment p
