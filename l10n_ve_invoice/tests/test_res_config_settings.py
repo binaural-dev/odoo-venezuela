@@ -45,6 +45,10 @@ class TestResConfigSettings(TransactionCase):
         config.flush_recordset()
         self.assertTrue(self.company.auto_select_debit_note_journal)
 
+    def test_auto_select_debit_note_journal_default_on_new_company(self):
+        company = self.env["res.company"].create({"name": "Compañía nueva ta 85429"})
+        self.assertTrue(company.auto_select_debit_note_journal)
+
     def test_block_invoice_display_date_propagates(self):
         config = self.env["res.config.settings"].create(
             {"block_invoice_display_date_upper_than_date": True}
