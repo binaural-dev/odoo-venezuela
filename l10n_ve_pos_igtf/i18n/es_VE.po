@@ -137,3 +137,32 @@ msgstr "Aplicar IGTF"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_pos_igtf.res_config_settings_binaural_pos_igtf
 msgid "Calculate IGTF with payments made in USD on current box"
 msgstr "Calcular IGTF con pagos realizados en USD en caja actual."
+
+#. module: l10n_ve_pos_igtf
+#. odoo-python
+#: code:addons/l10n_ve_pos_igtf/models/pos_order.py:0
+#, python-format
+msgid ""
+"The IGTF of refund %(order)s (%(igtf)s) exceeds the IGTF pending to be "
+"refunded from the original order (%(pending)s). A refund only returns the "
+"IGTF that was charged on the sale."
+msgstr ""
+"El IGTF del reembolso %(order)s (%(igtf)s) supera el IGTF pendiente de "
+"devolver de la orden original (%(pending)s). Un reembolso solo devuelve el "
+"IGTF que se cobró en la venta."
+
+#. module: l10n_ve_pos_igtf
+#. odoo-javascript
+#: code:addons/l10n_ve_pos_igtf/static/src/app/overrides/order_payment_validation.js:0
+msgid "IGTF unavailable"
+msgstr "IGTF no disponible"
+
+#. module: l10n_ve_pos_igtf
+#. odoo-javascript
+#: code:addons/l10n_ve_pos_igtf/static/src/app/overrides/order_payment_validation.js:0
+msgid ""
+"The IGTF charged on the original sale could not be retrieved. Please try "
+"again with a connection."
+msgstr ""
+"No se pudo obtener el IGTF cobrado en la venta original. Reintente con "
+"conexión."
