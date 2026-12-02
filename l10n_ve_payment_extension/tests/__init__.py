@@ -57,3 +57,4 @@ from . import test_retention_cash_basis_foreign
 from . import test_sql_constraints
 from . import test_customer_iva_retention_no_sequence
 from . import test_debit_note_detection
+from . import test_retention_skip_payments_hook

@@ -512,6 +512,22 @@ class AccountRetention(models.Model):
         if self.payment_ids:
             self._unreconcile_and_draft_payments(self.payment_ids)
 
+    def _skip_retention_payments(self):
+        """Hook: whether this retention is already settled by payments
+        registered elsewhere, so posting it must not create retention payments.
+
+        Other modules return True for retentions whose amount was charged by
+        another flow, for example the Point of Sale, where the retention is a
+        payment method of the order and its payment entry already paid the
+        invoice. For those retentions ``action_post`` still runs every check
+        and writes the voucher number on the invoices, but it does not compare
+        the retention with the invoice residual, does not create payments and
+        does not reconcile them: the module that settles them reconciles its
+        own payments, for example by extending ``_reconcile_all_payments``.
+        """
+        self.ensure_one()
+        return False
+
     def action_post(self):
         """
         Post the retention, validate amounts per invoice, generate the
@@ -543,6 +559,11 @@ class AccountRetention(models.Model):
             for line in retention.retention_line_ids:
                 retention_amounts_by_move[line.move_id] += line.retention_amount
 
+            # A retention settled by payments registered elsewhere (see
+            # _skip_retention_payments) is not checked against the invoice
+            # residual: those payments already paid the invoice.
+            if retention._skip_retention_payments():
+                retention_amounts_by_move = {}
             for move, retention_amount in retention_amounts_by_move.items():
                 invoice_total = abs(move.amount_residual_signed)
                 # An excess that is only currency rounding is not a real excess.
@@ -1162,7 +1183,11 @@ class AccountRetention(models.Model):
         corresponding to each payment.
         """
 
-        payments = self.mapped("payment_ids")
+        to_reconcile = self.filtered(lambda r: not r._skip_retention_payments())
+        if not to_reconcile:
+            # Every retention is settled by payments registered elsewhere.
+            return
+        payments = to_reconcile.mapped("payment_ids")
         if not payments:
             raise UserError(_("No payments found for reconciliation."))
 
@@ -1514,7 +1539,7 @@ class AccountRetention(models.Model):
         Payment = self.env["account.payment"]
 
         for retention in self:
-            if any(retention.payment_ids):
+            if any(retention.payment_ids) or retention._skip_retention_payments():
                 continue
 
             if retention.type_retention == "islr":
