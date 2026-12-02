@@ -55,6 +55,7 @@
 
 - [x] 5.1 Subir `l10n_ve_pos/__manifest__.py` de 19.0.1.32.0 a 19.0.1.32.1. Se verifica con `-u l10n_ve_pos` sin
       errores en una base de prueba
+- [x] 5.2 Tras el rebase sobre `19.0`, que ya tenía 19.0.1.32.1: 19.0.1.32.2 (sección 8)
 
 ## 6. Verificación
 
@@ -77,10 +78,23 @@
 - [x] 7.4 Actualizar `l10n_ve_pos` en `poscon2_ti16547_test` y verificar la vista resuelta y el mensaje
       en español desde Odoo, con rollback de los datos de prueba.
 
+## 8. Revisión del PR (roque-binaural, 2026-12-01)
+
+- [x] 8.1 La regla de los diarios de cruce (sección 7) no la pide el ticket. Se mantiene, con su impacto en
+      design.md (D5) y en proposal.md. binaural-dev/integra-addons#3381 ajusta las pruebas de `binaural_pos_close`,
+      `binaural_pos_multicurrency` y `binaural_megasoft_self_order`, y entra justo después de este change
+- [x] 8.2 Rebase sobre `19.0` y versión 19.0.1.32.2. El PR del ticket 16394 toma 19.0.1.32.3
+- [x] 8.3 Suites sobre el último commit, en bases nuevas, con integra-addons en `origin/19.0` más #3381:
+      `/l10n_ve_pos` (281 pruebas, 0 fallos) y los módulos dependientes (ver la descripción del PR)
+- [x] 8.4 Archivar este change para que los requirements queden en `openspec/specs/l10n_ve_pos`
+
 ## Workflow follow-up
 
 - PR a `19.0` con "Ticket: https://binaural.odoo.com/odoo/all-tickets/15399".
 - Nota en el chatter del ticket solo después de que se pruebe en poscon2.
 - Avisar a consultoría: los métodos en moneda alterna o con moneda de cobro necesitan una cuenta transitoria por
   diario. La consulta de design.md (D4) lista los métodos ya guardados con las dos iguales.
-- Archivar este change después del merge. `cruce-venta-efectivo-entre-transitorias` se archiva aparte.
+- Este change se archiva antes del merge, a pedido de la revisión (8.4). `cruce-venta-efectivo-entre-transitorias`
+  se archiva aparte.
+- Avisar a consultoría: un método en moneda alterna necesita sus dos diarios de cruce. La consulta de design.md (D5)
+  lista los métodos ya guardados sin alguno.

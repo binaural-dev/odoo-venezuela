@@ -29,7 +29,7 @@ El ticket 15399 pide validaciones al crear o editar un método de pago del PdV (
   El modelo exige ambos al activar la opción o cambiar cualquiera de esos diarios.
 - Traducciones `es_VE` de los mensajes nuevos.
 - Pruebas nuevas en `l10n_ve_pos`, y una prueba existente del cruce se ajusta (ver tasks.md, 4.2).
-- Versión de `l10n_ve_pos`: el siguiente parche disponible en `19.0`.
+- Versión de `l10n_ve_pos`: el siguiente parche disponible en `19.0` (19.0.1.32.2).
 
 El código inicial vino de un parche probado en el staging `19posconsultoria` (shell con rollback). Ese parche exigía
 que el diario de un método en moneda alterna o con moneda de cobro estuviera en la moneda de la
@@ -70,4 +70,9 @@ compañía aunque el método no tuviera caja. Este change la quita (design.md, D
   transitoria para cada diario. Con la configuración por defecto de Odoo, el método no se guarda hasta hacerlo.
 - **Change abierto `cruce-venta-efectivo-entre-transitorias`:** se aclara su escenario de transitorias iguales
   (no se archiva aquí, le quedan pruebas funcionales abiertas).
+- **Métodos en moneda alterna sin diarios de cruce:** se siguen usando, sin cruce, hasta que se editen. Al
+  guardarlos piden los dos diarios (design.md, D5, con la consulta que los lista).
+- **integra-addons:** las pruebas de `binaural_pos_close`, `binaural_pos_multicurrency` y
+  `binaural_megasoft_self_order` creaban métodos en moneda alterna sin diarios de cruce. Las ajusta
+  binaural-dev/integra-addons#3381, que entra justo después de este change.
 - **Despliegue:** `-u l10n_ve_pos`, sin migración.
