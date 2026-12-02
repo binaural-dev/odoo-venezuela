@@ -496,8 +496,54 @@ El selector «Tipo de operación» del formulario de traslados (`picking_type_do
 - **Cuando** se abre su formulario
 - **Entonces** su tipo de donación sigue disponible
 
+### Requirement: REQ-DON-039 · Formulario de donación por pasos y sin campos que no aplican
+El formulario de un traslado que es donación (`is_donation`) NO DEBE (MUST NOT) mostrar «Es consignación», «Es devolución», «Es guía de despacho» ni «Fecha de Recepción», en ningún estado: una donación no es consignación, no se devuelve (REQ-DON-007), su certificado reemplaza a la guía de despacho y nadie la recibe después. Mientras la donación es un registro nuevo (sin guardar), el formulario DEBE (MUST) mostrar los campos por pasos, cada uno con lo que ya se puede llenar. Un traslado que no es donación NO DEBE (MUST NOT) cambiar. Ningún campo necesario para guardar o validar queda oculto en el paso en que se llena.
+
+| Paso | Qué se ve |
+|---|---|
+| Al dar Nuevo | Tipo de operación, Fecha programada y Es Donación |
+| Con el tipo | Entrega: Dirección de entrega, Ubicación de origen, Motivo de Donación y Motivo de traslado. Recepción: Recibir de y Ubicación de destino |
+| Con la ubicación | Su dirección (Dirección de Origen o de Destino), solo si tiene una cargada |
+| Con el destinatario o el donante (o, en una entrega, el motivo de donación) | Documento origen y las pestañas Operaciones, Información adicional y Nota |
+
+#### Scenario: Donación nueva
+- **Dado** Inventario > Operaciones > Traslados > Donaciones > Nuevo
+- **Cuando** se abre
+- **Entonces** solo se ven Tipo de operación, Fecha programada y Es Donación
+
+#### Scenario: Entrega y recepción
+- **Dado** una donación nueva
+- **Cuando** se elige «Entrega de Donaciones»
+- **Entonces** aparecen Dirección de entrega, Ubicación de origen, Motivo de Donación y Motivo de traslado «Donación»
+- **Y** si se elige «Donaciones Recibidas» aparecen Recibir de y Ubicación de destino, sin los motivos
+
+#### Scenario: Destinatario, donante o motivo
+- **Dado** una donación nueva con el tipo elegido
+- **Cuando** se elige el destinatario o el donante, o se escribe el motivo de una entrega
+- **Entonces** aparecen Documento origen y las pestañas Operaciones, Información adicional y Nota, para poder cargar la mercancía
+
+#### Scenario: Ubicación sin dirección
+- **Dado** una ubicación sin dirección cargada
+- **Cuando** se elige
+- **Entonces** no aparece Dirección de Origen ni de Destino en blanco
+
+#### Scenario: Donación ya guardada
+- **Dado** una donación ya guardada, aunque sea un borrador sin destinatario ni motivo
+- **Cuando** se abre
+- **Entonces** se ve completa, como antes, sin «Es consignación», «Es devolución», «Es guía de despacho» ni «Fecha de Recepción»
+
+#### Scenario: Traslado normal
+- **Dado** Inventario > Operaciones > Traslados > Nuevo
+- **Cuando** se abre
+- **Entonces** se ve igual que antes, con «Es consignación» y «Es devolución»
+
 ## Limitaciones conocidas
 
+- El formulario por pasos (REQ-DON-039) se aplica solo a un registro nuevo: al guardar un borrador
+  incompleto se ve entero al abrirlo de nuevo. Las condiciones leen `is_donation`, `id`,
+  `picking_type_id`, `partner_id`, `donation_reason` y las direcciones, y se anclan a campos de
+  `stock` y `l10n_ve_stock_account` por xpath: si esos módulos cambian el `invisible` de
+  `location_id` o `location_dest_id`, la actualización del módulo falla.
 - REQ-DON-038 es un filtro del selector de la pantalla, no una barrera del servidor: un traslado
   creado por RPC, importación o reglas de stock con un tipo de donación y sin `is_donation` entra
   igual y mueve la mercancía a la ubicación de pérdida sin recibo ni motivo. Una barrera en el
