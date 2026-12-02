@@ -30,14 +30,14 @@
       tocar las existentes, el vaciado en la matriz y la constraint con
       raíz vacía (`test_h` a `test_n`, incluye sucursales archivadas y alta múltiple)
 - [x] 3.2 Correr la suite en CI sobre la rama del PR (verde sobre
-      `3d4a1965b`)
-- [ ] 3.2b Tests de la migración 19.0.2.2.14 (`test_migration_branch_fiscal.py`):
+      `ccfa8c0bf`)
+- [x] 3.2b Tests de la migración 19.0.2.2.14 (`test_migration_branch_fiscal.py`):
       los cinco estados raíz/sucursal en cada campo, una pérdida = un warning
       y una nota en el chatter, sucursales ya alineadas, archivadas y de varios
       niveles, varias raíces aisladas, idempotencia, resto de datos del
       contacto intactos, escritura posterior sin `ValidationError` y carpeta
       de migración no mayor a la versión del manifest
-- [ ] 3.3 Validación de la migración: cubierta por la matriz de 3.2b, porque
+- [x] 3.3 Validación de la migración: cubierta por la matriz de 3.2b, porque
       el resultado depende solo del valor de la raíz y de la sucursal en cada
       campo y esa matriz agota los casos. Lo que se sobrescribe queda en el
       log, en el historial y en una nota del contacto de la sucursal.
@@ -50,3 +50,12 @@
 - [ ] 4.1 `condition_withholding_id` sigue editable en el formulario de
       compañía de las sucursales; si se cambia ahí, la constraint del
       contacto lo rechaza con un mensaje que habla del contacto.
+
+## 5. OpenSpec
+
+- [x] 5.1 Mover el change a `openspec/changes/` de la raíz, con el delta
+      escrito sobre `l10n_ve_payment_extension`.
+- [x] 5.2 Archivarlo y aplicar el delta a
+      `openspec/specs/l10n_ve_payment_extension/spec.md`.
+- [x] 5.3 Quitar el change de `l10n_ve_payment_extension/openspec/changes/`
+      (los demás changes de esa carpeta no son de este ticket y no se tocan).

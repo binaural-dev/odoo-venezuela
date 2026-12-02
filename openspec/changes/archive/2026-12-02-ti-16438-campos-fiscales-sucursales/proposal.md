@@ -125,3 +125,7 @@ ORDER BY r.name, b.name, f.campo;
 - Caso abierto: `condition_withholding_id` sigue editable en el formulario
   de compañía de una sucursal; el cambio se rechaza con el mensaje del
   contacto.
+- Specs afectadas: `l10n_ve_payment_extension` (tres requisitos nuevos: herencia
+  de los datos fiscales de la raíz, migración 19.0.2.2.14 y retención ISLR de
+  cliente de una sucursal).
+- Versión de manifest: `l10n_ve_payment_extension` 19.0.2.2.14.
