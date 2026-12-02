@@ -5,7 +5,7 @@ from odoo.tests import TransactionCase, tagged
 
 @tagged("post_install", "-at_install", "l10n_ve_pos_mf")
 class TestIgtfFiscalCode(TransactionCase):
-    """Con IGTF activo, el Código de Impresora Fiscal del método de pago debe
+    """Con IGTF activo, el "Código en Maquina fiscal" del método de pago debe
     estar entre 20 y 24 (únicos códigos con los que el driver fiscal emite el
     IGTF)."""
 
@@ -53,3 +53,18 @@ class TestIgtfFiscalCode(TransactionCase):
         method = self._create_method("01", apply_igtf=False)
         with self.assertRaises(ValidationError):
             method.write({"apply_igtf": True})
+
+    def test_08_igtf_with_empty_code_raises(self):
+        with self.assertRaises(ValidationError):
+            self._create_method("")
+
+    def test_09_igtf_with_cleared_code_raises(self):
+        method = self._create_method("20")
+        with self.assertRaises(ValidationError):
+            method.write({"code_fiscal_printer": False})
+
+    def test_10_write_on_multiple_methods_with_one_invalid_raises(self):
+        valid = self._create_method("20")
+        invalid = self._create_method("01", apply_igtf=False)
+        with self.assertRaises(ValidationError):
+            (valid | invalid).write({"apply_igtf": True})

@@ -12,12 +12,13 @@ class PosPaymentMethod(models.Model):
         if 'apply_igtf' not in self._fields:
             return
         for record in self:
-            if not record.apply_igtf or not record.code_fiscal_printer:
+            if not record.apply_igtf:
                 continue
-            if not record.code_fiscal_printer.isdigit() or not (20 <= int(record.code_fiscal_printer) <= 24):
+            code = record.code_fiscal_printer
+            if not code or not code.isdecimal() or not 20 <= int(code) <= 24:
                 raise ValidationError(_(
-                    "Payment method '%(name)s' has IGTF enabled. "
-                    "The Fiscal Printer Code must be between 20 and 24. "
+                    "Payment method '%(name)s' has \"Apply Igtf\" enabled. "
+                    "The \"Code Fiscal Printer\" must be a code between 20 and 24. "
                     "Current value: '%(code)s'.",
-                    name=record.name, code=record.code_fiscal_printer,
+                    name=record.name, code=code or "",
                 ))

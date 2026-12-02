@@ -5,7 +5,7 @@ from odoo.tests import TransactionCase, tagged
 
 @tagged("post_install", "-at_install", "l10n_ve_iot_mf")
 class TestIgtfPaymentMethod(TransactionCase):
-    """Con IGTF activo, el Método de Pago Fiscal del diario debe estar entre
+    """Con IGTF activo, el "Método de pago" del diario debe estar entre
     20 y 24 (únicos códigos con los que el driver fiscal emite el IGTF)."""
 
     def setUp(self):
@@ -54,3 +54,18 @@ class TestIgtfPaymentMethod(TransactionCase):
         journal = self._create_journal("01", is_igtf=False)
         with self.assertRaises(ValidationError):
             journal.write({"is_igtf": True})
+
+    def test_08_igtf_with_empty_code_raises(self):
+        with self.assertRaises(ValidationError):
+            self._create_journal("")
+
+    def test_09_igtf_with_cleared_code_raises(self):
+        journal = self._create_journal("20")
+        with self.assertRaises(ValidationError):
+            journal.write({"payment_method": False})
+
+    def test_10_write_on_multiple_journals_with_one_invalid_raises(self):
+        valid = self._create_journal("20", code="TIGT1")
+        invalid = self._create_journal("01", is_igtf=False, code="TIGT2")
+        with self.assertRaises(ValidationError):
+            (valid | invalid).write({"is_igtf": True})

@@ -118,7 +118,11 @@ class TestAccountMoveApiCalls(TransactionCase):
                 }
             )
         )
-        self.bank_journal_usd.write({"is_igtf": True})
+        igtf_vals = {"is_igtf": True}
+        if "payment_method" in Journal._fields:
+            # l10n_ve_iot_mf exige un código de 20 a 24 con IGTF activo.
+            igtf_vals["payment_method"] = "20"
+        self.bank_journal_usd.write(igtf_vals)
 
         # ➡️ Diario puente para “cruce anticipo + IGTF”
         self.cross_journal = Journal.create(

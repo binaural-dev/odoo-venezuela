@@ -12,12 +12,13 @@ class AccountJournal(models.Model):
         if 'is_igtf' not in self._fields:
             return
         for record in self:
-            if not record.is_igtf or not record.payment_method:
+            if not record.is_igtf:
                 continue
-            if not record.payment_method.isdigit() or not (20 <= int(record.payment_method) <= 24):
+            code = record.payment_method
+            if not code or not code.isdecimal() or not 20 <= int(code) <= 24:
                 raise ValidationError(_(
-                    "Journal '%(name)s' has IGTF enabled. "
-                    "The Fiscal Payment Method must be between 20 and 24. "
+                    "Journal '%(name)s' has \"Is a IGTF journal?\" enabled. "
+                    "The \"Payment Method\" must be a code between 20 and 24. "
                     "Current value: '%(code)s'.",
-                    name=record.name, code=record.payment_method,
+                    name=record.name, code=code or "",
                 ))

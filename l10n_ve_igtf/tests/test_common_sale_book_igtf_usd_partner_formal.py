@@ -162,6 +162,10 @@ class IGTFTestCommonSaleBook(TransactionCase):
             }
         )
 
+        # l10n_ve_iot_mf (si está instalado) exige un código de 20 a 24 con IGTF.
+        igtf_journal_vals = (
+            {"payment_method": "20"} if "payment_method" in self.Journal._fields else {}
+        )
         self.bank_journal_usd = self.Journal.create(
             {
                 "name": "Banco USD IGTF",
@@ -169,6 +173,7 @@ class IGTFTestCommonSaleBook(TransactionCase):
                 "type": "bank",
                 "currency_id": self.currency_usd.id,
                 "company_id": self.company.id,
+                **igtf_journal_vals,
                 "is_igtf": True,
                 "default_account_id": self.account_bank.id, 
                 "inbound_payment_method_line_ids": [(6, 0, self.pm_line_in_usd.ids)],

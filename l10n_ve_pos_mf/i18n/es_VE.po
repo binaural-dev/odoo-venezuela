@@ -450,8 +450,9 @@ msgstr "Error con la máquina fiscal"
 #: code:addons/l10n_ve_pos_mf/models/pos_payment_method.py:0
 #, python-format
 msgid ""
-"Payment method '%(name)s' has IGTF enabled. The Fiscal Printer Code must be "
-"between 20 and 24. Current value: '%(code)s'."
+"Payment method '%(name)s' has \"Apply Igtf\" enabled. The \"Code Fiscal "
+"Printer\" must be a code between 20 and 24. Current value: '%(code)s'."
 msgstr ""
-"El método de pago '%(name)s' tiene activado IGTF. El Código de Impresora "
-"Fiscal debe estar entre 20 y 24. Valor actual: '%(code)s'."
+"El método de pago '%(name)s' tiene activado \"Aplica IGTF\". El \"Código en "
+"Maquina fiscal\" debe ser un código entre 20 y 24. Valor actual: "
+"'%(code)s'."
