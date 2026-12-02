@@ -870,3 +870,76 @@ msgstr "Diferencia por Pagar"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.view_account_payment_register_form_igtf
 msgid "Credit Balance"
 msgstr "Saldo a Favor"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_company__igtf_rounding_diff_enabled
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_config_settings__igtf_rounding_diff_enabled
+msgid "IGTF Rounding Difference Accounts"
+msgstr "Cuentas de diferencia por redondeo del IGTF"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,help:l10n_ve_igtf.field_res_company__igtf_rounding_diff_enabled
+msgid "When a payment with IGTF leaves a few bolivars of difference only because the dollars (or euros) are rounded to cents, post that difference in its own line (in the accounts below) inside the same payment, so the IGTF keeps its exact value (currency x rate of the day) and the entry always balances. When it is off, the difference stays in the IGTF line as before."
+msgstr "Cuando un pago con IGTF deja unos pocos bolívares de diferencia solo porque los dólares (o euros) se redondean a centavos, esa diferencia se registra en un renglón propio (en las cuentas de abajo) dentro del mismo pago, así el IGTF conserva su valor exacto (moneda x tasa del día) y el asiento siempre cuadra. Si está apagada, la diferencia queda en el renglón del IGTF como antes."
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_company__igtf_rounding_diff_customer_account_id
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_config_settings__igtf_rounding_diff_customer_account_id
+msgid "Customer IGTF Rounding Difference Account"
+msgstr "Cuenta de diferencia por redondeo del IGTF (clientes)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,help:l10n_ve_igtf.field_res_company__igtf_rounding_diff_customer_account_id
+msgid ""
+"Account for the IGTF rounding difference of payments from customers. It must be a "
+"profit and loss account: Income, Other Income, Expense or Direct Costs. It is not reconciled."
+msgstr ""
+"Cuenta para la diferencia por redondeo del IGTF de los pagos de clientes. Debe ser una "
+"cuenta de resultados: Ingresos, Otros ingresos, Gastos o Costos directos. No se concilia."
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_company__igtf_rounding_diff_supplier_account_id
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_config_settings__igtf_rounding_diff_supplier_account_id
+msgid "Supplier IGTF Rounding Difference Account"
+msgstr "Cuenta de diferencia por redondeo del IGTF (proveedores)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,help:l10n_ve_igtf.field_res_company__igtf_rounding_diff_supplier_account_id
+msgid ""
+"Account for the IGTF rounding difference of payments to suppliers. It must be a "
+"profit and loss account: Income, Other Income, Expense or Direct Costs. It is not reconciled."
+msgstr ""
+"Cuenta para la diferencia por redondeo del IGTF de los pagos a proveedores. Debe ser una "
+"cuenta de resultados: Ingresos, Otros ingresos, Gastos o Costos directos. No se concilia."
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.res_config_settings_l10n_ve_igtf
+msgid "IGTF Rounding Difference"
+msgstr "Diferencia por redondeo del IGTF"
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.res_config_settings_l10n_ve_igtf
+msgid "Post the few bolivars of rounding of a payment with IGTF in its own line, in the accounts below, so the IGTF keeps its exact value and the entry balances"
+msgstr "Registra los pocos bolívares de redondeo de un pago con IGTF en un renglón propio, en las cuentas de abajo, así el IGTF conserva su valor exacto y el asiento cuadra"
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/models/res_company.py:0
+msgid "To record the IGTF rounding difference you must set both the customer and the supplier account."
+msgstr "Para registrar la diferencia por redondeo del IGTF debe indicar la cuenta de clientes y la de proveedores."
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/models/account_payment.py:0
+msgid "IGTF rounding difference"
+msgstr "Diferencia por redondeo del IGTF"
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/models/res_company.py:0
+msgid ""
+"The IGTF rounding difference accounts must be Income, Other Income, Expense "
+"or Direct Costs accounts. %(account)s is not."
+msgstr ""
+"Las cuentas de la diferencia por redondeo del IGTF deben ser de Ingresos, "
+"Otros ingresos, Gastos o Costos directos. %(account)s no lo es."

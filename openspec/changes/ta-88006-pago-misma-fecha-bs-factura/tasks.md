@@ -19,10 +19,25 @@
 - [x] 3.5 `test_igtf_principal_matrix.py` y `test_igtf_partial_payments_cap.py`; montos de las pruebas existentes actualizados
 - [ ] 3.6 Pendiente: desconciliar y reaplicar con `Form` (total, parcial, otra factura), anticipos con IGTF a fechas distintas (D10/D11), C04/C05 y el ciclo con nota de débito
 
+## 3b. Cuenta para la diferencia de redondeo del IGTF (opcional)
+
+- [x] 3b.1 `res.company`: booleano `igtf_rounding_diff_enabled` y cuentas de clientes y de proveedores (obligatorias si está activo); ajustes y traducción es_VE
+- [x] 3b.2 `account_payment.py`: con la opción activa y diferencia solo de redondeo (factura en Bs, o divisa con misma fecha/tasa), el IGTF vale exactamente divisa × tasa y la diferencia va a una línea propia del mismo pago (importe en divisa 0, solo débito/crédito); asiento siempre cuadrado
+- [x] 3b.2b Las cuentas deben ser de resultados (ingreso, otros ingresos, gasto o costo directo): dominio en el selector y validación en el servidor; no se concilian
+- [x] 3b.2c Cruce de anticipo con IGTF: con la opción activa y el cruce cerrando la factura con una diferencia que es solo redondeo, el abono queda en los Bs. exactos de la factura, el IGTF vale divisa x tasa y los centavos van a una línea de redondeo del cruce (`_igtf_cross_rounding_line`); con otra fecha y otra tasa sigue el diferencial o la nota. La regla de qué es redondeo es única (`account.move._igtf_rounding_absorbable`)
+- [x] 3b.3 Sin la opción, el comportamiento es el de antes
+- [x] 3b.4 `test_igtf_rounding_account.py` (9 pruebas con `Form`): ventas/compras, cinco montos, mismo día, factura de varias líneas (IVA incluido/excluido, ambos redondeos, USD/EUR), diferencial real sin línea de redondeo, cuentas obligatorias y solo de resultados, desconciliar y reaplicar, cruce de anticipo (una línea, varias líneas, otra fecha)
+
+## 3c. Fecha de la nota de diferencial con anticipos
+
+- [x] 3c.1 `l10n_ve_exchange_difference`: con un anticipo (o su cruce) aplicado a una factura posterior, la nota lleva la fecha más reciente de los dos apuntes que se concilian (igual que el asiento de diferencial nativo, que usa el `max` de las fechas), nunca anterior a la factura. Un pago ordinario conserva su fecha
+- [x] 3c.2 Prueba con `Form` en `test_igtf_principal_matrix.py`: anticipo del día 0 aplicado a factura del día 3, la nota lleva la fecha de la factura
+
 ## 4. Verificación
 
 - [x] 4.1 Las pruebas nuevas fallan en el código anterior y pasan con el cambio
-- [x] 4.2 Suite `l10n_ve_igtf`: 178 pruebas, 0 fallas (semilla por defecto)
+- [x] 4.2 Suite `l10n_ve_igtf`: 194 pruebas, 0 fallas (semilla por defecto)
 - [x] 4.3 `l10n_ve_igtf_note_debit`: 57 pruebas, 0 fallas
 - [x] 4.4 Matriz de 204 resultados contra el código anterior: cambian 8 (IVA3 ×4 objetivo; COM/VEN-C04x y C05x por la corrección del write-off)
+- [x] 4.6 Las tres suites juntas (`l10n_ve_igtf`, `l10n_ve_igtf_note_debit`, `l10n_ve_exchange_difference`): 367 pruebas, 0 fallas
 - [ ] 4.5 Revisar en el wizard real (staging): COM/VEN-E01 con pago en USD el mismo día

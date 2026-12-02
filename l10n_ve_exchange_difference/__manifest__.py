@@ -1,6 +1,6 @@
 {
     'name': 'Venezuela - Diferencial cambiario como Notas de Débito/Crédito',
-    'version': '19.0.0.0.9',
+    'version': '19.0.0.0.10',
     'category': 'Accounting/Localizations',
     'summary': 'Document exchange-rate differences on customer invoices as real fiscal Debit/Credit Notes',
     'description': """

@@ -33,6 +33,10 @@ Causas adicionales detectadas con la matriz de pagos parciales (VEN/COM-C08 y lo
 - Pruebas con `Form`: `test_igtf_principal_matrix.py` (parciales, tope, pago de más y de menos con ajuste, mezcla con pagos sin IGTF, fechas distintas con y sin notas, anticipos en otra fecha, estado de la factura y `bi_igtf`) y `test_igtf_partial_payments_cap.py`. Se actualizaron los montos de las pruebas existentes que fijaban el IGTF sobre el monto digitado.
 - Pruebas con `Form`: `test_igtf_same_date_payment_balance.py` (matriz de 21 casos × redondeo por línea/global × IVA incluido/excluido × ventas/compras, más fechas distintas y los casos C04x/C05x) y `test_igtf_bi_igtf_payment_state_order.py`.
 
+- **Opción de compañía para el redondeo del IGTF**: si se activa y se configuran una cuenta para clientes y otra para proveedores, la diferencia de centavos entre el banco y la factura (solo en Bs, nunca en el importe en divisa) va a una línea separada del mismo pago; el IGTF conserva su valor exacto. Apagada, nada cambia. Lo mismo en el cruce de un anticipo con IGTF: la factura queda exacta, el IGTF exacto y los centavos en la línea de redondeo del cruce. Una diferencia real de tasa (otra fecha y otra tasa) no se absorbe.
+
+- **Fecha de la nota con anticipos**: la nota de diferencial de un anticipo aplicado a una factura posterior lleva la fecha de la factura (la más reciente de los dos apuntes, como el asiento nativo), no la del anticipo.
+
 ## Impact
 
 - **Specs afectadas**: `l10n_ve_igtf` (línea de IGTF del pago, ajuste de balances del wizard, base imponible acumulada) y `l10n_ve_igtf_note_debit` (base del modo nota de débito).

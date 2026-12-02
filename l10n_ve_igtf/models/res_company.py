@@ -1,5 +1,9 @@
 from odoo import fields, models, api, _
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
+
+# Tipos de cuenta permitidos para la diferencia de redondeo del IGTF (cuentas de resultados).
+IGTF_ROUNDING_ACCOUNT_TYPES = ["income", "income_other", "expense", "expense_direct_cost"]
+
 
 class ResCompany(models.Model):
     _inherit = "res.company"
@@ -40,6 +44,59 @@ class ResCompany(models.Model):
 
     not_show_igtf_sale_order = fields.Boolean(default=False)
     not_show_igtf_purchase_order = fields.Boolean(default=False)
+
+    igtf_rounding_diff_enabled = fields.Boolean(
+        string="IGTF Rounding Difference Accounts",
+        copy=False,
+        default=False,
+        help="When a payment with IGTF leaves a few bolivars of difference only because the "
+             "dollars (or euros) are rounded to cents, post that difference in its own line "
+             "(in the accounts below) inside the same payment, so the IGTF keeps its exact "
+             "value (currency x rate of the day) and the entry always balances. When it is "
+             "off, the difference stays in the IGTF line as before.",
+    )
+    igtf_rounding_diff_customer_account_id = fields.Many2one(
+        "account.account",
+        string="Customer IGTF Rounding Difference Account",
+        domain=[("account_type", "in", IGTF_ROUNDING_ACCOUNT_TYPES)],
+        copy=False,
+        help="Account for the IGTF rounding difference of payments from customers. It must be a "
+             "profit and loss account: Income, Other Income, Expense or Direct Costs. It is not reconciled.",
+    )
+    igtf_rounding_diff_supplier_account_id = fields.Many2one(
+        "account.account",
+        string="Supplier IGTF Rounding Difference Account",
+        domain=[("account_type", "in", IGTF_ROUNDING_ACCOUNT_TYPES)],
+        copy=False,
+        help="Account for the IGTF rounding difference of payments to suppliers. It must be a "
+             "profit and loss account: Income, Other Income, Expense or Direct Costs. It is not reconciled.",
+    )
+
+    @api.constrains(
+        "igtf_rounding_diff_enabled",
+        "igtf_rounding_diff_customer_account_id",
+        "igtf_rounding_diff_supplier_account_id",
+    )
+    def _check_igtf_rounding_diff_accounts(self):
+        for company in self:
+            if company.igtf_rounding_diff_enabled and not (
+                company.igtf_rounding_diff_customer_account_id
+                and company.igtf_rounding_diff_supplier_account_id
+            ):
+                raise ValidationError(_(
+                    "To record the IGTF rounding difference you must set both the customer "
+                    "and the supplier account."
+                ))
+            for account in (
+                company.igtf_rounding_diff_customer_account_id
+                | company.igtf_rounding_diff_supplier_account_id
+            ):
+                if account.account_type not in IGTF_ROUNDING_ACCOUNT_TYPES:
+                    raise ValidationError(_(
+                        "The IGTF rounding difference accounts must be Income, Other Income, "
+                        "Expense or Direct Costs accounts. %(account)s is not.",
+                        account=account.display_name,
+                    ))
 
     @api.onchange('advance_customer_account_id','advance_supplier_account_id')
     def _onchange_default_igtf_account(self):

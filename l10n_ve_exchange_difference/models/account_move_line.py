@@ -762,7 +762,17 @@ class AccountMoveLine(models.Model):
                     _("Expense Account") if is_credit_note else _("Income Account")
                 ),
             ))
+        # Con un anticipo (o su cruce) aplicado a una factura posterior, la nota lleva la misma fecha
+        # que el asiento de diferencial nativo: la más reciente de los dos apuntes que se concilian
+        # (`max` de las fechas en `_prepare_reconciliation_single_partial`). Así nunca queda antes
+        # de la factura. Un pago ordinario conserva su propia fecha.
         note_date = payment.date or fields.Date.context_today(self)
+        is_advance = bool(getattr(payment, 'is_advance_move', False)) or bool(
+            getattr(payment.origin_payment_id, 'is_advance_payment', False))
+        if is_advance:
+            invoice_side_date = max(invoice_line.mapped('date')) if invoice_line else invoice.date
+            if invoice_side_date and invoice_side_date > note_date:
+                note_date = invoice_side_date
 
         # `_create_exchange_difference_moves` runs nested inside the
         # ORIGINAL reconciliation's `_sync_dynamic_lines` context manager
