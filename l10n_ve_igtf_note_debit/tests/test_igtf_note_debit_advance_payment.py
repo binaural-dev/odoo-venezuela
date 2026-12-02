@@ -386,3 +386,87 @@ class TestIgtfNoteDebitAdvancePayment(IGTFTestCommon):
         )
         self.assertEqual(reversal_moves.state, "posted")
         self.assertFalse(debit_note.origin_payment_to_pay_igtf)
+
+    def test_usd_payment_full_cycle_pay_unreconcile_reapply(self):
+        """Ciclo completo con nota de débito: pagar con el diario IGTF (nace la ND), desconciliar (la ND se
+        reversa con una NC) y volver a aplicar el mismo pago. El pago queda conciliado y existen dos ND:
+        la original (reversada) y una nueva, ya cobrada con el pago reaplicado."""
+        invoice = self._create_invoice_usd(1000.00)
+        invoice.with_context(move_action_post_alert=True).action_post()
+        action_data = invoice.action_register_payment()
+        with Form(
+            self.env["account.payment.register"].with_context(action_data["context"])
+        ) as pay_form:
+            pay_form.journal_id = self.bank_journal_usd
+            pay_form.payment_date = fields.Date.today()
+            pay_form.save()
+            set_payment_amount(pay_form, 1000.00)
+            pay_form.save()
+            pay_form.igtf_note_debit_include_in_payment = False
+        action = pay_form.record.action_create_payments()
+        payment = self.env["account.payment"].browse(action.get("res_id"))
+        first_note = invoice.debit_note_ids.filtered(lambda dn: dn.l10n_ve_igtf_note_debit_origin)
+        self.assertEqual(len(first_note), 1)
+
+        receivable = invoice.line_ids.filtered(lambda l: l.account_id == self.acc_receivable and l.debit > 0)
+        partial = receivable.matched_credit_ids
+        self.assertTrue(partial)
+        invoice.with_context({}).js_remove_outstanding_partial(partial[0].id)
+        invoice = self.env["account.move"].browse(invoice.id)
+        self.assertEqual(invoice.payment_state, "not_paid")
+        reversal = self.env["account.move"].search([("reversed_entry_id", "=", first_note.id)])
+        self.assertEqual(len(reversal), 1, "La ND se reversa con una NC al desconciliar.")
+
+        outstanding = payment.move_id.line_ids.filtered(
+            lambda l: l.account_id.reconcile and not l.reconciled and l.credit > 0)
+        self.assertTrue(outstanding, "El pago desconciliado queda disponible para reaplicarse.")
+        first_note = self.env["account.move"].browse(first_note.id)
+        self.assertEqual(reversal.currency_id, first_note.currency_id, "La NC va en la moneda de la ND.")
+        self.assertEqual(reversal.amount_total, first_note.amount_total, "La NC cancela exactamente la ND.")
+        self.assertEqual(reversal.amount_total_signed, -first_note.amount_total_signed)
+        self.assertEqual(first_note.amount_residual, 0.0, "La ND queda cancelada por la NC.")
+        invoice.with_context({}).js_assign_outstanding_line(outstanding[0].id)
+        invoice = self.env["account.move"].browse(invoice.id)
+        self.assertTrue(payment.move_id.line_ids.filtered(lambda l: l.account_id.reconcile).mapped("reconciled"),
+                        "El pago reaplicado queda conciliado.")
+        self.assertEqual(
+            self.env["account.move"].search_count([
+                ("debit_origin_id", "=", invoice.id), ("l10n_ve_igtf_note_debit_origin", "=", True),
+                ("state", "=", "posted")]),
+            2, "La ND original (reversada) y la nueva.")
+        new_note = invoice.debit_note_ids.filtered(
+            lambda dn: dn.l10n_ve_igtf_note_debit_origin and dn != first_note and dn.state == "posted")
+        self.assertEqual(len(new_note), 1)
+        self.assertEqual(new_note.payment_state, "paid", "El pago reaplicado cubre el IGTF de la ND nueva.")
+
+    def test_usd_payment_total_with_igtf_included_splits_importe_and_igtf(self):
+        """Con «Incluir IGTF en el pago» el total digitado (1.000) es importe + IGTF: la factura recibe
+        solo el importe (970,87), el IGTF (3 % del importe = 29,13) va a la ND en Bs. y se cobra con el
+        mismo pago. Al desconciliar, la ND se reversa con una NC en Bs. por el mismo monto."""
+        invoice = self._create_invoice_usd(1000.00)
+        invoice.with_context(move_action_post_alert=True).action_post()
+        action_data = invoice.action_register_payment()
+        with Form(
+            self.env["account.payment.register"].with_context(action_data["context"])
+        ) as pay_form:
+            pay_form.journal_id = self.bank_journal_usd
+            pay_form.payment_date = fields.Date.today()
+            pay_form.save()
+            set_payment_amount(pay_form, 1000.00)
+            pay_form.save()
+        self.assertTrue(pay_form.record.igtf_note_debit_include_in_payment)
+        action = pay_form.record.action_create_payments()
+        payment = self.env["account.payment"].browse(action.get("res_id"))
+        note = invoice.debit_note_ids.filtered(lambda dn: dn.l10n_ve_igtf_note_debit_origin)
+        self.assertEqual(len(note), 1)
+        self.assertEqual(payment.igtf_amount, 29.13)
+        self.assertEqual(invoice.amount_residual, 29.13, "La factura recibe solo el importe (970,87).")
+        self.assertEqual(note.currency_id, self.currency_vef if hasattr(self, "currency_vef") else note.company_id.currency_id)
+        self.assertEqual(note.payment_state, "paid", "El IGTF de la ND sale del mismo pago.")
+        partial = invoice.line_ids.matched_credit_ids
+        self.assertTrue(partial)
+        invoice.with_context({}).js_remove_outstanding_partial(partial[0].id)
+        reversal = self.env["account.move"].search([("reversed_entry_id", "=", note.id)])
+        self.assertEqual(len(reversal), 1)
+        self.assertEqual(reversal.currency_id, note.currency_id)
+        self.assertEqual(reversal.amount_total, note.amount_total)
