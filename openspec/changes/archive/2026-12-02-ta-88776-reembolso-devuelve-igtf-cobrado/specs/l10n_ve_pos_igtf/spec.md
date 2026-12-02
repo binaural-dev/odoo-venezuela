@@ -211,14 +211,36 @@ Cuando alguna línea de pago usa un método `apply_igtf`, o cuando la orden es u
 - **WHEN** el cajero reembolsa con Efectivo Bs. una orden que cobró IGTF
 - **THEN** aparece el bloque de desglose con el IGTF a devolver
 
-### Requirement: Asiento de pago con IGTF convertido a la moneda de la compañía
+### Requirement: Asientos de pago con línea separada hacia la cuenta IGTF
 
-`pos.payment._create_payment_moves` DEBE (MUST) convertir el IGTF del pago, que viene en la moneda de la caja, a
-la moneda de la compañía con la misma tasa del pago (`_update_amounts`). La línea de IGTF (cuenta
-`customer_account_igtf_id` de la compañía de la orden) lleva el IGTF convertido, y la línea del cliente lleva el
-resto, también convertido, de modo que el asiento cuadra en cualquier caja. En una caja en la moneda de la
-compañía el resultado no cambia. En un reembolso (monto negativo) los asientos se invierten y revierten el IGTF
-por pagar.
+`pos.payment._create_payment_moves` DEBE (MUST) reimplementar por completo (sin `super()`) la creación del asiento de pago:
+
+- Salta sin crear nada los pagos cuyo método sea `pay_later` y los de monto cero (`float_is_zero` con el redondeo de la moneda de la orden).
+- Para el resto crea un `account.move` en el `journal_id` de la caja con contexto `from_pos=True`, lo vincula al pago (`pos_payment_ids`, `account_move_id`) y arma sus apuntes con `_credit_amounts`/`_debit_amounts` de `pos.session`.
+- Con `include_igtf`: el IGTF del pago (`igtf_amount`, en la moneda de la caja, redondeado con la moneda del pago) se convierte a la moneda de la compañía con la misma tasa del pago (`pos_session._update_amounts`). Acredita ese IGTF (monto de la caja y convertido) en `order.company_id.customer_account_igtf_id` —la cuenta se lee de la compañía de la ORDEN— con `foreign_debit`/`foreign_credit` del `foreign_igtf_amount` y `not_foreign_recalculate = True`; y SOLO si `amounts["amount"] - igtf["amount"]` no es cero (`order.currency_id.is_zero`) agrega una segunda línea de crédito por la porción base hacia la cuenta por cobrar del cliente, con el resto en la moneda de la caja y el resto convertido (`amount_converted` del pago menos el del IGTF). En una caja en la moneda de la compañía el resultado es el de antes; en una caja en otra moneda (caja USD, tarea 88204) ya no se copia el IGTF de la caja en la columna de la compañía. En un reembolso (montos negativos) los apuntes se invierten y revierten el IGTF por pagar.
+- Sin `include_igtf`: par crédito/débito estándar con los montos foráneos del pago.
+- Siempre debita el total en la cuenta receivable resuelta según `split_transactions`/`is_reverse` y contabiliza el asiento (`_post()`).
+- Tras contabilizar escribe en el asiento `foreign_rate` y `foreign_inverse_rate` AMBOS iguales al `foreign_rate` del pago (no existe `foreign_inverse_rate` en `pos.payment`) con `manually_set_rate = True`, para que `l10n_ve_accountant` no lo recalcule a la tasa del día.
+
+#### Scenario: Pago con IGTF y porción base
+
+- **WHEN** el cierre genera el asiento de un pago con `include_igtf` cuyo monto excede el IGTF
+- **THEN** el asiento tiene una línea de crédito hacia la cuenta IGTF por el recargo, otra hacia la cuenta por cobrar por la base, y el débito total, todos con sus montos foráneos y la tasa del pago
+
+#### Scenario: Pago que solo cubre deuda IGTF
+
+- **WHEN** el monto del pago es exactamente igual a su `igtf_amount`
+- **THEN** no se crea la línea de la porción base y el asiento queda con la sola línea de crédito a la cuenta IGTF más el débito
+
+#### Scenario: Pago sin IGTF
+
+- **WHEN** el pago no incluye IGTF
+- **THEN** el asiento tiene el par crédito/débito estándar con `foreign_debit`/`foreign_credit` del `foreign_amount` del pago
+
+#### Scenario: Método a crédito o pago en cero
+
+- **WHEN** el pago es de un método `pay_later` o su monto es cero
+- **THEN** no se crea ningún asiento para ese pago
 
 #### Scenario: Venta en la caja USD (tarea 88204)
 
@@ -231,4 +253,4 @@ por pagar.
 
 - **GIVEN** un pago de reembolso de -103 $ con IGTF de -3 $ en la caja USD
 - **WHEN** se genera el asiento del pago
-- **THEN** la cuenta de IGTF por pagar se debita por 3 × tasa en Bs.
+- **THEN** la cuenta de IGTF por pagar se debita por 3 × tasa en Bs. y la del cliente por 100 × tasa
