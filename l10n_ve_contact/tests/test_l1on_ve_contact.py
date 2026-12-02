@@ -15,7 +15,7 @@ class TestResPartner(TransactionCase):
         self.partner = self.env["res.partner"].create({
             "name": "Test Partner",
             "prefix_vat": "V",
-            "vat": "27436422",
+            "vat": "99000001",
             "email": "test@example.com",
             "country_id": self.env.ref("base.ve").id,
         })
@@ -24,8 +24,8 @@ class TestResPartner(TransactionCase):
             "name": "Empresa Principal, C.A.",
             "is_company": True,
             "prefix_vat": "J",
-            "vat": "312345678",
-            "email": "contacto@empresatest.com",
+            "vat": "900000001",
+            "email": "contacto@empresa.example.com",
             "country_id": self.env.ref("base.ve").id,
         })
 
@@ -34,7 +34,7 @@ class TestResPartner(TransactionCase):
             self.env["res.partner"].create({
                 "name": "Another",
                 "prefix_vat": "V",
-                "vat": "27436422",
+                "vat": "99000001",
                 "email": "other@example.com",
                 "country_id": self.env.ref("base.ve").id,
             })
@@ -45,8 +45,8 @@ class TestResPartner(TransactionCase):
             self.env["res.partner"].create({
                 "name": "Cliente Ajeno",
                 "prefix_vat": "V",
-                "vat": "12345678",
-                "email": "contacto@empresatest.com",
+                "vat": "99000003",
+                "email": "contacto@empresa.example.com",
                 "country_id": self.env.ref("base.ve").id,
             })
 
@@ -56,7 +56,7 @@ class TestResPartner(TransactionCase):
             "name": "María Pérez (Contacto Hijo)",
             "is_company": False,
             "parent_id": self.partner_company.id,
-            "email": "contacto@empresatest.com",  # Mismo correo de la casa matriz
+            "email": "contacto@empresa.example.com",  # Mismo correo de la casa matriz
             "country_id": self.env.ref("base.ve").id,
         })
         self.assertEqual(child_partner.email, self.partner_company.email)
@@ -72,7 +72,7 @@ class TestResPartner(TransactionCase):
         })
         
         child_partner.write({
-            "email": "contacto@empresatest.com"
+            "email": "contacto@empresa.example.com"
         })
         self.assertEqual(child_partner.email, self.partner_company.email)
 
@@ -85,7 +85,7 @@ class TestResPartner(TransactionCase):
 
         independent_partner.write({
             "parent_id": self.partner_company.id,
-            "email": "contacto@empresatest.com",
+            "email": "contacto@empresa.example.com",
         })
         self.assertEqual(independent_partner.parent_id.id, self.partner_company.id)
 
@@ -174,7 +174,7 @@ class TestResPartner(TransactionCase):
         vals = {
             "name": "Duplicate VAT",
             "prefix_vat": "V",
-            "vat": "27436422",
+            "vat": "99000001",
             "country_id": self.env.ref("base.ve").id,
         }
         vals.update(extra)
@@ -192,7 +192,7 @@ class TestResPartner(TransactionCase):
         other = self.env["res.partner"].create({
             "name": "Other",
             "prefix_vat": "V",
-            "vat": "11111111",
+            "vat": "99000004",
             "country_id": self.env.ref("base.ve").id,
         })
         other.write({"vat": self.partner.vat})
@@ -258,7 +258,7 @@ class TestResPartner(TransactionCase):
         other = self.env["res.partner"].create({
             "name": "Other",
             "prefix_vat": "V",
-            "vat": "11111111",
+            "vat": "99000004",
             "country_id": self.env.ref("base.ve").id,
         })
         with self.assertRaises(ValidationError):
@@ -310,7 +310,7 @@ class TestResPartner(TransactionCase):
         self.assertEqual(child_2.vat, self.partner_company.vat)
 
     def test_first_child_of_person_parent_no_false_duplicate(self):
-        """El primer hijo de un padre V-27436422 hereda el vat con el prefijo V
+        """El primer hijo de un padre V-99000001 hereda el vat con el prefijo V
         por defecto y no choca con el padre"""
         for by_company, general in ((True, False), (False, True)):
             self._set_validations(by_company=by_company, general=general)
@@ -326,19 +326,19 @@ class TestResPartner(TransactionCase):
         self._set_validations(by_company=True, general=False)
         child_1 = self._create_child(self.partner_company, "Hijo 1")
         child_2 = self._create_child(self.partner_company, "Hijo 2")
-        self.partner_company.write({"vat": "312345679"})
-        self.assertEqual(self.partner_company.vat, "312345679")
-        self.assertEqual(child_1.vat, "312345679")
-        self.assertEqual(child_2.vat, "312345679")
+        self.partner_company.write({"vat": "900000002"})
+        self.assertEqual(self.partner_company.vat, "900000002")
+        self.assertEqual(child_1.vat, "900000002")
+        self.assertEqual(child_2.vat, "900000002")
 
     def test_change_parent_vat_with_two_children_general(self):
         """Igual que el caso anterior con validación general y un padre V"""
         self._set_validations(by_company=False, general=True)
         child_1 = self._create_child(self.partner, "Hijo 1")
         child_2 = self._create_child(self.partner, "Hijo 2")
-        self.partner.write({"vat": "27436423"})
-        self.assertEqual(child_1.vat, "27436423")
-        self.assertEqual(child_2.vat, "27436423")
+        self.partner.write({"vat": "99000002"})
+        self.assertEqual(child_1.vat, "99000002")
+        self.assertEqual(child_2.vat, "99000002")
 
     def test_duplicate_vat_still_detected_with_children(self):
         """Una empresa con hijos sigue siendo detectada como NIF duplicado"""
@@ -364,7 +364,67 @@ class TestResPartner(TransactionCase):
             with self.assertRaisesRegex(ValidationError, "same email address"):
                 self.env["res.partner"].create({
                     "prefix_vat": "V",
-                    "vat": "11112222",
+                    "vat": "99000005",
                     "email": self.partner.email,
                     "country_id": self.env.ref("base.ve").id,
                 })
+
+    def test_detach_child_with_same_vat_as_parent(self):
+        """Separar un hijo de su padre lo convierte en entidad comercial con el
+        vat heredado y prefijo V: queda duplicado del padre y se rechaza"""
+        for by_company, general in ((True, False), (False, True)):
+            self._set_validations(by_company=by_company, general=general)
+            child = self._create_child(self.partner, "Hijo a separar")
+            self.assertEqual(child.vat, self.partner.vat)
+            with self.assertRaisesRegex(ValidationError, "VAT number"):
+                child.write({"parent_id": False})
+
+    def test_child_becomes_company_with_duplicate_vat(self):
+        """Convertir un hijo en empresa lo vuelve entidad comercial con el vat
+        heredado y prefijo V: queda duplicado del padre y se rechaza"""
+        self._set_validations(by_company=True, general=False)
+        child = self._create_child(self.partner, "Hijo a empresa")
+        with self.assertRaisesRegex(ValidationError, "VAT number"):
+            child.write({"is_company": True})
+
+    def test_detach_child_validations_off(self):
+        """Con las validaciones apagadas separar al hijo no lanza error"""
+        self._set_validations(by_company=False, general=False)
+        child = self._create_child(self.partner, "Hijo a separar")
+        child.write({"parent_id": False})
+        self.assertFalse(child.parent_id)
+
+    def test_move_child_between_parents_no_false_duplicate(self):
+        """Mover un hijo de un padre a otro sigue siendo un contacto: el vat se
+        copia del nuevo padre (prefijo V por defecto) y no se valida"""
+        self._set_validations(by_company=True, general=False)
+        other_parent = self.env["res.partner"].create({
+            "name": "Otro Padre",
+            "prefix_vat": "V",
+            "vat": "99000003",
+            "country_id": self.env.ref("base.ve").id,
+        })
+        child = self._create_child(self.partner, "Hijo a mover")
+        child.write({"parent_id": other_parent.id})
+        self.assertEqual(child.parent_id, other_parent)
+        self.assertEqual(child.vat, other_parent.vat)
+
+    def test_delivery_address_of_company_no_false_duplicate(self):
+        """Una dirección de entrega hija de una empresa hereda el vat y no se
+        ve como duplicado (por compañía y general)"""
+        for by_company, general in ((True, False), (False, True)):
+            self._set_validations(by_company=by_company, general=general)
+            delivery = self._create_child(
+                self.partner_company, "Entrega", type="delivery"
+            )
+            self.assertEqual(delivery.type, "delivery")
+            self.assertEqual(delivery.parent_id, self.partner_company)
+
+    def test_duplicate_vat_still_detected_with_person_children(self):
+        """Una persona V con hijos sigue siendo detectada como NIF duplicado:
+        el filtro descarta a los hijos pero conserva al padre"""
+        self._set_validations(by_company=True, general=False)
+        self._create_child(self.partner, "Hijo 1")
+        self._create_child(self.partner, "Hijo 2")
+        with self.assertRaisesRegex(ValidationError, "same VAT number"):
+            self.env["res.partner"].create(self._duplicate_vat_vals())
