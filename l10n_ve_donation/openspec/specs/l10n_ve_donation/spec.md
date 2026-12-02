@@ -460,8 +460,50 @@ La versión 17 del módulo escribía el dominio `[('is_donation', '=', False)]` 
 - **Cuando** se actualiza el módulo
 - **Entonces** el dominio se conserva
 
+### Requirement: REQ-DON-037 · «Es Donación» solo donde corresponde
+El campo `is_donation` del formulario de `account.move` DEBE (MUST) mostrarse solo en los asientos manuales (`move_type == 'entry'`) y en los documentos que ya están marcados como donación; en una factura, nota de crédito o nota de débito de cliente o de proveedor que no es donación NO DEBE (MUST NOT) aparecer. En un documento que no es asiento manual el campo es de solo lectura, y en el asiento manual solo se edita en borrador.
+
+#### Scenario: Factura o nota normal
+- **Dado** una factura de venta, una factura de proveedor o una nota de crédito o de débito que no es donación
+- **Cuando** se abre
+- **Entonces** «Es Donación» no aparece
+
+#### Scenario: Factura y nota de crédito de una venta de donación
+- **Dado** la factura de una venta de donación y su nota de crédito
+- **Cuando** se abren
+- **Entonces** «Es Donación» aparece marcado y de solo lectura
+
+#### Scenario: Asiento manual
+- **Dado** un asiento manual en borrador
+- **Cuando** se abre
+- **Entonces** «Es Donación» aparece y se puede editar, para registrar una donación en dinero
+
+### Requirement: REQ-DON-038 · Tipos de donación fuera de los traslados normales
+El selector «Tipo de operación» del formulario de traslados (`picking_type_domain`) NO DEBE (MUST NOT) ofrecer los tipos marcados `is_donation_picking_type` a un traslado que no es donación: un traslado hecho así no queda marcado como donación y se salta el destinatario, el motivo y los documentos. Un traslado que ya es donación (creado desde el menú Donaciones, desde la tarjeta de su tipo o desde un pedido de donación) DEBE (MUST) conservar la lista completa. Los tipos estándar, también los del almacén de donaciones, se siguen ofreciendo.
+
+#### Scenario: Traslado normal
+- **Dado** Inventario > Operaciones > Traslados > Nuevo
+- **Cuando** se abre la lista «Tipo de operación», incluido «Buscar más…»
+- **Entonces** no aparecen los tipos marcados como donación
+
+#### Scenario: Menú Donaciones
+- **Dado** el menú Donaciones
+- **Cuando** se crea un traslado nuevo
+- **Entonces** el selector ofrece solo los tipos marcados como donación y el traslado queda marcado como donación
+
+#### Scenario: Traslado que ya es donación
+- **Dado** un traslado marcado como donación
+- **Cuando** se abre su formulario
+- **Entonces** su tipo de donación sigue disponible
+
 ## Limitaciones conocidas
 
+- REQ-DON-038 es un filtro del selector de la pantalla, no una barrera del servidor: un traslado
+  creado por RPC, importación o reglas de stock con un tipo de donación y sin `is_donation` entra
+  igual y mueve la mercancía a la ubicación de pérdida sin recibo ni motivo. Una barrera en el
+  servidor no está en el alcance de la tarea 88735.
+- Un traslado de donación abierto desde la tarjeta en el formulario estándar ve la lista completa
+  de tipos: puede cambiarlo a un tipo normal y seguiría marcado como donación.
 - El bloqueo del cambio de cuentas de donaciones recibidas se salta archivando la cuenta o cambiando
   su tipo: solo actúa en `res.company.write`.
 - Un borrador recibido al que se le quitan las cuentas se publica como otorgado con el donante en
