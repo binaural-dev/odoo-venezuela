@@ -16,8 +16,9 @@ How to run it: it is not in a migrations/ folder on purpose. It has to run befor
         odoo -d <database> -u all --stop-after-init \\
             --pre-upgrade-scripts=<odoo-venezuela>/l10n_ve_base/upgrade_scripts/pre-10-operative_to_homologated.py
 
-    Where that option cannot be passed, the pre-init hook of l10n_ve_base does the same
-    conversion and asks for the update to be run a second time.
+    It is the supported way. Where that option cannot be passed, the pre-init hook of l10n_ve_base
+    does the same conversion and asks for a second run with -u all, with the caveat its docstring
+    explains (hooks.py).
 
 If it does not run: see hooks.py. A database of the operativa line never gets l10n_ve_*
     installed from scratch any more.

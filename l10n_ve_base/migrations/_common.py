@@ -21,31 +21,33 @@ What it does, in order:
 - RENAMED_MODULES: moves every record of the legacy module to its successor. The views of the
   legacy module are removed first (the successor recreates the ones 19 declares), since a v17
   view that 19 no longer declares aborts the update. Where the successor is already installed,
-  the legacy module is merged into it instead.
+  the legacy module is merged into it instead (see _adopt_module).
 - XMLID_RENAMES: renames the data records whose identifier carries the legacy module name, so
   that the successor updates them instead of creating a duplicate.
 - l10n_ve_base is registered as installed in 17, as it is on every homologated database, so
   that its own migrations/ run too.
 
-The modules of the operativa line that have no successor are retired by
-migrations/19.0.1.0.3/end-10, once every module is loaded. binaural_operative, which turns the
-fiscal flag into is_operative, is marked to be installed by migrations/19.0.1.0.4/post-10
+The modules of the operativa line that have no successor (MODULES_WITHOUT_SUCCESSOR) are retired
+by migrations/19.0.1.0.3/end-10, once every module is loaded, never in cascade: a module is only
+retired when nothing installed outside that list depends on it. binaural_base is the root of the
+operativa line and binaural_fiscal the base of every fiscal module: a module that depends on them
+and is absent from the addons path during the update keeps its old dependency, and a cascade
+would uninstall it and drop its tables. binaural_operative, which turns the fiscal flag into
+is_operative, is marked to be installed by migrations/19.0.1.0.4/post-10
 (install_operative_module), once the module list is updated.
 
-MODULES_RETIRED_ALONE are retired by that same end-10 only when nothing installed depends on them,
-never in cascade. binaural_base is the root of the operativa line: many modules depend on it
-(binaural_margin, binaural_mrp, binaural_sitef_base...), some may be absent from the addons path
-during the update and keep their old dependency, and retiring it in cascade would uninstall them
-and drop their tables.
+The supported way to run it is the pre-upgrade script (upgrade_scripts/
+pre-10-operative_to_homologated.py, through --pre-upgrade-scripts), before Odoo loads any module.
+The pre-init hook of this module is only a fallback for where that option cannot be passed: by
+then the graph is built, so it converts the database and stops the update (see hooks.py).
 
-It is meant to run from a pre-upgrade script (upgrade_scripts/pre-10-operative_to_homologated.py,
-through --pre-upgrade-scripts), before Odoo loads any module. The pre-init hook of this module
-is the fallback: there the graph is already built, so it converts the database and asks for the
-update to be run again.
+Nothing here needs upgrade-util except the removal of the legacy views, which only happens on a
+database of the operativa line: on any other one the conversion returns before importing it.
 """
 
 import logging
 
+from odoo.tools import parse_version
 from odoo.tools.sql import column_exists, table_exists
 
 _logger = logging.getLogger(__name__)
@@ -81,9 +83,8 @@ RENAMED_MODULES = (
     ("binaural_pos_igtf", "l10n_ve_pos_igtf"),
 )
 
-MODULES_RETIRED_ALONE = ("binaural_base",)
-
 MODULES_WITHOUT_SUCCESSOR = (
+    "binaural_base",
     "binaural_fiscal",
     "binaural_fiscal_inspector",
     "binaural_fiscal_inspector_delivery",
@@ -183,6 +184,22 @@ BACKED_UP_FIELDS = (
 )
 
 
+REPORT_CATEGORY = "Binaural · General"
+
+
+def report(message, category=REPORT_CATEGORY):
+    """Log the message and add it to the migration report, where upgrade-util is installed.
+
+    Without upgrade-util there is no migration report, and the log is where it is read.
+    """
+    _logger.warning(message)
+    try:
+        from odoo.upgrade import util
+    except ImportError:
+        return
+    util.add_to_migration_reports(message, category=category)
+
+
 def legacy_modules(cr, renamed_modules=RENAMED_MODULES):
     """Return the modules of the v17 operativa line that are installed, with their version."""
     names = tuple(old for old, _new in renamed_modules)
@@ -193,6 +210,11 @@ def legacy_modules(cr, renamed_modules=RENAMED_MODULES):
         [names, INSTALLED_STATES],
     )
     return dict(cr.fetchall())
+
+
+def highest_version(versions):
+    """Return the highest of the module versions, compared as versions: 17.0.1.0.10 > 17.0.1.0.9."""
+    return max(versions, key=lambda value: parse_version(value or "0"))
 
 
 def backup_fields(cr, modules, version, backed_up_fields=BACKED_UP_FIELDS):
@@ -284,15 +306,18 @@ def _remove_views(cr, module):
 
     A view made by a user on top of one of them cannot outlive it, and is disabled instead of
     removed: it is reported so that it can be rebuilt on the 19 view.
-    """
-    from odoo.upgrade import util
 
+    util.remove_view is the only use of upgrade-util in the conversion, and it is only imported
+    once there is a view to remove.
+    """
     cr.execute(
         "SELECT res_id FROM ir_model_data WHERE module = %s AND model = 'ir.ui.view'", [module]
     )
     view_ids = [row[0] for row in cr.fetchall()]
     if not view_ids:
         return 0, []
+    from odoo.upgrade import util
+
     cr.execute(
         """
         WITH RECURSIVE tree(id) AS (
@@ -329,11 +354,48 @@ def _drop_placeholder(cr, module_id):
 
 
 def _move_records(cr, old, new):
-    """Hand every record of the legacy module over to its successor.
+    """Hand every record of the legacy module over to its successor. Returns the renamed identifiers.
 
-    A legacy identifier whose name the successor already has is dropped: the successor keeps
-    its own record.
+    Where the successor already has an identifier of the same name:
+
+    - if both point to the same record (a field or model both modules declare), the legacy one
+      is dropped;
+    - otherwise the legacy one moves to the successor under the name <old>_<name>. Dropping it
+      would leave its record (a menu, a cron, a rule...) without an owner, next to the
+      successor's own one for good. Owned by the successor, Odoo removes it at the end of the
+      update if the successor does not declare it, as with any record a module stops declaring,
+      or keeps it if it is noupdate. Those identifiers are returned to be reported.
     """
+    cr.execute(
+        """
+        DELETE FROM ir_model_data legacy
+              USING ir_model_data successor
+              WHERE legacy.module = %s
+                AND successor.module = %s
+                AND successor.name = legacy.name
+                AND successor.model = legacy.model
+                AND successor.res_id = legacy.res_id
+        """,
+        [old, new],
+    )
+    cr.execute(
+        """
+        UPDATE ir_model_data legacy
+           SET name = %(old)s || '_' || legacy.name
+          FROM ir_model_data successor
+         WHERE legacy.module = %(old)s
+           AND successor.module = %(new)s
+           AND successor.name = legacy.name
+           AND NOT EXISTS (
+                   SELECT 1 FROM ir_model_data other
+                    WHERE other.module IN (%(old)s, %(new)s)
+                      AND other.name = %(old)s || '_' || legacy.name
+               )
+     RETURNING legacy.name
+        """,
+        {"old": old, "new": new},
+    )
+    renamed = sorted(name for (name,) in cr.fetchall())
     cr.execute(
         """
         DELETE FROM ir_model_data legacy
@@ -358,6 +420,29 @@ def _move_records(cr, old, new):
         [new, old, new],
     )
     cr.execute("DELETE FROM ir_module_module_dependency WHERE name = %s", [old])
+    return renamed
+
+
+def _move_schema_records(cr, old_id, new_id):
+    """Hand the SQL constraints and many2many tables of a merged module over to its successor.
+
+    ir_model_constraint and ir_model_relation point to the module row, and are deleted with it
+    in cascade. Without them, the successor would never drop those constraints and tables when
+    it is uninstalled. The ones the successor already records under the same name stay with it.
+    """
+    for table in ("ir_model_constraint", "ir_model_relation"):
+        cr.execute(
+            f"""
+            UPDATE {table} legacy
+               SET module = %(new)s
+             WHERE legacy.module = %(old)s
+               AND NOT EXISTS (
+                       SELECT 1 FROM {table} other
+                        WHERE other.module = %(new)s AND other.name = legacy.name
+                   )
+            """,
+            {"old": old_id, "new": new_id},
+        )
 
 
 def _adopt_module(cr, old, new):
@@ -368,23 +453,29 @@ def _adopt_module(cr, old, new):
     from 17 (version.startswith("17.")), so a v16 one would skip them all and, for instance, get
     invoice_date_display filled with the day of the update.
 
-    Returns "renamed" or "merged".
+    util.rename_module and util.merge_module are not used: neither drops the placeholder row
+    Odoo keeps for an uninstalled successor, and merge_module ends with force_install_module,
+    which outside the Odoo upgrade service runs the upgrade-util auto-discovery and installs
+    every new auto_install module whose dependencies are met.
+
+    Returns "renamed" or "merged", and the legacy identifiers renamed by _move_records.
     """
     cr.execute("SELECT id, state FROM ir_module_module WHERE name = %s", [new])
     successor = cr.fetchone()
     if successor and successor[1] in PLACEHOLDER_STATES:
         _drop_placeholder(cr, successor[0])
         successor = None
-    _move_records(cr, old, new)
+    renamed = _move_records(cr, old, new)
     cr.execute("SELECT id FROM ir_module_module WHERE name = %s", [old])
     (old_id,) = cr.fetchone()
     if successor:
+        _move_schema_records(cr, old_id, successor[0])
         _drop_placeholder(cr, old_id)
         cr.execute(
             "UPDATE ir_module_module SET state = 'to upgrade' WHERE id = %s AND state = 'installed'",
             [successor[0]],
         )
-        return "merged"
+        return "merged", renamed
     cr.execute(
         """
         UPDATE ir_module_module
@@ -402,7 +493,7 @@ def _adopt_module(cr, old, new):
         """,
         ["module_" + new, old_id],
     )
-    return "renamed"
+    return "renamed", renamed
 
 
 def _rename_xmlids(cr, module, renames):
@@ -503,7 +594,7 @@ def convert(cr, renamed_modules=RENAMED_MODULES, xmlid_renames=None):
             "database, so binaural_operative cannot translate them: %s." % ", ".join(missing)
         )
 
-    version = max(installed.values(), key=lambda value: value or "")
+    version = highest_version(installed.values())
     backed_up = backup_fields(cr, set(installed) | set(MODULES_WITHOUT_SUCCESSOR), version)
     if backed_up:
         lines.append(
@@ -511,16 +602,17 @@ def convert(cr, renamed_modules=RENAMED_MODULES, xmlid_renames=None):
             % (BACKUP_TABLE, ", ".join("%s %s" % (count, field) for field, count in backed_up.items()))
         )
 
-    adopted, views, custom_views = [], 0, []
+    adopted, views, custom_views, kept_apart = [], 0, [], []
     for old, new in renamed_modules:
         if old not in installed:
             continue
         removed, custom = _remove_views(cr, old)
         views += removed
         custom_views += custom
-        outcome = _adopt_module(cr, old, new)
+        outcome, renamed = _adopt_module(cr, old, new)
         _rename_xmlids(cr, new, xmlid_renames.get(old, {}))
         adopted.append("%s -> %s (%s)" % (old, new, outcome))
+        kept_apart += ["%s.%s" % (new, name) for name in renamed]
     _share_xmlids(cr)
     register_base_module(cr)
 
@@ -537,13 +629,13 @@ def convert(cr, renamed_modules=RENAMED_MODULES, xmlid_renames=None):
             "Custom views built on top of them, now disabled; rebuild them on the 19 views: %s."
             % ", ".join(sorted(set(custom_views)))
         )
-    message = "l10n_ve_base, from the v17 operativa line:\n- " + "\n- ".join(lines)
-    _logger.warning(message)
-    try:
-        from odoo.upgrade import util
-    except ImportError:
-        return lines
-    util.add_to_migration_reports(message, category="Binaural · General")
+    if kept_apart:
+        lines.append(
+            "Records of a merged module whose identifier the successor already had for another "
+            "record, kept under a new identifier: Odoo removes them at the end of the update unless "
+            "they are noupdate; check the ones left for duplicates: %s." % ", ".join(kept_apart)
+        )
+    report("l10n_ve_base, from the v17 operativa line:\n- " + "\n- ".join(lines))
     return lines
 
 
@@ -566,7 +658,9 @@ def reset_upgrade_states(cr):
 
 
 OPERATIVE_MODULE = "binaural_operative"
+OPERATIVE_POS_MODULE = "binaural_operative_pos"
 JOURNAL_FISCAL_SNAPSHOT = SNAPSHOTS[0][0]
+POS_RECEIPT_SNAPSHOT = SNAPSHOTS[1][0]
 
 
 def install_operative_module(env, module=OPERATIVE_MODULE):
@@ -579,6 +673,12 @@ def install_operative_module(env, module=OPERATIVE_MODULE):
     button_install so that its dependencies and its auto_install bridges come along, makes Odoo
     install it later in the same update, once every installed module is loaded.
 
+    It is installed with every dependency it has, on purpose: without it every non-fiscal journal
+    of the database becomes a fiscal one, and its entries go into the fiscal books. Its enterprise
+    dependencies (accountant, binaural_account_reports) are not new to these databases, since
+    binaural_fiscal already required account_accountant in v16/v17. The report names every module
+    that comes along, l10n_ve_donation and the purchase and stock ones included.
+
     Only a database that had binaural_fiscal has the snapshot, so nothing happens on a database of
     the homologated line or one born in 19. Neither if the module is not in the addons path (a
     project without integra-addons): then the report says so.
@@ -589,6 +689,39 @@ def install_operative_module(env, module=OPERATIVE_MODULE):
     cr = env.cr
     if not table_exists(cr, JOURNAL_FISCAL_SNAPSHOT):
         return []
+    return _mark_operative_module(env, module) + _operative_pos_notice(env)
+
+
+def _operative_pos_notice(env, module=OPERATIVE_POS_MODULE):
+    """Tell whoever runs the migration that the v17 POS receipts wait for binaural_operative_pos.
+
+    That module turns them into the mixed mode of 19 from its init hooks. It is not installed
+    here: it brings point of sale modules of its own (pos_sale, pos_discount), and whether the
+    client keeps issuing receipts is a decision of the migration. Returns the report lines.
+    """
+    cr = env.cr
+    if not table_exists(cr, POS_RECEIPT_SNAPSHOT):
+        return []
+    cr.execute(
+        "SELECT state FROM ir_module_module WHERE name = %s AND state IN %s",
+        [module, INSTALLED_STATES + ("to install",)],
+    )
+    if cr.rowcount:
+        return []
+    cr.execute(f'SELECT count(*) FROM "{POS_RECEIPT_SNAPSHOT}" WHERE to_receipt')
+    (receipts,) = cr.fetchone()
+    if not receipts:
+        return []
+    return [
+        "%s v17 POS receipts wait in %s for %s, which is not installed automatically: install it "
+        "to turn them, and the receipt journal of each POS, into operative orders."
+        % (receipts, POS_RECEIPT_SNAPSHOT, module)
+    ]
+
+
+def _mark_operative_module(env, module):
+    """Mark the module to be installed with its dependencies. Returns the report lines."""
+    cr = env.cr
     record = env["ir.module.module"].search([("name", "=", module)])
     if not record:
         return [

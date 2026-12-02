@@ -1,21 +1,24 @@
 """Uninstall the modules of the v17 operativa line that have no successor in 19.
 
-What: marks as "to remove" the modules of _common.MODULES_WITHOUT_SUCCESSOR that are installed,
-    together with the installed modules that depend on them; Odoo uninstalls them at the end of
-    the -u (step 5 of load_modules), and their records go with them. Same pattern as 19.0.1.0.2
-    end-10. Before that it copies to l10n_ve_base_migration_v17_backup the members of their
-    groups, which the uninstall deletes; their fields were already backed up by the conversion
-    of the operativa line (migrations/_common.py). The modules of _common.MODULES_RETIRED_ALONE
-    are retired without that cascade, and only when no other installed module depends on them;
-    otherwise they are kept and the report says which modules hold them.
+What: marks as "to remove" the modules of _common.MODULES_WITHOUT_SUCCESSOR that are installed;
+    Odoo uninstalls them at the end of the -u (step 5 of load_modules), and their records go with
+    them. Before that it copies to l10n_ve_base_migration_v17_backup the members of their groups,
+    which the uninstall deletes; their fields were already backed up by the conversion of the
+    operativa line (migrations/_common.py).
+
+    There is no cascade: a module of the list is kept while an installed module outside the list
+    depends on it, and so are the modules of the list it depends on. The report names the kept
+    ones and what holds them. By the time this runs, update_list has refreshed the dependencies of
+    every module in the addons path, and no 19 module depends on these ones: what still depends
+    on them is a module absent from the addons path (a client module not ported, or left out of
+    the update), and a cascade would uninstall it and drop its tables.
 
 Why: these modules only existed in integra-addons 16.0/17.0 and nothing replaces them in 19.
     Left installed, Odoo keeps applying their views once their code is gone and the forms they
     extend fail.
-    - binaural_base (retired alone): a binaural flag on the modules list and the binauralbot_url
-      parameter, from the v16 operativa line. Left 'to upgrade' without code, every update logged
-      it as a module with inconsistent states (castic_19_operativo). It is the root of the
-      operativa line, so a cascade could reach modules that are only out of the addons path.
+    - binaural_base: a binaural flag on the modules list and the binauralbot_url parameter, from
+      the v16 operativa line. Left 'to upgrade' without code, every update logged it as a module
+      with inconsistent states (castic_19_operativo).
     - binaural_fiscal: the fiscal / non-fiscal flag of the journals. binaural_operative
       translates it from the binaural_v17_journal_fiscal copy, which the conversion takes.
     - binaural_fiscal_inspector, _delivery, _pos: the fiscal inspector. It has not been ported
@@ -24,7 +27,8 @@ Why: these modules only existed in integra-addons 16.0/17.0 and nothing replaces
     - binaural_stock_purchase: liters per unit on purchase lines and the purchase order of a
       picking, backed up by the conversion.
 
-    It only acts on a database that comes from the operativa line: no other one has them.
+    It only acts on a database that comes from the operativa line: no other one has them, and
+    there it returns before doing anything. It does not need upgrade-util.
 
 If it does not run: those modules stay installed without code and their views break the
     journal, invoice and purchase forms.
@@ -36,8 +40,7 @@ Task: https://binaural.odoo.com/odoo/action-1963/4199/action-345/82849
 """
 
 import logging
-
-from odoo.upgrade import util
+from collections import defaultdict
 
 from odoo.addons.l10n_ve_base.migrations import _common
 
@@ -78,55 +81,55 @@ def _backup_group_members(cr, modules, version):
     return cr.rowcount
 
 
+def _split_retirable(cr, candidates):
+    """Split the candidates into the ones to retire and the ones kept, with what holds each.
+
+    A candidate is kept while an installed module that is not retired depends on it, which in
+    turn keeps the candidates the kept one depends on.
+    """
+    cr.execute(
+        """
+        SELECT d.name, dependant.name
+          FROM ir_module_module_dependency d
+          JOIN ir_module_module dependant ON dependant.id = d.module_id
+         WHERE d.name IN %s AND dependant.state IN %s
+        """,
+        [tuple(candidates), RETIRED_STATES],
+    )
+    dependants = defaultdict(set)
+    for name, dependant in cr.fetchall():
+        dependants[name].add(dependant)
+    retired, kept = set(candidates), {}
+    held = True
+    while held:
+        held = {name for name in retired if dependants[name] - retired}
+        for name in held:
+            kept[name] = dependants[name] - retired
+        retired -= held
+    return sorted(retired), kept
+
+
 def migrate(cr, version):
     if not version:
         return
 
     cr.execute(
-        """
-        WITH RECURSIVE retire(name) AS (
-            SELECT unnest(%s::varchar[])
-             UNION
-            SELECT m.name
-              FROM ir_module_module m
-              JOIN ir_module_module_dependency d ON d.module_id = m.id
-              JOIN retire r ON d.name = r.name
-        )
-        SELECT m.name
-          FROM ir_module_module m
-          JOIN retire r ON r.name = m.name
-         WHERE m.state IN %s
-        """,
-        [list(_common.MODULES_WITHOUT_SUCCESSOR), RETIRED_STATES],
+        "SELECT name FROM ir_module_module WHERE name IN %s AND state IN %s",
+        [tuple(_common.MODULES_WITHOUT_SUCCESSOR), RETIRED_STATES],
     )
-    names = sorted(name for (name,) in cr.fetchall())
+    candidates = [name for (name,) in cr.fetchall()]
+    if not candidates:
+        return
 
-    cr.execute(
-        """
-        SELECT m.name,
-               (SELECT string_agg(dependant.name, ', ' ORDER BY dependant.name)
-                  FROM ir_module_module_dependency d
-                  JOIN ir_module_module dependant ON dependant.id = d.module_id
-                 WHERE d.name = m.name
-                   AND dependant.state IN %s
-                   AND NOT dependant.name = ANY(%s::varchar[]))
-          FROM ir_module_module m
-         WHERE m.name = ANY(%s::varchar[]) AND m.state IN %s
-        """,
-        [RETIRED_STATES, names, list(_common.MODULES_RETIRED_ALONE), RETIRED_STATES],
-    )
-    kept = []
-    for name, dependants_left in cr.fetchall():
-        if dependants_left:
-            kept.append("%s (needed by %s)" % (name, dependants_left))
-        else:
-            names.append(name)
-    names.sort()
+    names, kept = _split_retirable(cr, candidates)
     if kept:
-        util.add_to_migration_reports(
+        _common.report(
             "Modules of the operativa line without a successor kept, because installed modules "
-            "still depend on them; retire them by hand once those are gone: %s." % ", ".join(kept),
-            category="Binaural · General",
+            "still depend on them; retire them by hand once those are gone: %s."
+            % ", ".join(
+                "%s (needed by %s)" % (name, ", ".join(sorted(holders)))
+                for name, holders in sorted(kept.items())
+            )
         )
     if not names:
         return
@@ -136,21 +139,14 @@ def migrate(cr, version):
     cr.execute("UPDATE ir_module_module SET state = 'to remove' WHERE name IN %s", [tuple(names)])
     _logger.info("Marked to be uninstalled at the end of the update: %s", ", ".join(names))
 
-    dependants = sorted(
-        set(names) - set(_common.MODULES_WITHOUT_SUCCESSOR) - set(_common.MODULES_RETIRED_ALONE)
-    )
     message = (
         "Modules of the v17 operativa line without a successor in 19, uninstalled: %s."
         % ", ".join(names)
     )
-    if dependants:
-        message += " %s are uninstalled because they depend on them: check they were not needed." % ", ".join(
-            dependants
-        )
     if groups:
         message += " The members of %s of their groups were backed up in %s." % (
             groups, _common.BACKUP_TABLE,
         )
     if "binaural_fiscal_inspector" in names:
         message += " The fiscal inspector has no equivalent in 19 yet: its users lose it."
-    util.add_to_migration_reports(message, category="Binaural · General")
+    _common.report(message)
