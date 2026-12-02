@@ -364,6 +364,30 @@ describe("l10n_ve_pos_igtf: reparto del IGTF y datos faltantes", () => {
         expect(order.change).toBe(0);
     });
 
+    test("una venta finalizada con IGTF no se recalcula si los pagos cambian de orden", () => {
+        // Venta: Efectivo $ para la base (apply_igtf) y Efectivo Bs. para el IGTF.
+        const usd = makePayment(100, { applyIgtf: true });
+        const bs = makePayment(3);
+        const order = makeRefund({ lines: [makeRefundLine(100)], payments: [usd, bs], totalDue: 100 });
+        order.state = "draft";
+        Object.defineProperty(order, "finalized", {
+            configurable: true,
+            get: () => order.state !== "draft",
+        });
+        order.update_igtf();
+        expect(order.igtf_amount).toBe(3);
+
+        // Se valida y el servidor actualiza la orden: pagos en otro orden y setup().
+        order.state = "paid";
+        order.payment_ids = [bs, usd];
+        order.igtf_amount ??= 0;
+        order.update_igtf();
+
+        expect(order.igtf_amount).toBe(3);
+        expect(order.bi_igtf).toBe(100);
+        expect(usd.igtf_amount).toBe(3);
+    });
+
     test("sin datos del IGTF cobrado, la validación reintenta y no valida", async () => {
         const order = makeRefund({ lines: [makeRefundLine(11.95)] });
         let retries = 0;
