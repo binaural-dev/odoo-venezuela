@@ -15,8 +15,9 @@ subtotal + IVA + IGTF, la MF responde NAK y el asiento no cuadra con lo fiscal.
 
 Solo en cajas cuya moneda NO es la de la compañía (la caja en Bs. no cambia):
 
-- `l10n_ve_pos_igtf` (`order_model.js`, `_igtfBaseState`): por cada línea que genera IGTF consulta, solo si existe,
-  `this._getCompanyIgtfForPayment(payment, excludeLine)` (lo define `binaural_pos_multicurrency`, que no depende de
+- `l10n_ve_pos_igtf` (`order_model.js`, `_igtfLineAmounts`, el cálculo por línea de `_igtfBaseState` y del total
+  con IGTF tecleado): por cada línea que genera IGTF consulta, solo si existe,
+  `this._getCompanyIgtfForPayment(payment, excludeLine, base)` (lo define `binaural_pos_multicurrency`, que no depende de
   este módulo). Si devuelve `{local, company}`, el IGTF de la línea es `local` y su monto en Bs. es `company`.
   Sin él, el cálculo de siempre.
 - Campos nuevos `company_igtf_amount` en `pos.order` y `pos.payment` (Float, firmado, en la moneda de la

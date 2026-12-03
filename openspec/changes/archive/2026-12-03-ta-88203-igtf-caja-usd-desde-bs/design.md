@@ -12,8 +12,9 @@ pct / 100) es lo que calcula la MF; g = redondeo en la caja de G convertido. El 
 ΣG (Bs.). Hacerlo al revés (caja primero) es lo que producía la diferencia de 1,02 Bs.
 
 **D2. Gancho por consulta, no por dependencia.** `binaural_pos_multicurrency` no depende de `l10n_ve_pos_igtf`, y
-el orden de carga de los parches no está garantizado. `_igtfBaseState` consulta
-`typeof this._getCompanyIgtfForPayment === "function"`. Devuelve `{local, company}` o null; null o ausente = cálculo
+el orden de carga de los parches no está garantizado. El cálculo por línea (`_igtfLineAmounts`, que usan
+`_igtfBaseState` y, vía `_igtfLineAmount`, el total con IGTF tecleado de la 88776) consulta
+`typeof this._getCompanyIgtfForPayment === "function"` con `(payment, excludeLine, base)`. Devuelve `{local, company}` o null; null o ausente = cálculo
 de siempre, así la caja en Bs. y las instalaciones sin ese módulo no cambian.
 
 **D3. `company_igtf_amount` con 0 = «no calculado».** Float firmado en la moneda de la compañía, en orden y pago.
