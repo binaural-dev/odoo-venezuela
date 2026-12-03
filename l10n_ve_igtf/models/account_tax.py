@@ -60,35 +60,66 @@ class AccountTax(models.Model):
 
         igtf_percentage = (float_igtf_percentage or 0) / 100
         
-        if invoice.bi_igtf > 0.0:
+        # Un borrador no tiene pagos: su base de IGTF es 0 y no esta pagado.
+        # Se evita leer bi_igtf, payment_state, amount_total y
+        # amount_total_signed: son campos almacenados que se recalculan desde
+        # `_compute_amount`, y leerlos desde aqui (esta funcion corre dentro
+        # de `tax_totals`, que `_compute_amount` lee en borrador) hace
+        # reentrar el calculo con `tax_totals` protegido y deja el residual en
+        # 0 (borrador "Pagado").
+        if invoice and invoice.state == "draft":
+            _lines = invoice.line_ids.filtered(
+                lambda line: line.display_type
+                in (
+                    "product",
+                    "tax",
+                    "rounding",
+                    "non_deductible_tax",
+                    "non_deductible_product",
+                    "non_deductible_product_total",
+                )
+            )
+            inv_total_signed = abs(sum(_lines.mapped("balance")))
+            inv_total = abs(sum(_lines.mapped("amount_currency")))
+            inv_bi_igtf = 0.0
+            inv_foreign_bi_igtf = 0.0
+            inv_payment_state = "not_paid"
+        else:
+            inv_total_signed = invoice.amount_total_signed
+            inv_total = invoice.amount_total
+            inv_bi_igtf = invoice.bi_igtf
+            inv_foreign_bi_igtf = invoice.foreign_bi_igtf
+            inv_payment_state = invoice.payment_state
+
+        if inv_bi_igtf > 0.0:
             apply_igtf = True
             if invoice.currency_id.id != invoice.company_id.currency_id.id:
-                base_igtf = abs(invoice.foreign_bi_igtf)
-                foreign_base_igtf = abs(invoice.bi_igtf)
+                base_igtf = abs(inv_foreign_bi_igtf)
+                foreign_base_igtf = abs(inv_bi_igtf)
             else:
-                base_igtf = abs(invoice.bi_igtf)
-                foreign_base_igtf = abs(invoice.foreign_bi_igtf)
+                base_igtf = abs(inv_bi_igtf)
+                foreign_base_igtf = abs(inv_foreign_bi_igtf)
         else:
-            if invoice.move_type == "out_invoice" and invoice.payment_state == "not_paid":
+            if invoice.move_type == "out_invoice" and inv_payment_state == "not_paid":
                 igtf_show = True
 
             if invoice.currency_id.id != invoice.company_id.currency_id.id:
-                base_igtf = invoice.amount_total
-                foreign_base_igtf = abs(invoice.amount_total_signed)
+                base_igtf = inv_total
+                foreign_base_igtf = abs(inv_total_signed)
             else:
-                base_igtf = abs(invoice.amount_total_signed)
-                foreign_base_igtf = invoice.amount_total
+                base_igtf = abs(inv_total_signed)
+                foreign_base_igtf = inv_total
                 igtf_show = True
 
         base_igtf_free = 0.0
         foreign_base_igtf_free = 0.0
         if invoice.move_type == "out_invoice":
             if invoice.currency_id.id != invoice.company_id.currency_id.id:
-                base_igtf_free = invoice.amount_total
-                foreign_base_igtf_free = abs(invoice.amount_total_signed)
+                base_igtf_free = inv_total
+                foreign_base_igtf_free = abs(inv_total_signed)
             else:
-                base_igtf_free = abs(invoice.amount_total_signed)
-                foreign_base_igtf_free = invoice.amount_total
+                base_igtf_free = abs(inv_total_signed)
+                foreign_base_igtf_free = inv_total
 
 
         igtf_base_amount = base_igtf 
@@ -129,12 +160,12 @@ class AccountTax(models.Model):
             self.env, foreign_igtf_base_amount, currency_obj=foreign_currency
         )
 
-        res["amount_total_igtf"] = invoice.amount_total + igtf_amount
+        res["amount_total_igtf"] = inv_total + igtf_amount
         res["formatted_amount_total_igtf"] = formatLang(
             self.env, res["amount_total_igtf"], currency_obj=currency
         )
 
-        res["foreign_amount_total_igtf"] = abs(invoice.amount_total_signed) + foreign_igtf_base_amount
+        res["foreign_amount_total_igtf"] = abs(inv_total_signed) + foreign_igtf_base_amount
         res["formatted_foreign_amount_total_igtf"] = formatLang(
             self.env, res["foreign_amount_total_igtf"], currency_obj=foreign_currency
         )
@@ -164,12 +195,12 @@ class AccountTax(models.Model):
                 self.env, foreign_igtf_base_amount_free, currency_obj=foreign_currency
             )
 
-            res["igtf_free_form"]["amount_total_igtf_free"] = invoice.amount_total + igtf_amount_free
+            res["igtf_free_form"]["amount_total_igtf_free"] = inv_total + igtf_amount_free
             res["igtf_free_form"]["formatted_amount_total_igtf_free"] = formatLang(
                 self.env, res["igtf_free_form"]["amount_total_igtf_free"], currency_obj=currency
             )
 
-            res["igtf_free_form"]["foreign_amount_total_igtf_free"] = invoice.amount_total_signed + foreign_igtf_base_amount_free
+            res["igtf_free_form"]["foreign_amount_total_igtf_free"] = inv_total_signed + foreign_igtf_base_amount_free
             res["igtf_free_form"]["formatted_foreign_amount_total_igtf_free"] = formatLang(
                 self.env, res["igtf_free_form"]["foreign_amount_total_igtf_free"], currency_obj=foreign_currency
             )
