@@ -348,6 +348,29 @@ describe("l10n_ve_pos_igtf: reparto del IGTF y datos faltantes", () => {
         expect(bs.foreign_igtf_amount).toBe(-0.18);
     });
 
+    test("el TOTAL a Pagar con IGTF en la alterna usa el IGTF a la tasa de la venta original", () => {
+        // Venta a 2 locales por alterna; hoy la tasa viva es 4.
+        const order = makeRefund({
+            lines: [makeRefundLine(12)],
+            convertOrderAmount: (amount) => round2(amount / 2),
+        });
+        for (const [key, value] of Object.entries({
+            localToForeign: (amount) => round2(amount / 4),
+            get_foreign_total_with_tax: () => -6,
+            roundForeignMoney: round2,
+        })) {
+            Object.defineProperty(order, key, { value, configurable: true, writable: true });
+        }
+
+        order.setRefundIgtfData([
+            igtfRecord({ amount_total: 12, igtf_amount: 0.36, bi_igtf: 12 }),
+        ]);
+
+        // Con la tasa viva el panel mostraba -6,09 y la línea precargada valía -6,18.
+        expect(order.foreign_igtf_amount).toBe(-0.18);
+        expect(order.get_foreign_total_with_igtf()).toBe(-6.18);
+    });
+
     test("volver a correr el setup (sincronización) no pierde los datos del IGTF", () => {
         const bs = makePayment(-12.31);
         const order = makeRefund({ lines: [makeRefundLine(11.95)], payments: [bs] });
