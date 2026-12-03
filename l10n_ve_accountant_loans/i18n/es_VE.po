@@ -1,0 +1,666 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* l10n_ve_accountant_loans
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 19.0+e-20261023\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-02 16:47+0000\n"
+"PO-Revision-Date: 2026-12-02 16:47+0000\n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: \n"
+"Plural-Forms: \n"
+"Language: es_VE\n"
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "%(loan)s - Exchange difference %(date)s"
+msgstr "%(loan)s - Diferencial cambiario %(date)s"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "%(loan)s - Interest %(date)s"
+msgstr "%(loan)s - Intereses %(date)s"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "%(loan)s - Loan allocation"
+msgstr "%(loan)s - Asignación del préstamo"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "%(loan)s - Reclassification LT - ST %(date)s"
+msgstr "%(loan)s - Reclasificación LP - CP %(date)s"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "%(months)s months"
+msgstr "%(months)s meses"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "%(years)s years (%(months)s months)"
+msgstr "%(years)s años (%(months)s meses)"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "1 year (%(months)s months)"
+msgstr "1 año (%(months)s meses)"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid ""
+"A loan in foreign currency needs the exchange loss and exchange gain "
+"accounts (Loan Settings tab), or the balance revaluation set to \"Do not "
+"revalue\"."
+msgstr "Un préstamo en divisa necesita las cuentas de pérdida y ganancia cambiaria (pestaña Ajustes para préstamos), o la revaluación del saldo en \"No revaluar\"."
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__alternate_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_compute_wizard__alternate_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_line__alternate_currency_id
+msgid "Alternate Currency"
+msgstr "Moneda alterna"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__amount_borrowed_alt
+msgid "Amount Borrowed (alternate)"
+msgstr "Cantidad prestada (alterna)"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan__installment_rate_mode__bcv
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan_compute_wizard__installment_rate_mode__bcv
+msgid "BCV of the installment day"
+msgstr "BCV del día de la cuota"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid "Balance"
+msgstr "Balance"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid "Balance %s"
+msgstr "Balance %s"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_line__outstanding_balance_alt
+msgid "Balance (alternate)"
+msgstr "Balance (alterna)"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_loan__disbursement_account_id
+msgid ""
+"Bank account that receives the money. When set, confirming the loan creates "
+"the allocation entry (bank against short and long term). When empty, the "
+"disbursement is recorded from the bank statement."
+msgstr "Cuenta bancaria que recibe el dinero. Si se indica, al confirmar el préstamo se crea el asiento de asignación (banco contra corto y largo plazo). Si está vacía, el desembolso se registra desde el extracto bancario."
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_loan__disbursement_rate
+msgid ""
+"Company currency per 1 unit of the foreign currency on the loan start date."
+msgstr "Moneda de la compañía por 1 unidad de la divisa en la fecha de inicio del préstamo."
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_loan_line__rate
+msgid ""
+"Company currency per 1 unit of the foreign currency. Projected until the "
+"entries of the installment are posted; then it is replaced by the real rate "
+"of that day."
+msgstr "Moneda de la compañía por 1 unidad de la divisa. Es proyectada hasta que se publican los asientos de la cuota; entonces se reemplaza por la tasa real de ese día."
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan__rate_source__company
+msgid "Company rates (BCV)"
+msgstr "Tasas de la compañía (BCV)"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_loan__rate_source
+msgid ""
+"Company rates: the entries use the BCV rate of the installment day. Loan "
+"manual rate: they use the rate written on each line of the amortization "
+"schedule."
+msgstr "Tasas de la compañía: los asientos usan la tasa BCV del día de la cuota. Tasa manual del préstamo: usan la tasa escrita en cada línea del plan de amortización."
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__company_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_compute_wizard__company_currency_id
+msgid "Currency"
+msgstr "Moneda"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid "Date"
+msgstr "Fecha"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__disbursement_account_id
+msgid "Disbursement Account"
+msgstr "Cuenta de desembolso"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__disbursement_rate
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_compute_wizard__disbursement_rate
+msgid "Disbursement Rate"
+msgstr "Tasa al desembolso"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_compute_wizard__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_line__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_move__display_name
+msgid "Display Name"
+msgstr "Nombre mostrado"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan__revaluation__none
+msgid "Do not revalue (use Odoo's standard revaluation)"
+msgstr "No revaluar (usar revaluación estándar de Odoo)"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__duration_display
+msgid "Duration Display"
+msgstr "Duración"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__estimated_devaluation
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_compute_wizard__estimated_devaluation
+msgid "Estimated Devaluation (% monthly)"
+msgstr "Devaluación estimada (% mensual)"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__exchange_difference_total
+msgid "Exchange Difference"
+msgstr "Diferencial cambiario"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__exchange_gain_account_id
+msgid "Exchange Gain Account"
+msgstr "Cuenta de ganancia cambiaria"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__exchange_loss_account_id
+msgid "Exchange Loss Account"
+msgstr "Cuenta de pérdida cambiaria"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_move__loan_entry_type__exchange
+msgid "Exchange difference"
+msgstr "Diferencial cambiario"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan__installment_rate_mode__fixed
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan_compute_wizard__installment_rate_mode__fixed
+msgid "Fixed"
+msgstr "Fija"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__is_foreign_loan
+msgid "Foreign Currency Loan"
+msgstr "Préstamo en divisa"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__id
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_compute_wizard__id
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_line__id
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_move__id
+msgid "ID"
+msgstr "ID"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__installment_rate_mode
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_compute_wizard__installment_rate_mode
+msgid "Installment Rate"
+msgstr "Tasa de las cuotas"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_move__loan_entry_type__interest
+msgid "Interest"
+msgstr "Interés"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid "Interest %s"
+msgstr "Interés %s"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__interest_alt
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_line__interest_alt
+msgid "Interest (alternate)"
+msgstr "Interés (alterna)"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid "Interest Rate must be between 0 and 100"
+msgstr "La tasa de interés debe estar entre 0 y 100"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model,name:l10n_ve_accountant_loans.model_account_move
+msgid "Journal Entry"
+msgstr "Asiento contable"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model,name:l10n_ve_accountant_loans.model_account_loan
+msgid "Loan"
+msgstr "Préstamo"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid "Loan Amount must be positive"
+msgstr "La cantidad del préstamo debe ser positiva"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model,name:l10n_ve_accountant_loans.model_account_loan_compute_wizard
+msgid "Loan Compute Wizard"
+msgstr "Asistente de cálculo de préstamo"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__loan_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_compute_wizard__currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_compute_wizard__loan_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_line__currency_id
+msgid "Loan Currency"
+msgstr "Moneda del préstamo"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_bank_statement_line__loan_entry_type
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_move__loan_entry_type
+msgid "Loan Entry Type"
+msgstr "Tipo de asiento del préstamo"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_bank_statement_line__loan_installment_rate
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_move__loan_installment_rate
+msgid "Loan Installment Rate"
+msgstr "Tasa de la cuota del préstamo"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model,name:l10n_ve_accountant_loans.model_account_loan_line
+msgid "Loan Line"
+msgstr "Línea de préstamo"
+
+
+#. module: l10n_ve_accountant_loans
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant_loans.view_account_loan_compute_wizard_multicurrency
+msgid "Loan Term"
+msgstr "Plazo del préstamo"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid "Loan Term must be positive"
+msgstr "El plazo del préstamo debe ser positivo"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_move__loan_entry_type__assign
+msgid "Loan allocation"
+msgstr "Asignación del préstamo"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan__rate_source__manual
+msgid "Loan manual rate"
+msgstr "Tasa manual del préstamo"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__display_name
+msgid "Loan name"
+msgstr "Nombre del préstamo"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_move__loan_entry_type__reclass
+msgid "Long term to short term reclassification"
+msgstr "Reclasificación de largo a corto plazo"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan__revaluation__each_installment
+msgid "Monthly, with each installment"
+msgstr "Mensual, con cada cuota"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan_compute_wizard__term_unit__months
+msgid "Months"
+msgstr "Meses"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_loan__exchange_difference_total
+msgid ""
+"Net exchange difference posted so far (positive is a loss, negative a gain)."
+msgstr "Diferencial cambiario neto publicado hasta ahora (positivo es pérdida, negativo es ganancia)."
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid ""
+"One of the loan currency and the alternate currency must be the company "
+"currency."
+msgstr "Una de las dos monedas, la del préstamo o la alterna, debe ser la de la compañía."
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan__revaluation__period_end
+msgid "Only at the end of the month"
+msgstr "Solo al cierre de mes"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_loan__installment_rate_mode
+msgid ""
+"Only drives the amortization schedule. The entries always use the rate of "
+"the installment day and replace the projected one when they are posted."
+msgstr "Solo sirve para el plan de amortización. Los asientos siempre usan la tasa del día de la cuota y reemplazan la proyectada al publicarse."
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__outstanding_balance_alt
+msgid "Outstanding Balance (alternate)"
+msgstr "Balance pendiente (alterna)"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid "Payment"
+msgstr "Pago"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid "Payment %s"
+msgstr "Pago %s"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_line__payment_alt
+msgid "Payment (alternate)"
+msgstr "Pago (alterna)"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_bank_statement_line__loan_previous_rate
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_move__loan_previous_rate
+msgid "Previous Close Rate"
+msgstr "Tasa del cierre anterior"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid "Principal"
+msgstr "Principal"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid "Principal %s"
+msgstr "Principal %s"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_line__principal_alt
+msgid "Principal (alternate)"
+msgstr "Principal (alterna)"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan__installment_rate_mode__projected
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan_compute_wizard__installment_rate_mode__projected
+msgid "Projected with devaluation"
+msgstr "Proyectada con devaluación"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_line__rate
+msgid "Rate"
+msgstr "Tasa"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__rate_currency_id
+msgid "Rate Currency"
+msgstr "Moneda de la tasa"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__rate_source
+msgid "Rate Source"
+msgstr "Fuente de la tasa"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_bank_statement_line__loan_previous_rate
+#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_move__loan_previous_rate
+msgid "Rate of the previous close, used to compute the exchange difference."
+msgstr "Tasa del cierre anterior, usada para calcular el diferencial cambiario."
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_bank_statement_line__loan_installment_rate
+#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_move__loan_installment_rate
+msgid "Rate used to value this loan entry."
+msgstr "Tasa con la que se valora este asiento del préstamo."
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__revaluation
+msgid "Revalue Balance"
+msgstr "Revaluar saldo"
+
+
+#. module: l10n_ve_accountant_loans
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant_loans.account_loan_form_view_multicurrency
+msgid "Term"
+msgstr "Plazo"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_compute_wizard__term_unit
+msgid "Term Unit"
+msgstr "Unidad del plazo"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid "The First Payment Date must be before the end of the loan."
+msgstr "La fecha del primer pago debe ser anterior al fin del préstamo."
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "The alternate currency must be different from the loan currency."
+msgstr "La moneda alterna debe ser distinta de la moneda del préstamo."
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "The disbursement rate should be set."
+msgstr "Debe indicar la tasa al desembolso."
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_loan__rate_currency_id
+msgid ""
+"The foreign currency whose rate against the company currency drives the "
+"loan: the loan currency itself when it is foreign, otherwise the alternate "
+"currency."
+msgstr "La divisa cuya tasa frente a la moneda de la compañía rige el préstamo: la propia moneda del préstamo si es divisa, de lo contrario la moneda alterna."
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "The loan accounts should be set."
+msgstr "Deben indicarse las cuentas del préstamo."
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid ""
+"The loan amount %(loan_amount)s should be equal to the sum of the "
+"principals: %(principal_sum)s (difference %(principal_difference)s)"
+msgstr "La cantidad del préstamo %(loan_amount)s debe ser igual a la suma de los principales: %(principal_sum)s (diferencia %(principal_difference)s)"
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "The loan date should be earlier than the loan lines date."
+msgstr "La fecha del préstamo debe ser anterior a la de las líneas del préstamo."
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "The loan duration should be equal to the number of loan lines."
+msgstr "La duración del préstamo debe ser igual al número de líneas del préstamo."
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid ""
+"The loan interest should be equal to the sum of the loan lines interest."
+msgstr "El interés del préstamo debe ser igual a la suma de los intereses de sus líneas."
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "The loan journal should be set."
+msgstr "Debe indicarse el diario del préstamo."
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "The loan name should be set."
+msgstr "Debe indicarse el nombre del préstamo."
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid ""
+"There is no rate for %(currency)s on %(date)s: set the disbursement rate."
+msgstr "No hay tasa de %(currency)s para el %(date)s: indique la tasa al desembolso."
+
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid "Total"
+msgstr "Total"
+
+
+#. module: l10n_ve_accountant_loans
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant_loans.account_loan_line_list_view_multicurrency
+msgid "Total interests (alternate)"
+msgstr "Total intereses (alterna)"
+
+
+#. module: l10n_ve_accountant_loans
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant_loans.account_loan_line_list_view_multicurrency
+msgid "Total payments (alternate)"
+msgstr "Total pagos (alterna)"
+
+
+#. module: l10n_ve_accountant_loans
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant_loans.account_loan_line_list_view_multicurrency
+msgid "Total principals (alternate)"
+msgstr "Total principales (alterna)"
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_loan__is_foreign_loan
+msgid ""
+"True when the loan is expressed in a currency other than the company's."
+msgstr "Verdadero cuando el préstamo está expresado en una moneda distinta a la de la compañía."
+
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan_compute_wizard__term_unit__years
+msgid "Years"
+msgstr "Años"
