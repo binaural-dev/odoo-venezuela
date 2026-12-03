@@ -451,3 +451,66 @@ class TestPosIgtfPaymentMovesUsdBox(TestPosIgtfRefundCommon):
         self.assertAlmostEqual(receivable_line.debit, 100.0 * self.DAY_RATE, places=2)
         self.assertAlmostEqual(pos_line.credit, 103.0 * self.DAY_RATE, places=2)
         self.assertAlmostEqual(sum(move.line_ids.mapped("balance")), 0.0, places=2)
+
+    def test_sale_payment_move_uses_company_igtf_amount(self):
+        """88203: con el IGTF calculado en Bs. (como la máquina fiscal) el
+        asiento lo usa tal cual y la CxC lleva el resto, sin redondear la
+        conversión del IGTF de la caja."""
+        session = self._new_session()
+        order = self._draft_sale(session, amount=100.0, igtf=3.0)
+        payment = order.payment_ids
+        # 3 $ x tasa = 2.772,9; la MF calcula 3 % de 92.435,34 Bs. = 2.773,06.
+        payment.write({"company_igtf_amount": 2773.06})
+
+        move = payment.with_company(self.company)._create_payment_moves()
+
+        igtf_line, receivable_line, pos_line = self._igtf_move_lines(move)
+        self.assertAlmostEqual(igtf_line.credit, 2773.06, places=2)
+        self.assertAlmostEqual(
+            receivable_line.credit, 103.0 * self.DAY_RATE - 2773.06, places=2
+        )
+        self.assertAlmostEqual(pos_line.debit, 103.0 * self.DAY_RATE, places=2)
+        self.assertAlmostEqual(sum(move.line_ids.mapped("balance")), 0.0, places=2)
+
+    def test_sale_payment_move_with_zero_company_igtf_converts_as_before(self):
+        """88203: con company_igtf_amount en 0 (órdenes viejas) convierte igual
+        que antes."""
+        session = self._new_session()
+        order = self._draft_sale(session, amount=100.0, igtf=3.0)
+        payment = order.payment_ids
+        self.assertEqual(payment.company_igtf_amount, 0.0)
+
+        move = payment.with_company(self.company)._create_payment_moves()
+
+        igtf_line, receivable_line, pos_line = self._igtf_move_lines(move)
+        self.assertAlmostEqual(igtf_line.credit, 3.0 * self.DAY_RATE, places=2)
+        self.assertAlmostEqual(
+            receivable_line.credit, 100.0 * self.DAY_RATE, places=2
+        )
+
+    def test_get_refund_igtf_returns_company_igtf_in_company_currency(self):
+        """88203: get_refund_igtf devuelve el IGTF en Bs. cobrado y el ya
+        reembolsado, positivos."""
+        session = self._new_session()
+        original = self._original_order(session, amount=200.0, igtf=6.0, base=200.0)
+        original.write({"company_igtf_amount": 5545.8})
+        refund = self._refund_order(
+            session, original, amount=100.0, igtf=3.0, base=100.0, state="paid"
+        )
+        refund.write({"company_igtf_amount": -2772.9})
+
+        record = self.env["pos.order"].get_refund_igtf([original.id])[0]
+
+        self.assertAlmostEqual(record["company_igtf_amount"], 5545.8, places=2)
+        self.assertAlmostEqual(record["refunded_company_igtf_amount"], 2772.9, places=2)
+
+    def test_get_refund_igtf_without_company_igtf_returns_zero(self):
+        """88203: una venta sin IGTF en Bs. guardado devuelve 0 (convierte como
+        antes)."""
+        session = self._new_session()
+        original = self._original_order(session, amount=30.0, igtf=0.60, base=20.0)
+
+        record = self.env["pos.order"].get_refund_igtf([original.id])[0]
+
+        self.assertEqual(record["company_igtf_amount"], 0.0)
+        self.assertEqual(record["refunded_company_igtf_amount"], 0.0)
