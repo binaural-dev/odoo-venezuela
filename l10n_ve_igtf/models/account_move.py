@@ -141,6 +141,11 @@ class AccountMove(models.Model):
                     if line.currency_id == move.currency_id:
                         amount = abs(line.amount_residual_currency)
                         date_to_convert = line.date
+                    elif (move.currency_id == move.company_currency_id
+                            and line.currency_id != move.company_currency_id):
+                        # Factura en Bs. con anticipo en divisa: se propone el valor del asiento del
+                        # anticipo (sus Bs. y su divisa), sin pasar la divisa a la tasa de la factura
+                        amount = abs(line.amount_residual)
                     else:
                     
                         if line.currency_id.id == line.move_id.company_currency_id.id: ## VEF payment
@@ -429,10 +434,38 @@ class AccountMove(models.Model):
                     advance_amount_residual, conversion_date,
                 )
 
+        # --- Factura en Bs. con anticipo en divisa ---
+        # El widget propone el valor del asiento del anticipo y el cruce lo toma: se consume la divisa
+        # del anticipo a SU valor (sus Bs. y su divisa) y la factura cierra con sus Bs. exactos. Los
+        # centavos de redondeo de la divisa (hasta medio centavo en Bs.) no son diferencial.
+        company_currency = self.company_id.currency_id
+        force_balance = None
+        advance_own_balance = None
+        if (not is_igtf_journal and self.currency_id == company_currency
+                and payment.currency_id != company_currency):
+            advance_bs = abs(lines.amount_residual)
+            advance_cur = abs(lines.amount_residual_currency)
+            if advance_bs and advance_cur:
+                tolerance = company_currency.round(
+                    payment.currency_id.rounding / 2.0 * advance_bs / advance_cur) + company_currency.rounding
+                if abs(advance_bs - advance_amount_residual) <= tolerance:
+                    base_amount_applied = advance_amount_residual
+                    applied_payment_curr = advance_cur
+                    advance_own_balance = advance_bs
+                elif advance_bs > advance_amount_residual:
+                    base_amount_applied = advance_amount_residual
+                    applied_payment_curr = payment.currency_id.round(
+                        advance_cur * advance_amount_residual / advance_bs)
+                    advance_own_balance = company_currency.round(advance_bs * applied_payment_curr / advance_cur)
+                else:
+                    base_amount_applied = advance_bs
+                    applied_payment_curr = advance_cur
+                    advance_own_balance = advance_bs
+                force_balance = base_amount_applied
+
         # --- Forzar balance cuando el cruce cubre exactamente el residual ---
         factura_line = receivable_payable_line
-        force_balance = None
-        if (not is_igtf_journal
+        if (force_balance is None and not is_igtf_journal
                 and abs(base_amount_applied - advance_amount_residual) <= self.currency_id.rounding
                 and payment.currency_id == self.currency_id):
             force_balance = self._igtf_cross_force_balance(
@@ -445,6 +478,10 @@ class AccountMove(models.Model):
             amount_payment_curr=applied_payment_curr,
             force_balance=force_balance)
         
+        if advance_own_balance is not None:
+            line_vals = self._advance_cross_own_value_line(
+                line_vals, payment, advance_own_balance, force_balance, conversion_date, is_customer)
+
         if is_igtf_journal and igtf_amount > 0.0:
 
             line_vals = self.prepare_igtf_payment_vals(
@@ -559,6 +596,39 @@ class AccountMove(models.Model):
                 if not float_is_zero(at_invoice - at_payment, precision_digits=6):
                     return False
         return True
+
+    def _advance_cross_own_value_line(self, line_vals, payment, advance_own_balance, invoice_balance,
+                                      conversion_date, is_customer):
+        """Cruce de un anticipo en divisa con una factura en Bs.: si la compañía activó las cuentas de
+        redondeo, la línea del anticipo lleva el valor propio de lo que consume (sus Bs.), la de la
+        factura sus Bs. exactos y los centavos de diferencia van a un renglón propio del cruce (solo
+        en Bs.). Así el anticipo no queda con diferencial. Sin la opción, el cruce cierra la factura
+        con sus Bs. en las dos líneas y los centavos los corrige el diferencial nativo."""
+        self.ensure_one()
+        company = self.company_id
+        account = (
+            company.igtf_rounding_diff_customer_account_id
+            if is_customer else company.igtf_rounding_diff_supplier_account_id
+        )
+        if not company.igtf_rounding_diff_enabled or not account or len(line_vals) < 2:
+            return line_vals
+        company_currency = company.currency_id
+        advance, counterpart = line_vals[0][2], line_vals[1][2]
+        advance["balance"] = advance_own_balance if advance["balance"] > 0 else -advance_own_balance
+        counterpart["balance"] = invoice_balance if counterpart["balance"] > 0 else -invoice_balance
+        rounding = company_currency.round(-(advance["balance"] + counterpart["balance"]))
+        if not company_currency.is_zero(rounding):
+            line_vals.append(Command.create({
+                "name": _("Foreign currency advance rounding difference"),
+                "currency_id": payment.currency_id.id,
+                "amount_currency": 0.0,
+                "balance": rounding,
+                "account_id": account.id,
+                "partner_id": self.partner_id.id,
+                "date": conversion_date,
+                "reconciled": False,
+            }))
+        return line_vals
 
     def _igtf_cross_rounding_line(self, line_vals, payment, igtf_amount, conversion_date, is_customer):
         """Cruce de anticipo con IGTF: si la compañía activó las cuentas de redondeo y el cruce

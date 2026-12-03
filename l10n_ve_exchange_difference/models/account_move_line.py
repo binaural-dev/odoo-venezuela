@@ -401,7 +401,25 @@ class AccountMoveLine(models.Model):
         if company.l10n_ve_exchange_use_nd_nc:
             res['move_values']['l10n_ve_exchange_diff_entry'] = True
 
+        reference_date = self._l10n_ve_exchange_reference_date(counterpart_of | remaining) or exchange_date
+        self._l10n_ve_keep_exchange_entry_date(res, company, reference_date)
         return res
+
+    @api.model
+    def _l10n_ve_keep_exchange_entry_date(self, res, company, exchange_date):
+        """El asiento de diferencia lleva la fecha de la conciliación (la mayor de los dos apuntes).
+
+        El núcleo la pasa por `journal.accounting_date`, que en un diario que no es de ventas con
+        secuencia anual devuelve `max(fecha, hoy)`: en compras el asiento salía con la fecha del
+        día aunque la conciliación fuera de otra fecha. Se conserva la fecha de la conciliación
+        salvo que caiga en un período bloqueado; ahí rige la fecha que calculó el núcleo."""
+        move_values = (res or {}).get('move_values') or {}
+        journal = self.env['account.journal'].browse(move_values.get('journal_id'))
+        if not (exchange_date and move_values.get('line_ids') and journal and company):
+            return
+        if company._get_violated_lock_dates(exchange_date, True, journal):
+            return
+        move_values['date'] = exchange_date
 
     @api.model
     def _create_exchange_difference_moves(self, exchange_diff_values_list):
