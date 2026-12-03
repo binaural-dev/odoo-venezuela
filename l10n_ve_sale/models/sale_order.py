@@ -245,9 +245,9 @@ class SaleOrder(models.Model):
                     sale.foreign_currency_id.id,
                     sale.date_order
                 )   
-                if rate_values.get("foreign_rate", 0) != self.foreign_rate:
-                    sale.foreign_rate = rate_values.get("foreign_rate", 0) 
-                if rate_values.get("foreign_inverse_rate", 0) != self.foreign_inverse_rate:
+                if rate_values.get("foreign_rate", 0) != sale.foreign_rate:
+                    sale.foreign_rate = rate_values.get("foreign_rate", 0)
+                if rate_values.get("foreign_inverse_rate", 0) != sale.foreign_inverse_rate:
                     sale.foreign_inverse_rate = rate_values.get("foreign_inverse_rate", 0) 
             else:
                 sale.foreign_rate = 0.0
@@ -277,11 +277,17 @@ class SaleOrder(models.Model):
         return res
 
     def _create_invoices(self, grouped=False, final=False, date=None):
+        # ``ignore_while`` (set by binaural_sale_subscription) skips the
+        # per-order loop: the whole recordset is delegated ONCE, so that
+        # grouped=False ("Facturación consolidada") can put several orders in
+        # a single invoice. Calling super() on ``self`` once per order would
+        # invoice every order on the first pass and fail on the next one
+        # (draft invoices on recurring orders / nothing left to invoice).
+        if self._context.get("ignore_while", False):
+            return super()._create_invoices(grouped, final, date)
+
         invoices = self.env["account.move"]
         for order in self:
-            if order._context.get("ignore_while", False):
-                invoices |= super()._create_invoices(grouped, final, date)
-                continue
             invoiceable_lines = order._get_invoiceable_lines(final)
             while invoiceable_lines:
                 invoices |= super()._create_invoices(grouped, final, date)
