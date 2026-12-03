@@ -29,3 +29,5 @@ from . import test_move_form_outstanding_alerts
 from . import test_igtf_payment_force_balance
 
 from . import test_igtf_payments_widget_open_move
+from . import test_igtf_bi_igtf_payment_state_order
+from . import test_draft_residual_igtf
