@@ -47,6 +47,12 @@ msgid "Foreign IGTF:"
 msgstr "IGTF Alterno:"
 
 #. module: l10n_ve_pos_igtf
+#: model:ir.model.fields,field_description:l10n_ve_pos_igtf.field_pos_order__company_igtf_amount
+#: model:ir.model.fields,field_description:l10n_ve_pos_igtf.field_pos_payment__company_igtf_amount
+msgid "IGTF Amount in Company Currency"
+msgstr "Monto de IGTF en la moneda de la compañía"
+
+#. module: l10n_ve_pos_igtf
 #: model:ir.model.fields,field_description:l10n_ve_pos_igtf.field_pos_config__igtf_percentage
 msgid "IGTF percentage"
 msgstr "Porcentaje IGTF"
