@@ -1,0 +1,29 @@
+## Why
+
+Tarea https://www.binauraldev.com/odoo/project.task/88815. El Punto de Venta precarga la
+parroquia del cliente desde la compañía de la sucursal, y varias parroquias de Caracas estaban
+asignadas a otro municipio en la data maestra de `l10n_ve_location` (el error viene desde 16.0):
+Libertador (Distrito Capital) tenía 5 parroquias que son de Trujillo y le faltaban 5 que son
+suyas.
+
+## What Changes
+
+- Las parroquias `res_country_parish_651` a `_655` (Valmore Rodríguez, Cristóbal Mendoza, Cruz
+  Carrillo, Chiquinquirá y Matriz) pasan de Libertador al municipio Trujillo
+  (`res_country_municipality_289`), donde ya estaban `_647` a `_650` de la misma lista.
+- `res_country_parish_673` (San Pedro), `_674` (Santa Rosalía) y `_675` (Santa Teresa) pasan de
+  Alto Orinoco a Libertador; `_676` (Sucre) pasa de Vargas a Libertador.
+- `res_country_parish_677` (antes «Veintitres de Enero», en Alto Orinoco) pasa a Libertador y se
+  llama «23 de Enero».
+- `res_country_parish_20` se llama «Leoncio Martínez» (antes «Leóncio Mariches»).
+- Las parroquias se reubican en el mismo registro (mismo id externo): ninguna se borra ni se
+  recrea, así que los contactos conservan su `parish_id`.
+- La pre-migración 19.0.1.3.1 corrige el `municipality` del contacto cuando todavía es el
+  municipio anterior de su parroquia reubicada.
+- Versión del módulo: 19.0.1.3.1.
+
+## Impact
+
+- Módulo: `l10n_ve_location` (data de parroquias, migración 19.0.1.3.1).
+- Datos: los contactos que usan las parroquias reubicadas siguen apuntándolas; solo cambia su
+  municipio si era el anterior. El estado (`state_id`) del contacto no se modifica.
