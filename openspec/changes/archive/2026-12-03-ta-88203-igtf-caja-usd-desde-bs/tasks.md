@@ -22,3 +22,5 @@
 ## 4. Pendiente
 
 - [ ] 4.1 Ejecutar las pruebas con el integra-addons de la tarea 88203 (recorrido en Bs.)
+- [x] 4.2 Prueba funcional en poscon2 (base poscon2_88203, 2026-12-03): caja USD con pago en $ y
+      «Efectivo Bs.» para el IGTF, dos pagos en $, pago mixto y reembolso total; caja Bs. sin cambios

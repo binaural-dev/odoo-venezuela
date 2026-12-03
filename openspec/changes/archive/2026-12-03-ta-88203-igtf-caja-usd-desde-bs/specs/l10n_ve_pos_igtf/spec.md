@@ -21,9 +21,7 @@ Bs. en `company_igtf_amount` de la línea y de la orden. Sin ese método, o con 
 - **WHEN** se actualiza el IGTF
 - **THEN** el IGTF es el 3 % de la base cubierta y `company_igtf_amount` queda en 0
 
-## MODIFIED Requirements
-
-### Requirement: Asiento de pago con IGTF convertido a la moneda de la compañía
+### Requirement: Asiento con el IGTF en Bs. de la caja en otra moneda
 
 El IGTF del pago (`igtf_amount`) DEBE (MUST) convertirse a la moneda de la compañía con la tasa del pago. Si
 `company_igtf_amount` no es 0 y la moneda del pago no es la de la compañía, la línea del IGTF DEBE (MUST) usar ese
@@ -43,9 +41,9 @@ siempre.
 - **WHEN** se crea el asiento
 - **THEN** el IGTF es `igtf_amount` × tasa, como antes
 
-### Requirement: Reembolso devuelve el IGTF cobrado en la orden original
+### Requirement: Reembolso devuelve el IGTF en Bs. cobrado en la orden original
 
-Además de lo ya establecido, `get_refund_igtf` DEBE (MUST) devolver `company_igtf_amount` y
+Además del IGTF en la moneda de la caja, `get_refund_igtf` DEBE (MUST) devolver `company_igtf_amount` y
 `refunded_company_igtf_amount` (Bs., positivos; 0 si la venta no lo guardó). El PdV DEBE (MUST) repartir el IGTF
 en Bs. prorrateado entre las líneas de pago del reembolso y fijar `company_igtf_amount` de la orden; si alguna
 original tiene IGTF sin su monto en Bs., `company_igtf_amount` DEBE (MUST) quedar en 0.
