@@ -654,6 +654,24 @@ patch(PosOrder.prototype, {
     return this.localToForeign(amount);
   },
 
+  // Odoo 20 converts an order amount to another currency (the amount on each
+  // currency button of a payment method, the remaining due in the currency of
+  // the first payment line) with the res.currency rate loaded in the POS,
+  // which is always today's. For the company's foreign currency the amount
+  // must come from this module's engine, the same one as the foreign totals
+  // and the foreign payment lines: the config rate on a sale and the original
+  // sale's rate on a refund. Otherwise the USD button of a refund offered the
+  // amount at today's rate (task 88750). Other currencies (EUR) keep the core
+  // conversion: the module has no frozen rate for them.
+  convertAmountToCurrency(amount, currency) {
+    const targetId = this._currencyId(currency);
+    const foreignId = this._currencyId(this._getForeignCurrencyRecord());
+    if (foreignId && targetId === foreignId && targetId !== this._currencyId(this.currency)) {
+      return this._convertOrderAmount(amount);
+    }
+    return super.convertAmountToCurrency(...arguments);
+  },
+
   // Inverse of _convertOrderAmount: converts a FOREIGN amount back to LOCAL
   // at the refund's effective rate (the frozen original-sale rate reflected
   // in the per-line foreign total), instead of today's live pos.config rate.
