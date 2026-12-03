@@ -46,6 +46,10 @@ function makePayment(amount, { applyIgtf = false } = {}) {
         set_foreign_igtf_amount(value) {
             this.foreign_igtf_amount = value;
         },
+        company_igtf_amount: 0,
+        set_company_igtf_amount(value) {
+            this.company_igtf_amount = value;
+        },
     };
 }
 
@@ -416,3 +420,77 @@ describe("l10n_ve_pos_igtf: reparto del IGTF y datos faltantes", () => {
 // Caso 8 (panel de estado con desglose en un reembolso con IGTF fijo) omitido:
 // payment_status.js es un componente OWL que exige montar el PaymentScreen del
 // PdV; no se puede probar de forma razonable a este nivel.
+
+describe("l10n_ve_pos_igtf: IGTF en Bs. del reembolso (tarea 88203)", () => {
+    test("reparte company_igtf de la venta a la línea y a la orden", () => {
+        // Venta $ 237,63 con IGTF $ 7,13 = 6.589,62 Bs. (calculado en Bs.).
+        const usd = makePayment(-244.76, { applyIgtf: true });
+        const order = makeRefund({ lines: [makeRefundLine(237.63)], payments: [usd] });
+
+        order.setRefundIgtfData([
+            igtfRecord({
+                amount_total: 237.63,
+                igtf_amount: 7.13,
+                bi_igtf: 237.63,
+                company_igtf_amount: 6589.62,
+                refunded_company_igtf_amount: 0,
+            }),
+        ]);
+
+        expect(order.igtf_amount).toBe(-7.13);
+        expect(order.company_igtf_amount).toBe(-6589.62);
+        expect(usd.company_igtf_amount).toBe(-6589.62);
+    });
+
+    test("parcial: prorratea company_igtf como el IGTF de la caja", () => {
+        // Se devuelve la mitad de la venta (100 de 200): IGTF 3 y 2.772,90 Bs.
+        const usd = makePayment(-103, { applyIgtf: true });
+        const order = makeRefund({ lines: [makeRefundLine(100)], payments: [usd] });
+
+        order.setRefundIgtfData([
+            igtfRecord({
+                amount_total: 200,
+                igtf_amount: 6,
+                bi_igtf: 200,
+                company_igtf_amount: 5545.8,
+            }),
+        ]);
+
+        expect(order.igtf_amount).toBe(-3);
+        expect(order.company_igtf_amount).toBe(-2772.9);
+        expect(usd.company_igtf_amount).toBe(-2772.9);
+    });
+
+    test("descuenta lo ya reembolsado en Bs.", () => {
+        const order = makeRefund({ lines: [makeRefundLine(100)] });
+
+        order.setRefundIgtfData([
+            igtfRecord({
+                amount_total: 200,
+                igtf_amount: 6,
+                bi_igtf: 200,
+                refunded_amount_total: 100,
+                refunded_igtf_amount: 3,
+                refunded_bi_igtf: 100,
+                company_igtf_amount: 5545.8,
+                refunded_company_igtf_amount: 2772.9,
+            }),
+        ]);
+
+        expect(order.company_igtf_amount).toBe(-2772.9);
+    });
+
+    test("venta sin IGTF en Bs. guardado (órdenes viejas): company_igtf_amount en 0", () => {
+        const usd = makePayment(-103, { applyIgtf: true });
+        const order = makeRefund({ lines: [makeRefundLine(100)], payments: [usd] });
+
+        order.setRefundIgtfData([
+            igtfRecord({ amount_total: 100, igtf_amount: 3, bi_igtf: 100 }),
+        ]);
+
+        expect(order.igtf_amount).toBe(-3);
+        expect(order._getRefundIgtfTarget().company_igtf).toBe(null);
+        expect(order.company_igtf_amount).toBe(0);
+        expect(usd.company_igtf_amount).toBe(0);
+    });
+});
