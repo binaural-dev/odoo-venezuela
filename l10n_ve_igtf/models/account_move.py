@@ -777,6 +777,17 @@ class AccountMove(models.Model):
         partial_reconcile.write({'origin_payment_advanced_payment_id': False})
         origin_payment_id.write({'advanced_move_ids': [(3, partial_reconcile.id)]})
 
+    def _igtf_compute_applies(self):
+        """Si `compute_bi_igtf` debe calcular la base del IGTF de este documento.
+
+        Gancho para módulos que cubren documentos que el criterio general deja
+        fuera (p. ej. una NC del PdV en `payment_state = 'reversed'`)."""
+        self.ensure_one()
+        return bool(
+            abs(self.amount_residual) > 0
+            or self.payment_state in ['paid', 'in_payment']
+        )
+
     @api.depends('amount_residual')
     def compute_bi_igtf(self):
         """Base imponible de IGTF; busca los parciales de cada pago contra TODAS las cuotas de la factura."""
@@ -786,7 +797,7 @@ class AccountMove(models.Model):
             rec.foreign_bi_igtf = 0.0
             rec.bi_igtf = 0.0
 
-            if abs(rec.amount_residual) > 0 or rec.payment_state in ['paid','in_payment']:
+            if rec._igtf_compute_applies():
                 rec.igtf_top_aply = abs(rec.amount_total_signed) * (rec.company_id.igtf_percentage / 100)
                 receivable_payable_lines = rec.line_ids.filtered(lambda line: line.account_id.reconcile)
 

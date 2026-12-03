@@ -64,12 +64,21 @@ class PosPayment(models.Model):
                 {"amount": payment.amount},
                 payment.payment_date,
             )
+            # El IGTF del pago (`igtf_amount`) viene en la moneda de la caja
+            # (la del pago, como `payment.amount`). Se convierte con la misma
+            # tasa que el pago: usar el monto de la caja tal cual en la columna
+            # de la compañía mezclaba monedas en cajas que no están en Bs.
             amount_igtf = float_round(
                 payment.igtf_amount,
                 precision_rounding=payment.currency_id.rounding,
             )
+            igtf_amounts = pos_session._update_amounts(
+                {"amount": 0, "amount_converted": 0},
+                {"amount": amount_igtf},
+                payment.payment_date,
+            )
             if payment.include_igtf:
-                if not (amounts["amount"] - amount_igtf == 0):
+                if not order.currency_id.is_zero(amounts["amount"] - igtf_amounts["amount"]):
                     amount_without_igtf = float_round(
                         payment.foreign_amount - payment.foreign_igtf_amount,
                         precision_rounding=payment.currency_id.rounding,
@@ -89,13 +98,13 @@ class PosPayment(models.Model):
                             if amount_without_igtf > 0
                             else 0,
                         },
-                        amounts["amount"] - amount_igtf,
-                        amounts["amount_converted"] - amount_igtf,
+                        amounts["amount"] - igtf_amounts["amount"],
+                        amounts["amount_converted"] - igtf_amounts["amount_converted"],
                     )
 
                 credit_line_vals = pos_session._credit_amounts(
                     {
-                        "account_id": self.env.company.customer_account_igtf_id.id,
+                        "account_id": order.company_id.customer_account_igtf_id.id,
                         "partner_id": accounting_partner.id,
                         "move_id": payment_move.id,
                         "not_foreign_recalculate": True,
@@ -106,8 +115,8 @@ class PosPayment(models.Model):
                         if payment.foreign_igtf_amount > 0
                         else 0,
                     },
-                    amount_igtf,
-                    amount_igtf,
+                    igtf_amounts["amount"],
+                    igtf_amounts["amount_converted"],
                 )
             else:
                 credit_line_vals = pos_session._credit_amounts(

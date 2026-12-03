@@ -2,8 +2,21 @@
 
 import { PaymentScreen } from "@point_of_sale/app/screens/payment_screen/payment_screen";
 import { patch } from "@web/core/utils/patch";
+import { onWillStart } from "@odoo/owl";
 
 patch(PaymentScreen.prototype, {
+  setup() {
+    super.setup(...arguments);
+    // Un reembolso devuelve el IGTF cobrado en la venta original: se pide al
+    // backend ANTES de pintar la pantalla para que el primer pago ya se
+    // precargue con base + IGTF.
+    onWillStart(async () => {
+      await this._prefetchRefundIgtf();
+    });
+  },
+  async _prefetchRefundIgtf() {
+    await this.pos.loadRefundIgtf(this.currentOrder);
+  },
 
   async addNewPaymentLine(paymentMethod) {
     // Sin caso especial para apply_igtf: la precarga es remainingDue (deuda
