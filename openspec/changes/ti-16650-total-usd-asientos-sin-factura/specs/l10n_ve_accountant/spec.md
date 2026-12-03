@@ -26,5 +26,5 @@ Las facturas DEBEN (MUST) exponer `foreign_total_billed`, `foreign_untaxed_total
 
 #### Scenario: Asientos existentes
 
-- **WHEN** se actualiza el módulo a 19.0.1.0.52
+- **WHEN** se actualiza el módulo a 19.0.1.0.54
 - **THEN** la migración llena `foreign_total_billed` de los asientos `entry` que lo tenían en 0 con la suma de `foreign_debit` de sus líneas, sin tocar facturas ni asientos que ya tenían valor

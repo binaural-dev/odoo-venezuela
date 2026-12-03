@@ -36,3 +36,4 @@ from . import test_entry_foreign_total
 from . import test_invoice_due_date_display
 from . import test_bank_statement_foreign_balance
 from . import test_reversal_payment_term_balance
+from . import test_draft_residual_after_line_write
