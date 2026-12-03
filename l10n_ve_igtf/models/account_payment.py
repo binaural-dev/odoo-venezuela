@@ -1,6 +1,6 @@
 from odoo import api, models, fields, _, Command
 from odoo.exceptions import UserError, ValidationError
-from odoo.tools import float_is_zero , float_compare, float_repr, SQL , float_round
+from odoo.tools import float_is_zero , float_compare, SQL , float_round
 
 import logging
 
@@ -181,7 +181,13 @@ class AccountPaymentAndIgtf(models.Model):
                     else:
                         fechas_lista = set(rec.invoices_origin_ids.mapped('invoice_date'))
                         conversion_date = rec.env.context.get('l10n_ve_conversion_date') or rec.date
-                        if abs(total_base_residual) - abs(vals[0]['balance']) <= 0.1 and len(fechas_lista) == 1 and conversion_date in fechas_lista:
+                        if (
+                            len(fechas_lista) == 1
+                            and conversion_date in fechas_lista
+                            and rec._same_date_payment_covers_residual(
+                                abs(vals[0]['balance']), total_base_residual, conversion_date,
+                            )
+                        ):
 
                             # FIX balances when diference is decimal
                            
@@ -271,9 +277,21 @@ class AccountPaymentAndIgtf(models.Model):
             # much larger, intentional diff that must NOT be forced to the full
             # invoice residual; leave the wizard/core's own already-correct
             # values alone in that case.
-            if not rec._is_same_within_rounding(current, expected, comp_curr):
-                continue
             conversion_date = rec.env.context.get('l10n_ve_conversion_date') or rec.date
+            # El criterio en la moneda del pago solo aplica el mismo día de la
+            # factura; con fechas distintas queda la tolerancia estricta en Bs.
+            invoice_dates = set(rec.invoices_origin_ids.mapped('invoice_date'))
+            same_date = len(invoice_dates) == 1 and conversion_date in invoice_dates
+            if same_date:
+                covers = rec._same_date_payment_covers_residual(
+                    abs(current), residual_abs, conversion_date,
+                    payment_amount=abs(cpart.get('amount_currency', 0.0)),
+                    bs_tolerance=comp_curr.rounding,
+                )
+            else:
+                covers = rec._is_same_within_rounding(current, expected, comp_curr)
+            if not covers:
+                continue
 
             # Force counterpart to match the invoice residual (solo balance)
             cpart['balance'] = expected
@@ -326,17 +344,9 @@ class AccountPaymentAndIgtf(models.Model):
                
                 if len(vals) == 2: 
                     # Fix when igtf has no writte_off / not cumulated residual account
-                    current_net_balance = 0.0
-                    for line in vals:
-                        line_balance = line.get('balance') or (line.get('debit', 0.0) - line.get('credit', 0.0))
-                        current_net_balance += line_balance
-
-                
                     igtf_amount_currency = abs(rec.igtf_amount)
-                    
-                    cc = rec.company_id.currency_id
-                    final_igtf_balance = float(float_repr(current_net_balance, precision_digits=cc.decimal_places))
-                    credit = abs(final_igtf_balance) 
+                    conversion_date = rec.env.context.get('l10n_ve_conversion_date') or rec.date
+                    credit, rounding_vals = rec._igtf_balance_and_rounding_line(vals, conversion_date, -1)
                     vals.append({
                         "name": "IGTF",
                         "currency_id": currency.id,
@@ -346,6 +356,8 @@ class AccountPaymentAndIgtf(models.Model):
                         "credit": credit,
                         "balance": -credit,
                     })
+                    if rounding_vals:
+                        vals.append(rounding_vals)
                 
                 else: 
                     # Fix when igtf has writte_off / cumulated residual account
@@ -398,17 +410,9 @@ class AccountPaymentAndIgtf(models.Model):
                
                 if len(vals) == 2: 
                     # Fix when igtf has no writte_off / not cumulated residual account
-                    current_net_balance = 0.0
-                    for line in vals:
-                        line_balance = line.get('balance') or (line.get('debit', 0.0) - line.get('credit', 0.0))
-                        current_net_balance += line_balance
-
-                
                     igtf_amount_currency = abs(rec.igtf_amount)
-                    
-                    cc = rec.company_id.currency_id
-                    final_igtf_balance = float(float_repr(current_net_balance, precision_digits=cc.decimal_places))
-                    credit = abs(final_igtf_balance) 
+                    conversion_date = rec.env.context.get('l10n_ve_conversion_date') or rec.date
+                    credit, rounding_vals = rec._igtf_balance_and_rounding_line(vals, conversion_date, 1)
                     vals.append({
                         "name": "IGTF",
                         "currency_id": currency.id,
@@ -417,6 +421,8 @@ class AccountPaymentAndIgtf(models.Model):
                         "partner_id": rec.partner_id.id,
                         "balance": credit,
                     })
+                    if rounding_vals:
+                        vals.append(rounding_vals)
                 
                 else: 
                     # Fix when igtf has writte_off / cumulated residual account
@@ -431,6 +437,110 @@ class AccountPaymentAndIgtf(models.Model):
                     })
         return vals
   
+    def _same_date_payment_covers_residual(
+        self, balance, residual, conversion_date, payment_amount=None, bs_tolerance=0.1,
+    ):
+        """True si un pago del wizard hecho el mismo día de la factura cubre
+        la deuda: sus Bs. (``balance``) igualan el residual de la factura
+        (``residual``, en Bs.) dentro del redondeo, medido en Bs. o en la moneda
+        del pago.
+
+        En Bs. la tolerancia es la histórica (0,10). En la moneda del pago es
+        un redondeo de esa moneda (un centavo de USD son varios Bs., y es lo
+        más fino que el usuario puede digitar): así el pago de USD 1.000,00 de
+        una factura de USD 1.000,00 cuyas líneas redondeadas suman Bs. 1,03 más
+        que USD x tasa cierra la factura sin nota ni asiento de diferencial.
+        Un pago que no cubre la deuda (parcial) o que la excede no se fuerza.
+        """
+        self.ensure_one()
+        comp_curr = self.company_id.currency_id
+        if abs(abs(residual) - abs(balance)) <= bs_tolerance + 1e-6:
+            return True
+        currency = self.currency_id
+        if currency == comp_curr:
+            return False
+        invoices = self.invoices_origin_ids
+        if invoices and invoices.mapped('currency_id') == currency:
+            residual_in_payment_curr = abs(sum(invoices.mapped('amount_residual')))
+        else:
+            residual_in_payment_curr = comp_curr._convert(
+                abs(residual), currency, self.company_id, conversion_date,
+            )
+        amount = self.amount if payment_amount is None else payment_amount
+        return self._is_same_within_rounding(abs(amount), residual_in_payment_curr, currency)
+
+    def _igtf_exact_company_amount(self, conversion_date):
+        """El IGTF del pago en moneda de la compañía: los dólares (o euros) del IGTF por la
+        tasa del día. Es el valor que debe tener su renglón, nunca «lo que sobra» del asiento."""
+        self.ensure_one()
+        currency = self.currency_id
+        company_currency = self.company_id.currency_id
+        return company_currency.round(currency._convert(
+            currency.round(self.igtf_amount), company_currency, self.company_id, conversion_date))
+
+    def _igtf_rounding_tolerance(self, conversion_date):
+        """Lo máximo que puede ser redondeo de centavos al pasar a Bs. la base y el IGTF del
+        pago: una unidad de redondeo de la moneda del pago (±0,005 de cada monto) a la tasa del
+        día, más un centavo de Bs. de margen. Una diferencia mayor es un diferencial real."""
+        self.ensure_one()
+        currency = self.currency_id
+        company_currency = self.company_id.currency_id
+        return company_currency.round(currency._convert(
+            currency.rounding, company_currency, self.company_id, conversion_date)) + company_currency.rounding
+
+    def _igtf_rounding_is_absorbable(self, conversion_date):
+        """¿La diferencia de centavos entre el pago y la factura es solo redondeo?
+
+        * Factura en bolívares: sí. No cambia con la tasa; los Bs. de más o de menos salen de
+          redondear a centavos la base en dólares (C01 y C02), aunque las fechas sean distintas.
+        * Factura en divisa del mismo día del pago, o con la misma tasa en días distintos: sí.
+        * Factura en divisa con otra fecha y otra tasa: no. Cada día tiene su tasa y esa
+          diferencia es un diferencial cambiario legítimo que debe quedar como tal."""
+        self.ensure_one()
+        return self.invoices_origin_ids._igtf_rounding_absorbable(self.currency_id, conversion_date)
+
+    def _igtf_balance_and_rounding_line(self, vals, conversion_date, igtf_sign):
+        """Bs. del renglón del IGTF y, si corresponde, el renglón de la diferencia por redondeo.
+
+        Con el pago de solo banco y contrapartida, el IGTF era la diferencia entre ambos. Si la
+        compañía activó las cuentas de redondeo y el abono a la factura se forzó a sus Bs. exactos
+        (`igtf_principal_forced`), el IGTF vale dólares por la tasa del día y la diferencia de
+        centavos va a un renglón propio, solo en bolívares (importe en moneda 0,00), dentro del
+        mismo pago. Ese renglón se calcula con lo que falta para cuadrar, así que el asiento
+        siempre cuadra. Una diferencia mayor que el redondeo, o la opción apagada, dejan el
+        comportamiento de siempre.
+
+        `igtf_sign` es el signo del balance del IGTF: -1 en un cobro (crédito), 1 en un pago.
+        Devuelve (Bs. del IGTF en valor absoluto, valores del renglón de redondeo o None)."""
+        self.ensure_one()
+        company = self.company_id
+        company_currency = company.currency_id
+        net = company_currency.round(sum(
+            line.get('balance') or (line.get('debit', 0.0) - line.get('credit', 0.0)) for line in vals))
+        plug = abs(net)
+        if not (company.igtf_rounding_diff_enabled and self.env.context.get('igtf_principal_forced')):
+            return plug, None
+        exact = self._igtf_exact_company_amount(conversion_date)
+        diff = plug - exact
+        if company_currency.is_zero(diff) or abs(diff) > self._igtf_rounding_tolerance(conversion_date):
+            return plug, None
+        account = (
+            company.igtf_rounding_diff_customer_account_id
+            if self.partner_type == "customer"
+            else company.igtf_rounding_diff_supplier_account_id
+        )
+        if not account:
+            return plug, None
+        rounding_balance = company_currency.round(-(net + igtf_sign * exact))
+        return exact, {
+            "name": _("IGTF rounding difference"),
+            "currency_id": self.currency_id.id,
+            "amount_currency": 0.0,
+            "account_id": account.id,
+            "partner_id": self.partner_id.id,
+            "balance": rounding_balance,
+        }
+
     def _is_same_within_rounding(self, amount1, amount2, currency, tolerance_units=1):
         """Return True if amount1 and amount2 differ by at most
         `tolerance_units` rounding units of `currency` (inclusive).
@@ -492,6 +602,7 @@ class AccountPaymentAndIgtf(models.Model):
                 credit_amount = abs(lines[1]["balance"])
                 amount = float_round(credit_amount, precision_digits=precision)
                 igtf_base = 0.0
+                principal_forced = False
                 total_base_residual_converted = 0.0
                 
                 conversion_date = rec.env.context.get('l10n_ve_conversion_date') or rec.date
@@ -539,8 +650,12 @@ class AccountPaymentAndIgtf(models.Model):
                     same_in_payment_currency = self._is_same_within_rounding(
                         abs(credit_line), base_residual_in_payment_curr, currency,
                     )
-                    if same_in_company_currency or same_in_payment_currency:
+                    if (same_in_company_currency or same_in_payment_currency) and (
+                        not rec.company_id.igtf_rounding_diff_enabled
+                        or rec._igtf_rounding_is_absorbable(conversion_date)
+                    ):
                         amount = base_residual
+                        principal_forced = True
                     if not write_off_line_vals:
 
 
@@ -549,7 +664,7 @@ class AccountPaymentAndIgtf(models.Model):
                         if conversion_date != rec.date: 
                             vals[1].update({"amount_currency": credit_line,"balance": -amount})
                         else:
-                            vals[1].update({"amount_currency": credit_line,"balance": -total_base_residual})
+                            vals[1].update({"amount_currency": credit_line,"balance": -base_residual})
 
                 
                 if write_off_line_vals:
@@ -572,7 +687,7 @@ class AccountPaymentAndIgtf(models.Model):
                     else:
                         vals[2]['amount_currency'] = 0.0
                 
-                rec._create_inbound_move_line_igtf_vals(vals,igtf_base)
+                rec.with_context(igtf_principal_forced=principal_forced)._create_inbound_move_line_igtf_vals(vals, igtf_base)
                 
     def _prepare_outbound_move_line_igtf_vals(self, vals,write_off_line_vals =False):
         """ Adjusts the journal items values (`vals`) to inject the IGTF tax calculation,
@@ -619,6 +734,7 @@ class AccountPaymentAndIgtf(models.Model):
                 debit_amount = abs(lines[1]["balance"])
                 amount = float_round(debit_amount, precision_digits=precision)
                 igtf_base = 0.0
+                principal_forced = False
                 total_base_residual_converted = 0.0
 
                 conversion_date = rec.env.context.get('l10n_ve_conversion_date') or rec.date
@@ -660,8 +776,12 @@ class AccountPaymentAndIgtf(models.Model):
                     same_in_payment_currency = self._is_same_within_rounding(
                         abs(debit_line), base_residual_in_payment_curr, currency,
                     )
-                    if same_in_company_currency or same_in_payment_currency:
+                    if (same_in_company_currency or same_in_payment_currency) and (
+                        not rec.company_id.igtf_rounding_diff_enabled
+                        or rec._igtf_rounding_is_absorbable(conversion_date)
+                    ):
                         amount = base_residual
+                        principal_forced = True
                     if not write_off_line_vals:
 
                         vals[1].update({"amount_currency": debit_line, "balance": amount})
@@ -669,7 +789,7 @@ class AccountPaymentAndIgtf(models.Model):
                         if conversion_date != rec.date:
                             vals[1].update({"amount_currency": debit_line, "balance": amount})
                         else:
-                            vals[1].update({"amount_currency": debit_line, "balance": total_base_residual})
+                            vals[1].update({"amount_currency": debit_line, "balance": base_residual})
                 
                 if write_off_line_vals:
                     # Recalculate write-off balance to compensate the adjusted counterpart
@@ -679,11 +799,14 @@ class AccountPaymentAndIgtf(models.Model):
                         if v is not vals[2]
                     ) + igtf_base
 
+                    # Misma dirección que el balance de arriba (+ igtf_base): en un
+                    # pago saliente la línea de IGTF se agrega como débito, así que
+                    # su monto en divisa también se suma, no se resta.
                     amout_currency_no_writeoff = sum(
                         v.get('amount_currency', 0) 
                         for v in vals
                         if v is not vals[2]
-                    ) - rec.igtf_amount
+                    ) + rec.igtf_amount
 
                     vals[2]['balance'] = -net_no_writeoff
                     if vals[2]['balance'] != 0:
@@ -691,7 +814,7 @@ class AccountPaymentAndIgtf(models.Model):
                     else:
                         vals[2]['amount_currency'] = 0.0
                 
-                rec._create_outbound_move_line_igtf_vals(vals, igtf_base)
+                rec.with_context(igtf_principal_forced=principal_forced)._create_outbound_move_line_igtf_vals(vals, igtf_base)
 
     def _cancel_draft_advance_crosses(self):
         """`advanced_move_ids` solo trae cruces publicados. Un cruce que quedó en borrador ligado a este pago
