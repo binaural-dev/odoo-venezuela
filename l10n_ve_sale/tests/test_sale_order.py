@@ -348,6 +348,66 @@ class TestSaleOrderInvoice(TransactionCase):
             dp.digits = original
             self.env.registry.clear_cache()
 
+    def _create_confirmed_order(self, product_name, price):
+        product = self.env["product.product"].create({
+            "name": product_name,
+            "type": "service",
+            "list_price": price,
+            "taxes_id": [(6, 0, [self.tax_iva16.id])],
+        })
+        order = self.env["sale.order"].create({
+            "partner_id": self.partner.id,
+            "order_line": [(0, 0, {
+                "product_id": product.id,
+                "product_uom_qty": 1,
+                "price_unit": price,
+                "tax_id": [(6, 0, [self.tax_iva16.id])],
+            })],
+        })
+        order.action_confirm()
+        return order
+
+    def test_05_ignore_while_consolidated_billing_single_invoice(self):
+        """With ``ignore_while`` (subscriptions) and grouped=False
+        ("Facturación consolidada"), several orders of the same customer
+        must end up in ONE invoice, invoicing each order exactly once.
+
+        Before the fix the method called super() on the whole recordset once
+        per order: the first pass invoiced everything and the second one
+        raised because nothing was left to invoice.
+        """
+        orders = (
+            self._create_confirmed_order("Cuota de Mantenimiento", 200)
+            | self._create_confirmed_order("Tenis", 50)
+            | self._create_confirmed_order("Fiesta de Navidad", 35)
+        )
+
+        invoices = orders.with_context(ignore_while=True)._create_invoices(grouped=False)
+
+        self.assertEqual(len(invoices), 1, "Consolidated billing must produce a single invoice")
+        self.assertEqual(
+            invoices.invoice_line_ids.sale_line_ids, orders.order_line,
+            "The invoice must carry one line per order line, without duplicates",
+        )
+        self.assertEqual(sorted(invoices.invoice_line_ids.mapped("price_unit")), [35, 50, 200])
+        self.assertTrue(all(o.invoice_status == "invoiced" for o in orders))
+        self.assertFalse(orders._get_invoiceable_lines(), "Nothing must remain to invoice")
+
+    def test_06_ignore_while_grouped_one_invoice_per_order(self):
+        """With ``ignore_while`` and grouped=True (no consolidation), selecting
+        several orders must create exactly one invoice per order instead of
+        failing on the second pass."""
+        orders = (
+            self._create_confirmed_order("Cuota de Mantenimiento", 200)
+            | self._create_confirmed_order("Tenis", 50)
+        )
+
+        invoices = orders.with_context(ignore_while=True)._create_invoices(grouped=True)
+
+        self.assertEqual(len(invoices), 2, "One invoice per order expected")
+        for order in orders:
+            self.assertEqual(len(order.invoice_ids), 1, "Each order must be invoiced exactly once")
+
 
 @tagged("post_install", "-at_install", "l10n_ve_sale")
 class TestSaleOrderForeignTotals(TransactionCase):
