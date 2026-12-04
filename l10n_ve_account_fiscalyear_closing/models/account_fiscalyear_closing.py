@@ -1,9 +1,10 @@
 import logging
 
 from dateutil.relativedelta import relativedelta
+from markupsafe import Markup
 
 from odoo import _, api, exceptions, fields, models
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import float_is_zero
 
 _logger = logging.getLogger(__name__)
@@ -188,6 +189,28 @@ class AccountFiscalyearClosing(models.Model):
         "empty, the first 'Current Year Earnings' account of the company "
         "is used.",
     )
+    lock_on_post = fields.Boolean(
+        string="Lock Period on Post",
+        tracking=True,
+        copy=False,
+        help="When posting, set the company's lock date for everyone to the "
+        "end date of the closing. Resetting the closing to draft restores "
+        "the previous lock date.",
+    )
+    lock_date_before_post = fields.Date(
+        string="Lock Date Before Post",
+        readonly=True,
+        copy=False,
+        help="Company lock date for everyone before this closing locked the "
+        "period. It is restored when the closing is reset to draft.",
+    )
+    lock_date_set = fields.Date(
+        string="Lock Date Set by Closing",
+        readonly=True,
+        copy=False,
+        help="Lock date this closing set when it was posted. Empty if the "
+        "closing did not change the lock date.",
+    )
 
     @api.constrains("result_account_id", "company_id")
     def _check_result_account_id(self):
@@ -263,7 +286,168 @@ class AccountFiscalyearClosing(models.Model):
             # _moves_remove); action_post() on an already-cancelled move
             # raises, so only post the ones still active.
             closing.active_move_ids.action_post()
-        return super().button_post()
+        res = super().button_post()
+        self.filtered("lock_on_post")._lock_period()
+        return res
+
+    def _lock_period(self):
+        """Set the company lock date for everyone to the end of the closing.
+
+        The previous lock date is stored so that resetting the closing to
+        draft can restore it. A lock date already at or after the end of the
+        closing is left as it is.
+        """
+        for closing in self:
+            company = closing.company_id
+            previous = company.fiscalyear_lock_date
+            if previous and previous >= closing.date_end:
+                continue
+            company.sudo().fiscalyear_lock_date = closing.date_end
+            closing.write(
+                {
+                    "lock_date_before_post": previous,
+                    "lock_date_set": closing.date_end,
+                }
+            )
+
+    def button_cancel(self):
+        if any(closing.state == "posted" for closing in self):
+            raise UserError(
+                _(
+                    "A posted closing cannot be cancelled. Use 'Reset to "
+                    "Draft' instead."
+                )
+            )
+        return super().button_cancel()
+
+    def action_open_reset_to_draft(self):
+        self.ensure_one()
+        self._check_reset_to_draft()
+        return {
+            "name": _("Reset Closing to Draft"),
+            "type": "ir.actions.act_window",
+            "res_model": "account.fiscalyear.closing.reset.wizard",
+            "view_mode": "form",
+            "target": "new",
+            "context": {"default_closing_id": self.id},
+        }
+
+    def _check_reset_to_draft(self):
+        """Raise if a posted closing cannot go back to draft.
+
+        Blocks when the user lacks the permission, when a later closing of
+        the same company is posted, or when a lock date that the closing did
+        not set covers its moves (a hard lock date can never be removed; a
+        manual lock date must be moved back by hand first).
+        """
+        if not self.env.user.has_group(
+            "l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset"
+        ):
+            raise AccessError(
+                _("You are not allowed to reset fiscal year closings to draft.")
+            )
+        for closing in self:
+            if closing.state != "posted":
+                raise UserError(
+                    _(
+                        "Only posted closings can be reset to draft. "
+                        "%(closing)s is not posted.",
+                        closing=closing.display_name,
+                    )
+                )
+            later = self.search(
+                [
+                    ("company_id", "=", closing.company_id.id),
+                    ("state", "=", "posted"),
+                    ("date_start", ">", closing.date_end),
+                ],
+                order="date_start",
+                limit=1,
+            )
+            if later:
+                raise UserError(
+                    _(
+                        "The closing %(later)s is posted and comes after "
+                        "%(closing)s. Reset it to draft first.",
+                        later=later.display_name,
+                        closing=closing.display_name,
+                    )
+                )
+            moves = closing.active_move_ids.filtered(lambda m: m.state == "posted")
+            if not moves:
+                continue
+            first_date = min(moves.mapped("date"))
+            company = closing.company_id
+            hard_lock = company.user_hard_lock_date
+            if hard_lock and first_date <= hard_lock:
+                raise UserError(
+                    _(
+                        "The company has a hard lock date (%(date)s) that "
+                        "covers the moves of %(closing)s. A hard lock date "
+                        "cannot be removed, so the closing cannot be reset "
+                        "to draft.",
+                        date=hard_lock,
+                        closing=closing.display_name,
+                    )
+                )
+            lock = company.fiscalyear_lock_date
+            if closing._locked_by_itself():
+                lock = closing.lock_date_before_post
+            if lock and first_date <= lock:
+                raise UserError(
+                    _(
+                        "The lock date for everyone (%(date)s) covers the "
+                        "moves of %(closing)s and was not set by this "
+                        "closing. Move the lock date back before "
+                        "%(first_date)s and try again.",
+                        date=lock,
+                        closing=closing.display_name,
+                        first_date=first_date,
+                    )
+                )
+
+    def _locked_by_itself(self):
+        """The company lock date is still the one this closing set."""
+        self.ensure_one()
+        return bool(
+            self.lock_date_set
+            and self.company_id.fiscalyear_lock_date == self.lock_date_set
+        )
+
+    def action_reset_to_draft(self, reason):
+        """Take a posted closing back to draft.
+
+        Posted moves are cancelled (kept for audit) and the others deleted,
+        the lock date the closing set is restored, and the reason is logged
+        in the chatter.
+        """
+        reason = (reason or "").strip()
+        if not reason:
+            raise UserError(_("Write the reason for resetting the closing to draft."))
+        self._check_reset_to_draft()
+        for closing in self:
+            body = _("Closing reset to draft. Reason: %(reason)s", reason=reason)
+            if closing._locked_by_itself():
+                previous = closing.lock_date_before_post
+                closing.company_id.sudo().fiscalyear_lock_date = previous
+                body = Markup("%s<br/>%s") % (
+                    body,
+                    _(
+                        "Lock date for everyone restored to %(date)s.",
+                        date=previous or _("none"),
+                    ),
+                )
+            closing._moves_remove()
+            closing.write(
+                {
+                    "state": "draft",
+                    "calculation_date": False,
+                    "lock_date_before_post": False,
+                    "lock_date_set": False,
+                }
+            )
+            closing.message_post(body=body, subtype_xmlid="mail.mt_note")
+        return True
 
     # Todo el registro de las cuentas esta en esta funcion
     def calculate(self):

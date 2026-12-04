@@ -21,6 +21,23 @@
                     options="{'no_create': True}"
                     placeholder="First 'Current Year Earnings' account"
                 />
+                <field name="lock_on_post" readonly="state not in ('draft', 'calculated')"/>
+                <field name="lock_date_set" invisible="not lock_date_set"/>
+                <field name="lock_date_before_post" invisible="not lock_date_set"/>
+            </xpath>
+            <!-- A posted closing goes back to draft only through the reset
+                 wizard (permission + reason); Cancel stays for calculated. -->
+            <xpath expr="//header/button[@name='button_cancel']" position="attributes">
+                <attribute name="invisible">state != 'calculated'</attribute>
+            </xpath>
+            <xpath expr="//header/button[@name='button_cancel']" position="after">
+                <button
+                    name="action_open_reset_to_draft"
+                    type="object"
+                    string="Reset to Draft"
+                    invisible="state != 'posted'"
+                    groups="l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset"
+                />
             </xpath>
             <!-- "/form/sheet" (con slash inicial) ancla en la raiz del arch,
                  que es el <form> de este documento: solo matchea el sheet

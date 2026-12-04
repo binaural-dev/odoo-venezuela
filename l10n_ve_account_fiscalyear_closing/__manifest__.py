@@ -7,7 +7,7 @@
     "author": "binaural-dev",
     "website": "https://binauraldev.com/",
     "category": "Accounting/Localizations/Account Chart",
-    "version": "19.0.1.2.0",
+    "version": "19.0.1.3.0",
     "depends": [
         "account_fiscal_year_closing",
         "l10n_ve_accountant",
@@ -15,7 +15,10 @@
         "l10n_ve_rate",
     ],
     "data": [
+        "security/res_groups.xml",
+        "security/ir.model.access.csv",
         "views/account_fiscalyear_closing.xml",
+        "wizard/account_fiscalyear_closing_reset_wizard.xml",
         "views/account_fiscalyear_closing_template.xml",
     ],
     "images": ["static/description/icon.png"],
