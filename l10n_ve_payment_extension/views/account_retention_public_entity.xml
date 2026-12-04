@@ -1,0 +1,197 @@
+<odoo>
+    <data>
+        <!-- Stamp tax (1x1000) and social responsibility retentions: the
+             public entity withholds them when it pays our invoices. -->
+        <record id="view_retention_public_entity_form_l10n_ve_payment_extension" model="ir.ui.view">
+            <field name="name">Retention Public Entity form</field>
+            <field name="model">account.retention</field>
+            <field name="type">form</field>
+            <field name="arch" type="xml">
+                <form string="Retention" duplicate="false">
+                    <header>
+                        <button name="action_draft" type="object"
+                            string="Convert to draft" invisible="type != 'out_invoice' or state != 'cancel'"/>
+                        <button name="action_post" type="object" invisible="state != 'draft'" string="Approve"
+                            class="oe_highlight"/>
+                        <button name="action_cancel" type="object" invisible="state != 'emitted'" string="Cancel"
+                            confirm="Are you sure you want to cancel this voucher? The associated accounting entries will be reversed"/>
+                        <field name="state" widget="statusbar" nolabel="1"/>
+                    </header>
+                    <sheet>
+                        <group colspan="2">
+                            <group>
+                                <field name="base_currency_is_vef" invisible="1"/>
+                                <field name="company_currency_id" invisible="1"/>
+                                <field name="foreign_currency_id" invisible="1"/>
+                                <field name="allowed_lines_move_ids" invisible="1"/>
+                                <field name="type_retention" readonly="1" force_save="1"/>
+                                <field name="type" force_save="1"/>
+                                <field name="partner_id"
+                                    invisible="not type"
+                                    readonly="state in ['emitted', 'cancel']"
+                                    domain="[('is_public_entity', '=', True), ('is_stamp_agent', '=', True)]"/>
+                                <field name="number" string="Agent Voucher Number" force_save="1"
+                                    readonly="type == 'in_invoice' or state in ['emitted', 'cancel']"/>
+                            </group>
+                            <group>
+                                <field name="date_accounting" readonly="state in ['emitted', 'cancel']"/>
+                                <field name="date" readonly="state in ['emitted', 'cancel']"/>
+                            </group>
+                        </group>
+                        <notebook>
+                            <page name="retention_lines" string="Retention Lines">
+                                <field colspan="4" name="retention_line_ids" nolabel="1"
+                                    invisible="not partner_id"
+                                    readonly="state in ['emitted', 'cancel']">
+                                    <list string="Retention Lines" editable="bottom">
+                                        <field name="invoice_type" column_invisible="True"/>
+                                        <field name="company_currency_id" column_invisible="True"/>
+                                        <field name="foreign_currency_id" column_invisible="True"/>
+                                        <field name="name" required="1"/>
+                                        <field name="move_id" required="1"
+                                            domain="[('id', 'in', parent.allowed_lines_move_ids)]"/>
+                                        <field name="company_id" optional="hide" groups="base.group_multi_company"/>
+                                        <field name="invoice_total" widget="monetary"
+                                            options="{'currency_field': 'company_currency_id'}"
+                                            force_save="1" readonly="1"
+                                            column_invisible="not parent.base_currency_is_vef"/>
+                                        <field name="taxable_base_amount" widget="monetary"
+                                            options="{'currency_field': 'company_currency_id'}"
+                                            force_save="1" readonly="1"
+                                            column_invisible="not parent.base_currency_is_vef"/>
+                                        <field name="advance_amount" widget="monetary"
+                                            options="{'currency_field': 'company_currency_id'}"
+                                            force_save="1" readonly="1"
+                                            column_invisible="not parent.base_currency_is_vef or parent.type_retention != 'stamp'"/>
+                                        <field name="invoice_amount" string="Retention Base" widget="monetary"
+                                            options="{'currency_field': 'company_currency_id'}"
+                                            force_save="1"
+                                            column_invisible="not parent.base_currency_is_vef"/>
+                                        <field name="aliquot" string="Stamp Tax Rate (per thousand)" help="Stamp tax rate, per thousand of the retention base." force_save="1"/>
+                                        <field name="retention_amount" widget="monetary"
+                                            options="{'currency_field': 'company_currency_id'}"
+                                            force_save="1" readonly="1"
+                                            column_invisible="not parent.base_currency_is_vef"/>
+                                        <field name="foreign_invoice_amount" string="Retention Base" widget="monetary"
+                                            options="{'currency_field': 'foreign_currency_id'}"
+                                            force_save="1"
+                                            column_invisible="parent.base_currency_is_vef"/>
+                                        <field name="foreign_retention_amount" widget="monetary"
+                                            options="{'currency_field': 'foreign_currency_id'}"
+                                            force_save="1" readonly="1"
+                                            column_invisible="parent.base_currency_is_vef"/>
+                                        <field name="foreign_currency_rate" optional="hide"/>
+                                    </list>
+                                </field>
+                                <group col="2" colspan="2" invisible="not base_currency_is_vef">
+                                    <field name="total_invoice_amount" string="Total Retention Base" widget="monetary"
+                                        options="{'currency_field': 'company_currency_id'}"/>
+                                    <field name="total_retention_amount" widget="monetary"
+                                        options="{'currency_field': 'company_currency_id'}"/>
+                                </group>
+                                <group col="2" colspan="2" invisible="base_currency_is_vef">
+                                    <field name="foreign_total_invoice_amount" string="Total Retention Base" widget="monetary"
+                                        options="{'currency_field': 'foreign_currency_id'}"/>
+                                    <field name="foreign_total_retention_amount" widget="monetary"
+                                        options="{'currency_field': 'foreign_currency_id'}"/>
+                                </group>
+                            </page>
+                            <page name="payments" string="Payments">
+                                <field name="payment_ids" nolabel="1" readonly="1" force_save="1">
+                                    <list>
+                                        <field name="name"/>
+                                        <field name="date"/>
+                                        <field name="journal_id"/>
+                                        <field name="currency_id" column_invisible="True"/>
+                                        <field name="amount" widget="monetary" options="{'currency_field': 'currency_id'}"/>
+                                        <field name="state"/>
+                                    </list>
+                                </field>
+                            </page>
+                        </notebook>
+                    </sheet>
+                    <chatter/>
+                </form>
+            </field>
+        </record>
+
+        <!-- Same form for social responsibility: only the customers that
+             withhold it, and the rate column is a percentage, not a per
+             thousand rate. -->
+        <record id="view_retention_social_resp_form_l10n_ve_payment_extension" model="ir.ui.view">
+            <field name="name">Retention Social Responsibility form</field>
+            <field name="model">account.retention</field>
+            <field name="inherit_id" ref="view_retention_public_entity_form_l10n_ve_payment_extension"/>
+            <field name="mode">primary</field>
+            <field name="arch" type="xml">
+                <xpath expr="//field[@name='partner_id']" position="attributes">
+                    <attribute name="domain">[('is_public_entity', '=', True), ('withholds_social_resp', '=', True)]</attribute>
+                </xpath>
+                <xpath expr="//field[@name='retention_line_ids']/list/field[@name='aliquot']" position="attributes">
+                    <attribute name="string">Social Responsibility Percentage</attribute>
+                    <attribute name="help">Percentage of the taxable base withheld as social responsibility commitment.</attribute>
+                </xpath>
+            </field>
+        </record>
+
+        <record id="view_retention_public_entity_list_l10n_ve_payment_extension" model="ir.ui.view">
+            <field name="name">Retention Public Entity list</field>
+            <field name="model">account.retention</field>
+            <field name="type">list</field>
+            <field name="arch" type="xml">
+                <list string="Retention">
+                    <field name="number"/>
+                    <field name="type_retention"/>
+                    <field name="partner_id"/>
+                    <field name="date"/>
+                    <field name="date_accounting"/>
+                    <field name="company_currency_id" column_invisible="True"/>
+                    <field name="total_retention_amount" sum="Total" widget="monetary"
+                        options="{'currency_field': 'company_currency_id'}"/>
+                    <field name="company_id" optional="hide" groups="base.group_multi_company"/>
+                    <field name="state"/>
+                </list>
+            </field>
+        </record>
+
+        <record id="view_retention_public_entity_search_l10n_ve_payment_extension" model="ir.ui.view">
+            <field name="name">Retention Public Entity search</field>
+            <field name="model">account.retention</field>
+            <field name="arch" type="xml">
+                <search string="Public Entity Retention">
+                    <field name="number" string="Number" filter_domain="[('number', 'ilike', self)]"/>
+                    <field name="partner_id" string="Business Name"/>
+                    <filter name="group_state" string="Group by State" context="{'group_by': 'state'}"/>
+                    <filter name="group_partner" string="Group by Business Name" context="{'group_by': 'partner_id'}"/>
+                    <filter name="group_date_accounting" string="Group by Accounting Date" context="{'group_by': 'date_accounting'}"/>
+                </search>
+            </field>
+        </record>
+
+        <record id="action_retention_stamp_client" model="ir.actions.act_window">
+            <field name="name">Stamp Tax 1x1000 Retention Clients</field>
+            <field name="res_model">account.retention</field>
+            <field name="view_mode">list,form</field>
+            <field name="search_view_id" ref="view_retention_public_entity_search_l10n_ve_payment_extension"/>
+            <field name="view_ids"
+                eval="[(5, 0, 0),
+                        (0, 0, {'view_mode': 'list', 'view_id': ref('view_retention_public_entity_list_l10n_ve_payment_extension')}),
+                        (0, 0, {'view_mode': 'form', 'view_id': ref('view_retention_public_entity_form_l10n_ve_payment_extension')})]"/>
+            <field name="context">{"default_type": 'out_invoice', "default_type_retention": 'stamp'}</field>
+            <field name="domain">[('type_retention', '=', 'stamp'), ('type', 'in', ['out_invoice', 'out_refund', 'out_debit'])]</field>
+        </record>
+
+        <record id="action_retention_social_resp_client" model="ir.actions.act_window">
+            <field name="name">Social Responsibility Retention Clients</field>
+            <field name="res_model">account.retention</field>
+            <field name="view_mode">list,form</field>
+            <field name="search_view_id" ref="view_retention_public_entity_search_l10n_ve_payment_extension"/>
+            <field name="view_ids"
+                eval="[(5, 0, 0),
+                        (0, 0, {'view_mode': 'list', 'view_id': ref('view_retention_public_entity_list_l10n_ve_payment_extension')}),
+                        (0, 0, {'view_mode': 'form', 'view_id': ref('view_retention_social_resp_form_l10n_ve_payment_extension')})]"/>
+            <field name="context">{"default_type": 'out_invoice', "default_type_retention": 'social_resp'}</field>
+            <field name="domain">[('type_retention', '=', 'social_resp'), ('type', 'in', ['out_invoice', 'out_refund', 'out_debit'])]</field>
+        </record>
+    </data>
+</odoo>

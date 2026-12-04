@@ -18,6 +18,26 @@
                     <field name="type_person_id" domain="[('state','=',True),('id','in',allowed_type_person_ids)]" required="supplier_rank &gt; 0 or customer_rank &gt; 0" />
                     <field name="economic_activity_id"/>
                 </xpath>
+                <xpath expr="//notebook" position="inside">
+                    <page name="public_entity_retentions" string="Retentions">
+                        <group>
+                            <group string="Public Contracting">
+                                <field name="is_public_entity"/>
+                                <field name="contract_advance_percentage" invisible="not is_public_entity"/>
+                            </group>
+                            <group string="Stamp Tax (1x1000)" invisible="not is_public_entity">
+                                <field name="is_stamp_agent"/>
+                                <field name="stamp_state_id" invisible="not is_stamp_agent"/>
+                                <field name="stamp_rate" invisible="not is_stamp_agent" required="is_stamp_agent"/>
+                                <field name="stamp_base" invisible="not is_stamp_agent" required="is_stamp_agent"/>
+                            </group>
+                            <group string="Social Responsibility" invisible="not is_public_entity">
+                                <field name="withholds_social_resp"/>
+                                <field name="social_resp_rate" invisible="not withholds_social_resp" required="withholds_social_resp"/>
+                            </group>
+                        </group>
+                    </page>
+                </xpath>
                 <xpath expr="//field[@name='taxpayer_type']" position="attributes">
                     <attribute name="invisible">is_non_resident_person</attribute>
                     <attribute name="widget">filterable_selection</attribute>
