@@ -17,6 +17,8 @@ class AccountPayment(models.Model):
             ("iva", "IVA"),
             ("islr", "ISLR"),
             ("municipal", "Municipal"),
+            ("stamp", "Stamp Tax 1x1000"),
+            ("social_resp", "Social Responsibility"),
         ],
         copy=False,
     )
@@ -112,6 +114,8 @@ class AccountPayment(models.Model):
             "iva": "RIV",
             "islr": "RIS",
             "municipal": "RM",
+            "stamp": "RTF",
+            "social_resp": "RRS",
         }
         for payment in self.filtered("is_retention").with_context(
             skip_account_move_synchronization=True

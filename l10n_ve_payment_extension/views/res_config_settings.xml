@@ -86,6 +86,44 @@
                                     <label for="municipal_customer_retention_journal_id" string="Customer Journal" class="col-lg-6 o_light_label"/>
                                     <field name="municipal_customer_retention_journal_id" class="col-lg-6"/>
                                 </div>
+                                <!-- Stamp Tax (1x1000) Retention Journals -->
+                                <separator string="Stamp Tax (1x1000) Retention Journals"/>
+                                <div class="row mt16">
+                                    <label for="stamp_supplier_retention_journal_id" string="Supplier Journal" class="col-lg-6 o_light_label"/>
+                                    <field name="stamp_supplier_retention_journal_id" class="col-lg-6"/>
+                                </div>
+                                <div class="row mt16">
+                                    <label for="stamp_customer_retention_journal_id" string="Customer Journal" class="col-lg-6 o_light_label"/>
+                                    <field name="stamp_customer_retention_journal_id" class="col-lg-6"/>
+                                </div>
+                                <!-- Social Responsibility Retention Journals -->
+                                <separator string="Social Responsibility Retention Journals"/>
+                                <div class="row mt16">
+                                    <label for="social_resp_supplier_retention_journal_id" string="Supplier Journal" class="col-lg-6 o_light_label"/>
+                                    <field name="social_resp_supplier_retention_journal_id" class="col-lg-6"/>
+                                </div>
+                                <div class="row mt16">
+                                    <label for="social_resp_customer_retention_journal_id" string="Customer Journal" class="col-lg-6 o_light_label"/>
+                                    <field name="social_resp_customer_retention_journal_id" class="col-lg-6"/>
+                                </div>
+                            </div>
+                        </setting>
+                        <separator string="Public Entity Retentions" role="section"/>
+                        <setting name="public_entity_retention_defaults"
+                                 help="Default values proposed on the contacts that are public entities. They can be changed on each contact and on each invoice.">
+                            <div class="content-group">
+                                <div class="row mt16">
+                                    <label for="stamp_default_rate" string="Stamp Tax Rate (per thousand)" class="col-lg-6 o_light_label"/>
+                                    <field name="stamp_default_rate" class="col-lg-6"/>
+                                </div>
+                                <div class="row mt16">
+                                    <label for="stamp_default_base" string="Stamp Tax Base" class="col-lg-6 o_light_label"/>
+                                    <field name="stamp_default_base" class="col-lg-6"/>
+                                </div>
+                                <div class="row mt16">
+                                    <label for="social_resp_default_rate" string="Social Responsibility Percentage" class="col-lg-6 o_light_label"/>
+                                    <field name="social_resp_default_rate" class="col-lg-6"/>
+                                </div>
                             </div>
                         </setting>                    
                         <h2>Account reports</h2>

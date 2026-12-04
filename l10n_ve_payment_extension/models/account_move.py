@@ -1,9 +1,16 @@
 from odoo import models, fields, api, _, Command
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tools.safe_eval import safe_eval
 from odoo.tools import float_compare, float_round
 from collections import defaultdict
 import logging
+
+from ..utils.utils_public_entity import (
+    PUBLIC_ENTITY_RETENTION_TYPES,
+    STAMP_BASE_SELECTION,
+    check_social_resp_rate,
+    check_stamp_rate,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -144,6 +151,10 @@ class AccountMoveRetention(models.Model):
 
     municipal_voucher_number = fields.Char(copy=False)
 
+    stamp_voucher_number = fields.Char(copy=False)
+
+    social_resp_voucher_number = fields.Char(copy=False)
+
     retention_islr_line_ids = fields.One2many(
         "account.retention.line",
         "move_id",
@@ -176,6 +187,72 @@ class AccountMoveRetention(models.Model):
             ("economic_activity_id", "!=", False),
             ("retention_id.type_retention", "=", "municipal"),
         ],
+    )
+
+    retention_stamp_line_ids = fields.One2many(
+        "account.retention.line",
+        "move_id",
+        string="Stamp Tax Retention Lines",
+        domain=[
+            ("retention_id.type_retention", "=", "stamp"),
+            ("retention_id.state", "!=", "cancel"),
+        ],
+    )
+
+    retention_social_resp_line_ids = fields.One2many(
+        "account.retention.line",
+        "move_id",
+        string="Social Responsibility Retention Lines",
+        domain=[
+            ("retention_id.type_retention", "=", "social_resp"),
+            ("retention_id.state", "!=", "cancel"),
+        ],
+    )
+
+    # Public entities (customer side): the entity withholds the stamp tax
+    # (1x1000) and the social responsibility commitment when it pays.
+    applies_stamp_retention = fields.Boolean(
+        compute="_compute_applies_public_entity_retentions",
+        help="Customer invoice to a public entity that withholds the stamp tax.",
+    )
+    applies_social_resp_retention = fields.Boolean(
+        compute="_compute_applies_public_entity_retentions",
+        help="Customer invoice to a public entity that withholds social responsibility.",
+    )
+    advance_amortized_amount = fields.Monetary(
+        string="Amortized Advance",
+        currency_field="company_currency_id",
+        compute="_compute_advance_amortized_amount",
+        store=True,
+        readonly=False,
+        copy=False,
+        help="Part of the contract advance discounted from this invoice. Proposed as the"
+        " taxable base times the contract advance percentage of the customer; it cannot"
+        " exceed the taxable base.",
+    )
+    stamp_rate = fields.Float(
+        string="Stamp Tax Rate (per thousand)",
+        digits=(16, 2),
+        compute="_compute_public_entity_retention_rates",
+        store=True,
+        readonly=False,
+        copy=False,
+    )
+    stamp_base = fields.Selection(
+        STAMP_BASE_SELECTION,
+        string="Stamp Tax Base",
+        compute="_compute_public_entity_retention_rates",
+        store=True,
+        readonly=False,
+        copy=False,
+    )
+    social_resp_rate = fields.Float(
+        string="Social Responsibility Percentage",
+        digits=(16, 2),
+        compute="_compute_public_entity_retention_rates",
+        store=True,
+        readonly=False,
+        copy=False,
     )
 
     generate_iva_retention = fields.Boolean(
@@ -221,10 +298,22 @@ class AccountMoveRetention(models.Model):
     count_islr_retention = fields.Integer('count islr retention',compute="compute_count_retentions")
     count_iva_retention = fields.Integer('count iva retention',compute="compute_count_retentions")
     count_municipal_retention = fields.Integer('count iva retention', compute="compute_count_retentions")
+    count_stamp_retention = fields.Integer(
+        "Count Stamp Tax Retention", compute="compute_count_retentions"
+    )
+    count_social_resp_retention = fields.Integer(
+        "Count Social Responsibility Retention", compute="compute_count_retentions"
+    )
 
     has_emited_islr_retention = fields.Boolean('has emited islr_retention', compute="compute_count_retentions")
     has_emited_municipal_retention = fields.Boolean('has emited municipal retention', compute="compute_count_retentions")
     has_emited_iva_retention = fields.Boolean('has emited iva retention', compute="compute_count_retentions")
+    has_emited_stamp_retention = fields.Boolean(
+        "Has Emitted Stamp Tax Retention", compute="compute_count_retentions"
+    )
+    has_emited_social_resp_retention = fields.Boolean(
+        "Has Emitted Social Responsibility Retention", compute="compute_count_retentions"
+    )
 
     has_pending_retention_to_cancel = fields.Boolean(
         string="Has Pending Retention To Cancel",
@@ -327,6 +416,14 @@ class AccountMoveRetention(models.Model):
             rec.has_emited_iva_retention = any(r.state == 'emitted' for r in iva)
             rec.count_municipal_retention = len(muni)
             rec.has_emited_municipal_retention = any(r.state == 'emitted' for r in muni)
+            stamp = ret_all.filtered(lambda r: r.type_retention == "stamp")
+            social_resp = ret_all.filtered(lambda r: r.type_retention == "social_resp")
+            rec.count_stamp_retention = len(stamp)
+            rec.has_emited_stamp_retention = any(r.state == "emitted" for r in stamp)
+            rec.count_social_resp_retention = len(social_resp)
+            rec.has_emited_social_resp_retention = any(
+                r.state == "emitted" for r in social_resp
+            )
 
     def action_download_retention_voucher(self):
         """Download the PDF voucher of the emitted retentions of one type.
@@ -371,6 +468,18 @@ class AccountMoveRetention(models.Model):
             'iva': ('retention_iva_line_ids', _('IVA Retentions'), 'iva', 'iva'),
             'islr': ('retention_islr_line_ids', _('ISLR Retentions'), 'islr', 'islr'),
             'municipal': ('retention_municipal_line_ids', _('Municipal Retentions'), 'municipal', 'municipal'),
+            "stamp": (
+                "retention_stamp_line_ids",
+                _("Stamp Tax (1x1000) Retentions"),
+                "public_entity",
+                "public_entity",
+            ),
+            "social_resp": (
+                "retention_social_resp_line_ids",
+                _("Social Responsibility Retentions"),
+                "social_resp",
+                "public_entity",
+            ),
         }
         if ret_type not in config:
             return
@@ -1110,6 +1219,8 @@ class AccountMoveRetention(models.Model):
             self.retention_islr_line_ids
             | self.retention_iva_line_ids
             | self.retention_municipal_line_ids
+            | self.retention_stamp_line_ids
+            | self.retention_social_resp_line_ids
         ).mapped("retention_id")
 
     def _check_retention_paid_lock(self):
@@ -1382,3 +1493,210 @@ class AccountMoveRetention(models.Model):
 
         self._draft_retentions_for_resync(retentions)
         self._resync_retentions()
+
+    # ------------------------------------------------------------------
+    # Public entity retentions: stamp tax (1x1000) and social
+    # responsibility commitment, withheld by the customer when it pays.
+    # ------------------------------------------------------------------
+
+    def _get_public_entity_partner(self):
+        """Contact whose public entity configuration applies to the invoice."""
+        self.ensure_one()
+        return self.partner_id.commercial_partner_id
+
+    @api.depends(
+        "move_type",
+        "partner_id.commercial_partner_id.is_public_entity",
+        "partner_id.commercial_partner_id.is_stamp_agent",
+        "partner_id.commercial_partner_id.withholds_social_resp",
+    )
+    def _compute_applies_public_entity_retentions(self):
+        for move in self:
+            partner = move.partner_id.commercial_partner_id
+            is_entity_sale = move.move_type == "out_invoice" and partner.is_public_entity
+            move.applies_stamp_retention = is_entity_sale and partner.is_stamp_agent
+            move.applies_social_resp_retention = (
+                is_entity_sale and partner.withholds_social_resp
+            )
+
+    @api.depends("move_type", "partner_id")
+    def _compute_public_entity_retention_rates(self):
+        """Take the rates of the customer when it is chosen. They are a copy:
+        changing the contact later does not change invoices already made."""
+        for move in self:
+            partner = move.partner_id.commercial_partner_id
+            is_entity_sale = move.move_type == "out_invoice" and partner.is_public_entity
+            applies_stamp = is_entity_sale and partner.is_stamp_agent
+            applies_social_resp = is_entity_sale and partner.withholds_social_resp
+            move.stamp_rate = partner.stamp_rate if applies_stamp else 0.0
+            move.stamp_base = partner.stamp_base if applies_stamp else False
+            move.social_resp_rate = partner.social_resp_rate if applies_social_resp else 0.0
+
+    @api.depends(
+        "move_type",
+        "partner_id",
+        "invoice_line_ids.balance",
+        "invoice_line_ids.tax_ids",
+    )
+    def _compute_advance_amortized_amount(self):
+        """Taxable base times the contract advance percentage of the customer.
+
+        Only proposed while the invoice is a draft: once posted the value
+        stays as it is (it can still be edited by hand)."""
+        for move in self:
+            if move.state == "posted":
+                move.advance_amortized_amount = move.advance_amortized_amount
+                continue
+            partner = move.partner_id.commercial_partner_id
+            if (
+                move.move_type != "out_invoice"
+                or not partner.is_public_entity
+                or not partner.contract_advance_percentage
+            ):
+                move.advance_amortized_amount = 0.0
+                continue
+            base = move._get_public_entity_taxable_base()[0]
+            move.advance_amortized_amount = move.company_currency_id.round(
+                base * partner.contract_advance_percentage / 100
+            )
+
+    def _get_public_entity_taxable_base(self):
+        """(company currency, foreign currency) taxable base: subtotal of the
+        invoice lines with a tax rate greater than zero. Exempt lines are
+        not part of it."""
+        self.ensure_one()
+        lines = self.invoice_line_ids.filtered(
+            lambda l: l.display_type == "product"
+            and any(tax.amount > 0 for tax in l.tax_ids)
+        )
+        return (
+            abs(sum(lines.mapped("balance"))),
+            abs(sum(lines.mapped("foreign_subtotal"))),
+        )
+
+    @api.constrains("stamp_rate", "social_resp_rate", "advance_amortized_amount")
+    def _check_public_entity_retention_values(self):
+        """Same limits as the company and the contact. A rate left at zero
+        means the one of the contact is used."""
+        for move in self.filtered(lambda m: m.move_type == "out_invoice"):
+            where = _("Invoice %s", move.display_name)
+            if move.stamp_rate:
+                check_stamp_rate(move.stamp_rate, where)
+            if move.social_resp_rate:
+                check_social_resp_rate(move.social_resp_rate, where)
+            if not move.advance_amortized_amount:
+                continue
+            base = move._get_public_entity_taxable_base()[0]
+            currency = move.company_currency_id
+            if currency.compare_amounts(move.advance_amortized_amount, 0.0) < 0 or (
+                currency.compare_amounts(move.advance_amortized_amount, base) > 0
+            ):
+                raise ValidationError(
+                    _(
+                        "%(where)s: the amortized advance must be between 0 and the"
+                        " taxable base of the invoice (%(base)s).",
+                        where=where,
+                        base=base,
+                    )
+                )
+
+    def _get_public_entity_retention_line_vals(self, type_retention):
+        """Values of the retention line of this invoice for a public entity
+        retention, calculated per invoice and rounded to the currency:
+
+        - stamp tax: round(base x rate / 1000), where the base is chosen
+          among taxable base minus amortized advance, amortized advance,
+          taxable base or invoice total;
+        - social responsibility: round(taxable base x percentage / 100).
+
+        The rate is the one of the invoice, or the one of the contact, or
+        the company default, in that order."""
+        self.ensure_one()
+        if type_retention not in PUBLIC_ENTITY_RETENTION_TYPES:
+            raise UserError(_("Unknown retention type."))
+        partner = self._get_public_entity_partner()
+        company = self.company_id
+        currency = self.company_currency_id
+        foreign_currency = company.foreign_currency_id
+        base, foreign_base = self._get_public_entity_taxable_base()
+        advance = self.advance_amortized_amount
+        foreign_advance = foreign_base * advance / base if base else 0.0
+        total = abs(self.amount_total_signed)
+        foreign_total = self.tax_totals.get("total_amount_foreign_currency", 0.0)
+
+        if type_retention == "stamp":
+            rate = self.stamp_rate or partner.stamp_rate or company.stamp_default_rate
+            base_option = (
+                self.stamp_base or partner.stamp_base or company.stamp_default_base
+            )
+            amount, foreign_amount = {
+                "base_minus_advance": (base - advance, foreign_base - foreign_advance),
+                "advance": (advance, foreign_advance),
+                "base": (base, foreign_base),
+                "total": (total, foreign_total),
+            }[base_option]
+            name = _("Stamp Tax (1x1000) Retention")
+        else:
+            rate = (
+                self.social_resp_rate
+                or partner.social_resp_rate
+                or company.social_resp_default_rate
+            )
+            amount, foreign_amount = base, foreign_base
+            name = _("Social Responsibility Retention")
+
+        divisor = self.env["account.retention.line"]._public_entity_rate_divisor(
+            type_retention
+        )
+        amount = currency.round(amount)
+        foreign_amount = (
+            foreign_currency.round(foreign_amount) if foreign_currency else foreign_amount
+        )
+        foreign_retention = foreign_amount * rate / divisor
+        return {
+            "name": name,
+            "move_id": self.id,
+            "invoice_type": self.move_type,
+            "aliquot": rate,
+            "taxable_base_amount": base,
+            "advance_amount": advance,
+            "invoice_amount": amount,
+            "foreign_invoice_amount": foreign_amount,
+            "invoice_total": total,
+            "foreign_invoice_total": foreign_total,
+            "retention_amount": currency.round(amount * rate / divisor),
+            "foreign_retention_amount": (
+                foreign_currency.round(foreign_retention)
+                if foreign_currency
+                else foreign_retention
+            ),
+            "foreign_currency_rate": self.foreign_rate,
+        }
+
+    def action_create_public_entity_retention(self):
+        """Buttons "Stamp Tax 1x1000" / "Social Responsibility" of a posted
+        customer invoice: open the draft retention of that type, creating
+        it with the line of this invoice if there is none yet. The voucher
+        number is the one the entity gives and is written by the user."""
+        self.ensure_one()
+        type_retention = self.env.context.get("retention_type")
+        if type_retention not in PUBLIC_ENTITY_RETENTION_TYPES:
+            raise UserError(_("Unknown retention type."))
+        if self.state != "posted" or self.move_type != "out_invoice":
+            raise UserError(
+                _("Only posted customer invoices can have this retention.")
+            )
+        lines_field = f"retention_{type_retention}_line_ids"
+        if not self[lines_field]:
+            retention = self.env["account.retention"].new({
+                "type_retention": type_retention,
+                "type": self.move_type,
+                "partner_id": self.partner_id.id,
+            })
+            retention._validate_retention_journals()
+            vals = self._prepare_retention_vals(type_retention)
+            vals["retention_line_ids"] = [
+                Command.create(self._get_public_entity_retention_line_vals(type_retention))
+            ]
+            self.env["account.retention"].create(vals)
+        return self.with_context(retention_type=type_retention).action_view_retention()

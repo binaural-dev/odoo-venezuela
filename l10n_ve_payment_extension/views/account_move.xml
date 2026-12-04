@@ -123,6 +123,35 @@
                         </div>
                     </button>
 
+                    <field name="has_emited_stamp_retention" invisible="1"/>
+                    <field name="has_emited_social_resp_retention" invisible="1"/>
+                    <button name="action_view_retention"
+                            type="object"
+                            class="oe_stat_button"
+                            icon="fa-file-text-o"
+                            context="{'retention_type': 'stamp'}"
+                            invisible="count_stamp_retention == 0">
+                        <div class="o_stat_info">
+                            <span class="o_stat_value">
+                                <field name="count_stamp_retention"/>
+                            </span>
+                            <span class="o_stat_text">Stamp Tax 1x1000</span>
+                        </div>
+                    </button>
+                    <button name="action_view_retention"
+                            type="object"
+                            class="oe_stat_button"
+                            icon="fa-handshake-o"
+                            context="{'retention_type': 'social_resp'}"
+                            invisible="count_social_resp_retention == 0">
+                        <div class="o_stat_info">
+                            <span class="o_stat_value">
+                                <field name="count_social_resp_retention"/>
+                            </span>
+                            <span class="o_stat_text">Social Responsibility</span>
+                        </div>
+                    </button>
+
                 </xpath>
 
                 <xpath expr="//header" position="inside">
@@ -135,6 +164,16 @@
                     <button name="action_download_retention_voucher" type="object"
                             string="Download municipal voucher" context="{'retention_type': 'municipal'}"
                             invisible="not has_emited_municipal_retention"/>
+                    <field name="applies_stamp_retention" invisible="1"/>
+                    <field name="applies_social_resp_retention" invisible="1"/>
+                    <button name="action_create_public_entity_retention" type="object"
+                            string="Stamp Tax 1x1000 Retention" context="{'retention_type': 'stamp'}"
+                            groups="account.group_account_invoice"
+                            invisible="state != 'posted' or not applies_stamp_retention or has_emited_stamp_retention"/>
+                    <button name="action_create_public_entity_retention" type="object"
+                            string="Social Responsibility Retention" context="{'retention_type': 'social_resp'}"
+                            groups="account.group_account_invoice"
+                            invisible="state != 'posted' or not applies_social_resp_retention or has_emited_social_resp_retention"/>
                 </xpath>
 
                 <xpath expr="//header" position="after">
@@ -175,6 +214,14 @@
                     <field name="iva_voucher_number" readonly="1" invisible="not iva_voucher_number" force_save="1"/>
                     <field name="islr_voucher_number" readonly="1" invisible="not islr_voucher_number" force_save="1"/>
                     <field name="municipal_voucher_number" readonly="1" invisible="not municipal_voucher_number" force_save="1"/>
+                    <field name="advance_amortized_amount"
+                        invisible="not applies_stamp_retention or stamp_base not in ('advance', 'base_minus_advance')"
+                        readonly="state != 'draft'"/>
+                    <field name="stamp_rate" invisible="not applies_stamp_retention" readonly="state != 'draft'"/>
+                    <field name="stamp_base" invisible="not applies_stamp_retention" readonly="state != 'draft'"/>
+                    <field name="social_resp_rate" invisible="not applies_social_resp_retention" readonly="state != 'draft'"/>
+                    <field name="stamp_voucher_number" readonly="1" invisible="not stamp_voucher_number" force_save="1"/>
+                    <field name="social_resp_voucher_number" readonly="1" invisible="not social_resp_voucher_number" force_save="1"/>
 
                 </xpath>
 
@@ -402,6 +449,41 @@
                                 />
                                 <field name="foreign_currency_rate" force_save="1" readonly="1" optional="hide"/>
                                 <field name="state" force_save="1"/>
+                            </list>
+                        </field>
+                    </page>
+                    <field name="count_stamp_retention" invisible="1"/>
+                    <field name="count_social_resp_retention" invisible="1"/>
+                    <page name="stamp_retention" string="Stamp Tax 1x1000" invisible="count_stamp_retention == 0">
+                        <field name="retention_stamp_line_ids" nolabel="1" readonly="1">
+                            <list>
+                                <field name="company_currency_id" column_invisible="True"/>
+                                <field name="foreign_currency_id" column_invisible="True"/>
+                                <field name="retention_id" string="Voucher"/>
+                                <field name="taxable_base_amount" widget="monetary" options="{'currency_field': 'company_currency_id'}" column_invisible="not parent.base_currency_is_vef"/>
+                                <field name="advance_amount" widget="monetary" options="{'currency_field': 'company_currency_id'}" column_invisible="not parent.base_currency_is_vef"/>
+                                <field name="invoice_amount" string="Retention Base" widget="monetary" options="{'currency_field': 'company_currency_id'}" column_invisible="not parent.base_currency_is_vef"/>
+                                <field name="aliquot" string="Stamp Tax Rate (per thousand)" help="Stamp tax rate, per thousand of the retention base."/>
+                                <field name="retention_amount" widget="monetary" options="{'currency_field': 'company_currency_id'}" column_invisible="not parent.base_currency_is_vef"/>
+                                <field name="foreign_invoice_amount" string="Retention Base" widget="monetary" options="{'currency_field': 'foreign_currency_id'}" column_invisible="parent.base_currency_is_vef"/>
+                                <field name="foreign_retention_amount" widget="monetary" options="{'currency_field': 'foreign_currency_id'}" column_invisible="parent.base_currency_is_vef"/>
+                                <field name="state"/>
+                            </list>
+                        </field>
+                    </page>
+                    <page name="social_resp_retention" string="Social Responsibility" invisible="count_social_resp_retention == 0">
+                        <field name="retention_social_resp_line_ids" nolabel="1" readonly="1">
+                            <list>
+                                <field name="company_currency_id" column_invisible="True"/>
+                                <field name="foreign_currency_id" column_invisible="True"/>
+                                <field name="retention_id" string="Voucher"/>
+                                <field name="taxable_base_amount" widget="monetary" options="{'currency_field': 'company_currency_id'}" column_invisible="not parent.base_currency_is_vef"/>
+                                <field name="invoice_amount" string="Retention Base" widget="monetary" options="{'currency_field': 'company_currency_id'}" column_invisible="not parent.base_currency_is_vef"/>
+                                <field name="aliquot" string="Social Responsibility Percentage" help="Percentage of the taxable base withheld as social responsibility commitment."/>
+                                <field name="retention_amount" widget="monetary" options="{'currency_field': 'company_currency_id'}" column_invisible="not parent.base_currency_is_vef"/>
+                                <field name="foreign_invoice_amount" string="Retention Base" widget="monetary" options="{'currency_field': 'foreign_currency_id'}" column_invisible="parent.base_currency_is_vef"/>
+                                <field name="foreign_retention_amount" widget="monetary" options="{'currency_field': 'foreign_currency_id'}" column_invisible="parent.base_currency_is_vef"/>
+                                <field name="state"/>
                             </list>
                         </field>
                     </page>

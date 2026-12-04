@@ -2419,6 +2419,7 @@ msgstr "Nro de Comprobante"
 #. module: l10n_ve_payment_extension
 #: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_batch_retentions_wizard_lines__count_islr_retention
 #: model:ir.model.fields,help:l10n_ve_payment_extension.field_account_retention__retention_line_ids
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.res_partner_l10n_ve_payment_extension
 msgid "Retentions"
 msgstr "Retenciones"
 
@@ -4035,3 +4036,526 @@ msgstr "El código del concepto ya existe"
 #: code:addons/l10n_ve_payment_extension/models/res_partner.py:0
 msgid "A non resident partner cannot be a special taxpayer."
 msgstr "Un contacto no residente no puede ser contribuyente especial."
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/account_move.py:0
+msgid "%(where)s: the amortized advance must be between 0 and the taxable base of the invoice (%(base)s)."
+msgstr "%(where)s: el anticipo amortizado debe estar entre 0 y la base imponible de la factura (%(base)s)."
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/utils/utils_public_entity.py:0
+msgid "%(where)s: the contract advance percentage must be between 0%% and %(max)s%%."
+msgstr "%(where)s: el porcentaje de anticipo del contrato debe estar entre 0%% y %(max)s%%."
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/utils/utils_public_entity.py:0
+msgid "%(where)s: the social responsibility percentage must be between %(min)s%% and %(max)s%%."
+msgstr "%(where)s: el porcentaje de Responsabilidad Social debe estar entre %(min)s%% y %(max)s%%."
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/utils/utils_public_entity.py:0
+msgid "%(where)s: the stamp tax rate must be greater than 0 and at most %(max)s per thousand."
+msgstr "%(where)s: la tasa de Timbre Fiscal debe ser mayor que 0 y como máximo %(max)s por mil."
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.account_move_form_l10n_ve_payment_extension
+msgid "<span class=\"o_stat_text\">Social Responsibility</span>"
+msgstr "<span class=\"o_stat_text\">Responsabilidad Social</span>"
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.account_move_form_l10n_ve_payment_extension
+msgid "<span class=\"o_stat_text\">Stamp Tax 1x1000</span>"
+msgstr "<span class=\"o_stat_text\">Timbre Fiscal 1x1000</span>"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_partner__contract_advance_percentage
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_users__contract_advance_percentage
+msgid "Advance agreed in the contract, as a percentage of the taxable base. Each invoice proposes this percentage of its taxable base as amortized advance."
+msgstr "Anticipo pactado en el contrato, como porcentaje de la base imponible. Cada factura propone este porcentaje de su base imponible como anticipo amortizado."
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.view_retention_public_entity_form_l10n_ve_payment_extension
+msgid "Agent Voucher Number"
+msgstr "Número de comprobante del agente"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_bank_statement_line__advance_amortized_amount
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_move__advance_amortized_amount
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_retention_line__advance_amount
+msgid "Amortized Advance"
+msgstr "Anticipo amortizado"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__account_move__stamp_base__advance
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__res_company__stamp_default_base__advance
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__res_partner__stamp_base__advance
+msgid "Amortized advance"
+msgstr "Anticipo amortizado"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_company__stamp_default_base
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_config_settings__stamp_default_base
+msgid "Amount of the invoice on which the stamp tax (1x1000) is calculated. It can be changed on each contact and on each invoice."
+msgstr "Monto de la factura sobre el que se calcula el Timbre Fiscal (1x1000). Se puede cambiar en cada contacto y en cada factura."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_partner__stamp_base
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_users__stamp_base
+msgid "Amount of the invoice on which the stamp tax is calculated. Proposed from the company default; it can also be changed on each invoice."
+msgstr "Monto de la factura sobre el que se calcula el Timbre Fiscal. Se propone desde el valor por defecto de la compañía; también se puede cambiar en cada factura."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_bank_statement_line__applies_social_resp_retention
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_move__applies_social_resp_retention
+msgid "Applies Social Resp Retention"
+msgstr "Aplica retención de Responsabilidad Social"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_bank_statement_line__applies_stamp_retention
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_move__applies_stamp_retention
+msgid "Applies Stamp Retention"
+msgstr "Aplica retención de Timbre Fiscal"
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/res_company.py:0
+msgid "Company %s"
+msgstr "Compañía %s"
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/res_partner.py:0
+msgid "Contact %s"
+msgstr "Contacto %s"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_partner__contract_advance_percentage
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_users__contract_advance_percentage
+msgid "Contract Advance Percentage"
+msgstr "Porcentaje de anticipo del contrato"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_bank_statement_line__count_social_resp_retention
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_move__count_social_resp_retention
+msgid "Count Social Responsibility Retention"
+msgstr "Cantidad de retenciones de Responsabilidad Social"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_bank_statement_line__count_stamp_retention
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_move__count_stamp_retention
+msgid "Count Stamp Tax Retention"
+msgstr "Cantidad de retenciones de Timbre Fiscal"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_account_bank_statement_line__applies_social_resp_retention
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_account_move__applies_social_resp_retention
+msgid "Customer invoice to a public entity that withholds social responsibility."
+msgstr "Factura de cliente a un ente público que retiene Responsabilidad Social."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_account_bank_statement_line__applies_stamp_retention
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_account_move__applies_stamp_retention
+msgid "Customer invoice to a public entity that withholds the stamp tax."
+msgstr "Factura de cliente a un ente público que retiene el Timbre Fiscal."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_company__social_resp_default_rate
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_config_settings__social_resp_default_rate
+msgid "Default Social Responsibility Percentage"
+msgstr "Porcentaje de Responsabilidad Social por defecto"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_company__stamp_default_base
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_config_settings__stamp_default_base
+msgid "Default Stamp Tax Base"
+msgstr "Base de Timbre Fiscal por defecto"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_company__stamp_default_rate
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_config_settings__stamp_default_rate
+msgid "Default Stamp Tax Rate (per thousand)"
+msgstr "Tasa de Timbre Fiscal por defecto (por mil)"
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.res_config_settings_l10n_ve_payment_extension
+msgid "Default values proposed on the contacts that are public entities. They can be changed on each contact and on each invoice."
+msgstr "Valores por defecto que se proponen en los contactos que son entes públicos. Se pueden cambiar en cada contacto y en cada factura."
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.view_retention_public_entity_search_l10n_ve_payment_extension
+msgid "Group by Accounting Date"
+msgstr "Agrupar por fecha contable"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_bank_statement_line__has_emited_social_resp_retention
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_move__has_emited_social_resp_retention
+msgid "Has Emitted Social Responsibility Retention"
+msgstr "Tiene retención de Responsabilidad Social emitida"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_bank_statement_line__has_emited_stamp_retention
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_move__has_emited_stamp_retention
+msgid "Has Emitted Stamp Tax Retention"
+msgstr "Tiene retención de Timbre Fiscal emitida"
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/account_move.py:0
+msgid "Invoice %s"
+msgstr "Factura %s"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_retention_line__taxable_base_amount
+msgid "Invoice Taxable Base"
+msgstr "Base imponible de la factura"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__account_move__stamp_base__total
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__res_company__stamp_default_base__total
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__res_partner__stamp_base__total
+msgid "Invoice total"
+msgstr "Total factura"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_company__social_resp_customer_retention_journal_id
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_config_settings__social_resp_customer_retention_journal_id
+msgid "Journal for Customer Social Responsibility Retentions"
+msgstr "Diario para retenciones de Responsabilidad Social de clientes"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_company__stamp_customer_retention_journal_id
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_config_settings__stamp_customer_retention_journal_id
+msgid "Journal for Customer Stamp Tax (1x1000) Retentions"
+msgstr "Diario para retenciones de Timbre Fiscal (1x1000) de clientes"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_company__social_resp_supplier_retention_journal_id
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_config_settings__social_resp_supplier_retention_journal_id
+msgid "Journal for Supplier Social Responsibility Retentions"
+msgstr "Diario para retenciones de Responsabilidad Social de proveedores"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_company__stamp_supplier_retention_journal_id
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_config_settings__stamp_supplier_retention_journal_id
+msgid "Journal for Supplier Stamp Tax (1x1000) Retentions"
+msgstr "Diario para retenciones de Timbre Fiscal (1x1000) de proveedores"
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/account_move.py:0
+msgid "Only posted customer invoices can have this retention."
+msgstr "Solo las facturas de cliente publicadas pueden tener esta retención."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_account_bank_statement_line__advance_amortized_amount
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_account_move__advance_amortized_amount
+msgid "Part of the contract advance discounted from this invoice. Proposed as the taxable base times the contract advance percentage of the customer; it cannot exceed the taxable base."
+msgstr "Parte del anticipo del contrato que se descuenta en esta factura. Se propone como la base imponible por el porcentaje de anticipo del contrato del cliente; no puede superar la base imponible."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_company__social_resp_default_rate
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_config_settings__social_resp_default_rate
+msgid "Percentage of the taxable base proposed for the social responsibility commitment. Each contract sets it between 1% and 5%; it can be changed on each contact and on each invoice."
+msgstr "Porcentaje de la base imponible que se propone para el Compromiso de Responsabilidad Social. Cada contrato lo fija entre 1 % y 5 %; se puede cambiar en cada contacto y en cada factura."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_partner__social_resp_rate
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_users__social_resp_rate
+msgid "Percentage set by the contract (1% to 5%) applied on the taxable base. It can also be changed on each invoice."
+msgstr "Porcentaje fijado por el contrato (1 % a 5 %) que se aplica sobre la base imponible. También se puede cambiar en cada factura."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_partner__stamp_rate
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_users__stamp_rate
+msgid "Proposed from the company default; it can also be changed on each invoice."
+msgstr "Se propone desde el valor por defecto de la compañía; también se puede cambiar en cada factura."
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.res_partner_l10n_ve_payment_extension
+msgid "Public Contracting"
+msgstr "Contratación pública"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_partner__is_public_entity
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_users__is_public_entity
+msgid "Public Contracting Entity"
+msgstr "Ente público contratante"
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.view_retention_public_entity_search_l10n_ve_payment_extension
+msgid "Public Entity Retention"
+msgstr "Retención de ente público"
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.res_config_settings_l10n_ve_payment_extension
+msgid "Public Entity Retentions"
+msgstr "Retenciones de entes públicos"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_partner__is_public_entity
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_users__is_public_entity
+msgid "Public body that hires through public contracts and withholds the stamp tax (1x1000) and/or the social responsibility commitment from its payments."
+msgstr "Organismo público que contrata mediante contrataciones públicas y retiene de sus pagos el Timbre Fiscal (1x1000) y/o el Compromiso de Responsabilidad Social."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_company__stamp_default_rate
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_config_settings__stamp_default_rate
+msgid "Rate, per thousand, proposed for the stamp tax (1x1000) on the contacts that withhold it. It can be changed on each contact and on each invoice."
+msgstr "Tasa, por mil, que se propone para el Timbre Fiscal (1x1000) en los contactos que lo retienen. Se puede cambiar en cada contacto y en cada factura."
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.account_move_form_l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.view_retention_public_entity_form_l10n_ve_payment_extension
+msgid "Retention Base"
+msgstr "Base de retención"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_bank_statement_line__social_resp_voucher_number
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_move__social_resp_voucher_number
+msgid "Social Resp Voucher Number"
+msgstr "Número de comprobante de Responsabilidad Social"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__account_payment__payment_type_retention__social_resp
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__account_retention__type_retention__social_resp
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__retention_line_report__type_retention__social_resp
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.account_move_form_l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.res_partner_l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.view_retention_line_report_search
+msgid "Social Responsibility"
+msgstr "Responsabilidad Social"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_bank_statement_line__social_resp_rate
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_move__social_resp_rate
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_partner__social_resp_rate
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_users__social_resp_rate
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.res_config_settings_l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.account_move_form_l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.view_retention_social_resp_form_l10n_ve_payment_extension
+msgid "Social Responsibility Percentage"
+msgstr "Porcentaje de Responsabilidad Social"
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/account_move.py:0
+#: code:addons/l10n_ve_payment_extension/models/account_retention_line.py:0
+#: model:ir.ui.menu,name:l10n_ve_payment_extension.menu_retention_social_resp_client
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.account_move_form_l10n_ve_payment_extension
+msgid "Social Responsibility Retention"
+msgstr "Retención de Responsabilidad Social"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.actions.act_window,name:l10n_ve_payment_extension.action_retention_social_resp_client
+msgid "Social Responsibility Retention Clients"
+msgstr "Retención de Responsabilidad Social de clientes"
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.res_config_settings_l10n_ve_payment_extension
+msgid "Social Responsibility Retention Journals"
+msgstr "Diarios de retención de Responsabilidad Social"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_bank_statement_line__retention_social_resp_line_ids
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_move__retention_social_resp_line_ids
+msgid "Social Responsibility Retention Lines"
+msgstr "Líneas de retención de Responsabilidad Social"
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/account_move.py:0
+msgid "Social Responsibility Retentions"
+msgstr "Retenciones de Responsabilidad Social"
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.res_partner_l10n_ve_payment_extension
+msgid "Stamp Tax (1x1000)"
+msgstr "Timbre Fiscal (1x1000)"
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/account_move.py:0
+#: code:addons/l10n_ve_payment_extension/models/account_retention_line.py:0
+msgid "Stamp Tax (1x1000) Retention"
+msgstr "Retención de Timbre Fiscal (1x1000)"
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.res_config_settings_l10n_ve_payment_extension
+msgid "Stamp Tax (1x1000) Retention Journals"
+msgstr "Diarios de retención de Timbre Fiscal (1x1000)"
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/account_move.py:0
+msgid "Stamp Tax (1x1000) Retentions"
+msgstr "Retenciones de Timbre Fiscal (1x1000)"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_partner__is_stamp_agent
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_users__is_stamp_agent
+msgid "Stamp Tax (1x1000) Withholding Agent"
+msgstr "Agente de retención de Timbre Fiscal (1x1000)"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__account_payment__payment_type_retention__stamp
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__account_retention__type_retention__stamp
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__retention_line_report__type_retention__stamp
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.account_move_form_l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.view_retention_line_report_search
+msgid "Stamp Tax 1x1000"
+msgstr "Timbre Fiscal 1x1000"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.ui.menu,name:l10n_ve_payment_extension.menu_retention_stamp_client
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.account_move_form_l10n_ve_payment_extension
+msgid "Stamp Tax 1x1000 Retention"
+msgstr "Retención Timbre Fiscal 1x1000"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.actions.act_window,name:l10n_ve_payment_extension.action_retention_stamp_client
+msgid "Stamp Tax 1x1000 Retention Clients"
+msgstr "Retención Timbre Fiscal 1x1000 de clientes"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_bank_statement_line__stamp_base
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_move__stamp_base
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_partner__stamp_base
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_users__stamp_base
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.res_config_settings_l10n_ve_payment_extension
+msgid "Stamp Tax Base"
+msgstr "Base de Timbre Fiscal"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_partner__stamp_state_id
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_users__stamp_state_id
+msgid "Stamp Tax Jurisdiction"
+msgstr "Jurisdicción del Timbre Fiscal"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_bank_statement_line__stamp_rate
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_move__stamp_rate
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_partner__stamp_rate
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_users__stamp_rate
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.res_config_settings_l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.account_move_form_l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.view_retention_public_entity_form_l10n_ve_payment_extension
+msgid "Stamp Tax Rate (per thousand)"
+msgstr "Tasa de Timbre Fiscal (por mil)"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_bank_statement_line__retention_stamp_line_ids
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_move__retention_stamp_line_ids
+msgid "Stamp Tax Retention Lines"
+msgstr "Líneas de retención de Timbre Fiscal"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_bank_statement_line__stamp_voucher_number
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_move__stamp_voucher_number
+msgid "Stamp Voucher Number"
+msgstr "Número de comprobante de Timbre Fiscal"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_partner__stamp_state_id
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_res_users__stamp_state_id
+msgid "State whose stamp tax law the entity applies."
+msgstr "Estado cuya ley de timbre fiscal aplica el ente."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_account_retention_line__taxable_base_amount
+msgid "Subtotal of the invoice lines with a tax rate greater than zero."
+msgstr "Subtotal de las líneas de la factura con un impuesto mayor que cero."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__account_move__stamp_base__base
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__res_company__stamp_default_base__base
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__res_partner__stamp_base__base
+msgid "Taxable base"
+msgstr "Base imponible"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__account_move__stamp_base__base_minus_advance
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__res_company__stamp_default_base__base_minus_advance
+#: model:ir.model.fields.selection,name:l10n_ve_payment_extension.selection__res_partner__stamp_base__base_minus_advance
+msgid "Taxable base minus amortized advance"
+msgstr "Base imponible menos anticipo amortizado"
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/account_retention.py:0
+msgid "The company must have a customer %s retention journal configured."
+msgstr "La compañía debe tener configurado un diario de retenciones de %s de clientes."
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/account_retention.py:0
+msgid "The company must have a supplier %s retention journal configured."
+msgstr "La compañía debe tener configurado un diario de retenciones de %s de proveedores."
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/account_retention.py:0
+msgid "The invoice %(invoice)s is duplicated in this retention. Each invoice can only appear once."
+msgstr "La factura %(invoice)s está duplicada en esta retención. Cada factura solo puede aparecer una vez."
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/account_retention.py:0
+msgid "The invoice %(invoice)s was already retained by retention %(retention)s."
+msgstr "La factura %(invoice)s ya fue retenida por la retención %(retention)s."
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/account_retention.py:0
+msgid "This retention type has no printable voucher."
+msgstr "Este tipo de retención no tiene comprobante imprimible."
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.view_retention_public_entity_list_l10n_ve_payment_extension
+msgid "Total"
+msgstr "Total"
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.view_retention_public_entity_form_l10n_ve_payment_extension
+msgid "Total Retention Base"
+msgstr "Total base de retención"
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.account_move_form_l10n_ve_payment_extension
+msgid "Voucher"
+msgstr "Comprobante"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_partner__withholds_social_resp
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_users__withholds_social_resp
+msgid "Withholds Social Responsibility"
+msgstr "Retiene Responsabilidad Social"
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.account_move_form_l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.view_retention_public_entity_form_l10n_ve_payment_extension
+msgid "Stamp tax rate, per thousand of the retention base."
+msgstr "Tasa del timbre fiscal, por mil de la base de retención."
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.account_move_form_l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.view_retention_social_resp_form_l10n_ve_payment_extension
+msgid "Percentage of the taxable base withheld as social responsibility commitment."
+msgstr "Porcentaje de la base imponible retenido como compromiso de responsabilidad social."
+
+#. module: l10n_ve_payment_extension
+#: code:addons/l10n_ve_payment_extension/models/account_retention.py:0
+msgid ""
+"The customer %(partner)s is not a public entity that withholds"
+" %(retention_type)s. Set it up on the Retentions tab of the contact."
+msgstr ""
+"El cliente %(partner)s no es un ente público que retenga"
+" %(retention_type)s. Configúrelo en la pestaña Retenciones del contacto."
+
+#. module: l10n_ve_payment_extension
+#: code:addons/l10n_ve_payment_extension/models/account_retention.py:0
+msgid "This retention only applies to customer invoices. Remove: %s"
+msgstr "Esta retención solo aplica a facturas de cliente. Quite: %s"

@@ -25,6 +25,30 @@ class ResConfigSettings(models.TransientModel):
         related="company_id.municipal_customer_retention_journal_id", readonly=False
     )
 
+    stamp_supplier_retention_journal_id = fields.Many2one(
+        related="company_id.stamp_supplier_retention_journal_id", readonly=False
+    )
+    stamp_customer_retention_journal_id = fields.Many2one(
+        related="company_id.stamp_customer_retention_journal_id", readonly=False
+    )
+
+    social_resp_supplier_retention_journal_id = fields.Many2one(
+        related="company_id.social_resp_supplier_retention_journal_id", readonly=False
+    )
+    social_resp_customer_retention_journal_id = fields.Many2one(
+        related="company_id.social_resp_customer_retention_journal_id", readonly=False
+    )
+
+    stamp_default_rate = fields.Float(
+        related="company_id.stamp_default_rate", readonly=False
+    )
+    stamp_default_base = fields.Selection(
+        related="company_id.stamp_default_base", readonly=False
+    )
+    social_resp_default_rate = fields.Float(
+        related="company_id.social_resp_default_rate", readonly=False
+    )
+
     code_visible = fields.Boolean(
         related="company_id.code_visible", readonly=False)
 
