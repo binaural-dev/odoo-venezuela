@@ -1,4 +1,10 @@
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+
+from ..utils.utils_public_entity import (
+    STAMP_BASE_SELECTION,
+    check_social_resp_rate,
+    check_stamp_rate,
+)
 
 
 class ResCompany(models.Model):
@@ -33,6 +39,47 @@ class ResCompany(models.Model):
     municipal_customer_retention_journal_id = fields.Many2one(
         "account.journal",
         string="Journal for Customer Municipal Retentions",
+    )
+
+    stamp_supplier_retention_journal_id = fields.Many2one(
+        "account.journal",
+        string="Journal for Supplier Stamp Tax (1x1000) Retentions",
+    )
+    stamp_customer_retention_journal_id = fields.Many2one(
+        "account.journal",
+        string="Journal for Customer Stamp Tax (1x1000) Retentions",
+    )
+
+    social_resp_supplier_retention_journal_id = fields.Many2one(
+        "account.journal",
+        string="Journal for Supplier Social Responsibility Retentions",
+    )
+    social_resp_customer_retention_journal_id = fields.Many2one(
+        "account.journal",
+        string="Journal for Customer Social Responsibility Retentions",
+    )
+
+    stamp_default_rate = fields.Float(
+        string="Default Stamp Tax Rate (per thousand)",
+        digits=(16, 2),
+        default=1.0,
+        help="Rate, per thousand, proposed for the stamp tax (1x1000) on the contacts that"
+        " withhold it. It can be changed on each contact and on each invoice.",
+    )
+    stamp_default_base = fields.Selection(
+        STAMP_BASE_SELECTION,
+        string="Default Stamp Tax Base",
+        default="base_minus_advance",
+        help="Amount of the invoice on which the stamp tax (1x1000) is calculated. It can be"
+        " changed on each contact and on each invoice.",
+    )
+    social_resp_default_rate = fields.Float(
+        string="Default Social Responsibility Percentage",
+        digits=(16, 2),
+        default=3.0,
+        help="Percentage of the taxable base proposed for the social responsibility"
+        " commitment. Each contract sets it between 1% and 5%; it can be changed on each"
+        " contact and on each invoice.",
     )
 
     condition_withholding_id = fields.Many2one(
@@ -99,6 +146,14 @@ class ResCompany(models.Model):
             " default: each branch keeps its own sequence."
         ),
     )
+
+    @api.constrains("stamp_default_rate", "social_resp_default_rate")
+    def _check_public_entity_default_rates(self):
+        for company in self:
+            check_stamp_rate(company.stamp_default_rate, _("Company %s", company.name))
+            check_social_resp_rate(
+                company.social_resp_default_rate, _("Company %s", company.name)
+            )
 
     def write(self, vals):
         if "condition_withholding_id" in vals:

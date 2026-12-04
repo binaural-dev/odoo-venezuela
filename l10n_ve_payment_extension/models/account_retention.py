@@ -4,6 +4,10 @@ from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_is_zero, float_compare
 from odoo.addons.account.models.account_move import BYPASS_LOCK_CHECK
 from ..utils.utils_retention import load_retention_lines, search_invoices_with_taxes
+from ..utils.utils_public_entity import (
+    PUBLIC_ENTITY_PARTNER_FLAG,
+    PUBLIC_ENTITY_RETENTION_TYPES,
+)
 from collections import defaultdict
 import json
 import logging
@@ -71,6 +75,8 @@ class AccountRetention(models.Model):
             ("iva", "IVA"),
             ("islr", "ISLR"),
             ("municipal", "Municipal"),
+            ("stamp", "Stamp Tax 1x1000"),
+            ("social_resp", "Social Responsibility"),
         ],
         required=True,
     )
@@ -227,6 +233,15 @@ class AccountRetention(models.Model):
 
             if retention.type_retention == "islr":
                 domain.append(("is_isrl_retention_available", "=", True))
+            elif retention.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+                # Only invoices (the calculation uses their taxable base and
+                # advance), retained once per type: hide the ones that
+                # already have an emitted voucher of this type.
+                domain = [d for d in domain if d[0] != "move_type"]
+                domain += [
+                    ("move_type", "=", "out_invoice"),
+                    (f"{retention.type_retention}_voucher_number", "=", False),
+                ]
 
             retention.allowed_lines_move_ids = self.env["account.move"].search(domain)
 
@@ -455,6 +470,28 @@ class AccountRetention(models.Model):
                         "The company must have a customer municipal retention journal configured."
                     )
                 )
+            # Stamp tax (1x1000) and social responsibility
+            if retention.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+                is_supplier = retention.type in ("in_invoice", "in_refund", "in_debit")
+                side = "supplier" if is_supplier else "customer"
+                journal = self.env.company[
+                    f"{retention.type_retention}_{side}_retention_journal_id"
+                ]
+                if not journal:
+                    type_label = dict(
+                        self._fields["type_retention"]._description_selection(self.env)
+                    )[retention.type_retention]
+                    if is_supplier:
+                        message = _(
+                            "The company must have a supplier %s retention journal configured.",
+                            type_label,
+                        )
+                    else:
+                        message = _(
+                            "The company must have a customer %s retention journal configured.",
+                            type_label,
+                        )
+                    raise UserError(message)
 
     def clear_retention(self):
         """
@@ -530,6 +567,7 @@ class AccountRetention(models.Model):
             try:
                 retention._check_iva_lines_have_aliquot()
                 retention._check_duplicate_invoices_all_states()
+                retention._check_public_entity_partner_and_invoices()
             except UserError as e:
                 if is_automated:
                     retention.message_post(body=str(e))
@@ -670,6 +708,8 @@ class AccountRetention(models.Model):
             self._check_iva_duplicate_lines(lines_with_move, precision, other_lines)
         elif self.type_retention == "municipal":
             self._check_municipal_duplicate_lines(lines_with_move, other_lines)
+        elif self.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+            self._check_public_entity_duplicate_lines(lines_with_move, other_lines)
 
     def _get_other_emitted_retention_lines(self, moves):
         """
@@ -905,6 +945,72 @@ class AccountRetention(models.Model):
                 )
             seen_keys[key] = self
 
+    def _check_public_entity_duplicate_lines(self, lines, other_lines=None):
+        """
+        Stamp tax and social responsibility: they are calculated once per
+        invoice, so an invoice can appear only once per type, in this
+        retention or in any other already-emitted retention.
+        """
+        seen = {
+            other_line.move_id.id: other_line.retention_id
+            for other_line in (other_lines or self.env["account.retention.line"])
+        }
+        for line in lines:
+            other_retention = seen.get(line.move_id.id)
+            if other_retention and other_retention != self:
+                raise ValidationError(
+                    _(
+                        "The invoice %(invoice)s was already retained by retention"
+                        " %(retention)s.",
+                        invoice=line.move_id.display_name,
+                        retention=other_retention.display_name,
+                    )
+                )
+            if other_retention:
+                raise ValidationError(
+                    _(
+                        "The invoice %(invoice)s is duplicated in this retention. Each"
+                        " invoice can only appear once.",
+                        invoice=line.move_id.display_name,
+                    )
+                )
+            seen[line.move_id.id] = self
+
+    def _check_public_entity_partner_and_invoices(self):
+        """
+        Stamp tax and social responsibility are withheld only by public
+        entities configured for that type, and only on invoices. The form
+        already filters both; this also covers vouchers created by import or
+        by API.
+        """
+        self.ensure_one()
+        if self.type_retention not in PUBLIC_ENTITY_RETENTION_TYPES:
+            return
+        partner = self.partner_id.commercial_partner_id
+        flag = PUBLIC_ENTITY_PARTNER_FLAG[self.type_retention]
+        if not (partner.is_public_entity and partner[flag]):
+            raise UserError(
+                _(
+                    "The customer %(partner)s is not a public entity that withholds"
+                    " %(retention_type)s. Set it up on the Retentions tab of the"
+                    " contact.",
+                    partner=partner.display_name,
+                    retention_type=dict(
+                        self._fields["type_retention"]._description_selection(self.env)
+                    )[self.type_retention],
+                )
+            )
+        not_invoices = self.retention_line_ids.move_id.filtered(
+            lambda move: move.move_type != "out_invoice"
+        )
+        if not_invoices:
+            raise UserError(
+                _(
+                    "This retention only applies to customer invoices. Remove: %s",
+                    ", ".join(not_invoices.mapped("display_name")),
+                )
+            )
+
     def _validate_islr_retention(self):
         """
         Validations for the ISLR retention before posting it.
@@ -930,6 +1036,8 @@ class AccountRetention(models.Model):
             move.write({"islr_voucher_number": retention.number})
         elif retention.type_retention == "municipal":
             move.write({"municipal_voucher_number": retention.number})
+        elif retention.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+            move.write({f"{retention.type_retention}_voucher_number": retention.number})
 
     def action_print_municipal_retention_xlsx(self):
 
@@ -956,6 +1064,9 @@ class AccountRetention(models.Model):
         self.ensure_one()
         if self.state != "emitted":
             raise UserError(_("Only emitted retention vouchers can be downloaded."))
+        if self.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+            # The voucher is issued by the public entity, not printed here.
+            raise UserError(_("This retention type has no printable voucher."))
         if self.type_retention == "municipal" and not self.date_emision:
             self.write({"date_emision": fields.Date.today()})
             self.flush_recordset(["date_emision"])
@@ -1081,6 +1192,12 @@ class AccountRetention(models.Model):
     def get_sequence_municipal_retention(self):
         return self.get_sequence_retention("municipal")
 
+    def get_sequence_stamp_retention(self):
+        return self.get_sequence_retention("stamp")
+
+    def get_sequence_social_resp_retention(self):
+        return self.get_sequence_retention("social_resp")
+
     def clear_retention_number(self):
         for rec in self:
             if not rec.retention_line_ids:
@@ -1093,6 +1210,8 @@ class AccountRetention(models.Model):
                     invoice.iva_voucher_number = False
                 elif rec.type_retention == 'municipal' and invoice.municipal_voucher_number:
                     invoice.municipal_voucher_number = False
+                elif rec.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+                    invoice[f"{rec.type_retention}_voucher_number"] = False
 
     def _unreconcile_and_draft_payments(self, payments):
         """
@@ -1391,6 +1510,9 @@ class AccountRetention(models.Model):
                 record.type in ['out_invoice', 'out_refund']
                 and record.number
                 and record.state != "draft"
+                # The public entity identifies these vouchers with its own
+                # document number (e.g. the payment order), not 14 digits.
+                and record.type_retention not in PUBLIC_ENTITY_RETENTION_TYPES
             ):
                 if not re.fullmatch(r"\d{14}", record.number):
                     raise ValidationError(
@@ -1570,6 +1692,10 @@ class AccountRetention(models.Model):
             ("islr", "out_invoice"): self.env.company.islr_customer_retention_journal_id,
             ("municipal", "in_invoice"): self.env.company.municipal_supplier_retention_journal_id,
             ("municipal", "out_invoice"): self.env.company.municipal_customer_retention_journal_id,
+            ("stamp", "in_invoice"): self.env.company.stamp_supplier_retention_journal_id,
+            ("stamp", "out_invoice"): self.env.company.stamp_customer_retention_journal_id,
+            ("social_resp", "in_invoice"): self.env.company.social_resp_supplier_retention_journal_id,
+            ("social_resp", "out_invoice"): self.env.company.social_resp_customer_retention_journal_id,
         }
         move_type = self.type
 

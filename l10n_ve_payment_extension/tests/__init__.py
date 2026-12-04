@@ -58,3 +58,4 @@ from . import test_sql_constraints
 from . import test_retention_iva_partner_withholding_default
 from . import test_customer_iva_retention_no_sequence
 from . import test_debit_note_detection
+from . import test_public_entity_retentions
