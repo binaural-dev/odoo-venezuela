@@ -119,6 +119,13 @@ class BinauralDriverController(DriverController):
 
 _logger = logging.getLogger(__name__)
 
+# Printer status codes (see _GetStatusError) with a document in progress.
+FISCAL_DOCUMENT_OPEN_STATES = ("2", "5", "8", "11")
+NON_FISCAL_DOCUMENT_OPEN_STATES = ("3", "6", "9", "12")
+# Polling after "7": the printer needs a few seconds to print the voucher.
+CANCEL_STATUS_RETRIES = 6
+CANCEL_STATUS_DELAY = 1.5
+
 DEVICE_NAME = "/dev/serial/by-path/platform-fd500000.pcie-pci-0000:01:00.0-usb-0"
 DEVICE_SHORT_NAME = "/dev/ttyACM"
 
@@ -299,6 +306,7 @@ class SerialFiscalDriver(SerialDriver):
                 "configure_device": self.configure_device,
                 "pre_invoice": self.pre_invoice,
                 "print_debit_note": self.print_debit_note,
+                "cancel_open_document": self.cancel_open_document,
             }
         )
         
@@ -490,22 +498,175 @@ class SerialFiscalDriver(SerialDriver):
             return {"valid": False, "message": str(e)}
         
     def logger(self, data):
+        """Send a raw command to the fiscal printer.
+
+        Used by "Send Command" on the IoT device form, by "Set Payment Method"
+        and by the POS to open the cashbox.
+
+        Unlike the printing actions, a raw command is NOT blocked when the
+        printer has a document open: it is the recovery tool for exactly that
+        case ("7" cancels the open document; the pending payment "2xx..." and
+        "199" finish it). Blocking it left the printer stuck with no way out
+        from Odoo (ticket 16908). Only a communication failure stops the
+        command, because then nothing would reach the printer anyway. The
+        printer itself rejects commands that are invalid for its state, and
+        that rejection is now reported back instead of a false success.
+        """
         try:
             status = self.ReadFpStatus(True)
-            if status["data"]["error"]["code"] != "0":
+            if not status.get("valid"):
                 raise Exception(status["data"]["error"]["msg"])
-            if status["data"]["status"]["code"] not in ["1", "4"]:
-                raise Exception(status["data"]["status"]["msg"])
-            
-            self.send_command(str(data["data"]))
-            _logger.info(data["data"])
-            self.data["value"] = {"valid": "true"}
+
+            command = str(data["data"])
+            result = self.send_command(command)
+            if not result:
+                raise Exception(
+                    "La impresora fiscal rechazó el comando '%s'. Estado actual: %s"
+                    % (command, status["data"]["status"]["msg"])
+                )
+            self.data["value"] = {
+                "valid": True,
+                "message": "Comando '%s' enviado a la impresora fiscal." % command,
+            }
             event_manager.device_changed(self)
+            return self.data["value"]
         except Exception as e:
             _logger.error("Error en logger: %s", e)
             self.data["value"] = {"valid": False, "message": str(e)}
             event_manager.device_changed(self)
             return {"valid": False, "message": str(e)}
+
+    def _read_s1_counters(self):
+        """Return the S1 counters needed to trace a cancelled document.
+
+        Returns
+        -------
+        dict
+            ``serial_machine``, ``last_invoice_number``,
+            ``last_credit_note_number`` and ``report_z`` (the Z the next
+            document belongs to). Empty dict if S1 cannot be read.
+        """
+        try:
+            s1 = self.get_s1_printer_data()
+        except Exception:
+            return {}
+        if not s1:
+            return {}
+        return {
+            "serial_machine": s1.RegisteredMachineNumber,
+            "last_invoice_number": s1.LastInvoiceNumber,
+            "last_credit_note_number": s1.LastCreditNoteNumber,
+            "report_z": s1.DailyClosureCounter + 1,
+        }
+
+    def cancel_open_document(self, data):
+        """Cancel the fiscal document left open in the printer (command "7").
+
+        A document stays open when the print is interrupted halfway (for
+        example the IoT loses the COM port after the subtotal). While it is
+        open the printer reports status 2/5/8/11 and refuses to print anything
+        else, so the POS and the invoices of that machine are blocked.
+
+        The cancellation **consumes a fiscal number** (the printer prints a
+        "Factura anulada" voucher with it), and that number is NOT registered
+        in Odoo by this action: it must be registered manually so the sales
+        book does not show a gap. That is why the counters before and after are
+        returned, so the caller can show and record which number was used.
+
+        Returns
+        -------
+        dict
+            ``valid``, ``message``, ``cancelled`` (whether "7" was sent) and
+            ``data`` with ``status_before``, ``status_after`` and the S1
+            counters before (``*_before``) and after the cancellation.
+        """
+        try:
+            status = self.ReadFpStatus(True)
+            if not status.get("valid"):
+                raise Exception(status["data"]["error"]["msg"])
+
+            status_code = status["data"]["status"]["code"]
+            if status_code not in FISCAL_DOCUMENT_OPEN_STATES:
+                message = (
+                    "No hay un documento fiscal abierto en la impresora (%s). "
+                    "No se envió ningún comando." % status["data"]["status"]["msg"]
+                )
+                if status_code in NON_FISCAL_DOCUMENT_OPEN_STATES:
+                    message = (
+                        "La impresora tiene abierto un documento NO fiscal (%s). "
+                        "Ciérrelo con el comando '810' desde Herramientas > Enviar "
+                        "comando." % status["data"]["status"]["msg"]
+                    )
+                self.data["value"] = {
+                    "valid": True,
+                    "cancelled": False,
+                    "message": message,
+                    "data": {"status_before": status["data"]["status"]},
+                }
+                event_manager.device_changed(self)
+                return self.data["value"]
+
+            before = self._read_s1_counters()
+            if not self.send_command("7"):
+                raise Exception(
+                    "La impresora rechazó el comando de anulación '7'. Estado: %s"
+                    % status["data"]["status"]["msg"]
+                )
+
+            # The printer takes a moment to print the voucher and leave the
+            # transaction: reading the status right away still returns "open".
+            status_after = status
+            for _attempt in range(CANCEL_STATUS_RETRIES):
+                time.sleep(CANCEL_STATUS_DELAY)
+                status_after = self.ReadFpStatus(True)
+                if (
+                    status_after.get("valid")
+                    and status_after["data"]["status"]["code"]
+                    not in FISCAL_DOCUMENT_OPEN_STATES
+                ):
+                    break
+
+            after = self._read_s1_counters()
+            still_open = (
+                not status_after.get("valid")
+                or status_after["data"]["status"]["code"] in FISCAL_DOCUMENT_OPEN_STATES
+            )
+            result_data = {
+                "status_before": status["data"]["status"],
+                "status_after": status_after["data"]["status"],
+                "serial_machine": after.get("serial_machine")
+                or before.get("serial_machine"),
+                "report_z": after.get("report_z") or before.get("report_z"),
+                "last_invoice_number_before": before.get("last_invoice_number"),
+                "last_invoice_number": after.get("last_invoice_number"),
+                "last_credit_note_number_before": before.get("last_credit_note_number"),
+                "last_credit_note_number": after.get("last_credit_note_number"),
+            }
+            _logger.info("Documento fiscal anulado con '7': %s", result_data)
+
+            if still_open:
+                message = (
+                    "Se envió la anulación ('7') pero la impresora sigue con el "
+                    "documento abierto (%s). Espere unos segundos y consulte el "
+                    "estado otra vez." % status_after["data"]["status"]["msg"]
+                )
+            else:
+                message = "Documento fiscal anulado. La impresora quedó: %s" % (
+                    status_after["data"]["status"]["msg"]
+                )
+            self.data["value"] = {
+                "valid": not still_open,
+                "cancelled": True,
+                "message": message,
+                "data": result_data,
+            }
+            event_manager.device_changed(self)
+            return self.data["value"]
+        except Exception as e:
+            _logger.error("Error al anular el documento abierto: %s", e)
+            self.data["value"] = {"valid": False, "cancelled": False, "message": str(e)}
+            event_manager.device_changed(self)
+            return self.data["value"]
 
     def logger_multi(self, data):
         lines = data.get("data", [])
@@ -1730,19 +1891,39 @@ class SerialFiscalDriver(SerialDriver):
         return None
 
     def get_status_machine(self, data):
+        """Report the printer status/error ("Get Status / Error" button).
+
+        A document in progress is a state, not an error: it is reported as a
+        valid answer with a hint on how to unlock the printer, instead of
+        failing (which made it look like a communication problem).
+        """
         try:
             status = self.ReadFpStatus(True)
             if status["data"]["error"]["code"] != "0":
                 raise Exception(status["data"]["error"]["msg"])
-            if status["data"]["status"]["code"] not in ["1", "4"]:
-                raise Exception(status["data"]["status"]["msg"])
-            
-            status = status["status"]
-            _logger.info("Estado de la impresora: %s", status.PrinterStatusDescription)
-            self.data["value"] = {"valid": True, "message": "Estado de la impresora: " + status.PrinterStatusDescription}
+
+            status_code = status["data"]["status"]["code"]
+            message = "Estado de la impresora: %s" % status["data"]["status"]["msg"]
+            if status_code in FISCAL_DOCUMENT_OPEN_STATES:
+                message += (
+                    " Hay un documento fiscal abierto: la impresora no imprimirá "
+                    "nada más hasta anularlo (botón 'Anular documento abierto') "
+                    "o terminarlo."
+                )
+            elif status_code in NON_FISCAL_DOCUMENT_OPEN_STATES:
+                message += (
+                    " Hay un documento no fiscal abierto: ciérrelo con el "
+                    "comando '810'."
+                )
+            _logger.info(message)
+            self.data["value"] = {
+                "valid": True,
+                "message": message,
+                "data": status["data"],
+            }
             event_manager.device_changed(self)
 
-            return status
+            return self.data["value"]
         except Exception as e:
             _logger.error("Error al obtener estado de la impresora: %s", e)
             self.data["value"] = {"valid": False, "message": str(e)}

@@ -941,3 +941,114 @@ msgstr ""
 "¡Error de impresora fiscal! La impresora fiscal actual no coincide con la "
 "usada en la factura original. Serial de la factura: %s. Serial de la "
 "impresora conectada: %s."
+
+#. module: l10n_ve_iot_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_iot_mf/static/src/js/iot_fiscal_machine.js:0
+#, python-format
+msgid "Cancel Open Document"
+msgstr "Anular documento abierto"
+
+#. module: l10n_ve_iot_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_iot_mf/static/src/js/iot_fiscal_machine.js:0
+#, python-format
+msgid "The form could not be saved: check the required fields."
+msgstr "No se pudo guardar el formulario: revise los campos obligatorios."
+
+#. module: l10n_ve_iot_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_iot_mf/static/src/js/iot_fiscal_machine.js:0
+#, python-format
+msgid "Cancel the open fiscal document?"
+msgstr "¿Anular el documento fiscal abierto?"
+
+#. module: l10n_ve_iot_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_iot_mf/static/src/js/iot_fiscal_machine.js:0
+#, python-format
+msgid "Use this only when the printer was left with a document open (for example an invoice cut at the subtotal) and the order was NOT charged twice.\n\nThe printer will print a 'Factura anulada' voucher and the cancellation CONSUMES a fiscal number. That number is NOT registered in Odoo automatically: it must be registered manually as a cancelled document for the sales book. Keep the printed voucher.\n\nAfter cancelling, validate the pending order again: it will get the next fiscal number."
+msgstr "Úselo solo cuando la impresora quedó con un documento abierto (por ejemplo una factura cortada en el subtotal) y la orden NO se cobró dos veces.\n\nLa impresora imprimirá un comprobante de 'Factura anulada' y la anulación CONSUME un número fiscal. Ese número NO se registra en Odoo automáticamente: debe registrarse manualmente como documento anulado para el libro de ventas. Conserve el comprobante impreso.\n\nDespués de anular, vuelva a validar la orden pendiente: tomará el siguiente número fiscal."
+
+#. module: l10n_ve_iot_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_iot_mf/static/src/js/iot_fiscal_machine.js:0
+#, python-format
+msgid "Cancel document"
+msgstr "Anular documento"
+
+#. module: l10n_ve_iot_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_iot_mf/static/src/js/iot_fiscal_machine.js:0
+#, python-format
+msgid "Fiscal document cancelled"
+msgstr "Documento fiscal anulado"
+
+#. module: l10n_ve_iot_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_iot_mf/static/src/js/iot_fiscal_machine.js:0
+#, python-format
+msgid "Cancellation sent"
+msgstr "Anulación enviada"
+
+#. module: l10n_ve_iot_mf
+#. odoo-python
+#. odoo-javascript
+#: code:addons/l10n_ve_iot_mf/models/iot_device.py:0
+#: code:addons/l10n_ve_iot_mf/static/src/js/iot_fiscal_machine.js:0
+#, python-format
+msgid "Fiscal machine"
+msgstr "Máquina fiscal"
+
+#. module: l10n_ve_iot_mf
+#. odoo-python
+#. odoo-javascript
+#: code:addons/l10n_ve_iot_mf/models/iot_device.py:0
+#: code:addons/l10n_ve_iot_mf/static/src/js/iot_fiscal_machine.js:0
+#, python-format
+msgid "Last invoice number"
+msgstr "Último número de factura"
+
+#. module: l10n_ve_iot_mf
+#. odoo-python
+#. odoo-javascript
+#: code:addons/l10n_ve_iot_mf/models/iot_device.py:0
+#: code:addons/l10n_ve_iot_mf/static/src/js/iot_fiscal_machine.js:0
+#, python-format
+msgid "Last credit note number"
+msgstr "Último número de nota de crédito"
+
+#. module: l10n_ve_iot_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_iot_mf/static/src/js/iot_fiscal_machine.js:0
+#, python-format
+msgid "The number used by the cancelled document is NOT registered in Odoo automatically: register it manually as a cancelled document so the sales book has no gap, and keep the printed 'Factura anulada' voucher. This information was saved in the device chatter."
+msgstr "El número usado por el documento anulado NO se registra en Odoo automáticamente: regístrelo manualmente como documento anulado para que el libro de ventas no tenga saltos, y conserve el comprobante impreso de 'Factura anulada'. Esta información quedó guardada en el chatter del dispositivo."
+
+#. module: l10n_ve_iot_mf
+#. odoo-python
+#: code:addons/l10n_ve_iot_mf/models/iot_device.py:0
+#, python-format
+msgid "Fiscal document cancelled from Odoo (command 7)"
+msgstr "Documento fiscal anulado desde Odoo (comando 7)"
+
+#. module: l10n_ve_iot_mf
+#. odoo-python
+#: code:addons/l10n_ve_iot_mf/models/iot_device.py:0
+#, python-format
+msgid "Z report"
+msgstr "Reporte Z"
+
+#. module: l10n_ve_iot_mf
+#. odoo-python
+#: code:addons/l10n_ve_iot_mf/models/iot_device.py:0
+#, python-format
+msgid "Printer status"
+msgstr "Estado de la impresora"
+
+#. module: l10n_ve_iot_mf
+#. odoo-python
+#: code:addons/l10n_ve_iot_mf/models/iot_device.py:0
+#, python-format
+msgid "The number used by the cancelled document is NOT registered in Odoo automatically: register it manually as a cancelled document so the sales book has no gap, and keep the printed 'Factura anulada' voucher."
+msgstr "El número usado por el documento anulado NO se registra en Odoo automáticamente: regístrelo manualmente como documento anulado para que el libro de ventas no tenga saltos, y conserve el comprobante impreso de 'Factura anulada'."

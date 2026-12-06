@@ -1,3 +1,5 @@
+from markupsafe import Markup
+
 from odoo import fields, models, api, _
 from odoo.exceptions import ValidationError
 from datetime import datetime
@@ -8,7 +10,11 @@ _logger = logging.getLogger(__name__)
 
 
 class IotDeviceInherit(models.Model):
-    _inherit = "iot.device"
+    # mail.thread: audit trail of the recovery actions run on a fiscal printer
+    # (e.g. a document cancelled with "7"), which consume fiscal numbers that
+    # Odoo does not register by itself.
+    _name = "iot.device"
+    _inherit = ["iot.device", "mail.thread"]
 
     manufacturer_type = fields.Selection(
         selection=[("HKA", "The Factory HKA"), ("PnP", "PnP Desarrollos")],
@@ -217,3 +223,63 @@ class IotDeviceInherit(models.Model):
                 "name": f"{res['data']['serial_machine']} - Fiscal Printer HKA",
             }
         )
+
+    def log_cancelled_document(self, result):
+        """Post on the device chatter the trace of a document cancelled from Odoo.
+
+        Called by the "Cancel Open Document" button after the IoT driver sent
+        "7" to the printer. The cancellation consumes a fiscal number (the
+        printer prints a "Factura anulada" voucher with it) that is not linked
+        to any Odoo document, so it has to be registered manually for the sales
+        book. This note keeps who did it, when, on which machine and the S1
+        counters before/after, which is what that manual registration needs.
+
+        Parameters
+        ----------
+        result : dict
+            Response of the ``cancel_open_document`` IoT action.
+
+        Returns
+        -------
+        bool
+            True once the note is posted.
+        """
+        self.ensure_one()
+        data = (result or {}).get("data") or {}
+
+        def _transition(before_key, after_key):
+            before = data.get(before_key)
+            after = data.get(after_key)
+            if before in (None, False) and after in (None, False):
+                return "-"
+            if before == after or before in (None, False):
+                return str(after)
+            return "%s → %s" % (before, after)
+
+        status_before = (data.get("status_before") or {}).get("msg") or "-"
+        status_after = (data.get("status_after") or {}).get("msg") or "-"
+        body = Markup(
+            "<p><strong>%s</strong></p><ul>"
+            "<li>%s: %s</li><li>%s: %s</li><li>%s: %s</li>"
+            "<li>%s: %s</li><li>%s: %s → %s</li></ul><p>%s</p>"
+        ) % (
+            _("Fiscal document cancelled from Odoo (command 7)"),
+            _("Fiscal machine"),
+            data.get("serial_machine") or self.serial_machine or "-",
+            _("Z report"),
+            data.get("report_z") or "-",
+            _("Last invoice number"),
+            _transition("last_invoice_number_before", "last_invoice_number"),
+            _("Last credit note number"),
+            _transition("last_credit_note_number_before", "last_credit_note_number"),
+            _("Printer status"),
+            status_before,
+            status_after,
+            _(
+                "The number used by the cancelled document is NOT registered in Odoo "
+                "automatically: register it manually as a cancelled document so the "
+                "sales book has no gap, and keep the printed 'Factura anulada' voucher."
+            ),
+        )
+        self.message_post(body=body, subtype_xmlid="mail.mt_note")
+        return True
