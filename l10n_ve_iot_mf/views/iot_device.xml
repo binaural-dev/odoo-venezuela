@@ -27,6 +27,10 @@
                         name="iot-mf-button" 
                         action="status_error" 
                         invisible="type != 'fiscal_data_module' or manufacturer_type != 'HKA'"/>
+                    <widget
+                        name="iot-mf-button"
+                        action="cancel_open_document"
+                        invisible="type != 'fiscal_data_module' or manufacturer_type != 'HKA'"/>
                     <widget 
                         name="iot-mf-button" 
                         action="test" 
@@ -36,6 +40,12 @@
                         action="configure_device" 
                         invisible="type != 'fiscal_data_module' or manufacturer_type != 'HKA'"/>
                 </header>
+            </xpath>
+            <xpath expr="//sheet" position="after">
+                <div class="oe_chatter">
+                    <field name="message_follower_ids"/>
+                    <field name="message_ids"/>
+                </div>
             </xpath>
             <xpath expr="//notebook" position="inside">
                 <page string="Print Reports" invisible="type != 'fiscal_data_module' or manufacturer_type != 'HKA'">
