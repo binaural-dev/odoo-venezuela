@@ -308,34 +308,47 @@ class SerialFiscalDriver(SerialDriver):
     def _do_action(self, data):
             """Helper function that calls a specific action method on the device.
 
+            Overrides ``SerialDriver._do_action`` to return the action result.
+            Unlike the base method it does NOT take ``self._device_lock``: the
+            caller (``action``) already holds it for the whole
+            connect/act/disconnect cycle, and the lock is not reentrant.
+
             :param data: the `_actions` key mapped to the action method we want to call
             :type data: string
             """
 
-            with self._device_lock:
-                try:
-                    result = self._actions[data['action']](data)
-                    time.sleep(self._protocol.commandDelay)
-                    
-                    return result 
-                
-                except Exception:
-                    msg =(f'An error occurred while performing action "{data}" on "{self.device_name}"')
-                    _logger.exception(msg)
-                    self._status = {'status': self.STATUS_ERROR, 'message_title': msg, 'message_body': traceback.format_exc()}
-                    self._push_status()
-                self._status = {'status': self.STATUS_CONNECTED, 'message_title': '', 'message_body': ''}
-                self.data['status'] = self._status
-        
+            try:
+                result = self._actions[data['action']](data)
+                time.sleep(self._protocol.commandDelay)
+
+                return result
+
+            except Exception:
+                msg =(f'An error occurred while performing action "{data}" on "{self.device_name}"')
+                _logger.exception(msg)
+                self._status = {'status': self.STATUS_ERROR, 'message_title': msg, 'message_body': traceback.format_exc()}
+                self._push_status()
+            self._status = {'status': self.STATUS_CONNECTED, 'message_title': '', 'message_body': ''}
+            self.data['status'] = self._status
+
     def action(self, data):
+        """Open the port, run the action and close the port, one action at a time.
+
+        Overrides ``SerialDriver.action``. The whole cycle runs under
+        ``self._device_lock``: the port is shared by every request to this
+        device, so a second action (e.g. "Imprimir Test" pressed while an
+        invoice is printing) used to fail on ``OpenFpCtrl`` and then, in its
+        ``finally``, close the port of the action still running. The invoice
+        lost the answers to its payment and closing commands, so the POS took
+        it as failed while the printer had already issued it. Now a second
+        action waits for the first one to finish.
         """
-        Establece conexión, ejecuta la acción y desconecta.
-        """
-        try:
-            self.connect(self.identifier)  # Conecta antes de la acción
-            result = self._do_action(data)
-        finally:
-            self.disconnect()  # Desconecta después de la acción
+        with self._device_lock:
+            try:
+                self.connect(self.identifier)  # Conecta antes de la acción
+                result = self._do_action(data)
+            finally:
+                self.disconnect()  # Desconecta después de la acción
 
         return {
             "jsonrpc": "2.0",
