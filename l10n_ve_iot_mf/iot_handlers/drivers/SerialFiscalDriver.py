@@ -559,6 +559,38 @@ class SerialFiscalDriver(SerialDriver):
             "report_z": s1.DailyClosureCounter + 1,
         }
 
+    def _read_s2_document(self):
+        """Return the S2 data of the document in progress.
+
+        The HKA manual (command "7", "Anulación de documento fiscal en curso")
+        states that once one or more partial payments were applied, "7" does
+        NOT cancel the document: the printer goes on totalizing it. S2 tells
+        whether that is the case.
+
+        Returns
+        -------
+        dict
+            ``document_type`` (0 none, 1 invoice, 2 credit note, 3 debit
+            note), ``payments_made`` and ``amount_payable``. Empty dict if S2
+            cannot be read.
+        """
+
+        def _value(obj, name):
+            value = getattr(obj, name, None)
+            return value() if callable(value) else value
+
+        try:
+            s2 = self.GetS2PrinterData()
+        except Exception:
+            return {}
+        if not s2:
+            return {}
+        return {
+            "document_type": _value(s2, "TypeDocument"),
+            "payments_made": _value(s2, "NumberPaymentsMade") or 0,
+            "amount_payable": _value(s2, "AmountPayable"),
+        }
+
     def cancel_open_document(self, data):
         """Cancel the fiscal document left open in the printer (command "7").
 
@@ -606,6 +638,29 @@ class SerialFiscalDriver(SerialDriver):
                 event_manager.device_changed(self)
                 return self.data["value"]
 
+            document = self._read_s2_document()
+            if int(document.get("payments_made") or 0) > 0:
+                # Manual HKA, command "7": with partial payments applied the
+                # printer does not cancel, it totalizes. Do not send it.
+                self.data["value"] = {
+                    "valid": True,
+                    "cancelled": False,
+                    "message": (
+                        "El documento abierto ya tiene %s pago(s) aplicado(s): según "
+                        "el manual de HKA, el comando '7' NO lo anula sino que lo "
+                        "totaliza. Complete el documento: envíe el pago del monto "
+                        "pendiente (%s) con el comando '2xx' del medio de pago y luego "
+                        "'199' para cerrarlo. Después registre esa factura en Odoo."
+                        % (document.get("payments_made"), document.get("amount_payable"))
+                    ),
+                    "data": {
+                        "status_before": status["data"]["status"],
+                        "document": document,
+                    },
+                }
+                event_manager.device_changed(self)
+                return self.data["value"]
+
             before = self._read_s1_counters()
             if not self.send_command("7"):
                 raise Exception(
@@ -634,6 +689,7 @@ class SerialFiscalDriver(SerialDriver):
             result_data = {
                 "status_before": status["data"]["status"],
                 "status_after": status_after["data"]["status"],
+                "document_type": document.get("document_type"),
                 "serial_machine": after.get("serial_machine")
                 or before.get("serial_machine"),
                 "report_z": after.get("report_z") or before.get("report_z"),
