@@ -141,7 +141,7 @@ patch(PosOrder.prototype, {
       remainingBase = this._igtfRoundLocal(remainingBase - base);
       let newIgtf = 0;
       if (isIgtf && !refundTarget) {
-        newIgtf = this.compute_igtf_amount(base);
+        newIgtf = this._igtfLineAmount(payment, base);
         unpaidIgtf = this._igtfRoundLocal(unpaidIgtf + newIgtf);
       }
       const excess = this._igtfRoundLocal(amt - base);
@@ -327,6 +327,13 @@ patch(PosOrder.prototype, {
     }
     return this.igtf_amount;
   },
+  // IGTF que genera una línea de pago por la base que cubre. Único punto del
+  // cálculo por línea: lo usan _igtfBaseState y, para la línea que se está
+  // tecleando, el ajuste de payment_model.js (dueWithOwnIgtf), que así espera
+  // exactamente el IGTF que update_igtf generará.
+  _igtfLineAmount(payment, base) {
+    return this.compute_igtf_amount(base);
+  },
   compute_igtf_amount(amount) {
     return this._igtfRoundLocal(amount * (this.config.igtf_percentage / 100));
   },
@@ -368,7 +375,8 @@ patch(PosOrder.prototype, {
   // foránea. Espejo exacto de get_total_with_igtf() (factura completa + 3% de
   // esa factura completa), derivado con conversiones SIMPLES: el total foráneo
   // sale de get_foreign_total_with_tax() (que ya respeta la tasa histórica en
-  // reembolsos) y el IGTF foráneo de _igtfToForeign(3% del total local). Se
+  // reembolsos) y el IGTF foráneo de la conversión de la orden (3% del total
+  // local; en un reembolso con IGTF fijo, su alterna ya convertida). Se
   // suman las dos partes foráneas ya convertidas en vez de convertir la suma
   // local, para no introducir drift de redondeo (misma regla que
   // get_foreign_total_paid_with_igtf).
@@ -377,10 +385,21 @@ patch(PosOrder.prototype, {
       typeof this.get_foreign_total_with_tax === "function"
         ? Number(this.get_foreign_total_with_tax()) || 0
         : 0;
-    const localIgtf = this._getRefundIgtfTarget()
-      ? this.igtf_amount
-      : this.compute_igtf_amount(this.get_total_without_igtf());
-    const total = foreignTotal + this._igtfToForeign(localIgtf);
+    // Reembolso con IGTF fijo: su alterna ya convertida a la tasa de la venta
+    // original (_applyRefundIgtf), la misma de los pagos del reembolso. Con la
+    // tasa viva, otro día, el total mostrado no sería el que la línea toma.
+    //
+    // Si no, la conversión de la orden (_convertOrderAmount de l10n_ve_pos: la
+    // tasa viva en una venta, la de la venta original en un cambio de
+    // productos), la misma con la que el ajuste de lo tecleado en divisa
+    // (payment_model.js) compara este total.
+    const igtf = this.compute_igtf_amount(this.get_total_without_igtf());
+    const foreignIgtf = this._getRefundIgtfTarget()
+      ? Number(this.foreign_igtf_amount) || 0
+      : typeof this._convertOrderAmount === "function"
+        ? this._convertOrderAmount(igtf)
+        : this._igtfToForeign(igtf);
+    const total = foreignTotal + foreignIgtf;
     return typeof this.roundForeignMoney === "function"
       ? this.roundForeignMoney(total)
       : total;

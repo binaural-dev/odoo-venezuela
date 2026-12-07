@@ -11,3 +11,4 @@ from . import test_dispatch_note
 from . import test_transport_data
 from . import test_transfer_ids_group
 from . import test_picking_location
+from . import test_install_on_existing_pickings
