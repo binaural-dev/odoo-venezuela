@@ -333,12 +333,13 @@ class AccountFiscalyearClosing(models.Model):
         }
 
     def _check_reset_to_draft(self):
-        """Raise if a posted closing cannot go back to draft.
+        """Raise if a calculated or posted closing cannot go back to draft.
 
-        Blocks when the user lacks the permission, when a later closing of
-        the same company is posted, or when a lock date that the closing did
-        not set covers its moves (a hard lock date can never be removed; a
-        manual lock date must be moved back by hand first).
+        Blocks when the user lacks the permission (accounting administrators
+        have it through the group), when a later closing of the same company
+        is posted, or when a lock date that the closing did not set covers
+        its posted moves (a hard lock date can never be removed; a manual
+        lock date must be moved back by hand first).
         """
         if not self.env.user.has_group(
             "l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset"
@@ -347,14 +348,18 @@ class AccountFiscalyearClosing(models.Model):
                 _("You are not allowed to reset fiscal year closings to draft.")
             )
         for closing in self:
-            if closing.state != "posted":
+            if closing.state not in ("calculated", "posted"):
                 raise UserError(
                     _(
-                        "Only posted closings can be reset to draft. "
-                        "%(closing)s is not posted.",
+                        "Only calculated or posted closings can be reset to "
+                        "draft. %(closing)s is neither.",
                         closing=closing.display_name,
                     )
                 )
+            if closing.state != "posted":
+                # Nothing posted yet: no later closing or lock date can
+                # depend on it.
+                continue
             later = self.search(
                 [
                     ("company_id", "=", closing.company_id.id),
@@ -415,7 +420,7 @@ class AccountFiscalyearClosing(models.Model):
         )
 
     def action_reset_to_draft(self, reason):
-        """Take a posted closing back to draft.
+        """Take a calculated or posted closing back to draft.
 
         Posted moves are cancelled (kept for audit) and the others deleted,
         the lock date the closing set is restored, and the reason is logged

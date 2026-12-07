@@ -69,11 +69,25 @@ class TestResetToDraft(TransactionCase):
         cls.manager = new_test_user(
             cls.env,
             login="fyc_reset_manager",
+            email="fyc.reset.manager@example.com",
             groups="account.group_account_manager",
+            company_id=cls.company.id,
+        )
+        cls.billing = new_test_user(
+            cls.env,
+            login="fyc_reset_billing",
+            email="fyc.reset.billing@example.com",
+            groups="account.group_account_invoice",
             company_id=cls.company.id,
         )
 
     def _posted_closing(self, lock_on_post=False):
+        closing = self._calculated_closing(lock_on_post=lock_on_post)
+        closing.button_post()
+        self.assertEqual(closing.state, "posted")
+        return closing
+
+    def _calculated_closing(self, lock_on_post=False):
         closing = self.env["account.fiscalyear.closing"].create(
             {
                 "name": "FY reset",
@@ -107,8 +121,7 @@ class TestResetToDraft(TransactionCase):
             }
         )
         closing.button_calculate()
-        closing.button_post()
-        self.assertEqual(closing.state, "posted")
+        self.assertEqual(closing.state, "calculated")
         return closing
 
     def _reset(self, closing, reason="Ajuste de inventario olvidado"):
@@ -175,25 +188,37 @@ class TestResetToDraft(TransactionCase):
     def test_reset_requires_group(self):
         closing = self._posted_closing()
         with self.assertRaises(AccessError):
-            closing.with_user(self.manager).action_open_reset_to_draft()
+            closing.with_user(self.billing).action_open_reset_to_draft()
         with self.assertRaises(AccessError):
-            closing.with_user(self.manager).action_reset_to_draft("Motivo")
+            closing.with_user(self.billing).action_reset_to_draft("Motivo")
         self.assertEqual(closing.state, "posted")
 
-    def test_group_member_can_reset(self):
-        self.manager.group_ids = [
-            (
-                4,
-                self.env.ref(
-                    "l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset"
-                ).id,
-            )
-        ]
+    def test_accounting_admin_can_reset(self):
+        group = self.env.ref(
+            "l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset"
+        )
+        self.assertIn(group, self.manager.all_group_ids)
         closing = self._posted_closing()
 
         closing.with_user(self.manager).action_reset_to_draft("Motivo")
 
         self.assertEqual(closing.state, "draft")
+
+    def test_reset_from_calculated(self):
+        closing = self._calculated_closing()
+        moves = closing.move_ids
+
+        self._reset(closing)
+
+        self.assertEqual(closing.state, "draft")
+        self.assertFalse(moves.exists())
+        self.assertIn("Ajuste de inventario olvidado", closing.message_ids[0].body)
+
+    def test_reset_rejects_draft_closing(self):
+        closing = self._calculated_closing()
+        self._reset(closing)
+        with self.assertRaises(UserError):
+            closing.action_reset_to_draft("Motivo")
 
     def test_posted_closing_cannot_be_cancelled(self):
         closing = self._posted_closing()
