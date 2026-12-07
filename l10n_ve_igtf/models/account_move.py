@@ -697,6 +697,18 @@ class AccountMove(models.Model):
 
             return
 
+        # The advances widget lists any open line of the partner on an advance account, but the
+        # cross needs the advance payment (journal, currency, IGTF). A line from a manual entry or
+        # a non-advance payment would fall into the standard flow, which reconciles nothing because
+        # the invoice has no line on the advance account: it must not fail silently (ticket 16874).
+        if outstanding_line.account_id.is_advance_account:
+            raise UserError(_(
+                "The advance %(move)s cannot be applied to this invoice: it was not registered "
+                "as an advance payment (e.g. it is a manual journal entry). Register it as an "
+                "advance payment to apply it from here.",
+                move=payment_move.display_name,
+            ))
+
         if (
             outstanding_line.currency_id != self.currency_id
             and not self.env.context.get('l10n_ve_exchange_is_retention_reconcile')

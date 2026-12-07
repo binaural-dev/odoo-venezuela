@@ -614,6 +614,18 @@ msgstr "No se encontró el monto del anticipo a aplicar."
 #. module: l10n_ve_igtf
 #. odoo-python
 #: code:addons/l10n_ve_igtf/models/account_move.py:0
+msgid ""
+"The advance %(move)s cannot be applied to this invoice: it was not "
+"registered as an advance payment (e.g. it is a manual journal entry). "
+"Register it as an advance payment to apply it from here."
+msgstr ""
+"El anticipo %(move)s no se puede aplicar a esta factura: no fue registrado "
+"como pago de anticipo (por ejemplo, es un asiento contable manual). "
+"Regístrelo como pago de anticipo para poder aplicarlo desde aquí."
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/models/account_move.py:0
 msgid "The partial reconciliation record is mandatory for cancellation."
 msgstr ""
 "El registro de conciliación parcial es obligatorio para la cancelación."
