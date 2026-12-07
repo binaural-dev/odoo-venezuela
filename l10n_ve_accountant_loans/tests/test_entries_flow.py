@@ -28,8 +28,7 @@ class TestEntriesFlow(LoanCommon):
         self.assertAlmostEqual(self._amls(assign, self.bank_bs).debit, 100000.00, 2)
         self.assertAlmostEqual(self._amls(assign, self.short_term).credit, 100000.00, 2)
         self.assertFalse(self._amls(assign, self.long_term))  # 12 cuotas: todo es corto plazo
-        # Bs: sin diferencial ni reclasificación (solo 12 cuotas)
-        self.assertFalse(self._moves(loan, "exchange"))
+        # Bs: sin reclasificación (solo 12 cuotas)
         self.assertFalse(self._moves(loan, "reclass"))
         # intereses de la cuota 1: publicados, en Bs, con el equivalente USD como referencia
         interest = self._moves(loan, "interest")
@@ -98,29 +97,20 @@ class TestEntriesFlow(LoanCommon):
         self.assertAlmostEqual(self._amls(interest, self.expense).debit, 18206.43, 2)
         self.assertAlmostEqual(self._amls(interest, self.expense).amount_currency, 20.00, 2)
         self.assertAlmostEqual(self._amls(interest, self.short_term).credit, 18206.43, 2)
-        # diferencial de la cuota 1: 10.000 USD × (910,3213 − 888,1183) = 222.030,00 de pérdida
-        exchange = self._moves(loan, "exchange")[0]
-        self.assertEqual(exchange.state, "posted")
-        self.assertAlmostEqual(self._amls(exchange, self.loss).debit, 222030.00, 2)
-        self.assertAlmostEqual(self._amls(exchange, self.short_term).credit, 222030.00, 2)
-        self.assertEqual(self._amls(exchange, self.short_term).amount_currency, 0.0)
-        self.assertAlmostEqual(loan.exchange_difference_total, 222030.00, 2)
         # 3) pago de la cuota 1: 888,49 USD × 910,3213 = 808.811,38 Bs
         payment = self._pay_installment(loan, lines[0], 888.49, date(2026, 11, 30))
         self.assertAlmostEqual(self._amls(payment, self.short_term).debit, 808811.38, delta=0.02)
-        # control: 8.881.183,00 + 222.030,00 + 18.206,43 − 808.811,38 = 8.312.608,05 Bs
-        # = 9.131,51 USD × 910,3213
+        # control: 8.881.183,00 + 18.206,43 − 808.811,38 = 8.090.578,05 Bs; en USD la deuda es
+        # 9.131,51. La diferencia con 9.131,51 × 910,3213 (el diferencial) NO la registra este
+        # módulo: la hace la revaluación estándar de Odoo para moneda extranjera.
         balance, usd = self._balance_of(self.short_term)
-        self.assertAlmostEqual(balance, -8312608.05, delta=0.02)
+        self.assertAlmostEqual(balance, -8090578.05, delta=0.02)
         self.assertAlmostEqual(-usd, 9131.51, 2)
-        self.assertAlmostEqual(-balance, 9131.51 * 910.3213, 1)
-        # cuota 2 el 31/12 con su tasa (933,0793): 9.131,51 USD × 22,758 = 207.814,90
+        # no hay ningún asiento de diferencial propio y la cuota 2 usa su tasa BCV del día
         self._post_due("2026-12-31")
-        exchange2 = self._moves(loan, "exchange")[1]
-        self.assertEqual(exchange2.state, "posted")
-        self.assertAlmostEqual(self._amls(exchange2, self.loss).debit, 207814.90, 1)
         self.assertAlmostEqual(lines[1].rate, 933.0793, 3)
-        self.assertAlmostEqual(exchange2.loan_previous_rate, 910.3213, 3)
+        self.assertEqual(set(self.env["account.move"].search([("loan_id", "=", loan.id)]).mapped("loan_entry_type")),
+                         {"assign", "interest"})
 
     def test_case_b_long_term_split_and_reclassification(self):
         """24 meses: el corto plazo es el principal de las próximas 12 cuotas, el resto largo
@@ -143,14 +133,6 @@ class TestEntriesFlow(LoanCommon):
         first = reclass[0]
         self.assertAlmostEqual(self._amls(first, self.long_term).amount_currency, lines[12].principal, 2)
         self.assertAlmostEqual(self._amls(first, self.long_term).debit, lines[12].principal * 910.3213, 1)
-        # la deuda se reparte en corto/largo según el saldo de cada uno
-        exchange = self._moves(loan, "exchange")[0]
-        total_fx = self._amls(exchange, self.loss).debit
-        self.assertAlmostEqual(total_fx, 10000 * (910.3213 - 888.1183), 2)
-        self.assertAlmostEqual(self._amls(exchange, self.short_term).credit, total_fx * short_usd / 10000, 1)
-        self.assertAlmostEqual(
-            self._amls(exchange, self.short_term).credit + self._amls(exchange, self.long_term).credit, total_fx, 2
-        )
         # tras pagar la cuota 1 y reclasificar: corto plazo = principal de las cuotas 2..13
         self._pay_installment(loan, lines[0], lines[0].payment, date(2026, 11, 30))
         _bal, short = self._balance_of(self.short_term)
@@ -175,7 +157,6 @@ class TestEntriesFlow(LoanCommon):
         self.assertAlmostEqual(expense.debit, 16.67, 2)  # el asiento sigue en Bs
         self.assertAlmostEqual(expense.foreign_debit, round(16.67 / eur_rate, 2), 2)
         self.assertEqual(expense.foreign_currency_id, self.eur)
-        self.assertFalse(self._moves(loan, "exchange"))
         self._post_due("2026-12-31")
         self.assertAlmostEqual(lines[1].rate, round(989.7190 * 1.025**2, 4), 3)
 
@@ -195,6 +176,9 @@ class TestEntriesFlow(LoanCommon):
                     for method in ("30E/360", "A/365F"):
                         label = f"{case}-{term_unit}-{payment}-{method}"
                         with self.subTest(label), self.env.cr.savepoint():
+                            # el savepoint no revierte si todo sale bien: se compara contra el
+                            # saldo de partida
+                            baseline = self._balance_of(self.short_term, self.long_term)
                             loan, _wiz = self._full_flow(
                                 params["amount"],
                                 params["rate"],
@@ -206,9 +190,9 @@ class TestEntriesFlow(LoanCommon):
                                 method=method,
                                 loan_values={"name": label, "disbursement_account_id": self.bank_usd.id},
                             )
-                            self._run_until_closed(loan)
+                            self._run_until_closed(loan, baseline)
 
-    def _run_until_closed(self, loan):
+    def _run_until_closed(self, loan, baseline):
         lines = loan.line_ids.sorted("date")
         self.assertEqual(len(lines), 12)
         self.assertEqual(loan.state, "running")
@@ -223,9 +207,13 @@ class TestEntriesFlow(LoanCommon):
         self.assertEqual(loan.state, "closed")
         self.assertTrue(all(m.state == "posted" for m in loan.line_ids.generated_move_ids))
         balance, foreign = self._balance_of(self.short_term, self.long_term)
-        self.assertAlmostEqual(balance, 0.0, delta=0.5)
+        balance, foreign = balance - baseline[0], foreign - baseline[1]
         if loan.is_foreign_loan:
+            # en divisa la deuda se salda en USD; la diferencia en Bs es el diferencial, que
+            # registra la revaluación estándar de Odoo y no este módulo
             self.assertAlmostEqual(foreign, 0.0, delta=0.05)
+        else:
+            self.assertAlmostEqual(balance, 0.0, delta=0.5)
         for line in lines:
             self.assertTrue(line.rate)
 
@@ -270,4 +258,4 @@ class TestEntriesFlow(LoanCommon):
         # el mismo control que con el pago manual: la deuda pendiente en USD y en Bs
         balance, usd = self._balance_of(self.short_term)
         self.assertAlmostEqual(-usd, 9131.51, 2)
-        self.assertAlmostEqual(-balance, 9131.51 * 910.3213, delta=0.05)
+        self.assertAlmostEqual(-balance, 8090578.05, delta=0.05)  # sin diferencial propio

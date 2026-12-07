@@ -12,17 +12,20 @@ agrega un módulo puente `auto_install`.
 * El préstamo se registra en Bs, USD o EUR (`loan_currency_id`) con una moneda alterna
   (`alternate_currency_id`). Una de las dos es siempre la de la compañía: en un préstamo en divisa la
   alterna es Bs; en un préstamo en Bs la alterna es USD o EUR (por defecto la de la compañía).
-* Asistente "Calcular": moneda, alterna, plazo en años o meses, tasa al desembolso, tasa de las
-  cuotas (proyectada con devaluación / fija / BCV del día) y devaluación estimada. La previsualización
-  y el plan muestran los montos en ambas monedas y una fila de totales.
-* Ajustes para préstamos: cuentas de pérdida y ganancia cambiaria, fuente de la tasa, revaluación del
-  saldo y cuenta de desembolso (opcional).
+* Asistente "Calcular": moneda, alterna, plazo en años o meses, tasa al desembolso y tasa de las
+  cuotas (fija / BCV del día). La previsualización y el plan muestran todas las cuotas en ambas
+  monedas y una fila de totales.
+* Ajustes para préstamos: fuente de la tasa y cuenta de desembolso (opcional). Las cuentas de corto
+  plazo (pasivo corriente) y largo plazo (pasivo no corriente) se filtran por tipo.
 
 ## Regla de tasas
 
-La tasa proyectada (o fija) solo sirve para el plan de amortización. Los asientos usan la tasa BCV del
-día de la cuota (la última anterior si ese día no hay) y, al publicar cada cuota, la tasa proyectada
-de la línea se reemplaza por la real. Con fuente de tasa "manual" usan la escrita en la línea.
+En el plan, la tasa de las cuotas es la del desembolso (fija) o la BCV del día de cada cuota; en los
+días que aún no tienen tasa se usa la última cargada (no hay devaluación estimada). Los asientos usan
+la tasa BCV **exacta** del día de la cuota: sin ella no se publican (misma regla que el resto de la
+localización) y, al publicar, la tasa de la línea del plan se reemplaza por la real. Con fuente de tasa
+"manual" usan la escrita en la línea. Al aplicar y al confirmar se avisa, con la lista completa, si
+falta la tasa de alguna cuota ya vencida; las futuras no importan.
 
 Las tasas son "moneda de la compañía por 1 unidad de la divisa" (888,1183 Bs por USD).
 
@@ -30,29 +33,23 @@ Los totales en moneda alterna suman cada cuota convertida con su propia tasa, si
 fila (el total del Caso A es 96,24 USD aunque la suma de las filas redondeadas dé 96,26): por eso el
 principal en alterna no es el monto prestado convertido al desembolso.
 
-## Diferencial cambiario (solo préstamos en USD o EUR)
+## Diferencial cambiario
 
-Por cuota: `saldo en divisa al inicio del período × (tasa del día de la cuota − tasa del cierre anterior)`.
-En la primera cuota la tasa anterior es la del desembolso. Si la tasa sube es pérdida cambiaria; si
-baja, ganancia. Se reparte entre corto plazo (principal de las próximas 12 cuotas) y largo plazo (el
-resto) según el saldo de cada uno. Las líneas del préstamo llevan `amount_currency` 0 en divisa: es un
-ajuste solo en Bs. Se calcula al publicar la cuota, con la tasa real; el asiento en borrador del
-momento de confirmar lleva la proyectada.
-
-Con "Revaluar saldo" en "No revaluar" no se genera diferencial (se usa la revaluación estándar de
-Odoo) para no registrarlo dos veces. "Solo al cierre de mes" fecha el diferencial el último día del mes
-de la cuota. Si la cuota se paga con otra tasa, la diferencia restante es diferencial realizado y la
-genera la conciliación bancaria estándar. Un préstamo en Bs no genera diferencial: la alterna es solo
-referencial (campos `foreign_debit`/`foreign_credit` de los apuntes, en USD o EUR).
+Este módulo **no genera asientos de diferencial cambiario**: en un préstamo en USD o EUR los apuntes
+llevan el importe en la divisa (`amount_currency`) y la revaluación estándar de Odoo para moneda
+extranjera registra la diferencia contra la tasa del día. Así no se registra dos veces (con el pago, la
+conciliación bancaria genera el diferencial realizado). Un préstamo en Bs no tiene diferencial: la
+alterna es solo referencial (`foreign_debit`/`foreign_credit` de los apuntes, en USD o EUR).
 
 ## Asientos (al confirmar, en el diario del préstamo, con publicación automática "A la fecha")
 
 | Asiento | Fecha | Líneas |
 |---|---|---|
-| Asignación (si hay cuenta de desembolso y no hay "Saltarse hasta") | desembolso, tasa al desembolso | Dr banco / Cr CP (principal de las próximas 12 cuotas) / Cr LP (resto) |
-| Intereses | fecha de la cuota | Dr gasto por intereses / Cr CP |
-| Diferencial cambiario | fecha de la cuota (o fin de mes) | pérdida: Dr pérdida / Cr CP y LP; ganancia: Dr CP y LP / Cr ganancia |
+| Asignación (si hay cuenta de desembolso y no hay "Saltarse hasta"; la cuenta debe estar en la moneda del préstamo o sin moneda) | desembolso, tasa al desembolso | Dr banco / Cr CP (principal de las próximas 12 cuotas) / Cr LP (resto) |
+| Intereses (no se genera si el interés es 0) | fecha de la cuota | Dr gasto por intereses / Cr CP |
 | Reclasificación LP → CP | fecha de la cuota | Dr LP / Cr CP por el principal de la cuota que entra en la ventana de 12 |
+
+"Saltarse hasta" incluye la fecha indicada: las cuotas con esa fecha o anteriores no generan asientos.
 
 El pago de la cuota (Dr CP / Cr banco) se registra desde el diario del banco o se concilia con el
 extracto contra la cuenta del préstamo. El asiento de intereses es el marcador de cada cuota
@@ -84,6 +81,6 @@ arriba; un préstamo sin moneda alterna (compañía sin `foreign_currency_id`) c
 
 Cada prueba recorre el flujo completo (asistente con `Form` → aplicar → confirmar → publicación
 automática → pago → cierre). Casos A, B y C; plazo en años y en meses; los dos tipos de pago; métodos
-30E/360 y A/365F; tasa que sube, que baja y que cambia de sentido; revaluación mensual, al cierre de
-mes y sin revaluar; tasa manual; pago desde un extracto bancario (account_accountant); cancelación;
-traducciones es_VE.
+30E/360 y A/365F; tasa BCV y fija; plan con tasas futuras; tasa exacta al publicar; tasas pasadas
+faltantes al aplicar; interés 0; "Saltarse hasta"; cuenta de desembolso en otra moneda; pago desde un
+extracto bancario (account_accountant); cancelación; traducciones es_VE.

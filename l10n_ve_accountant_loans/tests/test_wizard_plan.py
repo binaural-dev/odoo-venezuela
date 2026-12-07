@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 from odoo.tests import Form, freeze_time, tagged
@@ -33,7 +34,7 @@ class TestWizardPlan(LoanCommon):
         self.assertAlmostEqual(sum(lines.mapped("payment")), 100474.75, 2)
         self.assertAlmostEqual(loan.duration, 12)
         self.assertEqual(loan.duration_display, "1 year (12 months)")
-        # moneda alterna: cada cuota convertida con su propia tasa (la proyectada)
+        # moneda alterna: cada cuota convertida con su propia tasa (la BCV de su día)
         self.assertAlmostEqual(first.rate, 910.3213, 3)
         self.assertAlmostEqual(first.principal_alt, 9.19, 2)
         self.assertAlmostEqual(first.interest_alt, 0.02, 2)
@@ -114,26 +115,62 @@ class TestWizardPlan(LoanCommon):
                         self.assertTrue(all(l.rate for l in lines))
 
     def test_installment_rate_modes(self):
-        projected, _ = self._full_flow(
-            10000, 12, 12, term_unit="months", currency=self.usd, loan_values={"name": "proy"}
+        """BCV del día (por defecto) o fija. Los modos proyectado/devaluación ya no existen."""
+        selection = dict(self.env["account.loan"]._fields["installment_rate_mode"].selection)
+        self.assertEqual(list(selection), ["fixed", "bcv"])
+        self.assertNotIn("estimated_devaluation", self.env["account.loan"]._fields)
+        self.assertNotIn("revaluation", self.env["account.loan"]._fields)
+        bcv, _ = self._full_flow(
+            10000, 12, 12, term_unit="months", currency=self.usd, loan_values={"name": "bcv"}
         )
         fixed, _ = self._full_flow(
             10000, 12, 12, term_unit="months", currency=self.usd, mode="fixed", loan_values={"name": "fija"}
         )
-        zero_dev, _ = self._full_flow(
-            10000, 12, 12, term_unit="months", currency=self.usd, devaluation=0, loan_values={"name": "d0"}
-        )
-        self.assertAlmostEqual(self._lines(projected)[1].rate, 888.1183 * 1.025**2, 3)
-        # la primera cuota ya venció y se publicó al confirmar: su tasa proyectada se reemplazó
-        # por la BCV de su día
-        self.assertEqual(self._lines(fixed).mapped("rate")[1:], [888.1183] * 11)
-        self.assertEqual(self._lines(zero_dev).mapped("rate")[1:], [888.1183] * 11)
-        self.assertAlmostEqual(self._lines(fixed)[0].rate, 910.3213, 3)
-        # BCV del día: las cuotas ya vencidas toman la tasa de la tabla, las futuras proyectan
-        bcv, _ = self._full_flow(
-            10000, 12, 12, term_unit="months", currency=self.usd, mode="bcv", loan_values={"name": "bcv"}
-        )
+        self.assertEqual(bcv.installment_rate_mode, "bcv")
         self.assertAlmostEqual(self._lines(bcv)[0].rate, self.usd_rate(date(2026, 11, 30)), 4)
+        self.assertAlmostEqual(self._lines(bcv)[1].rate, self.usd_rate(date(2026, 12, 31)), 4)
+        # fija: todas las cuotas con la tasa del desembolso; la ya vencida (30/11) se publicó al
+        # confirmar y su tasa se reemplazó por la BCV de su día
+        self.assertEqual(self._lines(fixed).mapped("rate")[1:], [888.1183] * 11)
+        self.assertAlmostEqual(self._lines(fixed)[0].rate, 910.3213, 3)
+
+    def test_bcv_plan_uses_the_last_known_rate_for_future_days(self):
+        """Sin devaluación estimada: los días sin tasa cargada usan la última disponible."""
+        loan = self._new_loan(name="futuro")
+        wizard = self.env["account.loan.compute.wizard"].browse(loan.action_open_compute_wizard()["res_id"])
+        with freeze_time(TODAY), Form(wizard) as form:
+            form.loan_currency_id = self.usd
+            form.loan_amount = 10000
+            form.interest_rate = 12
+            form.loan_term = 48
+            form.term_unit = "months"
+            form.start_date = START
+        rows = wizard._get_plan_rows()
+        last_known = self.usd_rate(date(2027, 12, 31))
+        self.assertAlmostEqual(rows[-1]["rate"], last_known, 4)  # 2030: sin tasa, usa la última
+        self.assertEqual(rows[-1]["rate"], rows[-2]["rate"])
+
+    def test_preview_matches_the_saved_plan_with_anniversary_payment(self):
+        """Con pago en el aniversario pyloan deja 0,01 de saldo: la previsualización lo absorbe
+        igual que el plan guardado y cierra en 0."""
+        loan = self._new_loan(name="aniversario")
+        wizard = self.env["account.loan.compute.wizard"].browse(loan.action_open_compute_wizard()["res_id"])
+        with freeze_time(TODAY), Form(wizard) as form:
+            form.loan_amount = 100000
+            form.interest_rate = 1
+            form.loan_term = 12
+            form.term_unit = "months"
+            form.start_date = START
+            form.payment_end_of_month = "at_anniversary"
+            form.first_payment_date = date(2026, 12, 24)
+        rows = wizard._get_plan_rows()
+        self.assertAlmostEqual(sum(r["principal"] for r in rows), 100000.00, 2)
+        self.assertAlmostEqual(rows[-1]["balance"], 0.0, 2)
+        with freeze_time(TODAY):
+            wizard.action_save()
+        saved = self._lines(loan)
+        self.assertEqual([round(r["principal"], 2) for r in rows], [round(l.principal, 2) for l in saved])
+        self.assertAlmostEqual(saved[-1].outstanding_balance, 0.0, 2)
 
     def test_preview_shows_month_end_dates_in_both_currencies(self):
         """La previsualización muestra 30/11, 31/12 y 28/02 (no un día antes) y los totales."""
@@ -156,7 +193,14 @@ class TestWizardPlan(LoanCommon):
         self.assertIn("10,000.00", preview)
         self.assertIn("10,571.97", preview)
         self.assertIn("Rate", preview)
-        self.assertIn("..." , preview)
+        # todas las cuotas (no solo 5 + 5), con la tasa a 4 decimales y en formato local
+        self.assertNotIn("...", preview)
+        self.assertEqual(len(re.findall(r"(?m)^\d\d/\d\d/\d{4}", preview)), 12)
+        self.assertIn("1,004.8243", preview)
+        self.assertNotIn("1,004.824259", preview)
+        lengths = {len(l) for l in preview.splitlines()}
+        self.assertEqual(len(lengths), 1)  # columnas alineadas, ninguna línea más corta
+        self.assertLessEqual(max(lengths), 150)
 
     def test_alternate_defaults_to_company_foreign_currency(self):
         loan = self._new_loan(name="defaults")

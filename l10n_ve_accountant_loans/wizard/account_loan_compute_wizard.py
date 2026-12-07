@@ -7,7 +7,7 @@ from dateutil.relativedelta import relativedelta
 from odoo import _, api, fields, models
 from odoo.addons.account_loans.lib import pyloan
 from odoo.exceptions import ValidationError
-from odoo.tools.misc import format_date
+from odoo.tools.misc import format_date, formatLang
 
 
 class AccountLoanComputeWizard(models.TransientModel):
@@ -48,15 +48,13 @@ class AccountLoanComputeWizard(models.TransientModel):
     )
     installment_rate_mode = fields.Selection(
         [
-            ("projected", "Projected with devaluation"),
             ("fixed", "Fixed"),
             ("bcv", "BCV of the installment day"),
         ],
         string="Installment Rate",
-        default="projected",
+        default="bcv",
         required=True,
     )
-    estimated_devaluation = fields.Float(string="Estimated Devaluation (% monthly)", default=2.5)
 
     # ------------------------------------------------------------------
     # Monedas y tasa al desembolso
@@ -159,25 +157,15 @@ class AccountLoanComputeWizard(models.TransientModel):
         return value.date() if isinstance(value, datetime) else value
 
     def _get_installment_rates(self, dates):
-        """Una tasa por fecha de cuota según el modo elegido. La proyectada (o la fija) solo
-        sirve para el plan: los asientos usan la BCV del día."""
+        """Una tasa por fecha de cuota según el modo elegido: la del desembolso (fija) o la BCV
+        del día, usando la última cargada en los días que aún no la tienen. Solo sirve para el
+        plan: los asientos usan la BCV exacta del día."""
         self.ensure_one()
-        rates = []
-        previous = self.disbursement_rate
-        today = fields.Date.context_today(self)
-        for date in dates:
-            if not self.disbursement_rate:
-                rate = 0.0
-            elif self.installment_rate_mode == "fixed":
-                rate = self.disbursement_rate
-            else:
-                rate = 0.0
-                if self.installment_rate_mode == "bcv" and date <= today:
-                    rate = self._lookup_rate(date)
-                rate = rate or previous * (1 + self.estimated_devaluation / 100)
-            rates.append(rate)
-            previous = rate
-        return rates
+        if not self.disbursement_rate:
+            return [0.0 for _date in dates]
+        if self.installment_rate_mode == "fixed":
+            return [self.disbursement_rate for _date in dates]
+        return [self._lookup_rate(date) or self.disbursement_rate for date in dates]
 
     def _get_plan_rows(self):
         """Filas del plan: moneda del préstamo y moneda alterna convertida con la tasa de cada
@@ -213,7 +201,25 @@ class AccountLoanComputeWizard(models.TransientModel):
                     "balance_alt": convert(balance, rate),
                 }
             )
+        self._absorb_rows_rounding(rows, convert)
         return rows
+
+    def _absorb_rows_rounding(self, rows, convert):
+        """Misma regla que al aplicar (``_absorb_principal_rounding``): la última cuota absorbe
+        los centavos que deja el redondeo de pyloan, para que la previsualización cierre en 0
+        como el plan guardado."""
+        if not rows:
+            return
+        currency = self.currency_id
+        difference = currency.round(self.loan_amount - sum(row["principal"] for row in rows))
+        if difference and abs(difference) <= len(rows) * currency.rounding:
+            last = rows[-1]
+            last["principal"] += difference
+            last["payment"] += difference
+            last["balance"] = currency.round(last["balance"] - difference)
+            last["principal_alt"] = convert(last["principal"], last["rate"])
+            last["payment_alt"] = convert(last["payment"], last["rate"])
+            last["balance_alt"] = convert(last["balance"], last["rate"])
 
     @api.depends(
         "loan_amount",
@@ -228,7 +234,6 @@ class AccountLoanComputeWizard(models.TransientModel):
         "alternate_currency_id",
         "disbursement_rate",
         "installment_rate_mode",
-        "estimated_devaluation",
     )
     def _compute_preview(self):
         for wizard in self:
@@ -242,62 +247,62 @@ class AccountLoanComputeWizard(models.TransientModel):
             wizard.preview = wizard._render_preview(rows)
 
     def _render_preview(self, rows):
+        """Texto de ancho fijo con TODAS las cuotas (el estándar muestra solo 5 + 5). El ancho de
+        cada columna sale de su contenido: ninguna línea se corta ni se desalinea, y la tasa va
+        con formato local y 4 decimales."""
         self.ensure_one()
         currency, alternate = self.loan_currency_id, self.alternate_currency_id
         with_alt = bool(alternate)
 
-        def fmt(row):
-            text = (
-                f"{format_date(self.env, row['date']): <12}  "
-                f"{currency.format(row['principal']):>15}  "
-                f"{currency.format(row['interest']):>15}  "
-                f"{currency.format(row['payment']):>15}  "
-                f"{currency.format(row['balance']):>15}"
-            )
-            if with_alt:
-                text += (
-                    f"  {row['rate']:>12,.4f}"
-                    f"  {alternate.format(row['principal_alt']):>12}"
-                    f"  {alternate.format(row['interest_alt']):>12}"
-                    f"  {alternate.format(row['payment_alt']):>12}"
-                    f"  {alternate.format(row['balance_alt']):>12}"
-                )
-            return text + "\n"
-
-        header = "{: <12}  {:>15}  {:>15}  {:>15}  {:>15}".format(
-            _("Date"), _("Principal"), _("Interest"), _("Payment"), _("Balance")
-        )
+        header = [_("Date"), _("Principal"), _("Interest"), _("Payment"), _("Balance")]
         if with_alt:
-            header += "  {:>12}  {:>12}  {:>12}  {:>12}  {:>12}".format(
+            header += [
                 _("Rate"),
-                _("Principal %s", alternate.name),
-                _("Interest %s", alternate.name),
-                _("Payment %s", alternate.name),
-                _("Balance %s", alternate.name),
-            )
-        preview = header + "\n"
-        for row in rows[:5]:
-            preview += fmt(row)
-        if len(rows) > 10:
-            preview += "...\n"
-        for row in rows[5:][-5:]:
-            preview += fmt(row)
-        total = "{: <12}  {:>15}  {:>15}  {:>15}  {:>15}".format(
+                _("Princ. %s", alternate.name),
+                _("Int. %s", alternate.name),
+                _("Pay. %s", alternate.name),
+                _("Bal. %s", alternate.name),
+            ]
+        table = [header]
+        for row in rows:
+            cells = [
+                format_date(self.env, row["date"]),
+                currency.format(row["principal"]),
+                currency.format(row["interest"]),
+                currency.format(row["payment"]),
+                currency.format(row["balance"]),
+            ]
+            if with_alt:
+                cells += [
+                    formatLang(self.env, row["rate"], digits=4),
+                    alternate.format(row["principal_alt"]),
+                    alternate.format(row["interest_alt"]),
+                    alternate.format(row["payment_alt"]),
+                    alternate.format(row["balance_alt"]),
+                ]
+            table.append(cells)
+        total = [
             _("Total"),
             currency.format(sum(r["principal"] for r in rows)),
             currency.format(sum(r["interest"] for r in rows)),
             currency.format(sum(r["payment"] for r in rows)),
             "",
-        )
+        ]
         if with_alt:
-            total += "  {:>12}  {:>12}  {:>12}  {:>12}  {:>12}".format(
+            total += [
                 "",
                 alternate.format(sum(r["principal_alt"] for r in rows)),
                 alternate.format(sum(r["interest_alt"] for r in rows)),
                 alternate.format(sum(r["payment_alt"] for r in rows)),
                 "",
-            )
-        return preview + total
+            ]
+        table.append(total)
+        widths = [max(len(line[index]) for line in table) for index in range(len(header))]
+        lines = [
+            " ".join(cell.ljust(widths[0]) if index == 0 else cell.rjust(widths[index]) for index, cell in enumerate(line))
+            for line in table
+        ]
+        return "\n".join(lines)
 
     # ------------------------------------------------------------------
     # Aplicar
@@ -310,13 +315,13 @@ class AccountLoanComputeWizard(models.TransientModel):
                   currency=self._get_rate_currency().name,
                   date=format_date(self.env, self.start_date))
             )
+        self._check_past_rates()
         self.loan_id.write(
             {
                 "loan_currency_id": self.loan_currency_id.id,
                 "alternate_currency_id": self.alternate_currency_id.id,
                 "disbursement_rate": self.disbursement_rate,
                 "installment_rate_mode": self.installment_rate_mode,
-                "estimated_devaluation": self.estimated_devaluation,
             }
         )
         rows = self._get_plan_rows()
@@ -326,6 +331,45 @@ class AccountLoanComputeWizard(models.TransientModel):
             line.rate = row["rate"]
         self._absorb_principal_rounding(lines)
         return action
+
+    def _check_past_rates(self):
+        """Las cuotas ya vencidas se publican al confirmar con la tasa BCV exacta de su día: se
+        revisa al aplicar que todas las pasadas estén cargadas (las futuras no importan, se
+        reemplazan por la real al publicar su asiento)."""
+        self.ensure_one()
+        loan = self.loan_id
+        if not self._get_rate_currency() or loan.rate_source != "company":
+            return
+        today = fields.Date.context_today(self)
+        skip = loan.skip_until_date
+        dates = [row["date"] for row in self._get_plan_rows() if row["date"] <= today and not (skip and row["date"] <= skip)]
+        if self.start_date <= today and not skip:
+            dates.append(self.start_date)
+        missing = [
+            date
+            for date in sorted(set(dates))
+            if not self._lookup_exact_rate(date)
+        ]
+        if missing:
+            raise ValidationError(
+                _(
+                    "There is no %(currency)s rate for these dates: %(dates)s. Load them in the "
+                    "currency rates before applying (the future installments do not need one: "
+                    "their entries use the real rate when they are posted).",
+                    currency=self._get_rate_currency().name,
+                    dates=", ".join(format_date(self.env, d) for d in missing[:12]) + ("..." if len(missing) > 12 else ""),
+                )
+            )
+
+    def _lookup_exact_rate(self, date):
+        self.ensure_one()
+        currency = self._get_rate_currency()
+        values = (
+            self.env["res.currency.rate"]
+            .with_company(self.loan_id.company_id)
+            .compute_rate(currency.id, date, raise_if_not_found=False, use_last_rate=False)
+        )
+        return values.get("foreign_rate") or 0.0
 
     def _absorb_principal_rounding(self, lines):
         """pyloan redondea cada cuota: con pago "En el aniversario" la suma de los principales

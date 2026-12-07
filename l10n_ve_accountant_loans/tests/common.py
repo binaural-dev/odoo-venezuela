@@ -59,8 +59,6 @@ class LoanCommon(TransactionCase):
         cls.short_term = make("2.1.02.001", "Préstamos bancarios CP", "liability_current")
         cls.long_term = make("2.2.01.001", "Préstamos bancarios LP", "liability_non_current")
         cls.expense = make("6.1.05.001", "Gastos por intereses", "expense")
-        cls.loss = make("7.1.01.001", "Pérdida por diferencial cambiario", "expense")
-        cls.gain = make("7.2.01.001", "Ganancia por diferencial cambiario", "income_other")
 
     @classmethod
     def _seed_rates(cls, usd_growth=1.025, eur_growth=1.025):
@@ -85,8 +83,6 @@ class LoanCommon(TransactionCase):
             "long_term_account_id": self.long_term.id,
             "short_term_account_id": self.short_term.id,
             "expense_account_id": self.expense.id,
-            "exchange_loss_account_id": self.loss.id,
-            "exchange_gain_account_id": self.gain.id,
         }
         vals.update(values)
         return self.env["account.loan"].create(vals)
@@ -102,8 +98,7 @@ class LoanCommon(TransactionCase):
         alternate=None,
         payment="end_of_month",
         method="30E/360",
-        mode="projected",
-        devaluation=2.5,
+        mode="bcv",
         disbursement_rate=None,
     ):
         """Abre el asistente como el usuario (Form), lo llena y pulsa Aplicar."""
@@ -124,8 +119,6 @@ class LoanCommon(TransactionCase):
                 form.first_payment_date = START + relativedelta(months=1)
             form.compounding_method = method
             form.installment_rate_mode = mode
-            if mode == "projected":
-                form.estimated_devaluation = devaluation
             if disbursement_rate:
                 form.disbursement_rate = disbursement_rate
         wizard.action_save()
