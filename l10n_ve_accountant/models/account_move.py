@@ -1313,15 +1313,25 @@ class AccountMove(models.Model):
                     "base_amount_foreign_currency", 0
                 )
 
-    @api.depends("tax_totals", "currency_id", "invoice_date", "amount_total")
+    @api.depends(
+        "tax_totals",
+        "currency_id",
+        "invoice_date",
+        "amount_total",
+        "move_type",
+        "line_ids.foreign_debit",
+    )
     def _compute_foreign_total_billed(self):
         for move in self:
             move.foreign_total_billed = 0
-            if not (
-                move.invoice_line_ids
-                and move.is_invoice(include_receipts=True)
-                and move.tax_totals
-            ):
+            if not move.is_invoice(include_receipts=True):
+                # Asientos que no son factura (pagos, cierres del PdV, diversos): no
+                # tienen tax_totals. Se usa la suma del debe en moneda alterna, el mismo
+                # criterio con el que Odoo calcula amount_total de un asiento (suma del
+                # debe), para que la columna "Total USD" equivalga al "Total" en Bs.
+                move.foreign_total_billed = sum(move.line_ids.mapped("foreign_debit"))
+                continue
+            if not (move.invoice_line_ids and move.tax_totals):
                 continue
             # Una sola via de conversion: tax_totals ya trae el total en
             # moneda alterna, tambien cuando el documento esta en una tercera
