@@ -1,7 +1,7 @@
 ## 1. Módulo y modelos
 
 - [x] 1.1 Addon `l10n_ve_accountant_loans` 19.0.1.0.0 (depende de `account_loans` y `l10n_ve_accountant`)
-- [x] 1.2 `account.loan`: moneda del préstamo y alterna, tasa al desembolso, modo de tasa, devaluación estimada, fuente de tasa, revaluación, cuentas cambiarias y de desembolso, importes alternos y total de diferencial
+- [x] 1.2 `account.loan`: moneda del préstamo y alterna, tasa al desembolso, modo de tasa (fija o BCV), fuente de tasa, cuenta de desembolso, importes alternos; cuentas CP/LP filtradas por tipo
 - [x] 1.3 `account.loan.line`: `rate` y principal, interés, pago y balance alternos sin redondear
 - [x] 1.4 `account.move`: campos de tipo de asiento y tasas; `_post` recalcula con la tasa BCV del día y reemplaza `line.rate`
 
@@ -9,14 +9,18 @@
 
 - [x] 2.1 Campos nuevos en el asistente y plazo en años o meses
 - [x] 2.2 Vista previa y plan con columnas alternas, fila de totales y vencimientos como `date` (corrige 29/11 vs 30/11)
-- [x] 2.3 `_absorb_principal_rounding` para el pago en el aniversario
+- [x] 2.3 La vista previa y el plan guardado absorben igual el redondeo de pyloan
+- [x] 2.4 Vista previa con todas las cuotas, columnas autoajustadas, tasa a 4 decimales con formato local y diálogo extra-large
+- [x] 2.5 Al aplicar, validar que existan las tasas de las cuotas ya vencidas
 
 ## 3. Asientos
 
-- [x] 3.1 Asignación, intereses, reclasificación LP→CP con reverso y diferencial cambiario (CP/LP por las próximas 12 cuotas)
+- [x] 3.1 Asignación, intereses (no con interés 0) y reclasificación LP→CP con reverso (CP/LP por las próximas 12 cuotas)
 - [x] 3.2 Préstamo sin alterna conserva el flujo estándar
 - [x] 3.3 Cancelar y volver a borrador revierten lo publicado y eliminan o cancelan los borradores
-- [x] 3.4 Validaciones previas a confirmar (`_check_multicurrency_requirements`)
+- [x] 3.4 Validaciones previas a confirmar (`_check_multicurrency_requirements`, moneda de la cuenta de desembolso, tasas de las cuotas vencidas)
+- [x] 3.5 «Saltarse hasta» incluye la fecha; tasa exacta del día al publicar
+- [x] 3.6 Se quitan devaluación estimada, revaluar saldo, cuentas cambiarias y el asiento de diferencial (QA 02/12/2026)
 
 ## 4. Vistas, traducciones y documentación
 
@@ -26,7 +30,8 @@
 
 ## 5. Verificación
 
-- [x] 5.1 34 pruebas en `/l10n_ve_accountant_loans` (plan, flujo de asientos con conciliación de extracto, diferencial, validaciones y traducción es_VE), también en instalación limpia
+- [x] 5.1 32 pruebas en `/l10n_ve_accountant_loans` (plan, flujo de asientos con conciliación de extracto, tasas, validaciones y traducción es_VE)
+- [ ] 5.1b Repetir las pruebas en una instalación limpia (`-i l10n_ve,l10n_ve_accountant_loans`)
 - [ ] 5.2 Repetir las pruebas sobre la base de la rama rebasada en `maintenance-19.0`
 - [ ] 5.3 Navegador: casos A, B y C de la tarea con las tasas del 25/11/2026 (USD 888,1183 y EUR 989,7190)
 - [ ] 5.4 Push de la rama y revisión del PR

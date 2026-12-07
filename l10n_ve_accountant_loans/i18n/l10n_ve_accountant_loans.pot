@@ -6,20 +6,14 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Odoo Server 19.0+e-20261023\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 16:47+0000\n"
-"PO-Revision-Date: 2026-12-02 16:47+0000\n"
+"POT-Creation-Date: 2026-12-07 17:01+0000\n"
+"PO-Revision-Date: 2026-12-07 17:01+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: \n"
 "Plural-Forms: \n"
-
-#. module: l10n_ve_accountant_loans
-#. odoo-python
-#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
-msgid "%(loan)s - Exchange difference %(date)s"
-msgstr ""
 
 #. module: l10n_ve_accountant_loans
 #. odoo-python
@@ -58,15 +52,6 @@ msgid "1 year (%(months)s months)"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
-#. odoo-python
-#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
-msgid ""
-"A loan in foreign currency needs the exchange loss and exchange gain "
-"accounts (Loan Settings tab), or the balance revaluation set to \"Do not "
-"revalue\"."
-msgstr ""
-
-#. module: l10n_ve_accountant_loans
 #: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__alternate_currency_id
 #: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_compute_wizard__alternate_currency_id
 #: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_line__alternate_currency_id
@@ -87,13 +72,13 @@ msgstr ""
 #. module: l10n_ve_accountant_loans
 #. odoo-python
 #: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
-msgid "Balance"
+msgid "Bal. %s"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
 #. odoo-python
 #: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
-msgid "Balance %s"
+msgid "Balance"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
@@ -167,39 +152,8 @@ msgid "Display Name"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
-#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan__revaluation__none
-msgid "Do not revalue (use Odoo's standard revaluation)"
-msgstr ""
-
-#. module: l10n_ve_accountant_loans
 #: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__duration_display
 msgid "Duration Display"
-msgstr ""
-
-#. module: l10n_ve_accountant_loans
-#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__estimated_devaluation
-#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_compute_wizard__estimated_devaluation
-msgid "Estimated Devaluation (% monthly)"
-msgstr ""
-
-#. module: l10n_ve_accountant_loans
-#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__exchange_difference_total
-msgid "Exchange Difference"
-msgstr ""
-
-#. module: l10n_ve_accountant_loans
-#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__exchange_gain_account_id
-msgid "Exchange Gain Account"
-msgstr ""
-
-#. module: l10n_ve_accountant_loans
-#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__exchange_loss_account_id
-msgid "Exchange Loss Account"
-msgstr ""
-
-#. module: l10n_ve_accountant_loans
-#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_move__loan_entry_type__exchange
-msgid "Exchange difference"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
@@ -230,14 +184,14 @@ msgstr ""
 #. module: l10n_ve_accountant_loans
 #. odoo-python
 #: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
-#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_move__loan_entry_type__interest
-msgid "Interest"
+msgid "Int. %s"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
 #. odoo-python
 #: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
-msgid "Interest %s"
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_move__loan_entry_type__interest
+msgid "Interest"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
@@ -300,11 +254,6 @@ msgid "Loan Line"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
-#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant_loans.view_account_loan_compute_wizard_multicurrency
-msgid "Loan Term"
-msgstr ""
-
-#. module: l10n_ve_accountant_loans
 #. odoo-python
 #: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
 msgid "Loan Term must be positive"
@@ -326,24 +275,18 @@ msgid "Loan name"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__long_term_account_id
+msgid "Long Term Account"
+msgstr ""
+
+#. module: l10n_ve_accountant_loans
 #: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_move__loan_entry_type__reclass
 msgid "Long term to short term reclassification"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
-#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan__revaluation__each_installment
-msgid "Monthly, with each installment"
-msgstr ""
-
-#. module: l10n_ve_accountant_loans
 #: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan_compute_wizard__term_unit__months
 msgid "Months"
-msgstr ""
-
-#. module: l10n_ve_accountant_loans
-#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_loan__exchange_difference_total
-msgid ""
-"Net exchange difference posted so far (positive is a loss, negative a gain)."
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
@@ -355,15 +298,13 @@ msgid ""
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
-#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan__revaluation__period_end
-msgid "Only at the end of the month"
-msgstr ""
-
-#. module: l10n_ve_accountant_loans
 #: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_loan__installment_rate_mode
 msgid ""
-"Only drives the amortization schedule. The entries always use the rate of "
-"the installment day and replace the projected one when they are posted."
+"Only drives the amortization schedule. Fixed: every installment uses the "
+"disbursement rate. BCV: every installment uses the rate of its day (the last"
+" one available for the days that have none yet). The entries always use the "
+"rate of the installment day and replace the one of the schedule when they "
+"are posted."
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
@@ -374,13 +315,13 @@ msgstr ""
 #. module: l10n_ve_accountant_loans
 #. odoo-python
 #: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
-msgid "Payment"
+msgid "Pay. %s"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
 #. odoo-python
 #: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
-msgid "Payment %s"
+msgid "Payment"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
@@ -389,9 +330,9 @@ msgid "Payment (alternate)"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
-#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_bank_statement_line__loan_previous_rate
-#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_move__loan_previous_rate
-msgid "Previous Close Rate"
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid "Princ. %s"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
@@ -401,20 +342,8 @@ msgid "Principal"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
-#. odoo-python
-#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
-msgid "Principal %s"
-msgstr ""
-
-#. module: l10n_ve_accountant_loans
 #: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan_line__principal_alt
 msgid "Principal (alternate)"
-msgstr ""
-
-#. module: l10n_ve_accountant_loans
-#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan__installment_rate_mode__projected
-#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan_compute_wizard__installment_rate_mode__projected
-msgid "Projected with devaluation"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
@@ -435,20 +364,14 @@ msgid "Rate Source"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
-#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_bank_statement_line__loan_previous_rate
-#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_move__loan_previous_rate
-msgid "Rate of the previous close, used to compute the exchange difference."
-msgstr ""
-
-#. module: l10n_ve_accountant_loans
 #: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_bank_statement_line__loan_installment_rate
 #: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_move__loan_installment_rate
 msgid "Rate used to value this loan entry."
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
-#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__revaluation
-msgid "Revalue Balance"
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__short_term_account_id
+msgid "Short Term Account"
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
@@ -471,6 +394,15 @@ msgstr ""
 #. odoo-python
 #: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
 msgid "The alternate currency must be different from the loan currency."
+msgstr ""
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid ""
+"The disbursement account %(account)s is in %(account_currency)s and the loan"
+" is in %(loan_currency)s: use an account in the loan currency (or without a "
+"currency)."
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
@@ -530,6 +462,25 @@ msgstr ""
 #. odoo-python
 #: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
 msgid "The loan name should be set."
+msgstr ""
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/wizard/account_loan_compute_wizard.py:0
+msgid ""
+"There is no %(currency)s rate for these dates: %(dates)s. Load them in the "
+"currency rates before applying (the future installments do not need one: "
+"their entries use the real rate when they are posted)."
+msgstr ""
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid ""
+"There is no %(currency)s rate for these dates: %(dates)s. Load them in the "
+"currency rates before continuing (only the dates already due need a rate; "
+"the future ones are replaced by the real rate when their entries are "
+"posted)."
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
