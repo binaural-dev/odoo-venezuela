@@ -239,18 +239,20 @@ def _backfill_is_advance_account(cr):
     if not _column_exists(cr, "account_account", "is_advance_account"):
         cr.execute("ALTER TABLE account_account ADD COLUMN is_advance_account boolean")
 
-    cr.execute(
-        """
-        SELECT DISTINCT account_id FROM (
-            SELECT advance_customer_account_id AS account_id FROM res_company
-            WHERE advance_customer_account_id IS NOT NULL
-            UNION
-            SELECT advance_supplier_account_id FROM res_company
-            WHERE advance_supplier_account_id IS NOT NULL
-        ) accounts
-        """
-    )
-    account_ids = [row[0] for row in cr.fetchall()]
+    # Only binaural_advance_payment creates these columns: a 16 database with
+    # binaural_igtf and without advance payments does not have them.
+    columns = [
+        column
+        for column in ("advance_customer_account_id", "advance_supplier_account_id")
+        if _column_exists(cr, "res_company", column)
+    ]
+    account_ids = set()
+    for column in columns:
+        cr.execute(
+            f'SELECT DISTINCT "{column}" FROM res_company WHERE "{column}" IS NOT NULL'  # noqa: S608
+        )
+        account_ids.update(row[0] for row in cr.fetchall())
+    account_ids = list(account_ids)
     if not account_ids:
         _logger.info("  No advance accounts referenced by any company, nothing to backfill")
         return
