@@ -70,7 +70,8 @@ INSTALLED_STATES = ("installed", "to upgrade", "to install", "to remove")
 
 def migrate(cr, version):
     # Native 19 databases keep these modules: they still ship in integra-addons 19.0.
-    if not version or not version.startswith("17."):
+    # A 16 database of the operativa line reaches here with the version of binaural_igtf.
+    if not version or not version.startswith(("16.", "17.")):
         return
 
     cr.execute(

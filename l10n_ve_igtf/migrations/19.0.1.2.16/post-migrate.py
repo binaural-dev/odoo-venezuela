@@ -70,7 +70,7 @@ def _recompute_bi_igtf(cr):
 
 
 def migrate(cr, version):
-    if not version or not version.startswith("17."):
+    if not version or not version.startswith(("16.", "17.")):
         return
 
     for table, columns in EXCLUSIVE_COLUMNS.items():
