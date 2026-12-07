@@ -991,12 +991,22 @@ El importe alterno (`foreign_amount`) de un pago de retención (`is_retention`) 
 
 ### Requirement: Configuración de las retenciones de entes públicos
 
-La compañía DEBE (MUST) tener diarios de retención de Timbre Fiscal 1x1000 y de Responsabilidad Social para clientes y para proveedores (`stamp_customer_retention_journal_id`, `stamp_supplier_retention_journal_id`, `social_resp_customer_retention_journal_id`, `social_resp_supplier_retention_journal_id`), editables en Ajustes como los de IVA, ISLR y municipal. La cuenta que recibe el gasto es la del método de pago entrante del diario. La compañía DEBE (MUST) tener además los valores por defecto `stamp_default_rate` (tasa por mil, 1,00 por defecto), `stamp_default_base` (base del timbre: `base_minus_advance` por defecto, `advance`, `base` o `total`) y `social_resp_default_rate` (3,00 % por defecto). La tasa del timbre DEBE (MUST) ser mayor que 0 y como máximo 1 por mil, y el porcentaje de Responsabilidad Social DEBE (MUST) estar entre 1 % y 5 %. Emitir o crear desde la factura una retención de estos tipos sin el diario del lado correspondiente DEBE (MUST) lanzar un `UserError`.
+La compañía DEBE (MUST) tener diarios de retención de Timbre Fiscal 1x1000 y de Responsabilidad Social para clientes y para proveedores (`stamp_customer_retention_journal_id`, `stamp_supplier_retention_journal_id`, `social_resp_customer_retention_journal_id`, `social_resp_supplier_retention_journal_id`), editables en Ajustes como los de IVA, ISLR y municipal. Estos diarios DEBEN (MUST) ser de tipo banco y estar marcados como diario de retención de entes públicos (`is_public_entity_retention`, visible solo en diarios de tipo banco): los campos de diario de clientes de ambos tipos solo ofrecen esos diarios, y solo en ellos la cuenta del diario puede ser de gasto, porque lo retenido es un costo para la compañía. La cuenta que recibe el gasto es la del método de pago entrante del diario, que toma la cuenta del diario. Emitir una retención con un diario sin métodos de pago del sentido del pago (por ejemplo, uno de tipo varios) DEBE (MUST) lanzar un `UserError` que indique que el diario debe ser de tipo banco. La compañía DEBE (MUST) tener además los valores por defecto `stamp_default_rate` (tasa por mil, 1,00 por defecto), `stamp_default_base` (base del timbre: `base_minus_advance` por defecto, `advance`, `base` o `total`) y `social_resp_default_rate` (3,00 % por defecto). La tasa del timbre DEBE (MUST) ser mayor que 0 y como máximo 1 por mil, y el porcentaje de Responsabilidad Social DEBE (MUST) estar entre 1 % y 5 %. Emitir o crear desde la factura una retención de estos tipos sin el diario del lado correspondiente DEBE (MUST) lanzar un `UserError`.
 
 #### Scenario: Tasa fuera de rango en la compañía
 
 - **WHEN** se guarda una tasa de timbre de 0 o mayor que 1 por mil, o un porcentaje de Responsabilidad Social menor que 1 % o mayor que 5 %
 - **THEN** se lanza un `ValidationError`
+
+#### Scenario: Diario de retención de entes públicos con cuenta de gasto
+
+- **WHEN** se crea un diario de tipo banco marcado como diario de retención de entes públicos con una cuenta de gasto
+- **THEN** el diario acepta la cuenta, su método de pago entrante la toma y el diario se puede elegir para el Timbre Fiscal y la Responsabilidad Social de clientes
+
+#### Scenario: Diario de tipo varios
+
+- **WHEN** se emite una retención de Timbre Fiscal cuyo diario de clientes es de tipo varios
+- **THEN** se lanza un `UserError` que indica que el diario debe ser de tipo banco y la retención sigue en borrador
 
 #### Scenario: Factura sin diario configurado
 

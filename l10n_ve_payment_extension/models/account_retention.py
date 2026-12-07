@@ -1708,6 +1708,17 @@ class AccountRetention(models.Model):
         journal = journals.get((self.type_retention, move_type))
         if not journal:
             raise UserError(_('There are not retention Journals config.'))
+        method_lines = (
+            journal.inbound_payment_method_line_ids
+            if p_type == "inbound"
+            else journal.outbound_payment_method_line_ids
+        )
+        if not method_lines:
+            raise UserError(_(
+                "The retention journal %(journal)s has no payment methods: "
+                "retention journals must be of type Bank.",
+                journal=journal.display_name,
+            ))
 
         res = {
             "state": "draft",

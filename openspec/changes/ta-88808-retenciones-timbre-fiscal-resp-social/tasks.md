@@ -8,9 +8,11 @@
 - [x] 1.6 `retention.line.report`: tipos nuevos y filtros
 - [x] 1.7 Vistas, menús y migración 19.0.2.3.0
 - [x] 1.8 `tests/test_public_entity_retentions.py`
+- [x] 1.9 `account.journal`: marca de diario de retención de entes públicos (cuenta de gasto en diarios de tipo banco), filtro en los diarios de clientes de Ajustes y error claro si el diario no tiene métodos de pago
 
 ## 2. Verificación
 
 - [x] 2.1 Pruebas nuevas (20) y suite completa de `l10n_ve_payment_extension` (649) en base limpia con `l10n_ve`
 - [x] 2.2 Revisión en el formulario: configurar diarios, marcar el ente, facturar, emitir ambas retenciones desde la factura y cobrar el neto
 - [ ] 2.3 Confirmar con el cliente la base por defecto del timbre (anticipo vs. base − anticipo)
+- [ ] 2.4 Pruebas nuevas 21 y 22 y suite completa tras la marca del diario

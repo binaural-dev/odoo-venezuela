@@ -50,6 +50,7 @@
         "views/account_retention_islr.xml",
         "views/account_retention_municipal.xml",
         "views/account_retention_public_entity.xml",
+        "views/account_journal.xml",
         "views/account_payment.xml",
         "views/res_partner.xml",
         "views/account_move.xml",
