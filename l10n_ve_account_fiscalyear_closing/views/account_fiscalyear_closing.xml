@@ -26,7 +26,7 @@
                 <field name="lock_date_before_post" invisible="not lock_date_set"/>
             </xpath>
             <!-- A posted closing goes back to draft only through the reset
-                 wizard (permission + reason); Cancel stays for calculated. -->
+                 wizard (permission + reason). -->
             <xpath expr="//header/button[@name='button_cancel']" position="attributes">
                 <attribute name="invisible">state != 'calculated'</attribute>
             </xpath>
@@ -35,7 +35,7 @@
                     name="action_open_reset_to_draft"
                     type="object"
                     string="Reset to Draft"
-                    invisible="state != 'posted'"
+                    invisible="state not in ('calculated', 'posted')"
                     groups="l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset"
                 />
             </xpath>

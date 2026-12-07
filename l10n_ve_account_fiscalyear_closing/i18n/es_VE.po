@@ -216,8 +216,8 @@ msgstr "Restablecer cierres fiscales a borrador"
 
 #. module: l10n_ve_account_fiscalyear_closing
 #: model:res.groups,comment:l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset
-msgid "Can take a posted fiscal year closing back to draft. Members are accounting administrators."
-msgstr "Puede devolver a borrador un cierre fiscal publicado. Sus miembros son administradores de contabilidad."
+msgid "Can take a calculated or posted fiscal year closing back to draft. Accounting administrators have it."
+msgstr "Puede devolver a borrador un cierre fiscal calculado o publicado. Los administradores de contabilidad lo tienen."
 
 #. module: l10n_ve_account_fiscalyear_closing
 #: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscal_year_closing_inherit_binaural
@@ -262,8 +262,8 @@ msgstr "No tiene permiso para restablecer cierres fiscales a borrador."
 #. module: l10n_ve_account_fiscalyear_closing
 #. odoo-python
 #: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
-msgid "Only posted closings can be reset to draft. %(closing)s is not posted."
-msgstr "Solo los cierres publicados se pueden restablecer a borrador. %(closing)s no está publicado."
+msgid "Only calculated or posted closings can be reset to draft. %(closing)s is neither."
+msgstr "Solo los cierres calculados o publicados se pueden restablecer a borrador. %(closing)s no lo está."
 
 #. module: l10n_ve_account_fiscalyear_closing
 #. odoo-python
