@@ -76,16 +76,22 @@ class LoanCommon(TransactionCase):
         return round(USD_BASE * growth ** month_index(day), 4)
 
     def _new_loan(self, **values):
-        vals = {
+        """Crea el préstamo como el usuario: llenando el formulario (Form)."""
+        values = {
             "name": "Préstamo",
-            "company_id": self.company.id,
-            "journal_id": self.journal.id,
-            "long_term_account_id": self.long_term.id,
-            "short_term_account_id": self.short_term.id,
-            "expense_account_id": self.expense.id,
+            "journal_id": self.journal,
+            "long_term_account_id": self.long_term,
+            "short_term_account_id": self.short_term,
+            "expense_account_id": self.expense,
+            **values,
         }
-        vals.update(values)
-        return self.env["account.loan"].create(vals)
+        with Form(self.env["account.loan"]) as form:
+            for key, value in values.items():
+                field = self.env["account.loan"]._fields[key]
+                if field.type == "many2one" and not hasattr(value, "_name"):
+                    value = self.env[field.comodel_name].browse(value or [])
+                setattr(form, key, value)
+        return form.save()
 
     def _compute_loan(
         self,
@@ -165,32 +171,25 @@ class LoanCommon(TransactionCase):
 
     def _pay_installment(self, loan, line, amount, day, bank=None, rate=None):
         """Pago de la cuota desde el banco, contra la cuenta del préstamo (lo que haría la
-        conciliación con el extracto)."""
+        conciliación con el extracto): un asiento llenado con Form."""
         rate = rate or self.usd_rate(day)
         foreign = loan.is_foreign_loan
         balance = self.company.currency_id.round(amount * rate) if foreign else amount
         bank = bank or (self.bank_usd if foreign else self.bank_bs)
-        vals = {
-            "move_type": "entry",
-            "date": day,
-            "journal_id": self.journal.id,
-            "line_ids": [
-                Command.create(
-                    {
-                        "account_id": loan.short_term_account_id.id,
-                        "debit": balance,
-                        **({"currency_id": loan.loan_currency_id.id, "amount_currency": amount} if foreign else {}),
-                    }
-                ),
-                Command.create(
-                    {
-                        "account_id": bank.id,
-                        "credit": balance,
-                        **({"currency_id": loan.loan_currency_id.id, "amount_currency": -amount} if foreign else {}),
-                    }
-                ),
-            ],
-        }
-        move = self.env["account.move"].create(vals)
+        with Form(self.env["account.move"].with_context(default_move_type="entry")) as form:
+            form.date = day
+            form.journal_id = self.journal
+            for account, debit, credit in (
+                (loan.short_term_account_id, balance, 0.0),
+                (bank, 0.0, balance),
+            ):
+                with form.line_ids.new() as move_line:
+                    move_line.account_id = account
+                    if foreign:
+                        move_line.currency_id = loan.loan_currency_id
+                        move_line.amount_currency = amount if debit else -amount
+                    move_line.debit = debit
+                    move_line.credit = credit
+        move = form.save()
         move.action_post()
         return move
