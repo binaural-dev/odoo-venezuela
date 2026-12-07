@@ -1,4 +1,5 @@
 import { describe, expect, test } from "@odoo/hoot";
+import { allowTranslations } from "@web/../tests/web_test_helpers";
 import { PosOrder } from "@point_of_sale/app/models/pos_order";
 import OrderPaymentValidation from "@point_of_sale/app/utils/order_payment_validation";
 import "@l10n_ve_pos/overrides/models/pos_order";
@@ -75,6 +76,10 @@ function makeRefund({
         payment_ids: payments,
         to_invoice: toInvoice,
         is_refund: true,
+        // En la pantalla de pago la orden está en borrador: sin `state`, el
+        // getter `finalized` del core (state !== "draft") la daría por validada
+        // y update_igtf() no recalcularía tras el primer cálculo.
+        state: "draft",
         orderSign: -1,
         totalDue: total,
         priceIncl: total,
@@ -412,6 +417,8 @@ describe("l10n_ve_pos_igtf: reparto del IGTF y datos faltantes", () => {
     });
 
     test("sin datos del IGTF cobrado, la validación reintenta y no valida", async () => {
+        // El diálogo usa _t: sin traducciones cargadas, su texto lanza error.
+        allowTranslations();
         const order = makeRefund({ lines: [makeRefundLine(11.95)] });
         let retries = 0;
         const dialogs = [];
