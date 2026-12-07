@@ -30,7 +30,7 @@
 
 ## 5. Verificación
 
-- [x] 5.1 32 pruebas en `/l10n_ve_accountant_loans` (plan, flujo de asientos con conciliación de extracto, tasas, validaciones y traducción es_VE)
+- [x] 5.1 42 pruebas en `/l10n_ve_accountant_loans`, todas con Form y con los casos de la hoja de la tarea (plan, flujo de asientos con conciliación de extracto, tasas, validaciones y traducción es_VE)
 - [ ] 5.1b Repetir las pruebas en una instalación limpia (`-i l10n_ve,l10n_ve_accountant_loans`)
 - [ ] 5.2 Repetir las pruebas sobre la base de la rama rebasada en `maintenance-19.0`
 - [ ] 5.3 Navegador: casos A, B y C de la tarea con las tasas del 25/11/2026 (USD 888,1183 y EUR 989,7190)
