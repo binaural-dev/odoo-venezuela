@@ -300,6 +300,16 @@ patch(PaymentScreen.prototype, {
     }
     return res
   },
+  // Etiqueta de un pago de la orden original en "View Payments Origin":
+  // método, nombre del pago (monto local) y monto alterno. El alterno es el
+  // que devuelve get_payments_order_refund (guardado, o derivado de la tasa de
+  // la orden si falta), nunca el monto local: unos Bs. (o el vuelto de unos
+  // Bs.) valen $ 0,00 y se mostraban con el monto en Bs. (tarea 88776).
+  _paymentOriginLabel(payment) {
+    const method = payment.payment_method_id?.[1] || _t("Método desconocido");
+    const foreign = this.utils.formatForeignCurrency(payment.foreign_amount || 0);
+    return `${method} ${payment.display_name || ""} / ${foreign}`;
+  },
   async showPaymentsOrigin() {
     // En Odoo 19, obtener las órdenes origen desde las líneas de reembolso
     const order = this.currentOrder;
@@ -337,7 +347,7 @@ patch(PaymentScreen.prototype, {
       const payment_list = payments.map(el => {
         return {
           id: el.id,
-          label: `${el.payment_method_id?.[1] || _t("Método desconocido")} ${el.display_name || ""} / ${this.utils.formatForeignCurrency(el.foreign_amount || el.amount || 0)}`,
+          label: this._paymentOriginLabel(el),
           isSelected: false,
           item: el,
         }
