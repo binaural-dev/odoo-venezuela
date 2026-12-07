@@ -40,18 +40,27 @@ If it does not run: the migration finishes, but with an unhealthy graph and a br
 How to revert: there is nothing to revert. The module has no code in 19 and its data was already
     migrated.
 
+upgrade-util is imported only once there is something to do: with this module at
+19.0.1.1.3 the script runs on every database that updates it, born in 19 included, and
+those may not have upgrade-util.
+
 Task: https://binaural.odoo.com/odoo/action-1963/4199/action-345/82849
 """
-
-from odoo.upgrade import util
 
 ABSORBED = "l10n_ve_tax"
 INTO = "l10n_ve_accountant"
 
 
 def migrate(cr, version):
-    if not version or not util.module_installed(cr, ABSORBED):
+    if not version:
         return
+    cr.execute(
+        "SELECT 1 FROM ir_module_module WHERE name = %s AND state IN %s",
+        [ABSORBED, ("installed", "to install", "to upgrade")],
+    )
+    if not cr.rowcount:
+        return
+    from odoo.upgrade import util
 
     cr.execute(
         """

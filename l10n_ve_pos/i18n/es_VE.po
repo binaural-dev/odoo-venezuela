@@ -1059,6 +1059,16 @@ msgstr ""
 #. odoo-python
 #: code:addons/l10n_ve_pos/models/pos_payment_method.py:0
 msgid ""
+"The foreign currency payment method %(method)s requires a Cross Journal "
+"and a Cross Account Journal."
+msgstr ""
+"El método de pago %(method)s en moneda alterna requiere un Diario afectado "
+"de banco o efectivo y un Diario de Cruce de Cuentas."
+
+#. module: l10n_ve_pos
+#. odoo-python
+#: code:addons/l10n_ve_pos/models/pos_payment_method.py:0
+msgid ""
 "The payment method %(method)s is collected in %(currency)s: set its Cross "
 "Journal (the real journal in %(currency)s) and its Cross Account Journal."
 msgstr ""
@@ -1385,3 +1395,29 @@ msgstr "Subtotal %s"
 #: code:addons/l10n_ve_pos/report/pos_order_report.py:0
 msgid "Total %s"
 msgstr "Total %s"
+
+#. module: l10n_ve_pos
+#. odoo-python
+#: code:addons/l10n_ve_pos/models/pos_payment_method.py:0
+msgid ""
+"The journal %(journal)s and the cross journal %(cross_journal)s of the "
+"payment method %(method)s use the same suspense account %(account)s. Each "
+"journal must have its own suspense account."
+msgstr ""
+"El diario %(journal)s y el diario afectado de banco o efectivo "
+"%(cross_journal)s del método de pago %(method)s usan la misma cuenta "
+"transitoria %(account)s. Cada diario debe tener su propia cuenta transitoria."
+
+#. module: l10n_ve_pos
+#. odoo-python
+#: code:addons/l10n_ve_pos/models/pos_payment_method.py:0
+msgid ""
+"The journal %(journal)s of the payment method %(method)s is in "
+"%(journal_currency)s, but the Point of Sale %(pos)s works in "
+"%(pos_currency)s. The journal of a payment method must be in the currency "
+"of its Point of Sale."
+msgstr ""
+"El diario %(journal)s del método de pago %(method)s está en "
+"%(journal_currency)s, pero el punto de venta %(pos)s trabaja en "
+"%(pos_currency)s. El diario de un método de pago debe estar en la moneda de "
+"su punto de venta."
