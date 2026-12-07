@@ -37,14 +37,14 @@ class TestValidations(LoanCommon):
 
     def test_wrong_default_accounts_are_dropped(self):
         """El estándar precarga las cuentas del último préstamo: si no son del tipo del campo
-        (p. ej. una cuenta por cobrar como corto plazo) no se ofrecen."""
+        (p. ej. una cuenta por cobrar como corto plazo) el formulario nuevo no las ofrece."""
         receivable = self.env["account.account"].create(
             {"code": "1.1.25.001", "name": "Por cobrar", "account_type": "asset_receivable"}
         )
-        self._new_loan(name="previo", short_term_account_id=receivable.id)
-        values = self.env["account.loan"].default_get(["long_term_account_id", "short_term_account_id"])
-        self.assertNotIn("short_term_account_id", values)
-        self.assertEqual(values.get("long_term_account_id", self.long_term.id), self.long_term.id)
+        self._new_loan(name="previo", short_term_account_id=receivable)
+        form = Form(self.env["account.loan"])  # sin guardar: solo interesan los valores por defecto
+        self.assertFalse(form.short_term_account_id)
+        self.assertEqual(form.long_term_account_id, self.long_term)
 
     def test_foreign_loan_does_not_need_exchange_accounts(self):
         with freeze_time(TODAY):
@@ -172,16 +172,13 @@ class TestValidations(LoanCommon):
             {"name": "Loan 2", "code": "LN2", "type": "general", "company_id": company.id}
         )
         with freeze_time(TODAY):
-            loan = env["account.loan"].create(
-                {
-                    "name": "estándar",
-                    "company_id": company.id,
-                    "journal_id": journal.id,
-                    "long_term_account_id": accounts["L1"].id,
-                    "short_term_account_id": accounts["S1"].id,
-                    "expense_account_id": accounts["E1"].id,
-                }
-            )
+            with Form(env["account.loan"]) as form:
+                form.name = "estándar"
+                form.journal_id = journal
+                form.long_term_account_id = accounts["L1"]
+                form.short_term_account_id = accounts["S1"]
+                form.expense_account_id = accounts["E1"]
+            loan = form.save()
             self.assertFalse(loan.rate_currency_id)
             wizard = env["account.loan.compute.wizard"].browse(loan.action_open_compute_wizard()["res_id"])
             with Form(wizard) as form:

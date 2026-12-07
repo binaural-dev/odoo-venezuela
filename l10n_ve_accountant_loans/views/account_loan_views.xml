@@ -6,7 +6,6 @@
         <field name="inherit_id" ref="account_loans.account_loan_form_view"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='currency_id']" position="after">
-                <field name="alternate_currency_id" invisible="1"/>
                 <field name="company_currency_id" invisible="1"/>
                 <field name="is_foreign_loan" invisible="1"/>
             </xpath>
