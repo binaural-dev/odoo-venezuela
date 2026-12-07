@@ -1,4 +1,5 @@
 from odoo import api, fields, models
+from odoo.tools import float_is_zero
 
 
 class AccountLoanLine(models.Model):
@@ -48,3 +49,18 @@ class AccountLoanLine(models.Model):
     def _compute_outstanding_balance_alt(self):
         for line in self:
             line.outstanding_balance_alt = line.loan_id._to_alternate(line.outstanding_balance, line.rate)
+
+    @api.depends("generated_move_ids.state", "interest", "date", "loan_id.state")
+    def _compute_is_payment_move_posted(self):
+        super()._compute_is_payment_move_posted()
+        today = fields.Date.context_today(self)
+        for line in self:
+            loan = line.loan_id
+            # Sin interés no hay asiento de intereses (el que marca la cuota): la cuota cuenta
+            # como atendida cuando llega su fecha.
+            if (
+                loan.rate_currency_id
+                and loan.state == "running"
+                and float_is_zero(line.interest, precision_rounding=loan.currency_id.rounding)
+            ):
+                line.is_payment_move_posted = line.date <= today

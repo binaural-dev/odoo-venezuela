@@ -21,11 +21,11 @@ El sistema DEBE (MUST) permitir que `account.loan` se registre en Bs, USD o EUR 
 
 ### Requirement: Asistente de cálculo y plan en ambas monedas
 
-El asistente DEBE (MUST) incluir Moneda del préstamo, Moneda alterna, Tasa al desembolso, Tasa de las cuotas (Proyectada con devaluación / Fija / BCV del día de la cuota) y Devaluación estimada, y permitir el plazo en años o meses; Pago y Método de composición DEBEN (MUST) seguir editables y respetarse en cualquier moneda. La vista previa y el plan DEBEN (MUST) mostrar, en la moneda del préstamo, Fecha, Principal, Interés, Pago y Balance y, en moneda alterna, Tasa, Principal, Interés, Pago y Balance, con una fila final de totales en ambas monedas. Los totales alternos DEBEN (MUST) sumar cada cuota convertida con su propia tasa, sin redondear fila a fila, por lo que el principal alterno NO ES (MUST NOT) igual al monto prestado convertido al desembolso. Los vencimientos de la vista previa DEBEN (MUST) mostrarse como fecha, sin desfase por zona horaria.
+El asistente DEBE (MUST) incluir Moneda del préstamo, Moneda alterna, Tasa al desembolso y Tasa de las cuotas (Fija / BCV del día de la cuota; NO existen «Proyectada con devaluación» ni «Devaluación estimada»), y permitir el plazo en años o meses; Pago y Método de composición DEBEN (MUST) seguir editables y respetarse en cualquier moneda. La vista previa y el plan DEBEN (MUST) mostrar todas las cuotas (no solo las primeras y las últimas) con, en la moneda del préstamo, Fecha, Principal, Interés, Pago y Balance y, en moneda alterna, Tasa (4 decimales y formato local), Principal, Interés, Pago y Balance, con una fila final de totales en ambas monedas, y DEBEN (MUST) cerrar en 0 igual que el plan guardado (la última cuota absorbe los centavos que deja el redondeo). Al aplicar, el sistema DEBE (MUST) exigir la tasa BCV exacta de cada cuota ya vencida y listar todas las fechas sin tasa; las futuras no la necesitan. Los totales alternos DEBEN (MUST) sumar cada cuota convertida con su propia tasa, sin redondear fila a fila, por lo que el principal alterno NO ES (MUST NOT) igual al monto prestado convertido al desembolso. Los vencimientos de la vista previa DEBEN (MUST) mostrarse como fecha, sin desfase por zona horaria.
 
 #### Scenario: Total alterno sin redondeo por fila
 
-- **WHEN** se calcula el caso A con alterna USD, tasa de desembolso 888,1183 y devaluación estimada 2,5 % mensual
+- **WHEN** se calcula el caso A con alterna USD y tasa BCV del día de cada cuota (888,1183 al desembolso y +2,5 % mensual en las tasas cargadas)
 - **THEN** el principal total en USD es 96,24 y no 96,26
 
 #### Scenario: Plazo en meses
@@ -38,18 +38,38 @@ El asistente DEBE (MUST) incluir Moneda del préstamo, Moneda alterna, Tasa al d
 - **WHEN** se calcula un préstamo con inicio el 24/11/2026 y pago a final del mes en la zona horaria America/Caracas
 - **THEN** la primera cuota se muestra el 30/11/2026 y no el 29/11/2026
 
+#### Scenario: Plan con tasas futuras sin cargar
+
+- **WHEN** el plan tiene cuotas en fechas sin tasa BCV cargada
+- **THEN** esas cuotas usan la última tasa cargada (no hay devaluación estimada) y el sistema solo exige tasa en las cuotas ya vencidas
+
+#### Scenario: Faltan tasas pasadas al aplicar
+
+- **WHEN** se pulsa Aplicar y alguna cuota ya vencida no tiene tasa BCV exacta
+- **THEN** se lanza un error que lista las fechas sin tasa y no se escribe el plan
+
+#### Scenario: Pago en el aniversario cierra en cero
+
+- **WHEN** pyloan deja 0,01 de saldo con pago en el aniversario
+- **THEN** la vista previa y el plan guardado absorben la diferencia en la última cuota y ambos cierran en 0,00
+
 ### Requirement: Tasa del plan y tasa de los asientos
 
-La tasa proyectada o fija DEBE (MUST) usarse solo para el plan de amortización. Los asientos DEBEN (MUST) usar la tasa BCV del día de la cuota (última tasa disponible menor o igual a la fecha) y, al publicar cada asiento, `account.move._post` DEBE (MUST) recalcular las líneas con la tasa real y reemplazar `line.rate`.
+La tasa fija o BCV del plan DEBE (MUST) usarse solo para el plan de amortización. Los asientos DEBEN (MUST) usar la tasa BCV **exacta** del día de la cuota y, al publicar cada asiento, `account.move._post` DEBE (MUST) recalcular las líneas con la tasa real y reemplazar `line.rate`. Sin tasa exacta del día el asiento NO DEBE (MUST NOT) publicarse (se lanza `UserError` y queda en borrador); no se usa la tasa de un día anterior. Con fuente de tasa manual los asientos usan la tasa escrita en la línea.
 
-#### Scenario: Publicación de una cuota con tasa distinta de la proyectada
+#### Scenario: Publicación de una cuota con tasa distinta de la del plan
 
-- **WHEN** se publica el asiento de una cuota cuya tasa BCV del día difiere de la proyectada
+- **WHEN** se publica el asiento de una cuota cuya tasa BCV del día difiere de la del plan
 - **THEN** el asiento y la línea del plan quedan con la tasa BCV real
+
+#### Scenario: Cuota sin tasa del día
+
+- **WHEN** se publica el asiento de una cuota y no existe la tasa BCV de esa fecha
+- **THEN** se lanza «There is no rate assigned…» y el asiento sigue en borrador
 
 ### Requirement: Asientos del préstamo
 
-Al confirmar un préstamo con moneda alterna o en divisa, el sistema DEBE (MUST) generar el asiento de asignación publicado (Dr banco o cuenta de desembolso / Cr préstamo corto plazo y largo plazo según el saldo, con corto plazo igual al principal de las próximas 12 cuotas) y, para cada cuota, los asientos de intereses (Dr gasto por intereses), de reclasificación LP→CP con su reverso y, solo si el préstamo está en divisa y la revaluación no es «ninguna», de diferencial cambiario, programados en borrador con `auto_post='at_date'`. Los asientos DEBEN (MUST) usar las cuentas y el diario de «Ajustes para préstamos», que incluye Cuenta de pérdida cambiaria, Cuenta de ganancia cambiaria, Fuente de la tasa y Revaluar saldo.
+Al confirmar un préstamo con moneda alterna o en divisa, el sistema DEBE (MUST) generar el asiento de asignación publicado (Dr banco o cuenta de desembolso / Cr préstamo corto plazo y largo plazo según el saldo, con corto plazo igual al principal de las próximas 12 cuotas) y, para cada cuota, el asiento de intereses (Dr gasto por intereses; NO DEBE (MUST NOT) generarse si el interés es 0) y el de reclasificación LP→CP con su reverso, programados en borrador con `auto_post='at_date'`. «Saltarse hasta» DEBE (MUST) incluir la fecha indicada: las cuotas con esa fecha o anteriores y la asignación no generan asientos. La cuenta de desembolso DEBE (MUST) estar en la moneda del préstamo o sin moneda. Un préstamo sin interés DEBE (MUST) pasar a «En proceso» al confirmar y contar cada cuota como atendida al llegar su fecha. Las cuentas de largo plazo y corto plazo DEBEN (MUST) filtrarse por pasivo no corriente y pasivo corriente, y los valores precargados de otro tipo DEBEN (MUST) descartarse.
 
 #### Scenario: Asignación del caso B
 
@@ -61,28 +81,38 @@ Al confirmar un préstamo con moneda alterna o en divisa, el sistema DEBE (MUST)
 - **WHEN** se confirma un préstamo sin moneda alterna ni divisa
 - **THEN** se ejecuta el flujo estándar de `account_loans`
 
-### Requirement: Diferencial cambiario
+#### Scenario: Saltarse hasta incluye la fecha
 
-Para préstamos en USD o EUR con revaluación distinta de «ninguna», el diferencial de cada cuota DEBE (MUST) ser el saldo en divisa al inicio del período por (tasa BCV del día de la cuota menos tasa del cierre anterior); en la primera cuota la tasa anterior es la del desembolso. Si la tasa sube DEBE (MUST) registrarse pérdida cambiaria y si baja ganancia cambiaria, repartida entre corto y largo plazo según el saldo de cada uno. Las líneas del préstamo DEBEN (MUST) llevar importe en divisa 0 en el asiento de diferencial.
+- **WHEN** «Saltarse hasta» es 30/11/2026 en el caso B con desembolso configurado
+- **THEN** no se genera la asignación ni los asientos de la cuota del 30/11 y el primero es el del 31/12
 
-#### Scenario: La tasa sube
+#### Scenario: Préstamo con interés 0
 
-- **WHEN** la tasa BCV de la cuota es mayor que la del cierre anterior
-- **THEN** el asiento debita la cuenta de pérdida cambiaria y acredita el préstamo, y `exchange_difference_total` lo acumula
+- **WHEN** se confirma un préstamo al 0 %
+- **THEN** no se genera ningún asiento de intereses y el préstamo queda «En proceso»
 
-#### Scenario: La tasa baja
+#### Scenario: Cuenta de desembolso en otra moneda
 
-- **WHEN** la tasa BCV de la cuota es menor que la del cierre anterior
-- **THEN** el asiento acredita la cuenta de ganancia cambiaria
+- **WHEN** se confirma un préstamo en EUR con una cuenta de desembolso en USD
+- **THEN** se lanza un `UserError` que indica la moneda de la cuenta y del préstamo y no se crea ningún asiento
+
+### Requirement: Sin diferencial cambiario propio
+
+El módulo NO DEBE (MUST NOT) generar asientos de diferencial cambiario ni tener campos de revaluación, cuentas de pérdida o ganancia cambiaria ni devaluación estimada. En un préstamo en divisa los apuntes DEBEN (MUST) llevar el importe en la divisa (`amount_currency`) para que la revaluación estándar de Odoo para moneda extranjera registre la diferencia con la tasa del día y la conciliación bancaria genere el diferencial realizado, sin registrar nada dos veces.
+
+#### Scenario: Préstamo en USD
+
+- **WHEN** se confirma y se publican las cuotas del caso B
+- **THEN** solo existen asientos de asignación, intereses y reclasificación, y la deuda en USD es el saldo real (9.131,51 USD tras la cuota 1)
 
 ### Requirement: Validaciones, cancelación y vuelta a borrador
 
-Antes de confirmar, el sistema DEBE (MUST) aplicar las validaciones del estándar y exigir las cuentas de largo plazo, corto plazo y gastos, el diario, la tasa al desembolso y, en préstamos en divisa con revaluación distinta de «ninguna», las cuentas de pérdida y ganancia cambiaria. Al cancelar o volver a borrador un préstamo con asientos propios, el sistema DEBE (MUST) revertir los asientos publicados y eliminar o cancelar los borradores, porque un asiento publicado no se puede eliminar con `l10n_ve_accountant`.
+Antes de confirmar, el sistema DEBE (MUST) aplicar las validaciones del estándar y exigir las cuentas de largo plazo, corto plazo y gastos, el diario, la tasa al desembolso, la moneda de la cuenta de desembolso y la tasa BCV de las cuotas ya vencidas. Al cancelar o volver a borrador un préstamo con asientos propios, el sistema DEBE (MUST) revertir los asientos publicados y eliminar o cancelar los borradores, porque un asiento publicado no se puede eliminar con `l10n_ve_accountant`.
 
 #### Scenario: Falta una cuenta requerida
 
-- **WHEN** se confirma un préstamo en divisa con revaluación por cuota sin cuenta de pérdida cambiaria
-- **THEN** se lanza un `UserError` que indica que necesita las cuentas de pérdida y ganancia cambiaria (o revaluación «no revaluar») y el préstamo sigue en borrador
+- **WHEN** se confirma un préstamo sin cuenta de gastos
+- **THEN** se lanza un `UserError` «The loan accounts should be set.» y el préstamo sigue en borrador
 
 #### Scenario: Volver a borrador
 

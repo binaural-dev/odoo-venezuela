@@ -1,8 +1,7 @@
-from dateutil.relativedelta import relativedelta
-
 from odoo import Command, _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_compare, float_is_zero
+from odoo.tools.misc import format_date
 
 # Cuotas que cuentan como "corto plazo": el principal de las próximas 12 cuotas.
 SHORT_TERM_INSTALLMENTS = 12
@@ -10,7 +9,6 @@ SHORT_TERM_INSTALLMENTS = 12
 ENTRY_TYPES = [
     ("assign", "Loan allocation"),
     ("interest", "Interest"),
-    ("exchange", "Exchange difference"),
     ("reclass", "Long term to short term reclassification"),
 ]
 
@@ -65,19 +63,16 @@ class AccountLoan(models.Model):
     )
     installment_rate_mode = fields.Selection(
         [
-            ("projected", "Projected with devaluation"),
             ("fixed", "Fixed"),
             ("bcv", "BCV of the installment day"),
         ],
         string="Installment Rate",
-        default="projected",
+        default="bcv",
         required=True,
-        help="Only drives the amortization schedule. The entries always use the rate of the "
-        "installment day and replace the projected one when they are posted.",
-    )
-    estimated_devaluation = fields.Float(
-        string="Estimated Devaluation (% monthly)",
-        default=2.5,
+        help="Only drives the amortization schedule. Fixed: every installment uses the "
+        "disbursement rate. BCV: every installment uses the rate of its day (the last one "
+        "available for the days that have none yet). The entries always use the rate of the "
+        "installment day and replace the one of the schedule when they are posted.",
     )
     rate_source = fields.Selection(
         [
@@ -90,32 +85,11 @@ class AccountLoan(models.Model):
         help="Company rates: the entries use the BCV rate of the installment day. Loan manual "
         "rate: they use the rate written on each line of the amortization schedule.",
     )
-    revaluation = fields.Selection(
-        [
-            ("each_installment", "Monthly, with each installment"),
-            ("period_end", "Only at the end of the month"),
-            ("none", "Do not revalue (use Odoo's standard revaluation)"),
-        ],
-        string="Revalue Balance",
-        default="each_installment",
-        required=True,
-    )
-
     # ------------------------------------------------------------------
     # Cuentas
     # ------------------------------------------------------------------
-    exchange_loss_account_id = fields.Many2one(
-        "account.account",
-        string="Exchange Loss Account",
-        domain="[('account_type', '=', 'expense')]",
-        check_company=True,
-    )
-    exchange_gain_account_id = fields.Many2one(
-        "account.account",
-        string="Exchange Gain Account",
-        domain="[('account_type', '=', 'income_other')]",
-        check_company=True,
-    )
+    long_term_account_id = fields.Many2one(domain="[('account_type', '=', 'liability_non_current')]")
+    short_term_account_id = fields.Many2one(domain="[('account_type', '=', 'liability_current')]")
     disbursement_account_id = fields.Many2one(
         "account.account",
         string="Disbursement Account",
@@ -144,17 +118,27 @@ class AccountLoan(models.Model):
         compute="_compute_alt_totals",
         currency_field="alternate_currency_id",
     )
-    exchange_difference_total = fields.Monetary(
-        string="Exchange Difference",
-        compute="_compute_exchange_difference_total",
-        currency_field="company_currency_id",
-        help="Net exchange difference posted so far (positive is a loss, negative a gain).",
-    )
     duration_display = fields.Char(compute="_compute_duration_display")
 
     # ------------------------------------------------------------------
     # Compute / constrains
     # ------------------------------------------------------------------
+    @api.model
+    def default_get(self, fields_list):
+        """El estándar precarga las cuentas del último préstamo; si no son del tipo que pide el
+        campo (corto plazo solo pasivo corriente, largo plazo solo pasivo no corriente) se
+        descartan en vez de ofrecer, por ejemplo, una cuenta por cobrar."""
+        values = super().default_get(fields_list)
+        expected = {
+            "long_term_account_id": "liability_non_current",
+            "short_term_account_id": "liability_current",
+        }
+        for field_name, account_type in expected.items():
+            account_id = values.get(field_name)
+            if account_id and self.env["account.account"].browse(account_id).account_type != account_type:
+                values.pop(field_name)
+        return values
+
     @api.depends("company_id")
     def _compute_loan_currency_id(self):
         for loan in self:
@@ -225,16 +209,6 @@ class AccountLoan(models.Model):
                 current_rate = loan._get_table_rate(today, raise_if_not_found=False) or loan.disbursement_rate
             loan.outstanding_balance_alt = loan._to_alternate(loan.outstanding_balance, current_rate, rounded=True) if alternate else 0.0
 
-    @api.depends("line_ids.generated_move_ids.state", "exchange_loss_account_id", "exchange_gain_account_id")
-    def _compute_exchange_difference_total(self):
-        for loan in self:
-            moves = loan.line_ids.generated_move_ids.filtered(
-                lambda m: m.loan_entry_type == "exchange" and m.state == "posted"
-            )
-            accounts = loan.exchange_loss_account_id | loan.exchange_gain_account_id
-            amls = moves.line_ids.filtered(lambda l: l.account_id in accounts)
-            loan.exchange_difference_total = sum(amls.mapped("balance"))
-
     # ------------------------------------------------------------------
     # Tasas y conversiones
     # ------------------------------------------------------------------
@@ -249,9 +223,10 @@ class AccountLoan(models.Model):
         value = amount * rate if self.is_foreign_loan else amount / rate
         return alternate.round(value) if rounded else value
 
-    def _get_table_rate(self, date, raise_if_not_found=True):
-        """Tasa BCV (moneda de la compañía por 1 unidad de divisa) del día ``date``; si ese día
-        no hay, la última anterior (fin de semana o feriado)."""
+    def _get_table_rate(self, date, raise_if_not_found=True, exact=False):
+        """Tasa BCV (moneda de la compañía por 1 unidad de divisa) del día ``date``. Con
+        ``exact`` solo vale la de ese día; sin él, si ese día no hay, la última anterior (sirve
+        para el plan, que también proyecta las cuotas futuras)."""
         self.ensure_one()
         if not self.rate_currency_id:
             return 0.0
@@ -262,7 +237,7 @@ class AccountLoan(models.Model):
                 self.rate_currency_id.id,
                 date,
                 raise_if_not_found=raise_if_not_found,
-                use_last_rate=True,
+                use_last_rate=not exact,
             )
         )
         return values.get("foreign_rate") or 0.0
@@ -270,36 +245,41 @@ class AccountLoan(models.Model):
     def _get_installment_rate(self, line, date, real=True):
         """Tasa con la que se valora el asiento de una cuota.
 
-        Con ``real`` (al publicar) es la BCV del día, o la escrita en la línea si la fuente es
-        manual. Sin ``real`` (al confirmar, para el borrador) es la del plan.
+        Con ``real`` (al publicar) es la BCV exacta del día, o la escrita en la línea si la
+        fuente es manual. Sin ``real`` (al confirmar, para el borrador) es la del plan.
         """
         self.ensure_one()
         if real and self.rate_source == "company":
-            return self._get_table_rate(date)
+            return self._get_table_rate(date, exact=True)
         return line.rate or self.disbursement_rate or self._get_table_rate(date)
 
-    def _get_previous_close_rate(self, line):
-        """Tasa del cierre anterior: la del desembolso para la primera cuota; para las demás la
-        del día de la cuota anterior."""
+    def _get_missing_rate_dates(self, dates):
+        """Fechas de ``dates`` sin tasa BCV exacta cargada para la moneda de la tasa."""
         self.ensure_one()
-        lines = self.line_ids.sorted("date")
-        index = list(lines).index(line)
-        if index == 0:
-            return self.disbursement_rate
-        previous = lines[index - 1]
-        if self.rate_source == "company":
-            return (
-                self._get_table_rate(self._get_exchange_date(previous), raise_if_not_found=False)
-                or previous.rate
-                or self.disbursement_rate
-            )
-        return previous.rate or self.disbursement_rate
+        if not self.rate_currency_id or self.rate_source != "company":
+            return []
+        return [
+            date
+            for date in sorted(set(dates))
+            if not self._get_table_rate(date, raise_if_not_found=False, exact=True)
+        ]
 
-    def _get_exchange_date(self, line):
+    def _check_rates_loaded(self, dates):
+        """Las cuotas ya vencidas se publican al confirmar con la tasa exacta de su día: si falta
+        alguna se avisa con la lista completa antes de crear nada."""
         self.ensure_one()
-        if self.revaluation == "period_end":
-            return line.date + relativedelta(day=31)
-        return line.date
+        missing = self._get_missing_rate_dates(dates)
+        if missing:
+            raise UserError(
+                _(
+                    "There is no %(currency)s rate for these dates: %(dates)s. Load them in the "
+                    "currency rates before continuing (only the dates already due need a rate; "
+                    "the future ones are replaced by the real rate when their entries are posted).",
+                    currency=self.rate_currency_id.name,
+                    dates=", ".join(format_date(self.env, date) for date in missing[:12])
+                    + ("..." if len(missing) > 12 else ""),
+                )
+            )
 
     # ------------------------------------------------------------------
     # Confirmación
@@ -307,6 +287,12 @@ class AccountLoan(models.Model):
     def _is_multicurrency_loan(self):
         self.ensure_one()
         return bool(self.rate_currency_id)
+
+    def action_open_compute_wizard(self):
+        action = super().action_open_compute_wizard()
+        # El plan completo no cabe en el diálogo normal.
+        action["context"] = dict(action.get("context") or {}, dialog_size="extra-large")
+        return action
 
     def action_confirm(self):
         standard = self.filtered(lambda loan: not loan._is_multicurrency_loan())
@@ -361,41 +347,47 @@ class AccountLoan(models.Model):
             raise UserError(_("The loan journal should be set."))
         if not self.disbursement_rate:
             raise UserError(_("The disbursement rate should be set."))
-        if self.is_foreign_loan and self.revaluation != "none":
-            if not self.exchange_loss_account_id or not self.exchange_gain_account_id:
-                raise UserError(
-                    _(
-                        "A loan in foreign currency needs the exchange loss and exchange gain "
-                        "accounts (Loan Settings tab), or the balance revaluation set to "
-                        "\"Do not revalue\"."
-                    )
+        account = self.disbursement_account_id
+        if account and account.currency_id and account.currency_id != self.loan_currency_id:
+            raise UserError(
+                _(
+                    "The disbursement account %(account)s is in %(account_currency)s and the loan "
+                    "is in %(loan_currency)s: use an account in the loan currency (or without a "
+                    "currency).",
+                    account=account.display_name,
+                    account_currency=account.currency_id.name,
+                    loan_currency=self.loan_currency_id.name,
                 )
+            )
 
     def _confirm_multicurrency(self):
         self.ensure_one()
         self._check_multicurrency_requirements()
         lines = self.line_ids.sorted("date")
         skip = self.skip_until_date
+        today = fields.Date.context_today(self)
+        # "Saltarse hasta" incluye la fecha indicada: esas cuotas no generan asientos.
+        active = lines.filtered(lambda l: not skip or l.date > skip)
+        due_dates = [l.date for l in active if l.date <= today]
+        if self.disbursement_account_id and not skip and self.date <= today:
+            due_dates.append(self.date)
+        self._check_rates_loaded(due_dates)
         values = []
 
         if self.disbursement_account_id and not skip:
             values.append(self._prepare_allocation_move_values())
         for index, line in enumerate(lines):
-            if skip and line.date < skip:
+            if line not in active:
                 continue
-            values.append(self._prepare_interest_move_values(line, line.rate or self.disbursement_rate))
-            if self.is_foreign_loan and self.revaluation != "none":
-                rate_previous = self._get_previous_close_rate(line)
-                rate = self._get_installment_rate(line, self._get_exchange_date(line), real=False)
-                values.append(self._prepare_exchange_move_values(line, rate_previous, rate))
+            if not float_is_zero(line.interest, precision_rounding=self.currency_id.rounding):
+                values.append(self._prepare_interest_move_values(line, line.rate or self.disbursement_rate))
             if index + SHORT_TERM_INSTALLMENTS < len(lines):
                 values.append(self._prepare_reclassification_move_values(line, line.rate or self.disbursement_rate))
 
+        # En proceso antes de publicar: así el estándar lo cierra solo cuando todo está publicado.
+        self.state = "running"
         moves = self.env["account.move"].create(values)
-        today = fields.Date.context_today(self)
         moves.filtered(lambda m: m.date <= today).sorted(lambda m: (m.date, m.id)).action_post()
-        if any(m.state != "posted" for m in moves):
-            self.state = "running"
 
     # ------------------------------------------------------------------
     # Armado de asientos
@@ -497,39 +489,3 @@ class AccountLoan(models.Model):
             self._prepare_move_line_values(self.short_term_account_id, balance, principal, foreign, False, name),
         ]
         return self._prepare_move_values("reclass", line, line.date, rate, name, line_values)
-
-    def _prepare_exchange_move_values(self, line, rate_previous, rate):
-        """Diferencial = saldo en divisa al inicio del período × (tasa del día − tasa del cierre
-        anterior). Si la tasa sube es pérdida; si baja, ganancia. Se reparte entre corto y largo
-        plazo según el saldo de cada uno."""
-        self.ensure_one()
-        lines = self.line_ids.sorted("date")
-        index = list(lines).index(line)
-        short, _long, total = self._get_term_split(lines, index)
-        difference = self.company_currency_id.round(total * (rate - rate_previous))
-        absolute = abs(difference)
-        foreign = self.rate_currency_id.round(absolute / rate) if rate else 0.0
-        short_balance = self.company_currency_id.round(absolute * short / total) if total else 0.0
-        short_foreign = self.rate_currency_id.round(foreign * short / total) if total else 0.0
-        long_balance, long_foreign = absolute - short_balance, foreign - short_foreign
-        is_loss = difference > 0
-        name = _("%(loan)s - Exchange difference %(date)s", loan=self.name, date=line.date.strftime("%m/%Y"))
-        # Las líneas del préstamo llevan 0 en la moneda del préstamo: es solo un ajuste en Bs.
-        line_values = [
-            self._prepare_move_line_values(
-                self.exchange_loss_account_id if is_loss else self.exchange_gain_account_id,
-                absolute,
-                0.0,
-                foreign,
-                is_loss,
-                name,
-            ),
-            self._prepare_move_line_values(self.short_term_account_id, short_balance, 0.0, short_foreign, not is_loss, name),
-        ]
-        if long_balance or long_foreign:
-            line_values.append(
-                self._prepare_move_line_values(self.long_term_account_id, long_balance, 0.0, long_foreign, not is_loss, name)
-            )
-        values = self._prepare_move_values("exchange", line, self._get_exchange_date(line), rate, name, line_values)
-        values["loan_previous_rate"] = rate_previous
-        return values

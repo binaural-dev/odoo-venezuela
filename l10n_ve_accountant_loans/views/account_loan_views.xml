@@ -24,13 +24,9 @@
                 <field name="loan_currency_id" readonly="state != 'draft'" options="{'no_create': True}"/>
                 <field name="alternate_currency_id" readonly="state != 'draft'" options="{'no_create': True}"/>
                 <field name="disbursement_rate" readonly="state != 'draft'"/>
-                <field name="exchange_difference_total" widget="monetary" invisible="not is_foreign_loan"/>
             </xpath>
             <xpath expr="//field[@name='skip_until_date']" position="before">
                 <field name="rate_source" readonly="state != 'draft'"/>
-                <field name="revaluation" readonly="state != 'draft'"/>
-                <field name="exchange_loss_account_id" readonly="state != 'draft'" invisible="not is_foreign_loan"/>
-                <field name="exchange_gain_account_id" readonly="state != 'draft'" invisible="not is_foreign_loan"/>
                 <field name="disbursement_account_id" readonly="state != 'draft'"/>
             </xpath>
         </field>
