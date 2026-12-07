@@ -599,3 +599,9 @@ msgstr "Al publicar, fija la fecha de bloqueo para todos de la compañía en el 
 #: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard_line__wizard_id
 msgid "Wizard"
 msgstr "Asistente"
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/wizard/account_fiscalyear_closing_auto_wizard.py:0
+msgid "There is no %(currency)s rate on %(date)s. Load it first: the closing moves are posted on that date."
+msgstr "No hay tasa de %(currency)s al %(date)s. Cárguela primero: los asientos de cierre se publican en esa fecha."

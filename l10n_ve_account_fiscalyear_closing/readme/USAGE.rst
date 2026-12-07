@@ -46,8 +46,9 @@ Cierre fiscal automático
    más corto (por ejemplo, una compañía nueva).
 3. La pestaña "Verificación" dice si se puede generar. No se puede si falta
    la cuenta de resultado, si otro cierre no cancelado abarca parte del
-   período, si el período ya está bloqueado, si hay asientos en borrador o
-   si ninguna cuenta de ingreso o gasto tiene saldo.
+   período, si el período ya está bloqueado, si hay asientos en borrador,
+   si falta la tasa de la moneda alterna del último día del período o si
+   ninguna cuenta de ingreso o gasto tiene saldo.
 4. La pestaña "Vista previa del asiento" muestra el saldo de cada cuenta de
    ingreso y gasto (todas, incluidas las que empiezan por 4) y el resultado
    en Bs y en moneda alterna.

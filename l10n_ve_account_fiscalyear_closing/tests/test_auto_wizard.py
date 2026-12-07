@@ -231,6 +231,13 @@ class TestAutoWizard(TransactionCase):
             "No income or expense account",
         )
 
+    def test_blocked_without_foreign_rate_on_end_date(self):
+        currency = self.env["res.currency"].create(
+            {"name": "AWX", "symbol": "X", "rounding": 0.01}
+        )
+        self.company.foreign_currency_id = currency
+        self._assert_blocked(self._wizard(), "There is no AWX rate")
+
     # Views
 
     def test_result_account_in_settings(self):
