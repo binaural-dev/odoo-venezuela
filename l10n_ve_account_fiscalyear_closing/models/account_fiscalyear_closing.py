@@ -5,9 +5,19 @@ from markupsafe import Markup
 
 from odoo import _, api, exceptions, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tools import float_is_zero
+from odoo.tools import float_is_zero, format_amount
 
 _logger = logging.getLogger(__name__)
+
+# Account types closed against the result account, by "Load Accounts" and
+# by the automatic closing wizard.
+PL_ACCOUNT_TYPES = (
+    "income",
+    "expense",
+    "income_other",
+    "expense_depreciation",
+    "expense_direct_cost",
+)
 
 
 class AccountFiscalyearClosingMappingIdSrc(models.Model):
@@ -53,17 +63,7 @@ class AccountFiscalyearClosingConfig(models.Model):
             .with_company(company)
             .search(
                 [
-                    (
-                        "account_type",
-                        "in",
-                        [
-                            "income",
-                            "expense",
-                            "income_other",
-                            "expense_depreciation",
-                            "expense_direct_cost",
-                        ],
-                    ),
+                    ("account_type", "in", PL_ACCOUNT_TYPES),
                     ("company_ids", "in", [company.id, False]),
                 ]
             )
@@ -453,6 +453,67 @@ class AccountFiscalyearClosing(models.Model):
             )
             closing.message_post(body=body, subtype_xmlid="mail.mt_note")
         return True
+
+    def _get_remaining_balance(self):
+        """Balance left in the closed accounts for the period.
+
+        Counts the closing's own moves even before they are posted. Returns
+        (company currency, foreign currency); both are zero when the closing
+        leaves every account at zero.
+        """
+        self.ensure_one()
+        accounts = self.move_config_ids.mapping_ids.src_account_id
+        if not accounts:
+            return 0.0, 0.0
+        [(balance, foreign)] = self.env["account.move.line"]._read_group(
+            [
+                ("company_id", "=", self.company_id.id),
+                ("account_id", "in", accounts.ids),
+                ("date", ">=", self.date_start),
+                ("date", "<=", self.date_end),
+                "|",
+                ("parent_state", "=", "posted"),
+                ("move_id", "in", self.active_move_ids.ids),
+            ],
+            aggregates=["balance:sum", "foreign_balance:sum"],
+        )
+        return balance or 0.0, foreign or 0.0
+
+    def _post_result_summary(self, result, result_foreign):
+        """Log the result of the period and what is left in the closed accounts.
+
+        ``result`` is positive for a profit and negative for a loss.
+        """
+        self.ensure_one()
+        currency = self.company_id.currency_id
+        foreign_currency = self.company_id.foreign_currency_id
+
+        def amounts(amount, foreign):
+            text = format_amount(self.env, amount, currency)
+            if foreign_currency:
+                text += " / " + format_amount(self.env, foreign, foreign_currency)
+            return text
+
+        remaining, remaining_foreign = self._get_remaining_balance()
+        label = (
+            _("Profit of the period")
+            if result >= 0
+            else _("Loss of the period")
+        )
+        body = Markup("<p><b>%s: %s</b></p><p>%s</p><p>%s</p>") % (
+            label,
+            amounts(abs(result), abs(result_foreign)),
+            _(
+                "%(count)s closing moves against %(account)s.",
+                count=len(self.active_move_ids),
+                account=self._get_result_account().display_name,
+            ),
+            _(
+                "Remaining balance in the closed accounts: %(amount)s",
+                amount=amounts(remaining, remaining_foreign),
+            ),
+        )
+        self.message_post(body=body, subtype_xmlid="mail.mt_note")
 
     # Todo el registro de las cuentas esta en esta funcion
     def calculate(self):
