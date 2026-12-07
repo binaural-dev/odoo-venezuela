@@ -238,6 +238,20 @@ class AccountFiscalyearClosingAutoWizard(models.TransientModel):
                     count=draft_count,
                 )
             )
+        foreign_currency = company.foreign_currency_id
+        # Posting the closing moves looks up the exact rate of their date
+        # (the end of the period) and fails without it.
+        if foreign_currency and not self.env["res.currency.rate"].with_company(
+            company
+        ).compute_rate(foreign_currency.id, self.date_end, raise_if_not_found=False):
+            issues.append(
+                _(
+                    "There is no %(currency)s rate on %(date)s. Load it first: "
+                    "the closing moves are posted on that date.",
+                    currency=foreign_currency.name,
+                    date=self.date_end,
+                )
+            )
         if not self.line_ids:
             issues.append(
                 _("No income or expense account has a posted balance in the period.")
