@@ -36,6 +36,7 @@ class TestIgtfAdvanceBsInvoice(_Base):
         for side in ("ven", "com"):
             for key, currency, amount in (("USD", self.currency_usd, 116.87), ("EUR", self.currency_eur, 102.81)):
                 with self.subTest(side=side, moneda=currency.name), self.env.cr.savepoint():
+                    self._enable_rounding_accounts()
                     advance = self._advance(side, key, currency, self.d_invoice, amount)
                     invoice = self._invoice_bs(side, 100000.0, self.d_pay1)
                     self._apply_advance(invoice, advance)
@@ -47,8 +48,18 @@ class TestIgtfAdvanceBsInvoice(_Base):
                     self.assertAlmostEqual(abs(counterpart.balance), 100000.0, 2, "la factura queda exacta")
                     balance, notes = self._receivable_exchange_balance(invoice)
                     self.assertFalse(notes, "los centavos no generan ND ni NC")
-                    adv_acc = advance.move_id.line_ids.filtered(lambda l: l.account_id.is_advance_account)
-                    self.assertTrue(adv_acc.reconciled, "el anticipo no queda con residual ni diferencial")
+                    cross_adv = cross.line_ids.filtered(lambda l: l.account_id.is_advance_account)
+                    self.assertAlmostEqual(
+                        abs(cross_adv.amount_currency), amount, 2,
+                        "el cruce consume la divisa del anticipo a su valor (no la recalcula a la tasa de la factura)")
+                    adv_move_line = advance.move_id.line_ids.filtered(lambda l: l.account_id.is_advance_account)
+                    exch_on_advance = self.env["account.move.line"].search([
+                        ("account_id", "=", adv_move_line.account_id.id),
+                        ("move_id.journal_id", "=", self.env.company.currency_exchange_journal_id.id),
+                        ("move_id.id", "in", adv_move_line.matched_debit_ids.debit_move_id.move_id.ids
+                         + adv_move_line.matched_credit_ids.credit_move_id.move_id.ids),
+                    ])
+                    self.assertFalse(exch_on_advance, "el anticipo no queda con diferencial cambiario")
                     self.assertAlmostEqual(balance, 0.0, 2, "sin diferencial en Bs. sobre la factura")
 
     def test_02_purchase_exchange_entry_keeps_invoice_date(self):
