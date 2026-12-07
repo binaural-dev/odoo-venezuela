@@ -48,6 +48,7 @@ class ResCompany(models.Model):
     stamp_customer_retention_journal_id = fields.Many2one(
         "account.journal",
         string="Journal for Customer Stamp Tax (1x1000) Retentions",
+        domain="[('type', '=', 'bank'), ('is_public_entity_retention', '=', True)]",
     )
 
     social_resp_supplier_retention_journal_id = fields.Many2one(
@@ -57,6 +58,7 @@ class ResCompany(models.Model):
     social_resp_customer_retention_journal_id = fields.Many2one(
         "account.journal",
         string="Journal for Customer Social Responsibility Retentions",
+        domain="[('type', '=', 'bank'), ('is_public_entity_retention', '=', True)]",
     )
 
     stamp_default_rate = fields.Float(

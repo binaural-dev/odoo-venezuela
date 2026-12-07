@@ -65,25 +65,19 @@ class TestPublicEntityRetentions(RetentionTestCommon):
     # ------------------------------------------------------------------
 
     def _retention_journal(self, code, account):
-        """Retention journal whose incoming method books the retention in
-        `account` (the expense of the withheld tax)."""
-        method_line = self.env["account.payment.method.line"].create({
-            "name": f"Retention {code}",
-            "payment_method_id": self.env.ref("account.account_payment_method_manual_in").id,
-            "payment_type": "inbound",
-            "payment_account_id": account.id,
-        })
-        journal = self.Journal.create({
+        """Retention journal configured as the user does it: a bank journal
+        marked as public entity retention journal whose account is
+        `account` (the expense of the withheld tax); the payment methods take
+        that account."""
+        return self.Journal.create({
             "name": f"Retenciones {code} Clientes",
             "code": code,
             "type": "bank",
+            "is_public_entity_retention": True,
             "currency_id": self.currency_vef.id,
             "company_id": self.company.id,
-            "default_account_id": self.account_bank_vef.id,
-            "inbound_payment_method_line_ids": [Command.set(method_line.ids)],
+            "default_account_id": account.id,
         })
-        method_line.journal_id = journal
-        return journal
 
     def _invoice(self, taxable_base, exempt=0.0, partner=None, post=True, move_type="out_invoice"):
         with Form(self.env["account.move"].with_context(
@@ -541,3 +535,50 @@ class TestPublicEntityRetentions(RetentionTestCommon):
         })._create_payments()
         self.assertAlmostEqual(invoice.amount_residual, 0.0, places=2)
         self.assertIn(invoice.payment_state, ("paid", "in_payment"))
+
+    # ------------------------------------------------------------------
+    # Retention journals
+    # ------------------------------------------------------------------
+
+    def test_21_expense_account_only_in_public_entity_retention_journals(self):
+        journal_domain = self.Journal._fields["default_account_id"].domain
+        if callable(journal_domain):
+            journal_domain = journal_domain(self.Journal)
+
+        def allowed_types(**values):
+            domain = safe_eval(journal_domain, {"company_id": self.company.id, **values})
+            return next(leaf[2] for leaf in domain if leaf[0] == "account_type")
+
+        self.assertIn("expense", allowed_types(type="bank", is_public_entity_retention=True))
+        self.assertNotIn("expense", allowed_types(type="bank", is_public_entity_retention=False))
+        self.assertIn("asset_current", allowed_types(type="bank", is_public_entity_retention=False))
+
+        for field_name in (
+            "stamp_customer_retention_journal_id",
+            "social_resp_customer_retention_journal_id",
+        ):
+            journals = self.Journal.search(
+                safe_eval(self.company._fields[field_name].domain)
+            )
+            self.assertIn(self.stamp_journal, journals)
+            self.assertIn(self.social_resp_journal, journals)
+            self.assertNotIn(self.bank_journal_sub, journals)
+
+        inbound = self.stamp_journal.inbound_payment_method_line_ids
+        self.assertTrue(inbound)
+        self.assertEqual(inbound.payment_account_id, self.account_stamp)
+
+    def test_22_miscellaneous_journal_is_rejected_with_a_clear_message(self):
+        misc_journal = self.Journal.create({
+            "name": "Retención 1x1000 (varios)",
+            "code": "R1X10",
+            "type": "general",
+            "company_id": self.company.id,
+            "default_account_id": self.account_stamp.id,
+        })
+        self.company.stamp_customer_retention_journal_id = misc_journal
+        invoice = self._invoice(100000.0)
+        stamp = self._retention_form("stamp", [invoice])
+        with self.assertRaisesRegex(UserError, "Bank"):
+            stamp.action_post()
+        self.assertEqual(stamp.state, "draft")
