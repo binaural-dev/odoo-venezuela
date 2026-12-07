@@ -302,6 +302,17 @@ class TestGapCoverage(TransactionCase):
             foreign = self.env.ref("base.EUR")
         foreign.active = True
         self.company_a.foreign_currency_id = foreign.id
+        # Posting looks up the exact rate of the move date
+        # (l10n_ve_accountant._apply_exact_rate_on_post).
+        for rate_date in ("2025-06-01", "2025-12-31"):
+            self.env["res.currency.rate"].create(
+                {
+                    "currency_id": foreign.id,
+                    "company_id": self.company_a.id,
+                    "name": rate_date,
+                    "rate": 1.0,
+                }
+            )
 
         account_income = self.env["account.account"].create(
             {
