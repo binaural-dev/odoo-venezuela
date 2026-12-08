@@ -5,5 +5,4 @@
 - [x] 1.3 Versión 19.0.1.2.26 en `__manifest__.py`
 
 ## 2. Verificación
-
-- [x] 2.1 Suite de `l10n_ve_igtf` y `l10n_ve_igtf_note_debit` sobre la rama del #1682, base limpia: 263 pruebas, 0 fallos y 1 error (`TestIgtfAdvanceBsInvoice.test_02`, falta tasa de USD al 2026-10-31; ocurre igual en la rama del #1682 sin estos cambios)
+- [x] 2.1 Suite de `l10n_ve_igtf`, `l10n_ve_igtf_note_debit` y `l10n_ve_accountant` sobre `maintenance-19.0` con instalación limpia: 742 pruebas; con el cambio falla 1 prueba menos que en la base (`test_line_written_by_a_button_keeps_draft_unpaid` pasa). Quedan 4 fallos de `test12_payment_from_invoice_with_igtf_journal_desconciliation` y 4 errores de `test_36g`–`test_36j` de `test_coverage_gaps`, idénticos en la base sin el cambio
