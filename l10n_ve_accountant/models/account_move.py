@@ -144,6 +144,32 @@ class AccountMove(models.Model):
         self.invoice_date = False if self.move_type == "entry" else fields.Date.context_today(self)
         self.invoice_date_display = False if self.move_type == "entry" else fields.Date.context_today(self)
 
+    @api.depends("partner_id", "company_id")
+    def _compute_pricelist_id(self):
+        """account_invoice_pricelist recomputes the pricelist when `partner_id`
+        or `company_id` change, and changing the journal recomputes
+        `company_id` (core `_compute_company_id`). The pricelist of an invoice
+        created from a sales order in USD was replaced by the customer's
+        default one (VEF), the currency followed it and the line prices were
+        recomputed (task 16820). In the form (onchange) the pricelist is kept
+        while the customer is the saved one; `write` does the same for
+        journal-only writes. A customer change still recomputes it.
+        """
+        keep = self.browse()
+        for invoice in self:
+            origin = invoice._origin
+            if (
+                not invoice.id
+                and origin
+                and invoice.pricelist_id
+                and origin.partner_id == invoice.partner_id
+            ):
+                keep |= invoice
+        keep_pricelists = {invoice: invoice.pricelist_id for invoice in keep}
+        super()._compute_pricelist_id()
+        for invoice, pricelist in keep_pricelists.items():
+            invoice.pricelist_id = pricelist
+
     @api.onchange("journal_id")
     def _onchange_journal_id_reset_international_exempt(self):
         for move in self:
@@ -880,7 +906,18 @@ class AccountMove(models.Model):
         if vals.get("foreign_rate", False):
             for move in self:
                 vals.update({"last_foreign_rate": move.foreign_rate})
+        # A journal-only write must not reset the pricelist (task 16820).
+        keep_pricelist = {}
+        if "journal_id" in vals and not {"partner_id", "pricelist_id", "company_id"} & set(vals):
+            keep_pricelist = {
+                move.id: move.pricelist_id.id
+                for move in self
+                if move.pricelist_id and move.is_sale_document()
+            }
         res = super().write(vals)
+        for move in self:
+            if keep_pricelist.get(move.id) and move.pricelist_id.id != keep_pricelist[move.id]:
+                move.pricelist_id = keep_pricelist[move.id]
         for move in self:
             if (
                 vals.get("foreign_rate", False)
