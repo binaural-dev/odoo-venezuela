@@ -27,7 +27,26 @@ import { buildKioskFiscalPayload } from "@l10n_ve_pos_mf_self_order/app/fiscal_p
  * global del navegador): si el kiosko y un POS de caja conviven en el mismo
  * navegador, comparten la conexión (nunca simultáneamente, por el modelo
  * bajo demanda).
+ *
+ * Espera por el puerto (ticket 16867): el puerto de la máquina fiscal NO es
+ * solo del Kiosko. El software VPOS de Megasoft (proceso de Windows, fuera
+ * del navegador) imprime el comprobante NO FISCAL del pago con tarjeta por el
+ * MISMO puerto, y puede seguir con él tomado (o la máquina seguir ocupada con
+ * ese documento) cuando la orden ya está registrada y el Kiosko intenta
+ * imprimir la factura fiscal. Con un solo intento, la factura fallaba con
+ * "Máquina fiscal no conectada". Por eso las operaciones de impresión
+ * reintentan la CONEXIÓN durante un margen acotado (ver
+ * `KIOSK_MF_PORT_WAIT_ATTEMPTS`), igual que la caja reclama el puerto tras
+ * Megasoft (`binaural_megasoft` → `_reclaimFiscalPrinterPort`). Solo se
+ * reintenta conectar, nunca imprimir: un reintento no puede emitir dos
+ * documentos fiscales.
  */
+
+/** Intentos de conexión antes de dar el puerto por no disponible. */
+export const KIOSK_MF_PORT_WAIT_ATTEMPTS = 10;
+/** Pausa entre intentos (ms). 10 intentos ≈ 13,5 s de espera máxima. */
+export const KIOSK_MF_PORT_RETRY_DELAY_MS = 1500;
+
 patch(SelfOrder.prototype, {
     setup() {
         super.setup(...arguments);
@@ -202,8 +221,18 @@ patch(SelfOrder.prototype, {
      * (`_releaseFiscalPrinterConnection`) — ver comentario de cabecera del
      * archivo. Espeja `FiscalPrinterButton._autoConnect` pero sin estado de
      * UI y sin mantener el puerto abierto entre operaciones.
+     *
+     * Con `waitForPort`, si el puerto no abre (lo tiene otro proceso, como el
+     * VPOS de Megasoft imprimiendo el comprobante del pago) se reintenta hasta
+     * `KIOSK_MF_PORT_WAIT_ATTEMPTS` veces antes de rendirse. Sin él, un solo
+     * intento (p. ej. el botón "Comprobar estado de conexión" del Debug).
+     *
+     * @param {{waitForPort?: boolean}} [options]
+     * @returns {Promise<TfhkaDriver|null>} el driver (conectado o no: quien
+     *   llama revisa `isConnected`), o null si no hay Web Serial o el driver
+     *   lanzó un error.
      */
-    async ensureFiscalPrinterConnected() {
+    async ensureFiscalPrinterConnected({ waitForPort = false } = {}) {
         if (!("serial" in navigator)) {
             console.error("[MF Kiosk] Web Serial API no soportada en este navegador");
             return null;
@@ -213,14 +242,38 @@ patch(SelfOrder.prototype, {
                 window.fiscalPrinter = new TfhkaDriver();
             }
             const printer = window.fiscalPrinter;
-            if (!printer.isConnected) {
+            const attempts = waitForPort ? KIOSK_MF_PORT_WAIT_ATTEMPTS : 1;
+            for (let attempt = 1; attempt <= attempts && !printer.isConnected; attempt++) {
+                // `connect()` no lanza si el puerto está ocupado: devuelve false
+                // y deja `isConnected` en false (ver TfhkaDriver._doConnect).
                 await printer.connect();
+                if (printer.isConnected) {
+                    if (attempt > 1) {
+                        console.info(
+                            `[MF Kiosk] máquina fiscal conectada en el intento ${attempt}/${attempts}`
+                        );
+                    }
+                    break;
+                }
+                if (attempt < attempts) {
+                    console.warn(
+                        `[MF Kiosk] puerto de la máquina fiscal no disponible ` +
+                            `(intento ${attempt}/${attempts}); se reintenta en ` +
+                            `${KIOSK_MF_PORT_RETRY_DELAY_MS} ms`
+                    );
+                    await this._waitForFiscalPort(KIOSK_MF_PORT_RETRY_DELAY_MS);
+                }
             }
             return printer;
         } catch (error) {
             console.error("[MF Kiosk] Error en auto-conexión de la máquina fiscal", error);
             return null;
         }
+    },
+
+    /** Pausa entre intentos de conexión (método aparte para los tests). */
+    _waitForFiscalPort(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
     },
 
     /**
@@ -289,7 +342,7 @@ patch(SelfOrder.prototype, {
             }
         }
 
-        const printer = await this.ensureFiscalPrinterConnected();
+        const printer = await this.ensureFiscalPrinterConnected({ waitForPort: true });
         if (!printer || !printer.isConnected) {
             return {
                 valid: false,
@@ -561,7 +614,7 @@ patch(SelfOrder.prototype, {
         if (!order || !order.mf_invoice_number) {
             return { valid: false, message: _t("The order has no fiscal number; use Print.") };
         }
-        const printer = await this.ensureFiscalPrinterConnected();
+        const printer = await this.ensureFiscalPrinterConnected({ waitForPort: true });
         if (!printer || !printer.isConnected) {
             return { valid: false, message: _t("Fiscal machine not connected") };
         }
@@ -628,7 +681,7 @@ patch(SelfOrder.prototype, {
      * @returns {Promise<{success:boolean, value?:Object, error?:string}>}
      */
     async printKioskReportZ() {
-        const printer = await this.ensureFiscalPrinterConnected();
+        const printer = await this.ensureFiscalPrinterConnected({ waitForPort: true });
         if (!printer || !printer.isConnected) {
             return { success: false, error: _t("Fiscal machine not connected") };
         }
