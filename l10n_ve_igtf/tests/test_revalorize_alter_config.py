@@ -141,6 +141,17 @@ class TestRevalorizeAlterConfig(CurrencyFixtureCommon):
             form = self._form(advance=False)
             self._assert_invisible(form)
 
+    def test_13a_not_advance_keeps_previous_default(self):
+        """Pago que NO es anticipo: la opción no se ve y conserva el comportamiento previo: revalorizado (keep=False),
+        salvo Desactivado, que equivale al check anterior marcado (keep=True). En Mixto NO nace histórico."""
+        expected_keep = {"active": False, "mixed": False, "inactive": True}
+        for mode, keep in expected_keep.items():
+            with self.subTest(mode=mode):
+                self.company.revalorize_alter_mode = mode
+                payment = self._form(advance=False).save()
+                self.assertEqual(payment.keep_alter_value_vef, keep)
+                self.assertEqual(payment.revalorize_alter_vef, not keep)
+
     def test_14_usd_journal_field_hidden(self):
         for mode in ("active", "mixed"):
             self.company.revalorize_alter_mode = mode

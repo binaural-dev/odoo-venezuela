@@ -372,6 +372,14 @@ class AccountMove(models.Model):
         if not payment:
             raise UserError(_("No associated Payment record found."))
 
+        # Ticket 88205: anticipo en Bs contra factura en otra moneda -> monto y fecha según la opción del wizard
+        # «Ajuste de Conversión de moneda alterna» (contexto), igual que en l10n_ve_igtf.
+        vef_line = lines.filtered(lambda l: l.id == (matched_content or {}).get("id"))[:1] or lines[:1]
+        vef_advance = self._l10n_ve_revalorize_applies(vef_line)
+        if vef_advance:
+            advance_amount, conversion_date = self._l10n_ve_advance_amount_date(
+                vef_line, self._l10n_ve_revalorize_choice(payment))
+
         advance_amount_residual = amount_residual
         is_customer = self.move_type in ("out_invoice", "in_refund")
 
@@ -456,7 +464,7 @@ class AccountMove(models.Model):
         advance_journal = self.company_id.advance_payment_igtf_journal_id
         move = self.env["account.move"].create({
             "journal_id": advance_journal.id,
-            "date": conversion_date if not payment.keep_alter_value_vef else payment.date,
+            "date": conversion_date if (vef_advance or not payment.keep_alter_value_vef) else payment.date,
             "partner_id": self.partner_id.id,
             "ref": "CRUCE DE ANTICIPO",
             "line_ids": line_vals,

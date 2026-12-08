@@ -50,8 +50,18 @@ class AccountPaymentAndIgtf(models.Model):
 
     invoices_origin_ids = fields.Many2many('account.move', string='Invoices Origin')
 
+    @api.model
+    def _l10n_ve_default_revalorize_alter(self, mode, is_advance):
+        """Valor por defecto de `revalorize_alter_vef` según la configuración de la compañía.
+
+        Anticipo: solo Activo nace con Ajuste de Conversión (en Mixto el usuario decide y nace histórico).
+        Pago que NO es anticipo: la opción no se muestra, así que conserva el comportamiento previo a la tarea 88205
+        (revalorizado, salvo que la compañía esté en Desactivado, equivalente al check anterior marcado)."""
+        return mode == "active" if is_advance else mode != "inactive"
+
     def _get_default_revalorize_alter(self):
-        return self.env.company.revalorize_alter_mode == "active"
+        return self._l10n_ve_default_revalorize_alter(
+            self.env.company.revalorize_alter_mode, self.env.context.get("default_is_advance_payment"))
 
     revalorize_alter_mode = fields.Selection(related="company_id.revalorize_alter_mode")
 
@@ -91,7 +101,8 @@ class AccountPaymentAndIgtf(models.Model):
             if rec.currency_id != rec.company_id.currency_id:
                 rec.revalorize_alter_vef = True
             else:
-                rec.revalorize_alter_vef = rec.company_id.revalorize_alter_mode == "active"
+                rec.revalorize_alter_vef = rec._l10n_ve_default_revalorize_alter(
+                    rec.company_id.revalorize_alter_mode, rec.is_advance_payment)
                 
     @api.onchange('journal_id','is_advance_payment')
     def _onchange_journal_id(self):
