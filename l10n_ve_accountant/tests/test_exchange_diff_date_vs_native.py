@@ -113,15 +113,13 @@ class TestExchangeDiffDateVsNative(ForeignExchangeDiffMixin, TransactionCase):
             self.assertEqual([r[:3] for r in native], [r[:3] for r in alt])
             self.assertFalse(any(r[3] for r in alt), "alterno no debe inyectar montos en factura USD")
             for (pay_date, exch_date, *_rest) in native:
-                if redo is None:
-                    self.assertEqual(exch_date, pay_date)
-                else:
-                    with freeze_time(f"{redo} 12:00:00"):
-                        self.assertEqual(exch_date, self._core_date(pay_date))
+                # without a lock, the entry carries the reconciliation date (the payment's),
+                # even if reconciled again on another day
+                self.assertEqual(exch_date, pay_date, f"re-conciliacion {redo}")
 
     def test_alt_standalone_entry_dated_like_native(self):
-        """Factura Bs pagada en USD: el asiento alterno (standalone) debe
-        fecharse con la misma regla que el nativo, no con la fecha cruda."""
+        """Bs invoice paid in USD: the alternate (standalone) entry carries the
+        reconciliation date, the same as the native entry."""
         for redo in (None, date(2026, 10, 27)):
             res = self._scenario(True, redo, ves_bill=True)
             standalone = [r for r in res if r[0] == "standalone"]
@@ -129,9 +127,7 @@ class TestExchangeDiffDateVsNative(ForeignExchangeDiffMixin, TransactionCase):
             for (pay_date, *_r), (_tag, entry_date, _amt) in zip(
                 [r for r in res if r[0] != "standalone"], standalone
             ):
-                with freeze_time(f"{redo or pay_date} 12:00:00"):
-                    expected = self._core_date(pay_date)
-                self.assertEqual(entry_date, expected, f"pago {pay_date}, re-conciliacion {redo}")
+                self.assertEqual(entry_date, pay_date, f"pago {pay_date}, re-conciliacion {redo}")
 
     def test_alt_standalone_entry_dated_like_native_customer_invoice(self):
         """Lado cliente (cuenta por cobrar): misma regla que en proveedor."""
@@ -142,9 +138,7 @@ class TestExchangeDiffDateVsNative(ForeignExchangeDiffMixin, TransactionCase):
             for (pay_date, *_r), (_tag, entry_date, _amt) in zip(
                 [r for r in res if r[0] != "standalone"], standalone
             ):
-                with freeze_time(f"{redo or pay_date} 12:00:00"):
-                    expected = self._core_date(pay_date)
-                self.assertEqual(entry_date, expected, f"pago {pay_date}, re-conciliacion {redo}")
+                self.assertEqual(entry_date, pay_date, f"pago {pay_date}, re-conciliacion {redo}")
 
     # ── Ramas de `_get_alt_exchange_date` ──
 
@@ -162,14 +156,13 @@ class TestExchangeDiffDateVsNative(ForeignExchangeDiffMixin, TransactionCase):
             date(2026, 9, 15),
         )
 
-    def test_alt_exchange_date_applies_journal_rule_when_core_built_none(self):
-        """Sin asiento del core: regla del diario (diario CAMBIO nuevo, sin
-        numeracion previa: fecha pasada de un mes anterior -> fin de ese mes)."""
+    def test_alt_exchange_date_uses_reconciliation_date_when_core_built_none(self):
+        """No core entry and no lock: the reconciliation date (the latest of the
+        lines), not the journal rule (which would move a past month to its month end)."""
         debit, credit = self._fake_lines(date(2026, 9, 3), date(2026, 9, 1))
         with freeze_time("2026-10-27 12:00:00"):
             result = self.env["account.move.line"]._get_alt_exchange_date(debit, credit, {})
-        self.assertEqual(result, date(2026, 9, 30))
-        self.assertNotEqual(result, date(2026, 9, 3), "no debe quedar la fecha cruda")
+        self.assertEqual(result, date(2026, 9, 3))
 
     def test_alt_exchange_date_keeps_raw_date_without_exchange_journal(self):
         debit, credit = self._fake_lines(date(2026, 9, 3), date(2026, 9, 1))

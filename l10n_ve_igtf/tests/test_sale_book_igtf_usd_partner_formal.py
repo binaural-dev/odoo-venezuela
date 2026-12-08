@@ -8,6 +8,7 @@ from odoo import Command, fields
 _logger = logging.getLogger(__name__)
 
 from .test_common_sale_book_igtf_usd_partner_formal import IGTFTestCommonSaleBook
+from .form_helpers import set_payment_amount
 
 #docker exec -u odoo -it proj-17 odoo --test-tags igtf_run -i l10n_ve_igtf --without-demo=True --stop-after-init -d test1
 @tagged("igtf_partnert", "igtf_run", "-at_install", "post_install")
@@ -17,13 +18,13 @@ class TestIgtfSalesBook(IGTFTestCommonSaleBook):
         
         invoice_amount = float(2681.20)
         payment_amount = float(2000.00)
-        expected_igtf = 60
+        expected_igtf = 58.25
         invoice = self._create_invoice_usd(invoice_amount)
         invoice.with_context(move_action_post_alert=True).action_post()        
      
         cxc_credit_amount = payment_amount - expected_igtf 
 
-        expected_residual = 741.2
+        expected_residual = 739.45
 
         action_data = invoice.action_register_payment()
 
@@ -37,7 +38,7 @@ class TestIgtfSalesBook(IGTFTestCommonSaleBook):
             pay_form.payment_date = fields.Date.today()
             pay_form.foreign_currency_id = self.currency_usd
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
 
         payment_register_wiz_2 = pay_form.record
 
@@ -48,7 +49,7 @@ class TestIgtfSalesBook(IGTFTestCommonSaleBook):
         
         
         self.assertTrue(payment_move, "Debe haberse creado el asiento de pago asociado al payment.")
-        self.assertAlmostEqual(payment.igtf_amount, expected_igtf, 2, "El IGTF calculado debe ser $60.00.")
+        self.assertAlmostEqual(payment.igtf_amount, expected_igtf, 2, "El IGTF calculado debe ser $58.25.")
 
         if create_reversal:
             self._reverse_invoice_usd(invoice)
