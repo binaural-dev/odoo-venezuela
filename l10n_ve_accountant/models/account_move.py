@@ -154,6 +154,13 @@ class AccountMove(models.Model):
         recomputed (task 16820). In the form (onchange) the pricelist is kept
         while the customer is the saved one; `write` does the same for
         journal-only writes. A customer change still recomputes it.
+
+        The pricelist and the invoice must have the same currency
+        (account_invoice_pricelist: `_check_currency` and
+        `_compute_currency_id`, the currency follows the pricelist). Keeping
+        the pricelist when the journal changes is what keeps the document
+        currency: the journal has no currency of its own, so core does not
+        change it either.
         """
         keep = self.browse()
         for invoice in self:
