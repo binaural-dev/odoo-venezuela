@@ -8,15 +8,15 @@ RATE = 40.0
 
 @tagged("post_install", "-at_install", "l10n_ve_igtf_bi_igtf_order")
 class TestBiIgtfDoesNotDependOnPaymentStateOrder(TestIndexedPayments):
-    """``bi_igtf`` and ``igtf_top_aply`` cannot be left at 0 on an invoice
-    paid just because ``payment_state`` had not been recomputed yet.
+    """``bi_igtf`` y ``igtf_top_aply`` no pueden quedar en 0 en una factura
+    pagada solo porque ``payment_state`` aún no se había recalculado.
 
-    Odoo recomputes ``amount_residual``, ``payment_state`` and ``bi_igtf`` in an
-    order that changes between processes (hash seed). If ``bi_igtf`` runs with
-    the balance at 0 and ``payment_state`` still 'not_paid', the computation was
-    skipped before and the 0 was stored. The test reproduces that moment without
-    depending on chance: it leaves ``payment_state`` outdated by hand and
-    recomputes.
+    Odoo recalcula ``amount_residual``, ``payment_state`` y ``bi_igtf`` en un
+    orden que cambia entre procesos (semilla de hash). Si ``bi_igtf`` corre con
+    el saldo en 0 y ``payment_state`` todavía en 'not_paid', antes se saltaba
+    el cálculo y el 0 quedaba guardado. La prueba reproduce ese momento sin
+    depender del azar: deja ``payment_state`` desactualizado a mano y vuelve a
+    calcular.
     """
 
     def setUp(self):
@@ -86,9 +86,9 @@ class TestBiIgtfDoesNotDependOnPaymentStateOrder(TestIndexedPayments):
         return invoice
 
     def _recompute_bi_igtf(self, invoice, stale_payment_state):
-        """Computes `bi_igtf` seeing an outdated `payment_state`: the old
-        value is left in the cache (without writing or triggering recomputes), which is
-        what the computation sees when Odoo runs it before `payment_state`."""
+        """Calcula `bi_igtf` viendo `payment_state` desactualizado: se deja el
+        valor viejo en el caché (sin escribir ni disparar recálculos), que es lo
+        que ve el cálculo cuando Odoo lo corre antes que `payment_state`."""
         invoice.invalidate_recordset(["bi_igtf", "igtf_top_aply", "alter_bi_igtf", "foreign_bi_igtf"])
         self.env.cache.set(invoice, invoice._fields["payment_state"], stale_payment_state)
         self.assertEqual(invoice.payment_state, stale_payment_state)
@@ -100,7 +100,7 @@ class TestBiIgtfDoesNotDependOnPaymentStateOrder(TestIndexedPayments):
         expected_top = invoice.igtf_top_aply
         self.assertGreater(expected, 0.0, "La factura pagada con IGTF debe tener base de IGTF.")
 
-        # Moment of the recompute with the balance already at 0 and the state still old.
+        # Momento del recálculo con el saldo ya en 0 y el estado todavía viejo.
         self._recompute_bi_igtf(invoice, "not_paid")
 
         self.assertAlmostEqual(invoice.bi_igtf, expected, places=2)

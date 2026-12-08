@@ -1112,28 +1112,26 @@ class AccountMove(models.Model):
         return cap, charged
 
     def _igtf_base_is_computable(self):
-        """Is the IGTF base of this invoice computed?
+        """¿Se calcula la base de IGTF de esta factura?
 
-        Yes with an open balance, or with the invoice posted and reconciled that no longer
-        owes anything. `payment_state` is NOT usable as a gate: it is another
-        stored field and Odoo recomputes it before or after `bi_igtf` depending on the
-        recompute order, which changes between processes (Python hash
-        seed). With the balance at 0 and `payment_state` still 'not_paid' the base and
-        the cap were left at 0, and since `bi_igtf` does not depend on `payment_state` they
-        were not recomputed. The decision uses data that is already written; a
-        reversed invoice (`payment_state == 'reversed'`) still has no base.
+        Sí con saldo abierto, o con la factura publicada y conciliada que ya no
+        debe nada. `payment_state` NO sirve de compuerta: es otro campo
+        almacenado y Odoo lo recalcula antes o después de `bi_igtf` según el
+        orden de recálculo, que cambia entre procesos (semilla de hash de
+        Python). Con el saldo en 0 y `payment_state` aún en 'not_paid' la base y
+        el tope quedaban en 0, y como `bi_igtf` no depende de `payment_state` no
+        se volvían a calcular. Se decide con datos que ya están escritos; una
+        factura revertida (`payment_state == 'reversed'`) sigue sin base.
         """
         self.ensure_one()
-        # What was already accepted before is still accepted (open balance or
-        # payment state already updated); the new part is only the old-state case.
-        if abs(self.amount_residual) > 0 or self.payment_state in ('paid', 'in_payment'):
+        if abs(self.amount_residual) > 0:
             return True
         if self.state != 'posted' or self.payment_state == 'reversed':
             return False
         lines = self.line_ids.filtered(lambda line: line.account_id.reconcile)
         return bool(lines.matched_debit_ids or lines.matched_credit_ids)
 
-    @api.depends('amount_residual')
+    @api.depends('amount_residual', 'payment_state')
     def compute_bi_igtf(self):
         """Base imponible de IGTF; busca los parciales de cada pago contra TODAS las cuotas de la factura."""
         for rec in self:
