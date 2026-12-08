@@ -152,6 +152,22 @@ class TestRevalorizeAlterConfig(CurrencyFixtureCommon):
                 self.assertEqual(payment.keep_alter_value_vef, keep)
                 self.assertEqual(payment.revalorize_alter_vef, not keep)
 
+    def test_13b_field_only_for_revalorizate_group(self):
+        """El campo del pago solo lo ve quien está en el grupo «revalorizate_vef_group» (restricción previa a la tarea)."""
+        group = self.env.ref("l10n_ve_igtf.revalorizate_vef_group")
+        accountant = self.env.ref("account.group_account_invoice")
+        user = self.env["res.users"].create({
+            "name": "Contador sin grupo 88205", "login": "zz88205_nogroup",
+            "company_id": self.company.id, "company_ids": [(6, 0, self.company.ids)],
+            "group_ids": [(6, 0, accountant.ids)],
+        })
+        payment_model = self.env["account.payment"]
+        arch = payment_model.with_user(user).get_view(view_type="form")["arch"]
+        self.assertNotIn('name="revalorize_alter_vef"', arch)
+        user.group_ids = [(4, group.id)]
+        arch = payment_model.with_user(user).get_view(view_type="form")["arch"]
+        self.assertIn('name="revalorize_alter_vef"', arch)
+
     def test_14_usd_journal_field_hidden(self):
         for mode in ("active", "mixed"):
             self.company.revalorize_alter_mode = mode
