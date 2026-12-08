@@ -61,6 +61,7 @@ class AccountLoanLine(models.Model):
             if (
                 loan.rate_currency_id
                 and loan.state == "running"
+                and not loan.payment_journal_id
                 and float_is_zero(line.interest, precision_rounding=loan.currency_id.rounding)
             ):
                 line.is_payment_move_posted = line.date <= today

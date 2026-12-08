@@ -26,6 +26,7 @@
             </xpath>
             <xpath expr="//field[@name='skip_until_date']" position="before">
                 <field name="rate_source" readonly="state != 'draft'"/>
+                <field name="payment_journal_id" readonly="state != 'draft'"/>
                 <field name="disbursement_account_id" readonly="state != 'draft'"/>
             </xpath>
         </field>

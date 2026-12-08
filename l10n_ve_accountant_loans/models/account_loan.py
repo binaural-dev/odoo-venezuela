@@ -9,6 +9,7 @@ SHORT_TERM_INSTALLMENTS = 12
 ENTRY_TYPES = [
     ("assign", "Loan allocation"),
     ("interest", "Interest"),
+    ("payment", "Installment payment"),
     ("reclass", "Long term to short term reclassification"),
 ]
 
@@ -98,6 +99,16 @@ class AccountLoan(models.Model):
         help="Bank account that receives the money. When set, confirming the loan creates the "
         "allocation entry (bank against short and long term). When empty, the disbursement is "
         "recorded from the bank statement.",
+    )
+    payment_journal_id = fields.Many2one(
+        "account.journal",
+        string="Payment Journal",
+        domain="[('type', '=', 'bank')]",
+        check_company=True,
+        help="Bank journal of the loan. When set, the allocation entry and one payment entry per "
+        "installment (short term against the bank) are created in this journal, using its bank "
+        "account when there is no disbursement account. When empty, the payments are recorded "
+        "from the bank statement.",
     )
 
     # ------------------------------------------------------------------
@@ -319,6 +330,11 @@ class AccountLoan(models.Model):
         self._remove_generated_entries()
         self.state = "draft"
 
+    def _get_bank_account(self):
+        """Cuenta de banco del préstamo: la de desembolso o, si no hay, la del diario de pago."""
+        self.ensure_one()
+        return self.disbursement_account_id or self.payment_journal_id.default_account_id
+
     def _check_multicurrency_requirements(self):
         """Las mismas validaciones del estándar, más las propias de la moneda."""
         self.ensure_one()
@@ -347,7 +363,7 @@ class AccountLoan(models.Model):
             raise UserError(_("The loan journal should be set."))
         if not self.disbursement_rate:
             raise UserError(_("The disbursement rate should be set."))
-        account = self.disbursement_account_id
+        account = self._get_bank_account()
         if account and account.currency_id and account.currency_id != self.loan_currency_id:
             raise UserError(
                 _(
@@ -369,18 +385,20 @@ class AccountLoan(models.Model):
         # "Saltarse hasta" incluye la fecha indicada: esas cuotas no generan asientos.
         active = lines.filtered(lambda l: not skip or l.date > skip)
         due_dates = [l.date for l in active if l.date <= today]
-        if self.disbursement_account_id and not skip and self.date <= today:
+        if self._get_bank_account() and not skip and self.date <= today:
             due_dates.append(self.date)
         self._check_rates_loaded(due_dates)
         values = []
 
-        if self.disbursement_account_id and not skip:
+        if self._get_bank_account() and not skip:
             values.append(self._prepare_allocation_move_values())
         for index, line in enumerate(lines):
             if line not in active:
                 continue
             if not float_is_zero(line.interest, precision_rounding=self.currency_id.rounding):
                 values.append(self._prepare_interest_move_values(line, line.rate or self.disbursement_rate))
+            if self.payment_journal_id:
+                values.append(self._prepare_payment_move_values(line, line.rate or self.disbursement_rate))
             if index + SHORT_TERM_INSTALLMENTS < len(lines):
                 values.append(self._prepare_reclassification_move_values(line, line.rate or self.disbursement_rate))
 
@@ -423,6 +441,12 @@ class AccountLoan(models.Model):
         values["foreign_debit_adjustment" if debit else "foreign_credit_adjustment"] = foreign
         return values
 
+    def _payment_entry_type(self):
+        """Asiento que marca la cuota como atendida: el pago si hay diario de pago; si no, el de
+        intereses (el pago llega del extracto bancario)."""
+        self.ensure_one()
+        return "payment" if self.payment_journal_id else "interest"
+
     def _prepare_move_values(self, entry_type, line, date, rate, ref, line_values):
         self.ensure_one()
         values = {
@@ -430,7 +454,9 @@ class AccountLoan(models.Model):
             "move_type": "entry",
             "auto_post": "at_date",
             "date": date,
-            "journal_id": self.journal_id.id,
+            "journal_id": (
+                self.payment_journal_id if self.payment_journal_id and entry_type in ("assign", "payment") else self.journal_id
+            ).id,
             "ref": ref,
             "loan_entry_type": entry_type,
             "loan_installment_rate": rate,
@@ -443,7 +469,7 @@ class AccountLoan(models.Model):
         if self.is_foreign_loan:
             values["currency_id"] = self.loan_currency_id.id
         if line:
-            values.update(generating_loan_line_id=line.id, is_loan_payment_move=entry_type == "interest")
+            values.update(generating_loan_line_id=line.id, is_loan_payment_move=entry_type == self._payment_entry_type())
         return values
 
     def _prepare_allocation_move_values(self):
@@ -455,7 +481,7 @@ class AccountLoan(models.Model):
         bal_short, foreign_short = self._value_pair(short, rate)
         name = _("%(loan)s - Loan allocation", loan=self.name)
         line_values = [
-            self._prepare_move_line_values(self.disbursement_account_id, bal_total, total, foreign_total, True, name),
+            self._prepare_move_line_values(self._get_bank_account(), bal_total, total, foreign_total, True, name),
             self._prepare_move_line_values(self.short_term_account_id, bal_short, short, foreign_short, False, name),
         ]
         if not float_is_zero(long_, precision_rounding=self.currency_id.rounding):
@@ -476,6 +502,17 @@ class AccountLoan(models.Model):
             self._prepare_move_line_values(self.short_term_account_id, balance, line.interest, foreign, False, name),
         ]
         return self._prepare_move_values("interest", line, line.date, rate, name, line_values)
+
+    def _prepare_payment_move_values(self, line, rate):
+        """Pago de la cuota (principal + interés): el corto plazo contra el banco."""
+        self.ensure_one()
+        balance, foreign = self._value_pair(line.payment, rate)
+        name = _("%(loan)s - Payment %(date)s", loan=self.name, date=line.date.strftime("%m/%Y"))
+        line_values = [
+            self._prepare_move_line_values(self.short_term_account_id, balance, line.payment, foreign, True, name),
+            self._prepare_move_line_values(self._get_bank_account(), balance, line.payment, foreign, False, name),
+        ]
+        return self._prepare_move_values("payment", line, line.date, rate, name, line_values)
 
     def _prepare_reclassification_move_values(self, line, rate):
         self.ensure_one()
