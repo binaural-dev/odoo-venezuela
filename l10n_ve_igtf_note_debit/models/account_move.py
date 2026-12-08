@@ -450,6 +450,7 @@ class AccountMove(models.Model):
 
     @api.depends(
         'amount_residual',
+        'payment_state',
         'debit_note_ids.origin_payment_to_pay_igtf',
         'debit_note_ids.state',
         'debit_note_ids.payment_state',

@@ -797,7 +797,7 @@ class AccountMove(models.Model):
         lines = self.line_ids.filtered(lambda line: line.account_id.reconcile)
         return bool(lines.matched_debit_ids or lines.matched_credit_ids)
 
-    @api.depends('amount_residual')
+    @api.depends('amount_residual', 'payment_state')
     def compute_bi_igtf(self):
         """Base imponible de IGTF; busca los parciales de cada pago contra TODAS las cuotas de la factura."""
         for rec in self:
