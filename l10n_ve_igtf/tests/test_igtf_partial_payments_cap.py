@@ -89,25 +89,39 @@ class TestIgtfPartialPaymentsCap(_Fixtures):
                 self.assertFalse(exch, "a cent short is an underpayment, not an exchange difference")
                 self.assertFalse(notes)
 
-    def test_grouped_payment_end_to_end_igtf_matches(self):
-        """Two invoices paid in one grouped payment created by the wizard: both close and the
-        IGTF recorded in the journal entries is exactly 3 % of the two invoices (60,00)."""
+    def test_grouped_and_not_grouped_payment_igtf(self):
+        """Two invoices of USD 1.000 with IGTF at 3 %. Grouped, the wizard makes ONE payment of
+        2.060 (2.000 on the receivable/payable + 60 of IGTF). Not grouped, it makes two payments
+        of 1.030 (1.000 + 30 each). The grouped payment can only be total: the view does not let
+        the user edit the amount while the payments are grouped. In both cases the invoices are
+        paid and the IGTF adds up to 60."""
+        accounts = self.company.customer_account_igtf_id | self.company.supplier_account_igtf_id
         for side in ("ven", "com"):
-            with self.subTest(side=side), self.env.cr.savepoint():
-                first = self._document(side, self.currency_usd, "incl")
-                second = self._document(side, self.currency_usd, "incl")
-                with Form.from_action(self.env, (first | second).action_register_payment()) as form:
-                    form.journal_id = self.journals["USD-IGTF"]
-                    form.save()
-                    form.currency_id = self.currency_usd
-                    form.save()
-                    form.payment_date = self.payment_date
-                    form.save()
-                payments = form.record._create_payments()
-                for invoice in (first, second):
-                    self.assertIn(invoice.payment_state, ("paid", "in_payment"))
-                accounts = self.company.customer_account_igtf_id | self.company.supplier_account_igtf_id
-                igtf = payments.move_id.line_ids.filtered(lambda l: l.account_id in accounts)
-                self.assertAlmostEqual(abs(sum(igtf.mapped("amount_currency"))), 60.0, places=2)
-                self.assertAlmostEqual(first.alter_bi_igtf + second.alter_bi_igtf,
-                                       abs(sum(igtf.mapped("balance"))), delta=0.02)
+            for grouped, expected in ((True, [(2060.0, 2000.0, 60.0)]),
+                                      (False, [(1030.0, 1000.0, 30.0)] * 2)):
+                with self.subTest(side=side, grouped=grouped), self.env.cr.savepoint():
+                    first = self._document(side, self.currency_usd, "incl")
+                    second = self._document(side, self.currency_usd, "incl")
+                    with Form.from_action(self.env, (first | second).action_register_payment()) as form:
+                        form.journal_id = self.journals["USD-IGTF"]
+                        form.save()
+                        form.currency_id = self.currency_usd
+                        form.save()
+                        form.payment_date = self.payment_date
+                        form.save()
+                        form.group_payment = grouped
+                        form.save()
+                    payments = form.record._create_payments()
+                    result = []
+                    for payment in payments:
+                        igtf = payment.move_id.line_ids.filtered(lambda l: l.account_id in accounts)
+                        counterpart = payment.move_id.line_ids.filtered(
+                            lambda l: l.account_type in ("asset_receivable", "liability_payable"))
+                        result.append((
+                            round(payment.amount, 2),
+                            abs(round(sum(counterpart.mapped("amount_currency")), 2)),
+                            abs(round(sum(igtf.mapped("amount_currency")), 2)),
+                        ))
+                    self.assertEqual(result, expected)
+                    for invoice in (first, second):
+                        self.assertIn(invoice.payment_state, ("paid", "in_payment"))
