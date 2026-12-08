@@ -22,7 +22,6 @@
         "security/ir_rule.xml",
         "data/account_data.xml",
         "data/invoice_free_form_paperformat.xml",
-        "data/invoice_sale_note_paperformat.xml",
         "report/report_ir_actions_report.xml",
         "report/report_invoice_free_form.xml",
         "views/account_move.xml",
