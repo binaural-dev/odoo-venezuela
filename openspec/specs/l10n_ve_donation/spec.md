@@ -6,7 +6,6 @@ Gestiona el flujo completo de donaciones: pedidos de venta marcados como donaci�
 
 ## Requirements
 
-
 ### Requirement: Cuenta de donación por compañía
 
 Cada compañía (`res.company`) DEBE (MUST) poder definir una cuenta de donación en el campo `donation_account_id` (Many2one a `account.account`, con dominio restringido a cuentas de tipo `expense`), editable desde los ajustes generales (campo related `donation_account_id` en `res.config.settings` con `readonly=False`).
@@ -237,7 +236,6 @@ Una ubicación nueva de tipo `inventory` bajo el almacén de donación DEBE (MUS
 - **Dado** el almacén de donación y una cuenta de donación en la compañía
 - **Cuando** se crea una ubicación `inventory` debajo
 - **Entonces** su `valuation_account_id` es la cuenta de donación
-
 
 ### Requirement: REQ-DON-010 · Almacén de donación único por compañía y sucursal
 El sistema DEBE (MUST) impedir que exista más de un almacén marcado `is_donation_warehouse` por compañía (y por sucursal, cuando existe `subsidiary_id`).
@@ -495,3 +493,16 @@ Los métodos `print_donation_receipt` y `print_donation_certificate` DEBEN (MUST
 - **Dado** el asiento de reversión de una donación publicada (copia la marca y las cuentas del original)
 - **Cuando** se invoca el método de impresión o se abre el formulario
 - **Entonces** el método falla indicando que el documento es el del asiento original y los botones no se ofrecen; el original conserva su Recibo o Certificado
+
+### Requirement: REQ-DON-036 · Acción nativa de Desechos sin el dominio de la versión 17
+La versión 17 del módulo escribía el dominio `[('is_donation', '=', False)]` en la acción nativa `stock.action_stock_scrap` para separar los desechos de las donaciones por scrap. En 19 no hay donación por scrap ni campo `stock.scrap.is_donation`, y actualizar `stock` no limpia ese dominio porque su XML no lo declara. La migración `19.0.3.0.5` DEBE (MUST) vaciar el dominio de esa acción (como queda en una instalación nueva) solo si todavía es el que escribió el módulo; cualquier otro dominio NO DEBE (MUST NOT) tocarse.
+
+#### Scenario: Base migrada desde la versión 17
+- **Dado** que la acción de Desechos conserva `[('is_donation', '=', False)]` y abrir Inventario > Desechar o Fabricación > Desechar falla con `Invalid field stock.scrap.is_donation`
+- **Cuando** se actualiza el módulo a `19.0.3.0.5`
+- **Entonces** la acción queda sin dominio y los menús abren la lista de desechos
+
+#### Scenario: Dominio puesto a propósito
+- **Dado** que la acción de Desechos tiene otro dominio
+- **Cuando** se actualiza el módulo
+- **Entonces** el dominio se conserva
