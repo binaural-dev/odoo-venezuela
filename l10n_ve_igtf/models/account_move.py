@@ -919,55 +919,6 @@ class AccountMove(models.Model):
         partial_reconcile.write({'origin_payment_advanced_payment_id': False})
         origin_payment_id.write({'advanced_move_ids': [(3, partial_reconcile.id)]})
 
-    def _igtf_move_pays_igtf_apart(self, move):
-        """True si el pago/cruce `move` paga IGTF pero sin una línea de IGTF en su
-        asiento. `l10n_ve_igtf_note_debit` lo sobrescribe: ahí el IGTF va en una
-        nota de débito aparte."""
-        return False
-
-    def _igtf_cap_state(self):
-        """Tope de IGTF de la factura y lo ya cobrado, en la moneda de la factura.
-
-        Sale de lo APLICADO (los parciales de conciliación de la factura), no de
-        lo guardado en cada pago: un pago puede estar aplicado solo en parte o a
-        varias facturas, y su IGTF se atribuye a esta factura en proporción a lo
-        que se cruzó con ella.
-
-        * tope  = % x (total de la factura - lo pagado SIN IGTF)
-        * cobrado = IGTF de los pagos/cruces con IGTF, prorrateado por lo aplicado
-        """
-        self.ensure_one()
-        company = self.company_id
-        pct = (company.igtf_percentage or 0.0) / 100.0
-        igtf_accounts = company.customer_account_igtf_id | company.supplier_account_igtf_id
-        lines = self.line_ids.filtered(
-            lambda l: l.account_id.account_type in ("asset_receivable", "liability_payable"))
-        partials = (lines.matched_debit_ids | lines.matched_credit_ids).sudo()
-        exchange_moves = partials.exchange_move_id
-        without_igtf = 0.0
-        charged = 0.0
-        for partial in partials:
-            if partial.debit_move_id in lines:
-                inv_amount, other = partial.debit_amount_currency, partial.credit_move_id
-            else:
-                inv_amount, other = partial.credit_amount_currency, partial.debit_move_id
-            move = other.move_id
-            if move in exchange_moves:
-                continue
-            igtf_lines = move.line_ids.filtered(lambda l: l.account_id in igtf_accounts)
-            if not igtf_lines:
-                if self._igtf_move_pays_igtf_apart(move):
-                    continue  # el IGTF de este pago se cobra aparte (nota de débito)
-                without_igtf += abs(inv_amount)
-                continue
-            counterpart = move.line_ids.filtered(
-                lambda l: l.account_id.account_type in ("asset_receivable", "liability_payable"))
-            principal = abs(sum(counterpart.mapped("amount_currency")))
-            if principal:
-                charged += abs(sum(igtf_lines.mapped("amount_currency"))) * abs(inv_amount) / principal
-        cap = pct * max(abs(self.amount_total) - without_igtf, 0.0)
-        return cap, charged
-
     def _igtf_base_is_computable(self):
         """¿Se calcula la base de IGTF de esta factura?
 
@@ -981,16 +932,14 @@ class AccountMove(models.Model):
         factura revertida (`payment_state == 'reversed'`) sigue sin base.
         """
         self.ensure_one()
-        # Lo que ya se aceptaba antes sigue aceptándose (saldo abierto o estado
-        # de pago ya actualizado); lo nuevo es solo el caso del estado viejo.
-        if abs(self.amount_residual) > 0 or self.payment_state in ('paid', 'in_payment'):
+        if abs(self.amount_residual) > 0:
             return True
         if self.state != 'posted' or self.payment_state == 'reversed':
             return False
         lines = self.line_ids.filtered(lambda line: line.account_id.reconcile)
         return bool(lines.matched_debit_ids or lines.matched_credit_ids)
 
-    @api.depends('amount_residual')
+    @api.depends('amount_residual', 'payment_state')
     def compute_bi_igtf(self):
         """Base imponible de IGTF; busca los parciales de cada pago contra TODAS las cuotas de la factura."""
         for rec in self:

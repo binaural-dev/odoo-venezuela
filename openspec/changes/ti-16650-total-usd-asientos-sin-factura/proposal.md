@@ -7,9 +7,9 @@ Causa: la columna es el campo `foreign_total_billed` (total facturado en moneda 
 ## What Changes
 
 - `_compute_foreign_total_billed` de `account.move`: en los asientos que no son factura (`is_invoice(include_receipts=True)` falso) el valor es la suma de `foreign_debit` de sus líneas, el mismo criterio con el que Odoo calcula `amount_total` de un asiento (suma del debe). Las facturas siguen igual. El `@api.depends` suma `move_type` y `line_ids.foreign_debit` para que se recalcule al editar las líneas.
-- Migración `19.0.1.0.52/post-10-entries_foreign_total.py`: un UPDATE por SQL llena los asientos `entry` que tienen 0 con la suma de `foreign_debit` de sus líneas; no recalcula en Python y es idempotente.
+- Migración `19.0.1.0.54/post-10-entries_foreign_total.py`: un UPDATE por SQL llena los asientos `entry` que tienen 0 con la suma de `foreign_debit` de sus líneas; no recalcula en Python y es idempotente.
 - Pruebas: `test_entry_foreign_total.py` (4.000 Bs a tasa 40 = 100,00 USD; al editar a 8.000 Bs pasa a 200,00; asiento sin líneas = 0).
-- Versión de `l10n_ve_accountant`: 19.0.1.0.52.
+- Versión de `l10n_ve_accountant`: 19.0.1.0.54.
 
 ## Impact
 
