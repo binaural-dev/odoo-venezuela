@@ -2,7 +2,6 @@ from collections import defaultdict
 from datetime import timedelta
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
-from odoo.tools import float_compare
 import logging
 _logger = logging.getLogger(__name__)
 
@@ -258,7 +257,17 @@ class AccountPaymentRegister(models.TransientModel):
 
     def action_create_payments(self):
         for wizard in self:
-            if float_compare(wizard.amount, 0.0, precision_rounding=wizard.currency_id.rounding) == 0:
+            if not wizard.currency_id.is_zero(wizard.amount):
+                continue
+            # A zero amount is valid only when it settles the whole residual as a
+            # write-off ("Mark as fully paid"), e.g. the cent left over by the
+            # rounding of a withholding: the payment is then just the write-off line.
+            is_full_writeoff = (
+                wizard.payment_difference_handling == "reconcile"
+                and not wizard.is_register_payment_on_draft
+                and not wizard.currency_id.is_zero(wizard.payment_difference)
+            )
+            if not is_full_writeoff:
                 raise UserError(_("The amount to pay cannot be 0.0."))
         return super().action_create_payments()
 
