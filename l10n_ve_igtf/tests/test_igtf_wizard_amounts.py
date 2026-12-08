@@ -123,15 +123,11 @@ class TestIgtfWizardAmounts(TestIndexedPayments):
         wizard.payment_difference_handling = "reconcile"
         wizard.amount = 50.0
 
-        # El monto digitado incluye el IGTF: se separa el importe y el IGTF
-        # sale del importe, no del monto completo.
-        igtf_on_amount = wizard._igtf_split_total(abs(wizard.amount))[1]
-        effective_amount = abs(wizard.amount) - abs(igtf_on_amount)
-
-        self.assertAlmostEqual(
-            wizard.payment_difference, debt - effective_amount, places=2,
-            msg="payment_difference must equal amount_for_difference (debt) minus effective_amount.",
-        )
+        # The typed amount includes the IGTF: 50,00 / 1,03 = 48,54 of principal and 1,46 of
+        # IGTF, so the effective amount is 48,54 and the difference is 100,00 - 48,54.
+        self.assertEqual(wizard._igtf_split_total(50.0), (48.54, 1.46))
+        self.assertAlmostEqual(wizard.payment_difference, debt - 48.54, places=2)
+        self.assertAlmostEqual(debt, 100.0, places=2)
 
     def test_foreign_amount_total_igtf_uses_absolute_value_for_credit_notes(self):
         """foreign_amount_total_igtf must add igtf on top of abs(amount_total_signed).

@@ -1,5 +1,6 @@
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
+from odoo.tools.misc import clean_context
 
 
 class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
@@ -77,16 +78,16 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
             wizard.last_computed_amount = wizard.amount
 
     def _igtf_total_to_pay(self, principal, igtf):
-        """Con el IGTF cobrado aparte (ND), el pago cubre solo el importe."""
+        """With the IGTF charged separately (ND), the payment covers only the principal."""
         self.ensure_one()
         if self.igtf_note_debit_mode == "debit_note" and not self.igtf_note_debit_include_in_payment:
             return principal
         return super()._igtf_total_to_pay(principal, igtf)
 
     def _igtf_split_total(self, amount):
-        """Con la ND y 'Incluir IGTF en el pago' desmarcado, el monto del asistente
-        ya es el IMPORTE puro de la factura (el IGTF va aparte, en la ND): no hay
-        nada que separar, el IGTF es importe x %."""
+        """With the ND and 'Include IGTF in the payment' unchecked, the wizard amount
+        is already the pure PRINCIPAL of the invoice (the IGTF goes separately, in the ND): there is
+        nothing to separate, the IGTF is principal x %."""
         self.ensure_one()
         if self.igtf_note_debit_mode == "debit_note" and not self.igtf_note_debit_include_in_payment:
             return amount, self._igtf_for_principal(amount)
@@ -203,18 +204,18 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
             ))
 
     def _igtf_redo_payment_with_cross(self, payment, invoice, payment_lines):
-        """Deshace la conciliación nativa del pago con la factura y lo aplica por el cruce de IGTF
-        (`js_assign_outstanding_line`): el importe cierra la deuda y el IGTF sale con su ND en Bs."""
+        """Undoes the native reconciliation of the payment with the invoice and applies it through the IGTF cross
+        (`js_assign_outstanding_line`): the principal closes the debt and the IGTF goes out with its ND in Bs."""
         if not (payment_lines.matched_debit_ids | payment_lines.matched_credit_ids):
             return False
         if len(invoice.line_ids.filtered(
                 lambda l: l.account_type in ("asset_receivable", "liability_payable"))) != 1:
-            return False  # el cruce de IGTF aún no admite facturas con varias cuotas
+            return False  # the IGTF cross does not yet support invoices with several installments
         payment_lines.remove_move_reconcile()
         line = payment_lines.filtered(lambda l: not l.reconciled)[:1]
         if not line:
             return False
-        invoice.with_context({}).js_assign_outstanding_line(line.id)
+        invoice.with_context(clean_context(self.env.context)).js_assign_outstanding_line(line.id)
         return True
 
     def _create_payments(self):
@@ -257,10 +258,10 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
             payment_total_base = payment.move_id.amount_total_signed
             payment_residual_base = reconcilable_lines.amount_residual
 
-            # El monto digitado incluye el IGTF (importe + IGTF): la factura solo recibe el
-            # importe y el IGTF va a la ND. Si la conciliación nativa se comió todo el pago en
-            # la factura (el total no pasa de la deuda) no queda nada para cobrar la ND: se
-            # reaplica el pago por el cruce de IGTF, que separa el IGTF del importe.
+            # The typed amount includes the IGTF (principal + IGTF): the invoice only receives the
+            # principal and the IGTF goes to the ND. If the native reconciliation ate the whole payment on
+            # the invoice (the total does not exceed the debt) nothing is left to charge the ND: the
+            # payment is reapplied through the IGTF cross, which separates the IGTF from the principal.
             if (
                 self.igtf_note_debit_include_in_payment
                 and company_currency.is_zero(payment_residual_base)

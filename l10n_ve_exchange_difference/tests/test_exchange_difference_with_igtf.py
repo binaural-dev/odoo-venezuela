@@ -1,5 +1,5 @@
 from odoo import Command, fields
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests import Form, tagged
 from odoo.tests.common import TransactionCase
 from odoo.addons.l10n_ve_igtf.tests.form_helpers import set_payment_amount
@@ -629,16 +629,22 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
         self.assertEqual(note.date, fields.Date.today())
 
     def test_payment_with_future_date_is_rejected_before_exchange_note(self):
-        """Un pago con fecha futura se rechaza (#15682): no llega a la conciliacion ni
-        genera nota de diferencial. La tasa se busca solo para la fecha exacta y no puede
-        existir una de mañana, así que el asistente lo rechaza al elegir la fecha, con el
-        aviso de que no hay tasa asignada para ese día."""
+        """A payment dated in the future is rejected when it is registered (#15682): it
+        never reaches the reconciliation and creates no exchange note. The rate of
+        tomorrow exists, so what rejects the payment is the future-date guard and not
+        the missing rate."""
         yesterday = fields.Date.subtract(fields.Date.today(), days=1)
         tomorrow = fields.Date.add(fields.Date.today(), days=1)
+        self.currency_usd.write({"rate_ids": [Command.create({
+            "name": tomorrow,
+            "company_rate": 1 / 391.0,
+            "rate": 1 / 391.0,
+            "inverse_company_rate": 391.0,
+        })]})
         invoice = self._create_invoice_usd(1000.00, date=yesterday)
         invoice.with_context(move_action_post_alert=True).action_post()
 
-        with self.assertRaisesRegex(UserError, "no rate assigned for USD"):
+        with self.assertRaisesRegex(ValidationError, "cannot be later than today"):
             with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
                 pay_form.journal_id = self.bank_journal_usd
                 pay_form.payment_date = tomorrow
@@ -648,6 +654,20 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
             ("l10n_ve_exchange_diff_entry", "=", True),
             ("l10n_ve_exchange_invoice_id", "=", invoice.id),
         ]))
+
+    def test_payment_on_a_date_without_rate_is_rejected(self):
+        """A payment dated on a day with no rate loaded must fail: the wizard asks for a
+        rate for that exact day and creates nothing."""
+        yesterday = fields.Date.subtract(fields.Date.today(), days=1)
+        no_rate_day = fields.Date.add(fields.Date.today(), days=1)
+        invoice = self._create_invoice_usd(1000.00, date=yesterday)
+        invoice.with_context(move_action_post_alert=True).action_post()
+
+        with self.assertRaisesRegex(UserError, "no rate assigned for USD"):
+            with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
+                pay_form.journal_id = self.bank_journal_usd
+                pay_form.payment_date = no_rate_day
+                pay_form.save()
 
     def test_igtf_base_computation_correct_with_exchange_note_present(self):
         """Regresión para `l10n_ve_igtf.models.account_move.compute_bi_igtf`
@@ -698,11 +718,11 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
 
         invoice.invalidate_recordset()
 
-        # La base de IGTF en moneda extranjera sale de lo APLICADO a la factura (importes
-        # en la moneda de la factura), no de reconvertir los Bs. a la tasa de otro día.
-        # Antes, con factura y pago en fechas de tasas DISTINTAS, `compute_bi_igtf`
-        # dejaba `1000 * (380/390.2944)` en vez de 1.000: limitación que este módulo
-        # fijaba aquí y que `l10n_ve_igtf` ya corrige (TA-88006).
+        # The foreign-currency IGTF base comes from what is APPLIED to the invoice (amounts
+        # in the invoice currency), not from reconverting the Bs. at another day's rate.
+        # Before, with invoice and payment on DIFFERENT rate dates, `compute_bi_igtf`
+        # left `1000 * (380/390.2944)` instead of 1.000: a limitation this module
+        # fixed here and that `l10n_ve_igtf` already corrects (TA-88006).
         expected_foreign_bi_igtf = 1000.00
         self.assertAlmostEqual(
             invoice.foreign_bi_igtf, expected_foreign_bi_igtf, places=2,

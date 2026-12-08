@@ -11,8 +11,8 @@ _logger = logging.getLogger(__name__)
 
 USD_RATE = 855.6625
 EUR_RATE = 976.900911
-# Con IVA 16 % excluido la línea es 862,07 (+ IVA = USD 1.000,00: la base
-# redondeada del caso VEN-E01); con IVA incluido el precio es 1.000.
+# With 16 % VAT excluded the line is 862,07 (+ VAT = USD 1.000,00: the rounded
+# base of case VEN-E01); with VAT included the price is 1.000.
 PRICE = {"excl": 862.07, "incl": 1000.0}
 PRICE_VEF = {"excl": 100000.0, "incl": 116000.0}
 ROUNDING_METHODS = ("round_per_line", "round_globally")
@@ -20,21 +20,21 @@ ROUNDING_METHODS = ("round_per_line", "round_globally")
 
 @tagged("post_install", "-at_install", "l10n_ve_igtf_same_date_balance")
 class TestIgtfSameDatePaymentBalance(TestIndexedPayments):
-    """Pagos del wizard hechos el MISMO día de la factura.
+    """Wizard payments made on the SAME day as the invoice.
 
-    Con la factura y el pago en la misma fecha los Bs. del pago deben ser los
-    de la factura: si el pago cubre la deuda (completo, o con una diferencia
-    mínima conciliada contra una cuenta de ajuste, o el último de varios
-    pagos) la factura queda pagada y NO nace nota ni asiento de diferencial
-    cambiario. Se cubren facturas y pagos en Bs., USD y EUR, con y sin IGTF,
-    con y sin write-off, en ventas y compras. Todo se opera con ``Form``
-    (factura, línea y wizard).
+    With invoice and payment on the same date the Bs. of the payment must be those
+    of the invoice: if the payment covers the debt (in full, or with a minimal
+    difference reconciled against a write-off account, or the last of several
+    payments) the invoice is left paid and NO exchange note or entry
+    is created. Invoices and payments in Bs., USD and EUR are covered, with and without IGTF,
+    with and without write-off, on sales and purchases. Everything is operated with ``Form``
+    (invoice, line and wizard).
 
-    El problema se detectó en la matriz de casos de diferencial cambiario
-    (COM-E01 / VEN-E01 y los casos con IVA): depende de cómo se calculan los
-    impuestos, así que la matriz se repite con el redondeo por línea y global
-    y con el IVA incluido y excluido. Además se comprueba que con fechas
-    distintas (A04, A05 de la matriz) el diferencial real se sigue generando.
+    The problem was detected in the exchange difference case matrix
+    (COM-E01 / VEN-E01 and the VAT cases): it depends on how taxes are
+    computed, so the matrix is repeated with per-line and global rounding
+    and with VAT included and excluded. It is also checked that with different dates
+    (A04, A05 of the matrix) the real exchange difference is still generated.
     """
 
     def setUp(self):
@@ -131,9 +131,9 @@ class TestIgtfSameDatePaymentBalance(TestIndexedPayments):
         })
 
     def _document(self, side, currency, mode="excl", invoice_date=None):
-        """Factura de venta/compra creada con Form como en pantalla: cabecera
-        y una línea de producto con IVA 16 % incluido (precio 1.000) o excluido
-        (línea 862,07; Bs. 100.000 + IVA en Bs.)."""
+        """Sales/purchase invoice created with Form as on screen: header
+        and one product line with 16 % VAT included (price 1.000) or excluded
+        (line 862,07; Bs. 100.000 + VAT in Bs.)."""
         sale = side == "ven"
         date = invoice_date or self.invoice_date
         price = (PRICE_VEF if currency == self.currency_vef else PRICE)[mode]
@@ -158,8 +158,8 @@ class TestIgtfSameDatePaymentBalance(TestIndexedPayments):
         return move
 
     def _wizard(self, invoice, journal, currency, amount=None, delta=None, writeoff=False):
-        """Abre el wizard como en pantalla: diario, moneda, fecha y, si se
-        pide, un monto (o la propuesta + `delta`) y la diferencia conciliada."""
+        """Opens the wizard as on screen: journal, currency, date and, if
+        requested, an amount (or the proposal + `delta`) and the reconciled difference."""
         with Form.from_action(self.env, invoice.action_register_payment()) as form:
             form.journal_id = journal
             form.save()
@@ -197,7 +197,7 @@ class TestIgtfSameDatePaymentBalance(TestIndexedPayments):
         return exch, notes
 
     def _check_closed(self, invoice):
-        """La factura queda pagada y sin nota ni asiento de diferencial."""
+        """The invoice is left paid and with no exchange note or entry."""
         self.assertIn(invoice.payment_state, ("paid", "in_payment"), "La factura debe quedar pagada.")
         self.assertTrue(invoice.currency_id.is_zero(invoice.amount_residual_signed) or invoice.company_currency_id.is_zero(invoice.amount_residual),
                         f"Saldo de la factura: {invoice.amount_residual} Bs.")
@@ -208,11 +208,11 @@ class TestIgtfSameDatePaymentBalance(TestIndexedPayments):
             for m in exch])
         self.assertFalse(notes, f"ND/NC de diferencial: {[(m.name, m.amount_total) for m in notes]}")
 
-    # -- matriz ---------------------------------------------------------------
-    # cada caso: (id, moneda de la factura, diario de pago, moneda del pago, modo)
-    # modo: full | writeoff | partial2 (primero 40 %, luego lo propuesto)
+    # -- matrix ---------------------------------------------------------------
+    # each case: (id, invoice currency, payment journal, payment currency, mode)
+    # mode: full | writeoff | partial2 (first 40 %, then the proposed amount)
     CASES = [
-        # sin IGTF, pago completo
+        # without IGTF, full payment
         ("USD>USD", "USD", "USD", "USD", "full"),
         ("USD>Bs", "USD", "VEF", "VEF", "full"),
         ("Bs>USD", "VEF", "USD", "USD", "full"),
@@ -220,26 +220,26 @@ class TestIgtfSameDatePaymentBalance(TestIndexedPayments):
         ("EUR>USD", "EUR", "USD", "USD", "full"),
         ("EUR>EUR", "EUR", "EUR", "EUR", "full"),
         ("EUR>Bs", "EUR", "VEF", "VEF", "full"),
-        # con IGTF, pago completo
+        # with IGTF, full payment
         ("USD>USD-IGTF", "USD", "USD-IGTF", "USD", "full"),
         ("Bs>USD-IGTF", "VEF", "USD-IGTF", "USD", "full"),
         ("USD>EUR-IGTF", "USD", "EUR-IGTF", "EUR", "full"),
         ("EUR>USD-IGTF", "EUR", "USD-IGTF", "USD", "full"),
-        # write-off: diferencia mínima conciliada contra una cuenta de ajuste
+        # write-off: minimal difference reconciled against a write-off account
         ("USD>USD w/o", "USD", "USD", "USD", "writeoff"),
         ("USD>Bs w/o", "USD", "VEF", "VEF", "writeoff"),
         ("Bs>USD w/o", "VEF", "USD", "USD", "writeoff"),
         ("USD>EUR w/o", "USD", "EUR", "EUR", "writeoff"),
         ("USD>USD-IGTF w/o", "USD", "USD-IGTF", "USD", "writeoff"),
         ("Bs>USD-IGTF w/o", "VEF", "USD-IGTF", "USD", "writeoff"),
-        # dos pagos el mismo día: el último cierra la factura
+        # two payments on the same day: the last one closes the invoice
         ("USD>USD 2pagos", "USD", "USD", "USD", "partial2"),
         ("USD>Bs 2pagos", "USD", "VEF", "VEF", "partial2"),
         ("Bs>USD 2pagos", "VEF", "USD", "USD", "partial2"),
         ("USD>USD-IGTF 2pagos", "USD", "USD-IGTF", "USD", "partial2"),
     ]
-    # diferencia mínima que se concilia en los casos write-off, en la moneda
-    # del pago (centavos): el pago queda por debajo de lo propuesto.
+    # minimal difference reconciled in the write-off cases, in the currency
+    # of the payment (cents): the payment ends up below the proposed amount.
     WRITEOFF_DELTA = -0.05
 
     def _run_case(self, side, case, mode):
@@ -259,8 +259,8 @@ class TestIgtfSameDatePaymentBalance(TestIndexedPayments):
         self._check_closed(invoice)
 
     def _run_matrix(self, side, rounding, mode):
-        """Toda la matriz con un método de redondeo de impuestos y con el IVA
-        incluido (`incl`) o excluido (`excl`); informa cada caso que falle."""
+        """The whole matrix with one tax rounding method and with VAT
+        included (`incl`) or excluded (`excl`); reports each failing case."""
         self.company.tax_calculation_rounding_method = rounding
         failures = []
         for case in self.CASES:
@@ -269,13 +269,13 @@ class TestIgtfSameDatePaymentBalance(TestIndexedPayments):
                 with self.env.cr.savepoint():
                     self._run_case(side, case, mode)
                 _logger.info("ZZRES|%s|OK", label)
-            except Exception as exc:  # noqa: BLE001 - se reporta cada caso
+            except Exception as exc:  # noqa: BLE001 - each case is reported
                 msg = str(exc).replace("\n", " ")[:600]
                 _logger.warning("ZZRES|%s|FAIL|%s", label, msg)
                 failures.append(f"{label}: {msg}")
         self.assertFalse(failures, "Casos con falla:\n" + "\n".join(failures))
 
-    # -- una prueba por lado, redondeo e IVA ----------------------------------
+    # -- one test per side, rounding and VAT ----------------------------------
 
     def test_sales_per_line_tax_excluded(self):
         self._run_matrix("ven", "round_per_line", "excl")
@@ -301,16 +301,16 @@ class TestIgtfSameDatePaymentBalance(TestIndexedPayments):
     def test_purchases_global_tax_included(self):
         self._run_matrix("com", "round_globally", "incl")
 
-    # -- con fechas distintas el diferencial real se sigue generando ----------
+    # -- with different dates the real exchange difference is still generated ----------
 
     def _exchange_loss_or_gain(self, invoice):
         exch, _notes = self._notes_and_exchange(invoice)
         return sum(exch.line_ids.mapped("debit"))
 
     def test_different_date_keeps_real_exchange_difference(self):
-        """COM/VEN-A04 y A05 de la matriz: factura USD 1.000 el 25/09 (tasa
-        855,6625) pagada el 28/09 (tasa 857,0058) en USD o en Bs. El pago no se
-        iguala a los Bs. de la factura: queda el diferencial de Bs. 1.343,30."""
+        """COM/VEN-A04 and A05 of the matrix: USD 1.000 invoice on 25/09 (rate
+        855,6625) paid on 28/09 (rate 857,0058) in USD or in Bs. The payment is not
+        equalized to the Bs. of the invoice: the exchange difference of Bs. 1.343,30 remains."""
         invoice_date = self.payment_date - timedelta(days=3)
         self._set_rate(self.currency_usd, invoice_date, USD_RATE)
         self._set_rate(self.currency_usd, self.payment_date, 857.0058)
@@ -327,35 +327,35 @@ class TestIgtfSameDatePaymentBalance(TestIndexedPayments):
                         diff = self._exchange_loss_or_gain(invoice)
                         if mode == "incl":
                             self.assertAlmostEqual(diff, 1343.30, delta=0.05)
-                        else:  # las líneas redondeadas suman Bs. 1,03 más
+                        else:  # the rounded lines add up to Bs. 1,03 more
                             self.assertAlmostEqual(diff, 1343.30, delta=1.5)
 
-    # -- IGTF + write-off con fechas distintas (COM/VEN-C04x y C05x) ----------
+    # -- IGTF + write-off with different dates (COM/VEN-C04x and C05x) ----------
 
     def test_igtf_writeoff_different_date_in_company_units(self):
-        """COM/VEN-C04x y C05x de la matriz: factura el 25/09 pagada el 28/09
-        en otra moneda con diario IGTF y la diferencia mínima conciliada contra
-        una cuenta de ajuste. El ajuste del IGTF mezclaba unidades (Bs. contra
-        la moneda del pago) y escribía en la cuenta de ajuste el total de la
-        factura (en ventas C04x Bs. 856.005,86 en vez de Bs. 1.343,36): la factura quedaba
-        parcial en ventas. Ahora el ajuste es la diferencia mínima y la factura
-        queda pagada."""
+        """COM/VEN-C04x and C05x of the matrix: invoice on 25/09 paid on 28/09
+        in another currency with IGTF journal and the minimal difference reconciled against
+        a write-off account. The IGTF write-off mixed units (Bs. against
+        the payment currency) and wrote the whole invoice total to the write-off account
+        (on sales C04x Bs. 856.005,86 instead of Bs. 1.343,36): the invoice was left
+        partial on sales. Now the write-off is the minimal difference and the invoice
+        is left paid."""
         invoice_date = self.payment_date - timedelta(days=3)
         self._set_rate(self.currency_usd, invoice_date, USD_RATE)
         self._set_rate(self.currency_usd, self.payment_date, 857.0058)
         self._set_rate(self.currency_eur, invoice_date, 972.648677)
         cases = (
-            # (caso, moneda factura, monto, diario IGTF, moneda del pago, monto del pago)
+            # (case, invoice currency, amount, IGTF journal, payment currency, payment amount)
             ("C04x USD>EUR-IGTF", self.currency_usd, "EUR-IGTF", self.currency_eur, 903.59),
             ("C05x EUR>USD-IGTF", self.currency_eur, "USD-IGTF", self.currency_usd, 1174.10),
         )
-        # Ajuste esperado en Bs. (valor absoluto) por lado y caso. En el código
-        # anterior ventas escribía Bs. 856.005,86 (C04x) y Bs. 1.831.906,77 (C05x),
-        # compras Bs. 975.900,91 (C04x) y dejaba Bs. 0 con USD 121,04 (C05x).
-        # Con el IGTF calculado sobre el importe pagado (monto digitado entre 1 + %), el ajuste es
-        # la diferencia entre la deuda y ese importe, y es IGUAL en ventas y en compras:
-        # C04x EUR 1,43 (Bs. 1.392,20) y C05x USD 5,11 (Bs. 4.380,78). Antes dependía del lado
-        # (compras daba Bs. 4.252,23 y 0,00) porque el IGTF se calculaba sobre el monto con IGTF.
+        # Expected write-off in Bs. (absolute value) per side and case. In the previous
+        # code sales wrote Bs. 856.005,86 (C04x) and Bs. 1.831.906,77 (C05x),
+        # purchases Bs. 975.900,91 (C04x) and left Bs. 0 with USD 121,04 (C05x).
+        # With the IGTF computed on the amount paid (typed amount divided by 1 + %), the write-off is
+        # the difference between the debt and that amount, and it is EQUAL on sales and purchases:
+        # C04x EUR 1,43 (Bs. 1.392,20) and C05x USD 5,11 (Bs. 4.380,78). Before it depended on the side
+        # (purchases gave Bs. 4.252,23 and 0,00) because the IGTF was computed on the amount with IGTF.
         expected_writeoff_bs = {
             ("ven", "C04x"): 1392.20, ("ven", "C05x"): 4380.78,
             ("com", "C04x"): 1392.20, ("com", "C05x"): 4380.78,
@@ -365,8 +365,8 @@ class TestIgtfSameDatePaymentBalance(TestIndexedPayments):
                 with self.subTest(side=side, case=label), self.env.cr.savepoint():
                     self.company.tax_calculation_rounding_method = "round_globally"
                     invoice = self._document(side, inv_cur, "incl", invoice_date=invoice_date)
-                    # solo las líneas de ajuste que crea ESTE pago: los casos anteriores
-                    # dejan las suyas en la base y no deben sumarse
+                    # only the write-off lines created by THIS payment: previous cases
+                    # leave theirs in the base and must not be added
                     before = self.env["account.move.line"].search([
                         ("account_id", "=", self.account_writeoff.id)]).ids
                     self._pay(invoice, journal_key, pay_cur, amount=amount, writeoff=True)

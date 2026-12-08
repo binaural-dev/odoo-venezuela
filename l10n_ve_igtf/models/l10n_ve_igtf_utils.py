@@ -41,13 +41,13 @@ class IGTFUtils(models.AbstractModel):
         if float_compare(residual_igtf, 0.0, precision_rounding=precision) == 0.0:
             return 0.0
 
-        # `igtf` está en la moneda de la factura, pero `igtf_top_aply` y
-        # `alter_bi_igtf` (y por tanto `residual_igtf`) están en Bs. Recortar
-        # `igtf` con ese residual solo es válido si la factura es en Bs.; en una
-        # factura en divisa comparaba USD/EUR contra Bs. (nunca recortaba, o con
-        # un residual negativo por diferencia de tasas dejaba un IGTF negativo).
-        # En divisa el tope ya lo da `principal_amount = min(pago, saldo)`: el
-        # IGTF total no pasa de % x total porque el principal no pasa del saldo.
+        # `igtf` is in the invoice currency, but `igtf_top_aply` and
+        # `alter_bi_igtf` (and therefore `residual_igtf`) are in Bs. Clipping
+        # `igtf` with that residual is only valid if the invoice is in Bs.; on a
+        # foreign-currency invoice it compared USD/EUR against Bs. (never clipped, or with
+        # a negative residual from rate differences it left a negative IGTF).
+        # In foreign currency the cap is already given by `principal_amount = min(payment, balance)`: the
+        # total IGTF does not exceed % x total because the principal does not exceed the balance.
         if (
             currency == invoice.company_id.currency_id
             and igtf > residual_igtf
@@ -67,10 +67,10 @@ class IGTFUtils(models.AbstractModel):
 
     @api.model
     def check_advance_config(self, company, partner, is_customer, need_account=True):
-        """Avisa con un mensaje claro si falta lo necesario para dejar un saldo como
-        anticipo: el diario de anticipos de la compañía y la cuenta de anticipo del
-        tercero. Se llama ANTES de crear el pago o el cruce, para no dejar nada a
-        medias ni mostrar un error técnico de base de datos."""
+        """Warns with a clear message if what is needed to leave a balance as an
+        advance is missing: the company's advance journal and the partner's advance
+        account. It is called BEFORE creating the payment or the cross, so as not to leave anything
+        half-done or show a technical database error."""
         missing = []
         if not company.advance_payment_igtf_journal_id:
             missing.append(_(
@@ -100,13 +100,13 @@ class IGTFUtils(models.AbstractModel):
     @api.model
     def igtf_for_principal(self, invoice, principal, payment_currency, payment_date,
                            company=None, indexed_default=True, rounded=True):
-        """IGTF (en la moneda del pago) de pagar `principal` de la factura.
+        """IGTF (in the payment currency) of paying `principal` of the invoice.
 
-        `principal` es el IMPORTE que abona a la deuda, sin IGTF. El IGTF es
-        `importe x %`, nunca un % del monto con IGTF incluido. El pago que cierra
-        la factura cobra lo que falta para llegar al tope (% x total), de modo que
-        el IGTF de todos los pagos suma exactamente el % de la factura aunque
-        cada pago se redondee por separado.
+        `principal` is the AMOUNT credited to the debt, without IGTF. The IGTF is
+        `principal x %`, never a % of the amount with IGTF included. The payment that closes
+        the invoice charges what is missing to reach the cap (% x total), so that
+        the IGTF of all payments adds up exactly to the % of the invoice even if
+        each payment is rounded separately.
         """
         company = company or invoice.company_id
         currency = invoice.currency_id
@@ -124,7 +124,7 @@ class IGTFUtils(models.AbstractModel):
         remaining = max(cap - charged, 0.0)
         due = abs(invoice.amount_residual)
         if principal_inv >= due - tolerance:
-            igtf_inv = remaining  # cierra la factura: lo que falta del tope
+            igtf_inv = remaining  # closes the invoice: what is missing from the cap
         else:
             igtf_inv = min(currency.round(principal_inv * (company.igtf_percentage or 0.0) / 100.0), remaining)
         if payment_currency != currency:

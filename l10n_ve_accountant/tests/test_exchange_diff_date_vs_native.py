@@ -113,13 +113,13 @@ class TestExchangeDiffDateVsNative(ForeignExchangeDiffMixin, TransactionCase):
             self.assertEqual([r[:3] for r in native], [r[:3] for r in alt])
             self.assertFalse(any(r[3] for r in alt), "alterno no debe inyectar montos en factura USD")
             for (pay_date, exch_date, *_rest) in native:
-                # sin bloqueo, el asiento lleva la fecha de la conciliación (la del pago),
-                # aunque se re-concilie otro día
+                # without a lock, the entry carries the reconciliation date (the payment's),
+                # even if reconciled again on another day
                 self.assertEqual(exch_date, pay_date, f"re-conciliacion {redo}")
 
     def test_alt_standalone_entry_dated_like_native(self):
-        """Factura Bs pagada en USD: el asiento alterno (standalone) lleva la fecha de la
-        conciliación, la misma que el asiento nativo."""
+        """Bs invoice paid in USD: the alternate (standalone) entry carries the
+        reconciliation date, the same as the native entry."""
         for redo in (None, date(2026, 10, 27)):
             res = self._scenario(True, redo, ves_bill=True)
             standalone = [r for r in res if r[0] == "standalone"]
@@ -157,8 +157,8 @@ class TestExchangeDiffDateVsNative(ForeignExchangeDiffMixin, TransactionCase):
         )
 
     def test_alt_exchange_date_uses_reconciliation_date_when_core_built_none(self):
-        """Sin asiento del core y sin bloqueo: la fecha de la conciliación (la mayor de los
-        apuntes), no la regla del diario (que llevaría un mes pasado a su fin de mes)."""
+        """No core entry and no lock: the reconciliation date (the latest of the
+        lines), not the journal rule (which would move a past month to its month end)."""
         debit, credit = self._fake_lines(date(2026, 9, 3), date(2026, 9, 1))
         with freeze_time("2026-10-27 12:00:00"):
             result = self.env["account.move.line"]._get_alt_exchange_date(debit, credit, {})

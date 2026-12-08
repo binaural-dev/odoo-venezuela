@@ -788,10 +788,10 @@ class AccountMoveLine(models.Model):
 
     @api.model
     def _l10n_ve_exchange_reference_date(self, lines):
-        """Fecha de la conciliación: la mayor de las fechas de los apuntes, usando para una factura su
-        fecha de factura (`invoice_date_display`) y no su fecha contable. En una factura de
-        proveedor la fecha contable puede ser hoy (el núcleo la lleva al período abierto o a la
-        secuencia), y el asiento de diferencia debe llevar la de la factura."""
+        """Reconciliation date: the latest of the line dates, using an invoice's
+        invoice date (`invoice_date_display`) rather than its accounting date. On a vendor
+        bill the accounting date can be today (core moves it to the open period or to the
+        sequence), and the exchange entry must carry the invoice's date."""
         dates = []
         for line in lines:
             move = getattr(line, 'move_id', None)

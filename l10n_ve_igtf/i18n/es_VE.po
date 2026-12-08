@@ -925,6 +925,12 @@ msgstr "Registra los pocos bolívares de redondeo de un pago con IGTF en un reng
 #. module: l10n_ve_igtf
 #. odoo-python
 #: code:addons/l10n_ve_igtf/models/res_company.py:0
+msgid "The IGTF rounding difference account %(account)s does not belong to the company %(company)s."
+msgstr "La cuenta de diferencia por redondeo del IGTF %(account)s no pertenece a la compañía %(company)s."
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/models/res_company.py:0
 msgid "To record the IGTF rounding difference you must set both the customer and the supplier account."
 msgstr "Para registrar la diferencia por redondeo del IGTF debe indicar la cuenta de clientes y la de proveedores."
 

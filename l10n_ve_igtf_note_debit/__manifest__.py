@@ -46,7 +46,7 @@
     "author": "binaural-dev",
     "website": "https://binauraldev.com/",
     "category": "Accounting/Accounting",
-    "version": "19.0.1.0.9",
+    "version": "19.0.1.0.10",
 
     "depends": [
         "l10n_ve_igtf",

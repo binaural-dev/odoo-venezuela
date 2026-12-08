@@ -200,6 +200,13 @@ class AccountPaymentAndIgtf(models.Model):
 
             return vals
     
+    def _igtf_is_skipped(self):
+        """Whether the payment was flagged not to apply IGTF. Extension point: other
+        modules (e.g. binaural_operative_igtf) override it. The advance cross asks it
+        before computing any IGTF."""
+        self.ensure_one()
+        return False
+
     def calculate_igtf_for_payment(self, invoice, amount_payment, payment_currency, payment_date, base=False):
         conversion_date = self.env.context.get('l10n_ve_conversion_date') or payment_date
         return self.env["l10n_ve_igtf.utils"].calculate_igtf_for_payment(
@@ -278,8 +285,8 @@ class AccountPaymentAndIgtf(models.Model):
             # invoice residual; leave the wizard/core's own already-correct
             # values alone in that case.
             conversion_date = rec.env.context.get('l10n_ve_conversion_date') or rec.date
-            # El criterio en la moneda del pago solo aplica el mismo día de la
-            # factura; con fechas distintas queda la tolerancia estricta en Bs.
+            # The criterion in the payment currency only applies on the same day as the
+            # invoice; with different dates the strict tolerance in Bs. remains.
             invoice_dates = set(rec.invoices_origin_ids.mapped('invoice_date'))
             same_date = len(invoice_dates) == 1 and conversion_date in invoice_dates
             if same_date:
@@ -438,40 +445,50 @@ class AccountPaymentAndIgtf(models.Model):
         return vals
   
     def _same_date_payment_covers_residual(
-        self, balance, residual, conversion_date, payment_amount=None, bs_tolerance=0.1,
+        self, balance, residual, conversion_date, payment_amount=None, bs_tolerance=None,
     ):
-        """True si un pago del wizard hecho el mismo día de la factura cubre
-        la deuda: sus Bs. (``balance``) igualan el residual de la factura
-        (``residual``, en Bs.) dentro del redondeo, medido en Bs. o en la moneda
-        del pago.
+        """True if a wizard payment made on the same day as the invoice covers
+        the debt: its Bs. (``balance``) equal the invoice residual
+        (``residual``, in Bs.) within rounding, measured in Bs. or in the payment
+        currency.
 
-        En Bs. la tolerancia es la histórica (0,10). En la moneda del pago es
-        un redondeo de esa moneda (un centavo de USD son varios Bs., y es lo
-        más fino que el usuario puede digitar): así el pago de USD 1.000,00 de
-        una factura de USD 1.000,00 cuyas líneas redondeadas suman Bs. 1,03 más
-        que USD x tasa cierra la factura sin nota ni asiento de diferencial.
-        Un pago que no cubre la deuda (parcial) o que la excede no se fuerza.
+        In Bs. the balance must match exactly (no tolerance). With a payment in a different
+        currency the tolerance is a rounding of that currency (one USD cent is several Bs., and it is the
+        finest the user can type): so the payment of USD 1.000,00 of
+        an invoice of USD 1.000,00 whose rounded lines add up to Bs. 1,03 more
+        than USD x rate closes the invoice with no note or exchange entry.
+        With the same currency as the invoice the residual is exact: there is no rounding
+        tolerance (USD 999,99 of USD 1.000,00 is an underpayment, not rounding).
+        A payment that does not cover the debt (partial) or that exceeds it is not forced.
         """
         self.ensure_one()
         comp_curr = self.company_id.currency_id
-        if abs(abs(residual) - abs(balance)) <= bs_tolerance + 1e-6:
+        if bs_tolerance is None:
+            bs_tolerance = 0.0  # exact: no tolerance (compared at the currency rounding)
+        if float_compare(abs(abs(residual) - abs(balance)), bs_tolerance,
+                         precision_rounding=comp_curr.rounding) <= 0:
             return True
         currency = self.currency_id
         if currency == comp_curr:
             return False
         invoices = self.invoices_origin_ids
+        tolerance_units = 0
         if invoices and invoices.mapped('currency_id') == currency:
+            # Same currency as the invoice: the residual is exact, so a cent short is a real
+            # underpayment (the invoice keeps it open), not rounding.
             residual_in_payment_curr = abs(sum(invoices.mapped('amount_residual')))
+            tolerance_units = 0
         else:
             residual_in_payment_curr = comp_curr._convert(
                 abs(residual), currency, self.company_id, conversion_date,
             )
         amount = self.amount if payment_amount is None else payment_amount
-        return self._is_same_within_rounding(abs(amount), residual_in_payment_curr, currency)
+        return self._is_same_within_rounding(
+            abs(amount), residual_in_payment_curr, currency, tolerance_units=tolerance_units)
 
     def _igtf_exact_company_amount(self, conversion_date):
-        """El IGTF del pago en moneda de la compañía: los dólares (o euros) del IGTF por la
-        tasa del día. Es el valor que debe tener su renglón, nunca «lo que sobra» del asiento."""
+        """The IGTF of the payment in company currency: the dollars (or euros) of the IGTF at the
+        rate of the day. It is the value its line must have, never "what is left over" of the entry."""
         self.ensure_one()
         currency = self.currency_id
         company_currency = self.company_id.currency_id
@@ -479,9 +496,9 @@ class AccountPaymentAndIgtf(models.Model):
             currency.round(self.igtf_amount), company_currency, self.company_id, conversion_date))
 
     def _igtf_rounding_tolerance(self, conversion_date):
-        """Lo máximo que puede ser redondeo de centavos al pasar a Bs. la base y el IGTF del
-        pago: una unidad de redondeo de la moneda del pago (±0,005 de cada monto) a la tasa del
-        día, más un centavo de Bs. de margen. Una diferencia mayor es un diferencial real."""
+        """The most that can be cents rounding when converting the base and the IGTF of the
+        payment to Bs.: one rounding unit of the payment currency (±0,005 of each amount) at the
+        rate of the day, plus one cent of Bs. as margin. A larger difference is a real exchange difference."""
         self.ensure_one()
         currency = self.currency_id
         company_currency = self.company_id.currency_id
@@ -489,29 +506,29 @@ class AccountPaymentAndIgtf(models.Model):
             currency.rounding, company_currency, self.company_id, conversion_date)) + company_currency.rounding
 
     def _igtf_rounding_is_absorbable(self, conversion_date):
-        """¿La diferencia de centavos entre el pago y la factura es solo redondeo?
+        """Is the cents difference between the payment and the invoice only rounding?
 
-        * Factura en bolívares: sí. No cambia con la tasa; los Bs. de más o de menos salen de
-          redondear a centavos la base en dólares (C01 y C02), aunque las fechas sean distintas.
-        * Factura en divisa del mismo día del pago, o con la misma tasa en días distintos: sí.
-        * Factura en divisa con otra fecha y otra tasa: no. Cada día tiene su tasa y esa
-          diferencia es un diferencial cambiario legítimo que debe quedar como tal."""
+        * Bolivar invoice: yes. It does not change with the rate; the extra or missing Bs. come from
+            rounding the dollar base to cents (C01 and C02), even if the dates differ.
+        * Foreign-currency invoice of the same day as the payment, or with the same rate on different days: yes.
+        * Foreign-currency invoice with another date and another rate: no. Each day has its rate and that
+            difference is a legitimate exchange difference that must stay as such."""
         self.ensure_one()
         return self.invoices_origin_ids._igtf_rounding_absorbable(self.currency_id, conversion_date)
 
     def _igtf_balance_and_rounding_line(self, vals, conversion_date, igtf_sign):
-        """Bs. del renglón del IGTF y, si corresponde, el renglón de la diferencia por redondeo.
+        """Bs. of the IGTF line and, if applicable, the rounding difference line.
 
-        Con el pago de solo banco y contrapartida, el IGTF era la diferencia entre ambos. Si la
-        compañía activó las cuentas de redondeo y el abono a la factura se forzó a sus Bs. exactos
-        (`igtf_principal_forced`), el IGTF vale dólares por la tasa del día y la diferencia de
-        centavos va a un renglón propio, solo en bolívares (importe en moneda 0,00), dentro del
-        mismo pago. Ese renglón se calcula con lo que falta para cuadrar, así que el asiento
-        siempre cuadra. Una diferencia mayor que el redondeo, o la opción apagada, dejan el
-        comportamiento de siempre.
+        With the bank-only payment and counterpart, the IGTF was the difference between the two. If the
+        company enabled the rounding accounts and the payment on the invoice was forced to its exact Bs.
+        (`igtf_principal_forced`), the IGTF is dollars times the rate of the day and the cents
+        difference goes to a dedicated line, in bolivars only (amount in currency 0,00), within the
+        same payment. That line is computed with what is missing to balance, so the entry
+        always balances. A difference larger than rounding, or the option off, leave the
+        usual behavior.
 
-        `igtf_sign` es el signo del balance del IGTF: -1 en un cobro (crédito), 1 en un pago.
-        Devuelve (Bs. del IGTF en valor absoluto, valores del renglón de redondeo o None)."""
+        `igtf_sign` is the sign of the IGTF balance: -1 on a receipt (credit), 1 on a payment.
+        Returns (Bs. of the IGTF in absolute value, values of the rounding line or None)."""
         self.ensure_one()
         company = self.company_id
         company_currency = company.currency_id
@@ -551,7 +568,7 @@ class AccountPaymentAndIgtf(models.Model):
         artifact -- not a real accounting discrepancy.
         """
         tolerance = currency.rounding * tolerance_units
-        return abs(amount1 - amount2) <= tolerance + 1e-6
+        return float_compare(abs(amount1 - amount2), tolerance, precision_rounding=currency.rounding) <= 0
 
     
 
@@ -799,9 +816,9 @@ class AccountPaymentAndIgtf(models.Model):
                         if v is not vals[2]
                     ) + igtf_base
 
-                    # Misma dirección que el balance de arriba (+ igtf_base): en un
-                    # pago saliente la línea de IGTF se agrega como débito, así que
-                    # su monto en divisa también se suma, no se resta.
+                    # Same direction as the balance above (+ igtf_base): in an
+                    # outgoing payment the IGTF line is added as a debit, so
+                    # its foreign-currency amount is also added, not subtracted.
                     amout_currency_no_writeoff = sum(
                         v.get('amount_currency', 0) 
                         for v in vals

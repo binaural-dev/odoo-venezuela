@@ -1,8 +1,8 @@
 ## MODIFIED Requirements
 
-### Requirement: Base imponible del IGTF en modo nota de débito
+### Requirement: Cálculo de la base imponible y el IGTF aplicado en la factura
 
-La copia de `compute_bi_igtf` de `l10n_ve_igtf_note_debit` DEBE (MUST) usar la misma compuerta que `l10n_ve_igtf` (`_igtf_base_is_computable`) y NO DEBE (MUST NOT) decidir con `payment_state`: la base y el tope se calculan con saldo abierto, o con la factura publicada, no revertida y con conciliaciones. Una factura revertida sigue con los campos en cero.
+`compute_bi_igtf` DEBE (MUST) alimentar `bi_igtf`, `foreign_bi_igtf`, `alter_bi_igtf` e `igtf_top_aply` (base, base en moneda de la factura, IGTF cobrado y tope = base × alícuota), reconociendo los flujos `inline` y `debit_note`, y NO DEBE (MUST NOT) re-convertir `bi_igtf` a la tasa del pago (toma el monto ya asentado por la conciliación). La copia de `compute_bi_igtf` de `l10n_ve_igtf_note_debit` DEBE (MUST) usar la misma compuerta que `l10n_ve_igtf` (`_igtf_base_is_computable`) y NO DEBE (MUST NOT) decidir con `payment_state`: la base y el tope se calculan con saldo abierto, o con la factura publicada, no revertida y con conciliaciones. Una factura revertida sigue con los campos en cero.
 
 #### Scenario: Factura pagada con `payment_state` desactualizado
 
@@ -13,6 +13,8 @@ La copia de `compute_bi_igtf` de `l10n_ve_igtf_note_debit` DEBE (MUST) usar la m
 
 - **WHEN** se recalcula la base de una factura con `payment_state` `reversed`
 - **THEN** los campos quedan en cero
+
+## ADDED Requirements
 
 ### Requirement: IGTF sobre el importe en modo nota de débito
 

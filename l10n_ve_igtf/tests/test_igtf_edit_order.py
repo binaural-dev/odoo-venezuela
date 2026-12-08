@@ -1,29 +1,26 @@
-"""El monto que propone el asistente con un diario de IGTF no depende del orden de edición.
+"""The amount proposed by the wizard with an IGTF journal does not depend on the edit order.
 
-Caso C05 de la matriz de diferencial cambiario. El usuario elige diario, moneda y
-fecha en el orden que quiera; mientras no escriba un importe, el asistente debe
-proponer lo mismo (importe, IGTF y total) para la misma combinación final, y no
-debe quedar marcado como «monto escrito por el usuario». Todo con `Form`.
+Case C05 of the exchange difference matrix. The user picks journal, currency and
+date in any order; as long as no amount is typed, the wizard must
+propose the same (principal, IGTF and total) for the same final combination, and must not
+be flagged as "amount typed by the user". All with `Form`.
 """
 from odoo.tests import Form, tagged
 
 from . import test_igtf_principal_matrix as _pm
+from .form_helpers import disable_inherited_tests
 
-# Se referencia por módulo para que el cargador no recoja la clase base dos veces.
+# Referenced by module so the loader does not pick up the base class twice.
 _Base = _pm.TestIgtfPrincipalMatrix
 
 
 @tagged("post_install", "-at_install", "l10n_ve_igtf_edit_order")
+@disable_inherited_tests
 class TestIgtfEditOrder(_Base):
 
-    # Solo se heredan las fixtures, no las pruebas de la matriz.
-    for _n in dir(_Base):
-        if _n.startswith("test_"):
-            locals()[_n] = None
-    del _n
 
     def _proposal(self, invoice, steps):
-        """Abre el asistente, aplica los cambios en ese orden y devuelve lo propuesto."""
+        """Opens the wizard, applies the changes in that order and returns what is proposed."""
         with Form.from_action(self.env, invoice.action_register_payment()) as form:
             for field, value in steps:
                 setattr(form, field, value)

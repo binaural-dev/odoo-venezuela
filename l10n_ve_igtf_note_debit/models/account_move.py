@@ -1,6 +1,7 @@
 import logging
 
 from odoo import api, fields, models, _
+from odoo.tools import float_compare
 from odoo.exceptions import UserError
 
 _logger = logging.getLogger(__name__)
@@ -206,16 +207,16 @@ class AccountMove(models.Model):
 
  
     def _igtf_move_pays_igtf_apart(self, move):
-        """En modo nota de débito el IGTF de un pago con diario de IGTF no tiene
-        línea en su asiento: va en una ND aparte."""
+        """In debit note mode the IGTF of a payment with an IGTF journal has no
+        line in its entry: it goes in a separate ND."""
         if self.company_id.igtf_note_debit_mode != "debit_note":
             return super()._igtf_move_pays_igtf_apart(move)
         origin_payment = move.origin_payment_advanced_payment_id or move.origin_payment_id
         return bool(origin_payment and origin_payment.journal_id.is_igtf)
 
     def _igtf_cap_state(self):
-        """Tope y cobrado de IGTF; con ND, lo cobrado son las notas de débito de IGTF
-        vigentes de la factura (en la moneda de la factura)."""
+        """IGTF cap and charged; with ND, what is charged are the invoice's active IGTF
+        debit notes (in the invoice currency)."""
         cap, charged = super()._igtf_cap_state()
         company = self.company_id
         if company.igtf_note_debit_mode != "debit_note":
@@ -291,9 +292,9 @@ class AccountMove(models.Model):
 
         advance_amount_residual = abs(self.amount_residual)
 
-        # El pago trae el monto con IGTF incluido: se cruza el importe que cierra
-        # la factura (o todo lo que alcance, separando el IGTF al final) y el IGTF
-        # de ese importe se cobra con la ND. Mismo cálculo que el cruce de anticipos.
+        # The payment carries the amount with IGTF included: the principal that closes
+        # the invoice is crossed (or all that it can reach, separating the IGTF at the end) and the IGTF
+        # of that principal is charged with the ND. Same computation as the advance cross.
         consumed_pay, consumed_inv, igtf_pay, igtf_inv = self._igtf_advance_cross_amounts(
             payment, advance_amount, advance_amount_payment_curr,
             advance_amount_residual, conversion_date,
@@ -392,8 +393,8 @@ class AccountMove(models.Model):
 
         igtf_amount = 0.0
         if is_igtf_journal:
-            # Ver `js_assign_outstanding_line`: importe + IGTF a partir de lo que
-            # alcanza el anticipo; el IGTF va en la ND con lo que queda del anticipo.
+            # See `js_assign_outstanding_line`: principal + IGTF from what
+            # the advance can cover; the IGTF goes in the ND with what is left of the advance.
             consumed_pay, consumed_inv, igtf_amount, igtf_inv = self._igtf_advance_cross_amounts(
                 payment, advance_amount, advance_amount_payment_curr,
                 advance_amount_residual, conversion_date,
@@ -588,10 +589,10 @@ class AccountMove(models.Model):
                             
                         
                         if has_igtf and bank_line and partial:
-                            # IGTF calculado sobre el IMPORTE (regla actual): es el % de lo
-                            # aplicado a esta factura. La ND es una por aplicación; el IGTF en
-                            # línea (sin ND) se atribuye en proporción a lo aplicado. Se
-                            # detecta por el monto, a un céntimo de la moneda del pago.
+                            # IGTF computed on the PRINCIPAL (current rule): it is the % of what was
+                            # applied to this invoice. The ND is one per application; the inline
+                            # IGTF (no ND) is attributed in proportion to what was applied. It is
+                            # detected by the amount, within a cent of the payment currency.
                             pct_igtf = rec.company_id.igtf_percentage / 100
                             partial_cur = sum(
                                 abs(p.debit_amount_currency if p.debit_move_id in partner_line else p.credit_amount_currency)
@@ -601,8 +602,8 @@ class AccountMove(models.Model):
                             share = 1.0 if igtf_debit_note or not cxc_cur else min(partial_cur / cxc_cur, 1.0)
                             on_principal = bool(
                                 partial_cur
-                                and abs(igtf_amount_currency * share - partial_cur * pct_igtf)
-                                <= bank_line[0].currency_id.rounding * 1.1
+                                and float_compare(abs(igtf_amount_currency * share - partial_cur * pct_igtf), bank_line[0].currency_id.rounding,
+                                precision_rounding=bank_line[0].currency_id.rounding) <= 0
                             )
                             if on_principal:
                                 amount_base_payment = partial_amount
@@ -650,8 +651,8 @@ class AccountMove(models.Model):
                         total_bi_igtf = abs(rec.amount_total_signed)
 
                     if foreign_base_exact is not None:
-                        # base en la moneda de la factura tomada de lo aplicado, no de
-                        # reconvertir los Bs. a la tasa de otro día (daba 996,22 de 1.000)
+                        # base in the invoice currency taken from what was applied, not from
+                        # reconverting the Bs. at another day's rate (gave 996,22 of 1.000)
                         foreign_bi_igtf += foreign_base_exact
                     else:
                         foreign_bi_igtf += rec.company_id.currency_id._convert(
@@ -793,13 +794,13 @@ class AccountMove(models.Model):
             reversal_move = self.env['account.move'].browse(reversal_action['res_id'])
             reversal_move.origin_payment_id = False
             if reversal_move.currency_id != target_debit_note.currency_id:
-                # La ND de IGTF se emite en la moneda de la compañía, pero la reversión
-                # nacía en la de la factura de origen (USD) con el monto en Bs.: la NC
-                # valía Bs. x tasa y no cancelaba a la ND. Se alinea con la de la ND.
+                # The IGTF ND is issued in the company currency, but the reversal
+                # was born in the currency of the source invoice (USD) with the amount in Bs.: the CN
+                # was worth Bs. x rate and did not cancel the ND. It is aligned with the ND's.
                 reversal_move.write({"currency_id": target_debit_note.currency_id.id})
             reversal_move._post(soft=False)
-            # La NC y la ND se concilian entre sí: la ND queda cancelada (reversada) y deja de
-            # contar como IGTF cobrado de la factura.
+            # The CN and the ND are reconciled with each other: the ND is cancelled (reversed) and stops
+            # counting as IGTF charged on the invoice.
             pending = (target_debit_note | reversal_move).line_ids.filtered(
                 lambda l: l.account_type in ("asset_receivable", "liability_payable") and not l.reconciled)
             if len(pending.account_id) == 1 and len(pending) == 2:

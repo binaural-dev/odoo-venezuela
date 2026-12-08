@@ -64,10 +64,10 @@ class ExchangeNoteCommon(TransactionCase):
                     "name": "2026-08-01",
                     "company_rate": 1 / cls.rate_payment_date,
                 }),
-                # La tasa se busca SOLO para la fecha exacta (`compute_rate` ya no usa la
-                # más cercana ni la anterior): hoy (fecha por defecto de facturas y pagos
-                # cuando la prueba no fija otra) y 2006-01-01 (asientos de prueba de
-                # fecha muy antigua) necesitan su propia tasa.
+                # The rate is looked up ONLY for the exact date (`compute_rate` no longer uses the
+                # nearest or the previous one): today (default date of invoices and payments
+                # when the test sets no other) and 2006-01-01 (test entries with a very
+                # old date) need their own rate.
                 Command.create({
                     "name": fields.Date.today(),
                     "company_rate": 1 / cls.rate_payment_date,
@@ -84,8 +84,8 @@ class ExchangeNoteCommon(TransactionCase):
                     "name": "2006-08-31",
                     "company_rate": 1 / cls.rate_payment_date,
                 }),
-                # fechas que usan pruebas concretas: una nota de crédito del 15/01 y la
-                # segunda cuota (30 días) de una factura del 01/01
+                # dates used by specific tests: a credit note of 15/01 and the
+                # second installment (30 days) of an invoice of 01/01
                 Command.create({
                     "name": "2026-01-15",
                     "company_rate": 1 / cls.rate_invoice_date,
