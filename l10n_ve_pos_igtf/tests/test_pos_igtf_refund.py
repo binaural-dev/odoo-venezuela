@@ -338,7 +338,7 @@ class TestPosIgtfRefund(TestPosIgtfRefundCommon):
             note.invalidate_recordset(["payment_state"])
         return note
 
-    def test_igtf_compute_applies_to_pos_credit_note_reversed(self):
+    def test_igtf_base_computable_for_pos_credit_note_reversed(self):
         """La NC del PdV en 'reversed' sí calcula la base del IGTF."""
         session = self._new_session()
         note = self._credit_note()
@@ -346,14 +346,14 @@ class TestPosIgtfRefund(TestPosIgtfRefundCommon):
         order.write({"account_move": note.id})
 
         self.assertEqual(note.payment_state, "reversed")
-        self.assertTrue(note._igtf_compute_applies())
+        self.assertTrue(note._igtf_base_is_computable())
 
-    def test_igtf_compute_does_not_apply_to_non_pos_credit_note_reversed(self):
+    def test_igtf_base_not_computable_for_non_pos_credit_note_reversed(self):
         """Una NC que no es del PdV en el mismo estado sigue sin calcularla."""
         note = self._credit_note()
 
         self.assertEqual(note.payment_state, "reversed")
-        self.assertFalse(note._igtf_compute_applies())
+        self.assertFalse(note._igtf_base_is_computable())
 
     # ------------------------------------------------------------------
     # Asiento de pago
