@@ -158,18 +158,25 @@ class AccountMove(models.Model):
 
         An invoice that already has a pricelist only gets it recomputed when
         its customer changes: in the form (onchange) by comparing with the
-        saved customer, in `write` through the marks set there.
+        saved customer, in `write` through the marks set there (each mark is
+        consumed here, so a later journal change in the same transaction keeps
+        the pricelist). The pricelist is also recomputed when it does not belong
+        to the invoice company or one of its parents.
         """
         partner_changed = self.env.cr.cache.get("_pricelist_partner_changed", set())
         keep = {}
         for invoice in self:
-            if not invoice.pricelist_id:
+            pricelist = invoice.pricelist_id
+            if not pricelist:
+                continue
+            if pricelist.company_id and pricelist.company_id not in invoice.company_id.parent_ids:
                 continue
             if invoice.id:
                 if invoice.id not in partner_changed:
-                    keep[invoice] = invoice.pricelist_id
+                    keep[invoice] = pricelist
+                partner_changed.discard(invoice.id)
             elif invoice._origin and invoice._origin.partner_id == invoice.partner_id:
-                keep[invoice] = invoice.pricelist_id
+                keep[invoice] = pricelist
         super()._compute_pricelist_id()
         for invoice, pricelist in keep.items():
             invoice.pricelist_id = pricelist
