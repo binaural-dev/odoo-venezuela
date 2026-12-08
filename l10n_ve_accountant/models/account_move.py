@@ -167,14 +167,15 @@ class AccountMove(models.Model):
         keep = {}
         for invoice in self:
             pricelist = invoice.pricelist_id
+            changed = invoice.id in partner_changed
+            partner_changed.discard(invoice.id)
             if not pricelist:
                 continue
             if pricelist.company_id and pricelist.company_id not in invoice.company_id.parent_ids:
                 continue
             if invoice.id:
-                if invoice.id not in partner_changed:
+                if not changed:
                     keep[invoice] = pricelist
-                partner_changed.discard(invoice.id)
             elif invoice._origin and invoice._origin.partner_id == invoice.partner_id:
                 keep[invoice] = pricelist
         super()._compute_pricelist_id()

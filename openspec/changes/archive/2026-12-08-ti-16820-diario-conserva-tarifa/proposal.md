@@ -8,7 +8,7 @@ Causa: `_compute_pricelist_id` de `account_invoice_pricelist` depende de `partne
 
 - `_compute_pricelist_id` de `account.move` (`l10n_ve_accountant`): una factura que ya tiene tarifa solo la recalcula si cambia el cliente. En el formulario compara con el cliente guardado; en `write` se marcan las facturas cuyo `partner_id` cambia y cada marca se consume al recalcular. Si la tarifa pertenece a una compañía que no es la de la factura ni una de sus padres, se recalcula.
 - Pruebas en `tests/test_invoice_price_unit_pricelist.py`, con la restricción `force_check_currecy` activa y escribiendo como el cliente web.
-- Versión de `l10n_ve_accountant`: 19.0.1.0.58. Sin textos nuevos ni migración.
+- Versión de `l10n_ve_accountant`: 19.0.1.0.59. Sin textos nuevos ni migración.
 
 ## Impact
 
