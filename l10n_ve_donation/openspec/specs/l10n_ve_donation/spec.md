@@ -1,6 +1,6 @@
 # Capacidad `l10n_ve_donation` · estado vigente
 
-Fuente de verdad del comportamiento actual del módulo (versión `19.0.3.0.5`, Odoo 19). Cada
+Fuente de verdad del comportamiento actual del módulo (versión `19.0.3.0.6`, Odoo 19). Cada
 requisito tiene un REQ-ID estable y sus escenarios Dado/Cuando/Entonces; los tests los citan por
 ese ID. El historial de cada cambio (por qué, cómo y con qué verificación) está en
 `openspec/changes/archive/`:
@@ -390,7 +390,7 @@ La compañía DEBE (MUST) poder configurar las cuentas de gasto que puede usar u
 - **Entonces** se rechaza el cambio
 
 ### Requirement: REQ-DON-030 · El asiento de la recepción de mercancía es una donación recibida
-El asiento de valoración de una recepción de donación (`is_donation`, sin pedido, entrante, con cuentas de donaciones recibidas en la compañía) DEBE (MUST) quedar marcado `is_donation`, igual que el de una entrega (`stock.move._is_donation_move`, un solo método para las dos direcciones; sin cuentas la recepción es inerte y el asiento no se marca). Las entregas y las recepciones que se validan juntas se valoran aparte (el core crea un solo asiento por conjunto de movimientos y uno mixto sería una donación recibida). Así queda como donación recibida: sus líneas conservan al donante, solo el Gestor de Donaciones lo revierte y no se ofrece «Restablecer a borrador». Esas dos restricciones DEBEN (MUST) comprobarse también en el servidor (`_reverse_moves` y `button_draft`, que alcanzan la acción de la lista y las llamadas RPC) para los asientos manuales de donación, y no solo ocultar los botones; el asiento del extracto bancario puede restablecerse a borrador (la conciliación lo hace) y lo que corre como superusuario no se restringe. El asiento de valoración NO DEBE (MUST NOT) tener documento propio (ni Recibo ni Certificado): el documento se imprime desde el picking; `print_donation_certificate` DEBE (MUST) rechazarlo como ya lo hace `print_donation_receipt`.
+El asiento de valoración de una recepción de donación (`is_donation`, sin pedido, entrante, con cuentas de donaciones recibidas en la compañía) DEBE (MUST) quedar marcado `is_donation`, igual que el de una entrega (`stock.move._is_donation_move`, un solo método para las dos direcciones; sin cuentas la recepción es inerte y el asiento no se marca). Cada traslado de donación se valora aparte (REQ-DON-040): una entrega y una recepción validadas juntas nunca comparten asiento, y uno mixto sería una donación recibida. Así queda como donación recibida: sus líneas conservan al donante, solo el Gestor de Donaciones lo revierte y no se ofrece «Restablecer a borrador». Esas dos restricciones DEBEN (MUST) comprobarse también en el servidor (`_reverse_moves` y `button_draft`, que alcanzan la acción de la lista y las llamadas RPC) para los asientos manuales de donación, y no solo ocultar los botones; el asiento del extracto bancario puede restablecerse a borrador (la conciliación lo hace) y lo que corre como superusuario no se restringe. El asiento de valoración NO DEBE (MUST NOT) tener documento propio (ni Recibo ni Certificado): el documento se imprime desde el picking; `print_donation_certificate` DEBE (MUST) rechazarlo como ya lo hace `print_donation_receipt`.
 
 #### Scenario: Recepción validada
 - **Dado** una recepción de donación con cuentas de recibidas
@@ -537,6 +537,34 @@ El formulario de un traslado que es donación (`is_donation`) NO DEBE (MUST NOT)
 - **Cuando** se abre
 - **Entonces** se ve igual que antes, con «Es consignación» y «Es devolución»
 
+### Requirement: REQ-DON-040 · Un asiento de valoración por cada traslado de donación
+Al validar varios traslados de donación juntos (por ejemplo desde la lista de traslados), cada uno DEBE (MUST) generar su propio asiento de valoración, como si se validara solo: marcado `is_donation`, con solo los apuntes de su traslado y con el motivo del traslado como referencia (la recepción, que no tiene motivo, conserva el nombre del traslado). El core agrupa los movimientos validados juntos por compañía y contacto contable del traslado (`stock.move._create_account_move`), de modo que varios traslados con el mismo beneficiario, o todos sin beneficiario, quedaban en un solo asiento con los motivos mezclados, la sucursal de uno solo de ellos y sin poder revertir uno sin los demás. Las entregas que vienen de un pedido de donación siguen fuera de este flujo (REQ-DON-005). Los montos no cambian: el valor de cada movimiento se calcula antes de crear el asiento.
+
+#### Scenario: Dos entregas al mismo beneficiario validadas juntas
+- **Dado** dos entregas de donación para el mismo beneficiario, con motivos distintos
+- **Cuando** se validan juntas desde la lista
+- **Entonces** se generan dos asientos publicados y marcados `is_donation`, cada uno con los apuntes de su traslado y su motivo como referencia
+
+#### Scenario: Dos entregas sin beneficiario
+- **Dado** dos entregas de donación sin contacto, solo con motivo
+- **Cuando** se validan juntas
+- **Entonces** se generan dos asientos, cada uno con su motivo
+
+#### Scenario: Una entrega y una recepción validadas juntas
+- **Dado** una entrega y una recepción de donación con cuentas de recibidas
+- **Cuando** se validan juntas
+- **Entonces** son dos asientos: el de la recepción es una donación recibida y su referencia es el nombre del traslado
+
+#### Scenario: Revertir uno del lote
+- **Dado** dos donaciones validadas juntas y un Gestor de Donaciones
+- **Cuando** revierte el asiento de una
+- **Entonces** solo se crea esa reversión y el asiento de la otra queda intacto
+
+#### Scenario: Entrega validada sola
+- **Dado** una entrega de donación validada sola
+- **Cuando** se revisa su asiento
+- **Entonces** es uno solo, con su motivo en la referencia, igual que antes
+
 ## Limitaciones conocidas
 
 - El formulario por pasos (REQ-DON-039) se aplica solo a un registro nuevo: al guardar un borrador
@@ -560,3 +588,8 @@ El formulario de un traslado que es donación (`is_donation`) NO DEBE (MUST NOT)
   una mejora de Producto.
 - Con `binaural_foreign_cost`, quien valida un traslado valorado necesita el grupo «Costo Alterno
   (Ver)»: la lectura vive en ese módulo.
+- Los asientos de lotes validados antes de REQ-DON-040 siguen agrupados: solo cambia el comportamiento
+  hacia adelante, sin migración ni reescritura de asientos publicados.
+- La sucursal de cada asiento no la resuelve este módulo: sale de `binaural_subsidiary_stock`
+  (cabecera y apuntes siguen la sucursal del almacén de cada traslado) cuando está instalado.
+  `l10n_ve_donation` no depende de él, y con REQ-DON-040 cada asiento ya tiene un solo almacén.

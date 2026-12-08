@@ -6,12 +6,13 @@
     "author": "Binauraldev",
     "website": "https://binauraldev.com/",
     "category": "Sales/Sales",
-    "version": "19.0.0.0.1",
+    "version": "19.0.0.0.2",
     "depends": [
         "l10n_ve_sale",
         "l10n_ve_pos",
         "pos_sale",
     ],
+    "auto_install": True,
     "images": ["static/description/icon.png"],
     "data": [],
 }

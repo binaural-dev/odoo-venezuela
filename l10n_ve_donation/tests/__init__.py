@@ -2,6 +2,7 @@ from . import common
 from . import test_account_asset
 from . import test_coverage_gaps
 from . import test_donation_bank_statement
+from . import test_donation_batch_entries
 from . import test_donation_credit_note_regression
 from . import test_donation_expense_accounts
 from . import test_donation_form_steps
