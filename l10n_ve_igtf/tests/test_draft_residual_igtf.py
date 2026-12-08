@@ -7,13 +7,14 @@ from odoo.addons.l10n_ve_accountant.tests.test_draft_residual_after_line_write i
 
 @tagged("post_install", "-at_install", "l10n_ve_igtf_draft_residual")
 class TestDraftResidualWithIgtf(TestDraftResidualAfterLineWrite):
-    """Con l10n_ve_igtf instalado, agregar una linea a un borrador en moneda
-    foranea no debe dejarlo pagado.
+    """With l10n_ve_igtf installed, adding a line to a foreign-currency draft
+    must not leave it paid.
 
-    El override de `_get_tax_totals_summary` de IGTF leia `bi_igtf`,
-    `payment_state`, `amount_total` y `amount_total_signed` dentro de
-    `tax_totals`, que `_compute_amount` lee en borrador: el calculo reentraba
-    con `tax_totals` protegido y el residual quedaba en 0. Son las pruebas de
-    l10n_ve_accountant, que corren sin IGTF y por eso no lo cubren."""
+    The IGTF override of `_get_tax_totals_summary` read `bi_igtf`,
+    `payment_state`, `amount_total` and `amount_total_signed` inside
+    `tax_totals`, which `_compute_amount` reads on drafts: the computation
+    re-entered with `tax_totals` protected and the residual ended up at 0.
+    These are the l10n_ve_accountant tests, which run without IGTF and so do
+    not cover it."""
 
     allow_inherited_tests_method = True

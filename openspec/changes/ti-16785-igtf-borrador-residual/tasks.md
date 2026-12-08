@@ -1,0 +1,9 @@
+## 1. l10n_ve_igtf — borrador en divisa no queda pagado
+
+- [x] 1.1 `models/account_tax.py`: en borrador, totales desde `line_ids` y `bi_igtf`/`payment_state` fijos; sin leer campos almacenados
+- [x] 1.2 `tests/test_draft_residual_igtf.py`: hereda `TestDraftResidualAfterLineWrite` con IGTF instalado
+- [x] 1.3 Versión 19.0.1.2.40 en `__manifest__.py`
+
+## 2. Verificación
+
+- [ ] 2.1 Suite de `l10n_ve_igtf` y `l10n_ve_igtf_note_debit` sobre la rama del #1682, base limpia

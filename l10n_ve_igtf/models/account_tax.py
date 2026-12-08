@@ -60,13 +60,13 @@ class AccountTax(models.Model):
 
         igtf_percentage = (float_igtf_percentage or 0) / 100
         
-        # Un borrador no tiene pagos: su base de IGTF es 0 y no esta pagado.
-        # Se evita leer bi_igtf, payment_state, amount_total y
-        # amount_total_signed: son campos almacenados que se recalculan desde
-        # `_compute_amount`, y leerlos desde aqui (esta funcion corre dentro
-        # de `tax_totals`, que `_compute_amount` lee en borrador) hace
-        # reentrar el calculo con `tax_totals` protegido y deja el residual en
-        # 0 (borrador "Pagado").
+        # A draft has no payments: its IGTF base is 0 and it is not paid.
+        # Do not read bi_igtf, payment_state, amount_total or
+        # amount_total_signed: they are stored computed fields recomputed from
+        # `_compute_amount`, and reading them from here (this function runs
+        # inside `tax_totals`, which `_compute_amount` reads on drafts)
+        # re-enters the computation with `tax_totals` protected and leaves the
+        # residual at 0 (draft shown as "Paid").
         if invoice and invoice.state == "draft":
             _lines = invoice.line_ids.filtered(
                 lambda line: line.display_type
