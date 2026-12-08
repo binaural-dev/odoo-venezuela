@@ -2,7 +2,7 @@ from datetime import date
 
 from odoo.tests import freeze_time, tagged
 
-from .common import TODAY, LoanCommon
+from .common import TODAY, LoanCommon, statement_field_mismatch
 
 
 @tagged("post_install", "-at_install", "l10n_ve_accountant_loans")
@@ -221,6 +221,11 @@ class TestEntriesFlow(LoanCommon):
     def test_installment_paid_from_a_bank_statement_line(self):
         """La cuota se paga desde el diario de banco en USD: la línea del extracto se concilia
         contra la cuenta del préstamo con el widget real de account_accountant."""
+        if statement_field_mismatch(self.env):
+            self.skipTest(
+                "Enterprise requiere account.bank.statement.line.sanitized_account_number "
+                "y el community no lo define (versiones desalineadas)"
+            )
         loan, _wiz = self._full_flow(
             10000,
             12,

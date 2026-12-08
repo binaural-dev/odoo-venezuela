@@ -17,12 +17,12 @@ class AccountMove(models.Model):
 
     def _post(self, soft=True):
         loan_moves = self.filtered(
-            lambda m: m.state == "draft" and m.loan_entry_type in ("interest", "reclass") and m.loan_id
+            lambda m: m.state == "draft" and m.loan_entry_type in ("interest", "payment", "reclass") and m.loan_id
         )
         for move in loan_moves:
             move._loan_refresh_before_post()
         posted = super()._post(soft)
-        for move in loan_moves.filtered(lambda m: m.state == "posted" and m.loan_entry_type == "interest"):
+        for move in loan_moves.filtered(lambda m: m.state == "posted" and m.loan_entry_type in ("interest", "payment")):
             # La tasa proyectada del plan se reemplaza por la real de la cuota.
             move.generating_loan_line_id.rate = move.loan_installment_rate
         return posted
@@ -36,6 +36,8 @@ class AccountMove(models.Model):
         rate = loan._get_installment_rate(line, self.date)
         if self.loan_entry_type == "interest":
             values = loan._prepare_interest_move_values(line, rate)
+        elif self.loan_entry_type == "payment":
+            values = loan._prepare_payment_move_values(line, rate)
         else:
             values = loan._prepare_reclassification_move_values(line, rate)
         keep = ("loan_installment_rate", "foreign_rate", "foreign_inverse_rate", "line_ids")

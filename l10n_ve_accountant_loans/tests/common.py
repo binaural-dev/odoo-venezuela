@@ -7,6 +7,7 @@ USD = 888,1183 × 1,025^k (910,3213; 933,0793; ...). "Hoy" es 01/12/2026: la pri
 automática.
 """
 
+import inspect
 from datetime import date
 
 from dateutil.relativedelta import relativedelta
@@ -27,6 +28,20 @@ def month_index(day):
     is_month_end = (day + relativedelta(days=1)).day == 1
     index = (day.year - 2026) * 12 + day.month - 11 + 1
     return index if is_month_end else index - 1
+
+
+def statement_field_mismatch(env):
+    """True si Enterprise usa account.bank.statement.line.sanitized_account_number pero el
+    community instalado no lo define (imágenes desalineadas): crear líneas de extracto falla
+    en _retrieve_partner, ajeno a este módulo. En entornos alineados la prueba corre."""
+    line = env["account.bank.statement.line"]
+    if "sanitized_account_number" in line._fields:
+        return False
+    try:
+        source = inspect.getsource(type(line)._retrieve_partner)
+    except (AttributeError, OSError, TypeError):
+        return False
+    return "sanitized_account_number" in source
 
 
 class LoanCommon(TransactionCase):
