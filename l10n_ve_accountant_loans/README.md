@@ -51,9 +51,12 @@ alterna es solo referencial (`foreign_debit`/`foreign_credit` de los apuntes, en
 
 "Saltarse hasta" incluye la fecha indicada: las cuotas con esa fecha o anteriores no generan asientos.
 
-El pago de la cuota (Dr CP / Cr banco) se registra desde el diario del banco o se concilia con el
-extracto contra la cuenta del préstamo. El asiento de intereses es el marcador de cada cuota
-(`is_loan_payment_move`): el préstamo pasa a "cerrado" cuando todos están publicados.
+Con **Diario de pago** (diario de banco) en Ajustes, la asignación y un asiento de **pago de cada
+cuota** (Dr CP por principal + interés / Cr banco, a la tasa BCV del día de la cuota) se crean en ese
+diario, usando su cuenta de banco si no hay cuenta de desembolso. Ese asiento es el marcador de la
+cuota (`is_loan_payment_move`): el balance pendiente baja y el préstamo se cierra cuando todos están
+publicados. Sin diario de pago, el pago se registra desde el extracto o el diario del banco contra la
+cuenta del préstamo y el marcador es el asiento de intereses.
 
 ### Qué genera el estándar
 

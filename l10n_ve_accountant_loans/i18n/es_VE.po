@@ -539,3 +539,32 @@ msgstr ""
 #: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_loan_compute_wizard__term_unit__years
 msgid "Years"
 msgstr "Años"
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid "%(loan)s - Payment %(date)s"
+msgstr "%(loan)s - Pago %(date)s"
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields.selection,name:l10n_ve_accountant_loans.selection__account_move__loan_entry_type__payment
+msgid "Installment payment"
+msgstr "Pago de cuota"
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__payment_journal_id
+msgid "Payment Journal"
+msgstr "Diario de pago"
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_loan__payment_journal_id
+msgid ""
+"Bank journal of the loan. When set, the allocation entry and one payment "
+"entry per installment (short term against the bank) are created in this "
+"journal, using its bank account when there is no disbursement account. When "
+"empty, the payments are recorded from the bank statement."
+msgstr ""
+"Diario de banco del préstamo. Si se indica, el asiento de asignación y un "
+"asiento de pago por cuota (corto plazo contra el banco) se crean en este "
+"diario, usando su cuenta de banco cuando no hay cuenta de desembolso. Si "
+"está vacío, los pagos se registran desde el extracto bancario."
