@@ -8,8 +8,7 @@ Causa: `_compute_amount` lee `tax_totals` en borrador; el override leía dentro 
 
 - `account.tax._get_tax_totals_summary` (`l10n_ve_igtf`): para un borrador calcula el total y el total con signo desde las líneas contables (`product`, `tax`, `rounding`, `non_deductible_*`), y usa `bi_igtf = 0`, `foreign_bi_igtf = 0` y `payment_state = not_paid`. Para facturas publicadas todo sigue igual.
 - Prueba `test_draft_residual_igtf.py`: hereda las pruebas de `l10n_ve_accountant` con IGTF instalado.
-- Versión de `l10n_ve_igtf`: 19.0.1.2.40.
-- Depende del #1682 (compuerta de `bi_igtf`); se fusiona después de él.
+- Versión de `l10n_ve_igtf`: 19.0.1.2.26.
 
 ## Impact
 

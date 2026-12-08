@@ -2,7 +2,7 @@
 
 - [x] 1.1 `models/account_tax.py`: en borrador, totales desde `line_ids` y `bi_igtf`/`payment_state` fijos; sin leer campos almacenados
 - [x] 1.2 `tests/test_draft_residual_igtf.py`: hereda `TestDraftResidualAfterLineWrite` con IGTF instalado
-- [x] 1.3 Versión 19.0.1.2.40 en `__manifest__.py`
+- [x] 1.3 Versión 19.0.1.2.26 en `__manifest__.py`
 
 ## 2. Verificación
 
