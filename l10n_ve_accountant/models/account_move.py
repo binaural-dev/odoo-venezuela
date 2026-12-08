@@ -148,33 +148,30 @@ class AccountMove(models.Model):
     def _compute_pricelist_id(self):
         """account_invoice_pricelist recomputes the pricelist when `partner_id`
         or `company_id` change, and changing the journal recomputes
-        `company_id` (core `_compute_company_id`). The pricelist of an invoice
-        created from a sales order in USD was replaced by the customer's
-        default one (VEF), the currency followed it and the line prices were
-        recomputed (task 16820). In the form (onchange) the pricelist is kept
-        while the customer is the saved one; `write` does the same for
-        journal-only writes. A customer change still recomputes it.
+        `company_id` (core `_compute_company_id`), and the web client also
+        sends `company_id` in the write. The pricelist of an invoice created
+        from a sales order in USD was replaced by the customer's default one
+        (VEF) while the client still sent the USD currency, so saving failed
+        with "Pricelist and Invoice need to use the same currency" (task
+        16820): `_check_currency` of account_invoice_pricelist, and
+        `_compute_currency_id`, make the currency follow the pricelist.
 
-        The pricelist and the invoice must have the same currency
-        (account_invoice_pricelist: `_check_currency` and
-        `_compute_currency_id`, the currency follows the pricelist). Keeping
-        the pricelist when the journal changes is what keeps the document
-        currency: the journal has no currency of its own, so core does not
-        change it either.
+        An invoice that already has a pricelist only gets it recomputed when
+        its customer changes: in the form (onchange) by comparing with the
+        saved customer, in `write` through the marks set there.
         """
-        keep = self.browse()
+        partner_changed = self.env.cr.cache.get("_pricelist_partner_changed", set())
+        keep = {}
         for invoice in self:
-            origin = invoice._origin
-            if (
-                not invoice.id
-                and origin
-                and invoice.pricelist_id
-                and origin.partner_id == invoice.partner_id
-            ):
-                keep |= invoice
-        keep_pricelists = {invoice: invoice.pricelist_id for invoice in keep}
+            if not invoice.pricelist_id:
+                continue
+            if invoice.id:
+                if invoice.id not in partner_changed:
+                    keep[invoice] = invoice.pricelist_id
+            elif invoice._origin and invoice._origin.partner_id == invoice.partner_id:
+                keep[invoice] = invoice.pricelist_id
         super()._compute_pricelist_id()
-        for invoice, pricelist in keep_pricelists.items():
+        for invoice, pricelist in keep.items():
             invoice.pricelist_id = pricelist
 
     @api.onchange("journal_id")
@@ -913,18 +910,11 @@ class AccountMove(models.Model):
         if vals.get("foreign_rate", False):
             for move in self:
                 vals.update({"last_foreign_rate": move.foreign_rate})
-        # A journal-only write must not reset the pricelist (task 16820).
-        keep_pricelist = {}
-        if "journal_id" in vals and not {"partner_id", "pricelist_id", "company_id"} & set(vals):
-            keep_pricelist = {
-                move.id: move.pricelist_id.id
-                for move in self
-                if move.pricelist_id and move.is_sale_document()
-            }
+        # The pricelist is only recomputed when the customer changes (task 16820).
+        if "partner_id" in vals:
+            marks = self.env.cr.cache.setdefault("_pricelist_partner_changed", set())
+            marks.update(move.id for move in self if move.partner_id.id != vals["partner_id"])
         res = super().write(vals)
-        for move in self:
-            if keep_pricelist.get(move.id) and move.pricelist_id.id != keep_pricelist[move.id]:
-                move.pricelist_id = keep_pricelist[move.id]
         for move in self:
             if (
                 vals.get("foreign_rate", False)

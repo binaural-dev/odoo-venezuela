@@ -240,7 +240,15 @@ class TestInvoicePriceUnitPricelist(TransactionCase):
         self.assertEqual(invoice.currency_id, self.currency_usd)
         self.env.user.write({"company_ids": [(4, branch.id)]})
 
-        invoice.journal_id = other_journal
+        # Like the web client: it also sends company_id and currency_id, and the
+        # check of account_invoice_pricelist is on (it is off while testing).
+        invoice.with_context(force_check_currecy=True).write(
+            {
+                "journal_id": other_journal.id,
+                "company_id": branch.id,
+                "currency_id": self.currency_usd.id,
+            }
+        )
         self.assertEqual(invoice.company_id, branch)
         self.assertEqual(invoice.pricelist_id, usd_pricelist)
         self.assertEqual(invoice.currency_id, self.currency_usd)
