@@ -14,8 +14,8 @@
                         <field name="advance_supplier_account_id" />
                     </setting>
 
-                    <setting help="Revalorice all payments in Bsf">
-                        <field name="revalorize_payments_vef" />
+                    <setting help="Define how the alternate currency amount of advances in Bs is calculated when they are applied on invoices. The Bs of the advance never change; only their equivalent in the alternate currency does.">
+                        <field name="revalorize_alter_mode" />
                     </setting>
                 </block>
 

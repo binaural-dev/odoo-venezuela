@@ -1,0 +1,53 @@
+<odoo>
+    <record id="revalorize_advance_wizard_form" model="ir.ui.view">
+        <field name="name">l10n_ve.revalorize.advance.wizard.form</field>
+        <field name="model">l10n_ve.revalorize.advance.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Apply advance">
+                <field name="mode" invisible="1"/>
+                <field name="company_currency_id" invisible="1"/>
+                <field name="foreign_currency_id" invisible="1"/>
+                <field name="show_revalorized" invisible="1"/>
+                <field name="show_historic" invisible="1"/>
+                <field name="move_id" invisible="1"/>
+                <field name="line_id" invisible="1"/>
+                <group>
+                    <group>
+                        <field name="amount_bs"/>
+                        <field name="historic_date"/>
+                        <field name="historic_rate"/>
+                    </group>
+                    <group>
+                        <field name="invoice_residual_bs"/>
+                        <field name="invoice_residual"/>
+                        <field name="invoice_date"/>
+                        <field name="invoice_rate"/>
+                    </group>
+                </group>
+                <group invisible="mode != 'mixed'">
+                    <field name="choice" widget="radio"/>
+                </group>
+                <group string="Conversion adjustment" invisible="not show_revalorized or (mode == 'mixed' and choice != 'revalorized')">
+                    <div colspan="2" class="text-muted">The Bs of the advance at the rate of the invoice rate date.</div>
+                    <field name="amount_revalorized" class="fs-4 fw-bold"/>
+                    <field name="pending_after_revalorized"/>
+                </group>
+                <group string="Historic" invisible="not show_historic or (mode == 'mixed' and choice != 'historic')">
+                    <div colspan="2" class="text-muted">The Bs of the advance and their alternate amount on the advance date.</div>
+                    <field name="amount_historic" class="fs-4 fw-bold"/>
+                    <field name="pending_after_historic"/>
+                </group>
+                <group invisible="mode != 'mixed'">
+                    <field name="difference"/>
+                    <div colspan="2" class="text-muted">
+                        The difference between both options is registered as an alternate currency exchange difference.
+                    </div>
+                </group>
+                <footer>
+                    <button name="action_apply" string="Apply" type="object" class="btn-primary" data-hotkey="q"/>
+                    <button string="Cancel" special="cancel" data-hotkey="x"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

@@ -7,6 +7,25 @@ patch(AccountPaymentField.prototype, {
   setup() {
     super.setup();
   },
+  async assignOutstandingCredit(moveId, id) {
+    // Ticket 88205: un anticipo en Bs abre el wizard «Ajuste de Conversión de moneda alterna» en vez de aplicarse directo.
+    const info = this.props.record.data[this.props.name];
+    const line = ((info && info.content) || []).find((l) => l.id === id);
+    if (line && line.revalorize_wizard) {
+      await this.props.record.save();
+      const action = await this.orm.call(
+        this.props.record.resModel,
+        "action_open_revalorize_wizard",
+        [moveId, id],
+        {},
+      );
+      this.action.doAction(action, {
+        onClose: () => this.props.record.model.root.load(),
+      });
+      return;
+    }
+    return super.assignOutstandingCredit(moveId, id);
+  },
   async removeMoveReconcile(moveId, partialId) {
     this.popover.close();
     let wizard = false;
