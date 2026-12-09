@@ -11,8 +11,11 @@
     </template>
 
     <template id="pos_order_receipt_change_foreign" inherit_id="point_of_sale.pos_order_receipt">
-        <xpath expr="//td[@name='change']/following-sibling::td[@t-else]" position="attributes">
-            <attribute name="t-out">extra_data['prices'].get('change_amount') or order['amount_return']</attribute>
+        <xpath expr="//td[@name='change']/parent::tr" position="attributes">
+            <attribute name="t-if">extra_data['prices'].get('change_amount')</attribute>
+        </xpath>
+        <xpath expr="//td[@name='change']/following-sibling::td[last()]" position="attributes">
+            <attribute name="t-out">extra_data['prices']['change_amount']</attribute>
         </xpath>
     </template>
 
