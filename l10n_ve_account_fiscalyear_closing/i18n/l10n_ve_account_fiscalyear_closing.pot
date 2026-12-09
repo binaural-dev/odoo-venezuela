@@ -163,3 +163,146 @@ msgstr ""
 #: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
 msgid "The result account %(account)s does not belong to the company %(company)s."
 msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__lock_on_post
+msgid "Lock Period on Post"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__lock_on_post
+msgid "When posting, set the company's lock date for everyone to the end date of the closing. Resetting the closing to draft restores the previous lock date."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__lock_date_before_post
+msgid "Lock Date Before Post"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__lock_date_before_post
+msgid "Company lock date for everyone before this closing locked the period. It is restored when the closing is reset to draft."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__lock_date_set
+msgid "Lock Date Set by Closing"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__lock_date_set
+msgid "Lock date this closing set when it was posted. Empty if the closing did not change the lock date."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model,name:l10n_ve_account_fiscalyear_closing.model_account_fiscalyear_closing_reset_wizard
+msgid "Reset Fiscal Year Closing to Draft"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_reset_wizard__closing_id
+msgid "Closing"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_reset_wizard__reason
+msgid "Reason"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:res.groups,name:l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset
+msgid "Reset Fiscal Year Closings to Draft"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:res.groups,comment:l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset
+msgid "Can take a calculated or posted fiscal year closing back to draft. Accounting administrators have it."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscal_year_closing_inherit_binaural
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_reset_wizard_form
+msgid "Reset to Draft"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_reset_wizard_form
+msgid "Reset Closing to Draft"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_reset_wizard_form
+msgid "The posted moves of the closing will be cancelled (they are kept for audit) and the lock date the closing set will be restored."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_reset_wizard_form
+msgid "Why does this closing have to be redone?"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_reset_wizard_form
+msgid "Discard"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "A posted closing cannot be cancelled. Use 'Reset to Draft' instead."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "You are not allowed to reset fiscal year closings to draft."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "Only calculated or posted closings can be reset to draft. %(closing)s is neither."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "The closing %(later)s is posted and comes after %(closing)s. Reset it to draft first."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "The company has a hard lock date (%(date)s) that covers the moves of %(closing)s. A hard lock date cannot be removed, so the closing cannot be reset to draft."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "The lock date for everyone (%(date)s) covers the moves of %(closing)s and was not set by this closing. Move the lock date back before %(first_date)s and try again."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "Write the reason for resetting the closing to draft."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "Closing reset to draft. Reason: %(reason)s"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "Lock date for everyone restored to %(date)s."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "none"
+msgstr ""

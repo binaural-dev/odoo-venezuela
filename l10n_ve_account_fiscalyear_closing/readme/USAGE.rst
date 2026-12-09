@@ -13,10 +13,21 @@ Para realizar el cierre de un año fiscal en Venezuela:
    de asiento".
 6. Si todo está correcto, presiona "Confirmar y contabilizar asientos" para
    publicar el cierre.
-7. Puedes cancelar el cierre en cualquier momento con el botón "Cancelar":
-   los asientos ya contabilizados se desconcilian y se cancelan (nunca se
-   eliminan), mientras que los que no llegaron a contabilizarse sí se
+7. Mientras el cierre está procesado (sin publicar) puedes cancelarlo con
+   el botón "Cancelar": los asientos que no llegaron a contabilizarse se
    eliminan.
+   Si marcas "Bloquear período al publicar", al publicar el cierre la fecha
+   de bloqueo para todos de la compañía pasa a ser la fecha final del cierre.
+   Un cierre calculado o publicado vuelve a borrador con el botón
+   "Restablecer a borrador", que ven los administradores de contabilidad y
+   los usuarios del grupo "Restablecer cierres fiscales a borrador". Hay que
+   indicar el motivo,
+   que queda en el historial del cierre. Los asientos publicados se
+   desconcilian y se cancelan (nunca se eliminan) y se recupera la fecha de
+   bloqueo que tenía la compañía antes del cierre. No se puede restablecer
+   si hay un cierre posterior publicado, si una fecha de bloqueo definitiva
+   abarca los asientos o si alguien fijó a mano una fecha de bloqueo que
+   los abarca.
 8. Si la compañía tiene la fecha de cierre contable (lock date) activada
    para el período del cierre, el cálculo se detendrá con un mensaje claro
    en lugar de desplazar la fecha del asiento automáticamente.
