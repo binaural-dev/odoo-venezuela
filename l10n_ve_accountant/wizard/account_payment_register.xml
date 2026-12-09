@@ -28,4 +28,115 @@
         </field>
     </record>
 
+    <!-- TA-88008: fecha de publicación y diferencial cambiario antes de crear el pago -->
+    <record id="view_account_payment_register_form_l10n_ve_review" model="ir.ui.view">
+        <field name="name">account.payment.register.form.l10n.ve.review</field>
+        <field name="model">account.payment.register</field>
+        <field name="inherit_id" ref="account.view_account_payment_register_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[field[@name='actionable_errors']]" position="after">
+                <field name="l10n_ve_review_needed" invisible="1"/>
+                <field name="l10n_ve_review_key" invisible="1"/>
+                <div role="alert" class="alert alert-warning" name="l10n_ve_date_alert" invisible="not l10n_ve_date_message">
+                    <field name="l10n_ve_date_message" class="fw-bold"/>
+                </div>
+                <div role="alert" class="alert alert-info" invisible="not l10n_ve_review_changed">
+                    <field name="l10n_ve_review_changed" invisible="1"/>
+                    The result changed since it was shown: review it again.
+                </div>
+                <div role="alert" class="alert alert-warning" name="l10n_ve_exchange_alert" invisible="not l10n_ve_exchange_message">
+                    <field name="l10n_ve_exchange_message" class="fw-bold"/>
+                </div>
+                <div role="alert" class="alert alert-warning" name="l10n_ve_review_date_alert" invisible="not l10n_ve_review_date_message">
+                    <field name="l10n_ve_review_date_message" class="fw-bold"/>
+                </div>
+                <!-- Dentro de un div: un <group> suelto bajo <form> antes del grupo principal corre los
+                     xpath posicionales de otros módulos (//form/group/group[1] de l10n_ve_igtf). -->
+                <div name="l10n_ve_review_block" invisible="not l10n_ve_review_needed">
+                <group string="Review before creating the payment" name="l10n_ve_review">
+                    <group>
+                        <field name="l10n_ve_review_posted_date"/>
+                        <field name="l10n_ve_review_amount"/>
+                        <field name="l10n_ve_exchange_native" invisible="not l10n_ve_exchange_native"/>
+                        <field name="l10n_ve_exchange_foreign" invisible="not l10n_ve_exchange_foreign"/>
+                    </group>
+                    <group>
+                        <field name="l10n_ve_exchange_document" invisible="not l10n_ve_exchange_document"/>
+                        <field name="l10n_ve_exchange_journal_id" options="{'no_open': True}" invisible="not l10n_ve_exchange_journal_id"/>
+                        <field name="l10n_ve_exchange_date" invisible="not l10n_ve_exchange_date"/>
+                    </group>
+                    <div colspan="2" class="text-muted">
+                        A positive amount is a gain and a negative one a loss. It is the result of creating this
+                        payment; nothing has been saved yet.
+                    </div>
+                    <div colspan="2" class="d-flex align-items-center gap-2">
+                        <field name="l10n_ve_review_acknowledged" nolabel="1"/>
+                        <label for="l10n_ve_review_acknowledged" class="fw-bold"/>
+                    </div>
+                </group>
+                </div>
+            </xpath>
+            <xpath expr="//field[@name='payment_date']" position="after">
+                <field name="l10n_ve_posting_date" invisible="not l10n_ve_date_message" readonly="1"/>
+            </xpath>
+            <xpath expr="(//footer/button[@name='action_create_payments'])[1]" position="attributes">
+                <attribute name="context">{'l10n_ve_payment_review': True}</attribute>
+            </xpath>
+            <xpath expr="(//footer/button[@name='action_create_payments'])[2]" position="attributes">
+                <attribute name="context">{'l10n_ve_payment_review': True}</attribute>
+            </xpath>
+        </field>
+    </record>
+
+
+    <!-- TA-88008: «Agregar» en la factura con diferencial cambiario -->
+    <record id="view_l10n_ve_exchange_review_wizard_form" model="ir.ui.view">
+        <field name="name">l10n_ve.exchange.review.wizard.form</field>
+        <field name="model">l10n_ve.exchange.review.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Review before applying">
+                <field name="company_currency_id" invisible="1"/>
+                <field name="alternate_currency_id" invisible="1"/>
+                <field name="move_id" invisible="1"/>
+                <field name="line_id" invisible="1"/>
+                <field name="st_line_id" invisible="1"/>
+                <field name="move_line_ids" invisible="1"/>
+                <field name="company_id" invisible="1"/>
+                <div role="alert" class="alert alert-info" invisible="not changed">
+                    <field name="changed" invisible="1"/>
+                    The result changed since it was shown: review it again.
+                </div>
+                <div role="alert" class="alert alert-warning" invisible="not message">
+                    <field name="message" class="fw-bold"/>
+                </div>
+                <div role="alert" class="alert alert-warning" invisible="not date_message">
+                    <field name="date_message" class="fw-bold"/>
+                </div>
+                <group invisible="not message">
+                    <group>
+                        <field name="native" invisible="not native"/>
+                        <field name="foreign" invisible="not foreign"/>
+                    </group>
+                    <group>
+                        <field name="document"/>
+                        <field name="journal_id" options="{'no_open': True}" invisible="not journal_id"/>
+                        <field name="date" invisible="not date"/>
+                    </group>
+                </group>
+                <div class="text-muted" invisible="not message">
+                    A positive amount is a gain and a negative one a loss. It is the result of applying this credit;
+                    nothing has been saved yet.
+                </div>
+                <div class="d-flex align-items-center gap-2 mt-2">
+                    <field name="acknowledged" nolabel="1"/>
+                    <label for="acknowledged" class="fw-bold"/>
+                </div>
+                <footer>
+                    <button name="action_apply" string="Apply" type="object" class="btn-primary" data-hotkey="q"/>
+                    <button string="Cancel" special="cancel" data-hotkey="x"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
 </odoo>

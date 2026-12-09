@@ -8,6 +8,17 @@
                 <field name="foreign_currency_id" invisible="1"/>
                 <field name="move_id" invisible="1"/>
                 <field name="line_id" invisible="1"/>
+                <field name="alternate_currency_id" invisible="1"/>
+                <field name="exchange_needed" invisible="1"/>
+                <div role="alert" class="alert alert-warning" invisible="not exchange_message">
+                    <field name="exchange_message" nolabel="1" class="fw-bold"/>
+                </div>
+                <div role="alert" class="alert alert-warning" invisible="not exchange_date_message">
+                    <field name="exchange_date_message" nolabel="1" class="fw-bold"/>
+                </div>
+                <div role="alert" class="alert alert-info" invisible="not preview_error">
+                    <field name="preview_error" nolabel="1"/>
+                </div>
                 <group>
                     <group>
                         <field name="amount_bs"/>
@@ -33,6 +44,25 @@
                     <div colspan="2" class="text-muted">The Bs of the advance and their alternate amount on the advance date.</div>
                     <field name="amount_historic" class="fs-4 fw-bold"/>
                     <field name="pending_after_historic"/>
+                </group>
+                <group string="Exchange difference" invisible="not exchange_needed">
+                    <group invisible="not exchange_message">
+                        <field name="exchange_native" invisible="not exchange_native"/>
+                        <field name="exchange_foreign" invisible="not exchange_foreign"/>
+                        <field name="exchange_document"/>
+                    </group>
+                    <group invisible="not exchange_message">
+                        <field name="exchange_journal_id" options="{'no_open': True}" invisible="not exchange_journal_id"/>
+                        <field name="exchange_date" invisible="not exchange_date"/>
+                    </group>
+                    <div colspan="2" class="text-muted">
+                        A positive amount is a gain and a negative one a loss. The amount is calculated with the same
+                        reconciliation that will be applied, without saving anything.
+                    </div>
+                    <div colspan="2" class="d-flex align-items-center gap-2">
+                        <field name="exchange_acknowledged" nolabel="1"/>
+                        <label for="exchange_acknowledged" class="fw-bold"/>
+                    </div>
                 </group>
                 <footer>
                     <button name="action_apply" string="Apply" type="object" class="btn-primary" data-hotkey="q"/>
