@@ -13,8 +13,15 @@ class PosPayment(models.Model):
     include_igtf = fields.Boolean()
     igtf_amount = fields.Float()
     foreign_igtf_amount = fields.Float()
+    # IGTF del pago en la moneda de la COMPAÑÍA (Bs.), firmado como
+    # `igtf_amount`. Solo lo llena el PdV en cajas cuya moneda no es la de la
+    # compañía, donde el IGTF se calcula en Bs. igual que la máquina fiscal
+    # (tarea 88203). 0 = «no calculado en Bs.»: el asiento convierte
+    # `igtf_amount` con la tasa del pago, como siempre.
+    company_igtf_amount = fields.Float()
 
-    # NO declarar include_igtf / igtf_amount / foreign_igtf_amount en
+    # NO declarar include_igtf / igtf_amount / foreign_igtf_amount /
+    # company_igtf_amount en
     # _load_pos_data_fields: los volvería campos REACTIVOS y update_igtf() los
     # reescribe en cada recálculo, marcando los pagos `_dirty` y colgando el
     # POS en un bucle de render/sync. Los inyecta `PosOrder.serializeForORM`
@@ -77,6 +84,17 @@ class PosPayment(models.Model):
                 {"amount": amount_igtf},
                 payment.payment_date,
             )
+            # Caja en otra moneda con el IGTF ya calculado en Bs. (88203): la
+            # línea del IGTF lleva ese monto exacto y la CxC el resto, para que
+            # el asiento cuadre con lo que cobra la máquina fiscal. Redondear la
+            # conversión del IGTF de la caja daba hasta 1 Bs. de diferencia. Con
+            # 0 (órdenes viejas, caja en Bs.) se convierte como siempre.
+            if (
+                payment.include_igtf
+                and not payment.currency_id.is_zero(payment.company_igtf_amount)
+                and payment.currency_id != order.company_id.currency_id
+            ):
+                igtf_amounts["amount_converted"] = payment.company_igtf_amount
             if payment.include_igtf:
                 if not order.currency_id.is_zero(amounts["amount"] - igtf_amounts["amount"]):
                     amount_without_igtf = float_round(

@@ -8,8 +8,12 @@ class PosOrder(models.Model):
 
     igtf_amount = fields.Float()
     bi_igtf = fields.Float()
+    # IGTF de la orden en la moneda de la COMPAÑÍA (Bs.), firmado como
+    # `igtf_amount`. Lo llena el PdV en cajas de otra moneda (tarea 88203);
+    # 0 = «no calculado en Bs.» y se convierte `igtf_amount` como siempre.
+    company_igtf_amount = fields.Float()
 
-    # NO declarar igtf_amount / bi_igtf en _load_pos_data_fields: eso los
+    # NO declarar igtf_amount / bi_igtf / company_igtf_amount en _load_pos_data_fields: eso los
     # convierte en campos REACTIVOS del modelo JS, y update_igtf() los escribe
     # (incluso desde PosOrder.setup()). Cada escritura marca el registro
     # `_dirty`, lo que dispara el ciclo de sincronización/render del POS y
@@ -39,7 +43,10 @@ class PosOrder(models.Model):
         con qué métodos se reembolse. El frontend usa estos datos para fijar el
         IGTF del reembolso (``order_model.js::_getRefundIgtfTarget``).
 
-        Todos los montos son POSITIVOS (abs) y están en la moneda de la orden.
+        Todos los montos son POSITIVOS (abs) y están en la moneda de la orden,
+        salvo ``company_igtf_amount`` y ``refunded_company_igtf_amount``, que
+        están en la moneda de la compañía (Bs.) y valen 0 si la venta no tiene
+        su IGTF calculado en Bs. (órdenes anteriores a la tarea 88203).
         ``refunded_*`` suman los reembolsos ya validados (ni borrador ni
         cancelados) de cada original; cuando un mismo reembolso toca varias
         originales, su IGTF se reparte entre ellas por monto de líneas.
@@ -62,7 +69,12 @@ class PosOrder(models.Model):
             ]
         )
         refunded = {
-            order.id: {"amount_total": 0.0, "igtf_amount": 0.0, "bi_igtf": 0.0}
+            order.id: {
+                "amount_total": 0.0,
+                "igtf_amount": 0.0,
+                "bi_igtf": 0.0,
+                "company_igtf_amount": 0.0,
+            }
             for order in originals
         }
         for refund in refund_lines.order_id:
@@ -84,6 +96,9 @@ class PosOrder(models.Model):
                     ratio = amount / total if total else 0.0
                     values["igtf_amount"] += abs(refund.igtf_amount) * ratio
                     values["bi_igtf"] += abs(refund.bi_igtf) * ratio
+                    values["company_igtf_amount"] += (
+                        abs(refund.company_igtf_amount) * ratio
+                    )
                 elif original.amount_total:
                     # Cambio con total neto positivo: su IGTF es el de una
                     # venta nueva, no devuelve nada. Cuenta la parte de la
@@ -92,12 +107,16 @@ class PosOrder(models.Model):
                     ratio = amount / abs(original.amount_total)
                     values["igtf_amount"] += abs(original.igtf_amount) * ratio
                     values["bi_igtf"] += abs(original.bi_igtf) * ratio
+                    values["company_igtf_amount"] += (
+                        abs(original.company_igtf_amount) * ratio
+                    )
         return [
             {
                 "id": order.id,
                 "amount_total": abs(order.amount_total),
                 "igtf_amount": abs(order.igtf_amount),
                 "bi_igtf": abs(order.bi_igtf),
+                "company_igtf_amount": abs(order.company_igtf_amount),
                 "refunded_amount_total": order.currency_id.round(
                     refunded[order.id]["amount_total"]
                 ),
@@ -106,6 +125,9 @@ class PosOrder(models.Model):
                 ),
                 "refunded_bi_igtf": order.currency_id.round(
                     refunded[order.id]["bi_igtf"]
+                ),
+                "refunded_company_igtf_amount": order.company_id.currency_id.round(
+                    refunded[order.id]["company_igtf_amount"]
                 ),
             }
             for order in originals
