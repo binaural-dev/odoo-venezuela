@@ -127,6 +127,88 @@ describe("l10n_ve_pos _paymentOriginLabel (pagos de la orden original)", () => {
     });
 });
 
+// Pagos en una moneda de cobro (EUR; Bs. en la caja USD): la etiqueta muestra
+// también lo cobrado en esa moneda, que es en la que se teclea su método. Con
+// solo los Bs. y el alterno, el cajero tecleaba los $ como euros (tarea 88776).
+// Moneda de la caja Bs.: VEF 1; alterna USD 2; cobro EUR 126.
+
+function tenderLabel(payment, { foreignCurrencyId = 2 } = {}) {
+    const stub = {
+        utils: {
+            formatForeignCurrency: (v) => `$ ${v}`,
+            formatCurrencyById: (v, id) => `${v} #${id}`,
+        },
+        pos: { config: { foreign_currency_id: { id: foreignCurrencyId } } },
+    };
+    return PaymentScreen.prototype._paymentOriginLabel.call(stub, payment);
+}
+
+describe("l10n_ve_pos _paymentOriginLabel (moneda de cobro)", () => {
+    test("un pago en euros muestra los euros cobrados además del alterno", () => {
+        const label = tenderLabel({
+            payment_method_id: [3, "Efectivo EUR"],
+            display_name: "5,058.66 Bs.F",
+            amount: 5058.66,
+            foreign_amount: 5.47,
+            tender_currency_id: [126, "EUR"],
+            tender_amount: 5,
+        });
+        expect(label).toBe("Efectivo EUR 5,058.66 Bs.F / 5 #126 / $ 5.47");
+    });
+
+    test("el vuelto en euros muestra los euros con su signo", () => {
+        const label = tenderLabel({
+            payment_method_id: [3, "Efectivo EUR"],
+            display_name: "return -435.04 Bs.F",
+            amount: -435.04,
+            foreign_amount: -0.47,
+            tender_currency_id: [126, "EUR"],
+            tender_amount: -0.43,
+        });
+        expect(label).toBe("Efectivo EUR return -435.04 Bs.F / -0.43 #126 / $ -0.47");
+    });
+
+    test("en la caja USD, un pago en Bs. muestra los Bs. cobrados", () => {
+        // La alterna es la de la compañía (USD), no la de la caja: el nombre
+        // del pago y el alterno salen en $ y los Bs. solo aquí.
+        const label = tenderLabel({
+            payment_method_id: [4, "Efectivo Bs. (USD)"],
+            display_name: "0.36 $",
+            amount: 0.36,
+            foreign_amount: 0.36,
+            tender_currency_id: [1, "VEF"],
+            tender_amount: 332.77,
+        });
+        expect(label).toBe("Efectivo Bs. (USD) 0.36 $ / 332.77 #1 / $ 0.36");
+    });
+
+    test("si la moneda de cobro es la alterna no repite el monto", () => {
+        const label = tenderLabel(
+            {
+                payment_method_id: [5, "Efectivo $"],
+                display_name: "10.00 €",
+                amount: 10,
+                foreign_amount: 10.94,
+                tender_currency_id: [2, "USD"],
+                tender_amount: 10.94,
+            }
+        );
+        expect(label).toBe("Efectivo $ 10.00 € / $ 10.94");
+    });
+
+    test("un pago con lo cobrado en 0 (sin tasa al sincronizar) muestra solo el alterno", () => {
+        const label = tenderLabel({
+            payment_method_id: [3, "Efectivo EUR"],
+            display_name: "5,058.66 Bs.F",
+            amount: 5058.66,
+            foreign_amount: 5.47,
+            tender_currency_id: [126, "EUR"],
+            tender_amount: 0,
+        });
+        expect(label).toBe("Efectivo EUR 5,058.66 Bs.F / $ 5.47");
+    });
+});
+
 // _addRefundLineFromOrigin / showPaymentsOrigin: elegir un pago de la orden
 // original en "View Payments Origin" lo replica en el reembolso (tarea 88776,
 // escenario 88207). Antes la selección se descartaba.
