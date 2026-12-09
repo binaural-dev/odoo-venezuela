@@ -80,6 +80,8 @@ core de Odoo 19 no tiene `PaymentScreen._isOrderValid`; la validación vive en `
 y el core deja la NC del PdV (`reversed_entry_id`) en `reversed`. Se saca el criterio a `_igtf_compute_applies()` en
 `l10n_ve_igtf` (mismo booleano de hoy, versión 19.0.1.2.26) y `l10n_ve_pos_igtf` lo amplía para `out_refund` en
 `reversed` con órdenes del PdV (`sudo().pos_order_ids`). Así no cambia el comportamiento contable general.
+Al fusionar 19.0 (2026-12-08) el gancho pasó a ser `_igtf_base_is_computable()`, del ticket 16785 (`l10n_ve_igtf`
+19.0.1.2.27); `l10n_ve_pos_igtf` lo sobrescribe con el mismo criterio para la NC del PdV.
 
 **D12. `refund_igtf_data` y `setup()`.** En Odoo 19 `setup()` corre también al actualizar el registro desde el
 servidor; los datos se inicializan solo si no existen (`_initRefundIgtfData`) para no perderlos al sincronizar.
