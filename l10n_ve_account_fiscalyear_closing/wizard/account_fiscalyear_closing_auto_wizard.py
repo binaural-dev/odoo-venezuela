@@ -108,7 +108,11 @@ class AccountFiscalyearClosingAutoWizard(models.TransientModel):
                     ("state", "!=", "cancelled"),
                     ("date_end", ">=", date_start),
                     ("date_end", "<", date_end),
-                ],
+                ]
+                # Scope without the period: the dates are being computed.
+                + self.env["account.fiscalyear.closing"]
+                .new({"company_id": company.id, **wizard._get_closing_scope_vals()})
+                ._get_overlap_extra_domain(),
                 order="date_end desc",
                 limit=1,
             )
@@ -121,6 +125,30 @@ class AccountFiscalyearClosingAutoWizard(models.TransientModel):
     def _compute_result_account_id(self):
         for wizard in self:
             wizard.result_account_id = wizard.company_id.closing_result_account_id
+
+    def _get_closing_scope_vals(self):
+        """Values of the closing that define which moves it takes.
+
+        Empty here: the closing takes every journal. Extensions add their
+        fields (e.g. the journal type) so the checks, the preview and the
+        generated closing use the same scope.
+        """
+        return {}
+
+    def _get_scope(self):
+        """Unsaved closing with the wizard's company, period and scope."""
+        self.ensure_one()
+        return self.env["account.fiscalyear.closing"].new(
+            {
+                "company_id": self.company_id.id,
+                "date_start": self.date_start,
+                "date_end": self.date_end,
+                **self._get_closing_scope_vals(),
+            }
+        )
+
+    def _get_closing_name(self, year):
+        return _("Fiscal Year Closing %(year)s", year=year)
 
     def _get_balances(self):
         """Posted balance of each income and expense account in the period.
@@ -145,7 +173,8 @@ class AccountFiscalyearClosingAutoWizard(models.TransientModel):
                 ("parent_state", "=", "posted"),
                 ("date", ">=", self.date_start),
                 ("date", "<=", self.date_end),
-            ],
+            ]
+            + self._get_scope()._journal_filter(),
             groupby=["account_id"],
             aggregates=["balance:sum", "foreign_balance:sum"],
         )
@@ -203,7 +232,8 @@ class AccountFiscalyearClosingAutoWizard(models.TransientModel):
                 ("state", "!=", "cancelled"),
                 ("date_start", "<=", self.date_end),
                 ("date_end", ">=", self.date_start),
-            ],
+            ]
+            + self._get_scope()._get_overlap_extra_domain(),
             limit=1,
         )
         if overlap:
@@ -229,6 +259,7 @@ class AccountFiscalyearClosingAutoWizard(models.TransientModel):
                 ("date", ">=", self.date_start),
                 ("date", "<=", self.date_end),
             ]
+            + self._get_scope()._journal_filter()
         )
         if draft_count:
             issues.append(
@@ -303,7 +334,7 @@ class AccountFiscalyearClosingAutoWizard(models.TransientModel):
     def _prepare_closing_vals(self):
         self.ensure_one()
         year = self.date_end.year
-        name = _("Fiscal Year Closing %(year)s", year=year)
+        name = self._get_closing_name(year)
         mappings = [
             Command.create(
                 {
@@ -328,6 +359,7 @@ class AccountFiscalyearClosingAutoWizard(models.TransientModel):
             "check_draft_moves": True,
             "result_account_id": self.result_account_id.id,
             "lock_on_post": self.lock_on_post,
+            **self._get_closing_scope_vals(),
             "move_config_ids": [
                 Command.create(
                     {
