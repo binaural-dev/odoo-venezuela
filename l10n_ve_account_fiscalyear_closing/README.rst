@@ -76,9 +76,9 @@ Para realizar el cierre de un año fiscal en Venezuela:
    de asiento".
 6. Si todo está correcto, presiona "Confirmar y contabilizar asientos" para
    publicar el cierre.
-7. Mientras el cierre está procesado (sin publicar) puedes cancelarlo con
-   el botón "Cancelar": los asientos que no llegaron a contabilizarse se
-   eliminan.
+7. Para volver un cierre a borrador se usa siempre "Restablecer a
+   borrador" (el botón "Cancelar" ya no se muestra, y pasar un cierre
+   cancelado a borrador también exige el permiso).
    Si marcas "Bloquear período al publicar", al publicar el cierre la fecha
    de bloqueo para todos de la compañía pasa a ser la fecha final del cierre.
    Un cierre calculado o publicado vuelve a borrador con el botón
@@ -97,6 +97,31 @@ Para realizar el cierre de un año fiscal en Venezuela:
 9. No es posible crear dos cierres para la misma compañía cuyos rangos de
    fechas se solapen; sí es posible crear varios cierres no solapados
    dentro del mismo año (por ejemplo, uno por semestre).
+
+Cierre fiscal automático
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+1. En *Contabilidad > Ajustes > Períodos fiscales* indica la "Cuenta de
+   resultado del cierre" por defecto.
+2. Entra a *Contabilidad > Contabilidad > Cierre fiscal automático*. El
+   período propuesto es el último ejercicio terminado, o empieza el día
+   siguiente al último cierre. Puede durar como máximo 12 meses y puede ser
+   más corto (por ejemplo, una compañía nueva).
+3. La pestaña "Verificación" dice si se puede generar. No se puede si falta
+   la cuenta de resultado, si otro cierre no cancelado abarca parte del
+   período, si el período ya está bloqueado, si hay asientos en borrador,
+   si falta la tasa de la moneda alterna del último día del período o si
+   ninguna cuenta de ingreso o gasto tiene saldo.
+4. La pestaña "Vista previa del asiento" muestra el saldo de cada cuenta de
+   ingreso y gasto (todas, incluidas las que empiezan por 4) y el resultado
+   en Bs y en moneda alterna.
+5. "Generar cierre" crea el diario "Cierre Fiscal <año>" (código CF<aa>) si
+   no se eligió uno, arma la configuración CF<año> con una línea por cuenta
+   con saldo, calcula el cierre y lo deja Calculado. En el historial quedan
+   el resultado del ejercicio y el saldo restante en las cuentas cerradas.
+6. Con "Publicar al generar" el cierre se publica de una vez; con "Bloquear
+   período al publicar" además la fecha de bloqueo pasa al último día del
+   período.
 
 Créditos
 ========

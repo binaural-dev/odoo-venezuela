@@ -1,2 +1,3 @@
 from . import account_fiscal_year_closing_unbalanced_move
 from . import account_fiscalyear_closing_reset_wizard
+from . import account_fiscalyear_closing_auto_wizard
