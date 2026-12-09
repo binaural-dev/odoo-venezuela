@@ -160,6 +160,44 @@ class AccountMove(models.Model):
         self.invoice_date = False if self.move_type == "entry" else fields.Date.context_today(self)
         self.invoice_date_display = False if self.move_type == "entry" else fields.Date.context_today(self)
 
+    @api.depends("partner_id", "company_id")
+    def _compute_pricelist_id(self):
+        """account_invoice_pricelist recomputes the pricelist when `partner_id`
+        or `company_id` change, and changing the journal recomputes
+        `company_id` (core `_compute_company_id`), and the web client also
+        sends `company_id` in the write. The pricelist of an invoice created
+        from a sales order in USD was replaced by the customer's default one
+        (VEF) while the client still sent the USD currency, so saving failed
+        with "Pricelist and Invoice need to use the same currency" (task
+        16820): `_check_currency` of account_invoice_pricelist, and
+        `_compute_currency_id`, make the currency follow the pricelist.
+
+        An invoice that already has a pricelist only gets it recomputed when
+        its customer changes: in the form (onchange) by comparing with the
+        saved customer, in `write` through the marks set there (each mark is
+        consumed here, so a later journal change in the same transaction keeps
+        the pricelist). The pricelist is also recomputed when it does not belong
+        to the invoice company or one of its parents.
+        """
+        partner_changed = self.env.cr.cache.get("_pricelist_partner_changed", set())
+        keep = {}
+        for invoice in self:
+            pricelist = invoice.pricelist_id
+            changed = invoice.id in partner_changed
+            partner_changed.discard(invoice.id)
+            if not pricelist:
+                continue
+            if pricelist.company_id and pricelist.company_id not in invoice.company_id.parent_ids:
+                continue
+            if invoice.id:
+                if not changed:
+                    keep[invoice] = pricelist
+            elif invoice._origin and invoice._origin.partner_id == invoice.partner_id:
+                keep[invoice] = pricelist
+        super()._compute_pricelist_id()
+        for invoice, pricelist in keep.items():
+            invoice.pricelist_id = pricelist
+
     @api.onchange("journal_id")
     def _onchange_journal_id_reset_international_exempt(self):
         for move in self:
@@ -896,6 +934,10 @@ class AccountMove(models.Model):
         if vals.get("foreign_rate", False):
             for move in self:
                 vals.update({"last_foreign_rate": move.foreign_rate})
+        # The pricelist is only recomputed when the customer changes (task 16820).
+        if "partner_id" in vals:
+            marks = self.env.cr.cache.setdefault("_pricelist_partner_changed", set())
+            marks.update(move.id for move in self if move.partner_id.id != vals["partner_id"])
         res = super().write(vals)
         for move in self:
             if (

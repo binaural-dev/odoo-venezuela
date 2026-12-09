@@ -1,6 +1,6 @@
 from odoo import api, fields, models,  Command, _
 from odoo.tools.sql import column_exists, create_column
-from odoo.tools import float_repr
+from odoo.tools import float_repr, float_is_zero, float_compare
 from odoo.exceptions import UserError
 
 import logging
@@ -141,6 +141,11 @@ class AccountMove(models.Model):
                     if line.currency_id == move.currency_id:
                         amount = abs(line.amount_residual_currency)
                         date_to_convert = line.date
+                    elif (move.currency_id == move.company_currency_id
+                            and line.currency_id != move.company_currency_id):
+                        # Bs. invoice with a foreign-currency advance: the advance entry's value is proposed
+                        # (its Bs. and its currency), without converting the currency at the invoice's rate
+                        amount = abs(line.amount_residual)
                     else:
                     
                         if line.currency_id.id == line.move_id.company_currency_id.id: ## VEF payment
@@ -382,6 +387,9 @@ class AccountMove(models.Model):
         
         advance_line = advance_line.account_id[:1]
 
+        self.env["l10n_ve_igtf.utils"].check_advance_config(
+            self.company_id, self.partner_id, is_customer, need_account=not advance_line,
+        )
         if not advance_line:
             if is_customer: # O usa tu lógica de partner_type
                 advance_line = self.partner_id.default_advance_customer_account_id
@@ -415,34 +423,59 @@ class AccountMove(models.Model):
             "name": name_rp,
             "account_id": account_rp,
         }   
+        igtf_in_invoice_curr = 0.0
         if is_igtf_journal:
-                 
-            igtf_amount = abs(payment.calculate_igtf_for_payment(self, applied_payment_curr,  payment.currency_id ,conversion_date))
+            # The advance carries the amount with IGTF included; principal +
+            # IGTF is consumed. The IGTF comes from the amount being crossed (not from the gross
+            # advance amount) and the last consumption takes what remains, with no loose cents.
+            applied_payment_curr, base_amount_applied, igtf_amount, igtf_in_invoice_curr = \
+                self._igtf_advance_cross_amounts(
+                    payment, advance_amount, advance_amount_payment_curr,
+                    advance_amount_residual, conversion_date,
+                )
 
-        if is_igtf_journal:
-            igtf_in_invoice_curr = payment.currency_id._convert(igtf_amount, self.currency_id, self.company_id, conversion_date)
-            # Strict `<` never fires on a full reapply: both amounts come from
-            # rounded VEF<->USD conversions, so they end up EQUAL, not "less
-            # than" -- IGTF then got carved out of the CxC line instead of the
-            # advance's leftover. compare_amounts() uses rounding tolerance.
-            if self.currency_id.compare_amounts(base_amount_applied + igtf_in_invoice_curr, advance_amount) <= 0: ## include igtf in base
-                base_amount_applied = self.currency_id.round(base_amount_applied + igtf_in_invoice_curr)
-                if advance_amount > 0:
+        # --- Bs. invoice with a foreign-currency advance ---
+        # The widget proposes the advance entry's value and the cross takes it: the advance currency is consumed
+        # at ITS value (its Bs. and its currency) and the invoice closes with its exact Bs. The
+        # rounding cents of the currency (up to half a cent in Bs.) are not exchange difference.
+        company_currency = self.company_id.currency_id
+        force_balance = None
+        advance_own_balance = None
+        if (not is_igtf_journal and self.currency_id == company_currency
+                and payment.currency_id != company_currency):
+            advance_bs = abs(lines.amount_residual)
+            advance_cur = abs(lines.amount_residual_currency)
+            if advance_bs and advance_cur:
+                tolerance = company_currency.round(
+                    payment.currency_id.rounding / 2.0 * advance_bs / advance_cur) + company_currency.rounding
+                if abs(advance_bs - advance_amount_residual) <= tolerance:
+                    base_amount_applied = advance_amount_residual
+                    applied_payment_curr = advance_cur
+                    advance_own_balance = advance_bs
+                elif advance_bs > advance_amount_residual:
+                    base_amount_applied = advance_amount_residual
                     applied_payment_curr = payment.currency_id.round(
-                        advance_amount_payment_curr * (base_amount_applied / advance_amount))
-                
+                        advance_cur * advance_amount_residual / advance_bs)
+                    advance_own_balance = company_currency.round(advance_bs * applied_payment_curr / advance_cur)
+                else:
+                    base_amount_applied = advance_bs
+                    applied_payment_curr = advance_cur
+                    advance_own_balance = advance_bs
+                force_balance = base_amount_applied
 
         # --- Forzar balance cuando el cruce cubre exactamente el residual ---
         factura_line = receivable_payable_line
-        if is_igtf_journal:
-            total_in_invoice_curr = base_amount_applied + igtf_in_invoice_curr
-        else:
-            total_in_invoice_curr = base_amount_applied
-
-        force_balance = None
-        if (abs(total_in_invoice_curr - advance_amount_residual) <= self.currency_id.rounding
-                and payment.currency_id == self.currency_id):
-            force_balance = abs(factura_line.amount_residual)
+        # With the rounding accounts enabled nothing is forced: the cents go to their own line
+        # (see `_same_currency_advance_rounding_line`). Without the option, the balance is forced
+        # only when the difference is rounding (as before).
+        same_currency_cross = (
+            force_balance is None and not is_igtf_journal
+            and abs(base_amount_applied - advance_amount_residual) <= self.currency_id.rounding
+            and payment.currency_id == self.currency_id)
+        use_rounding_line = same_currency_cross and bool(self._igtf_rounding_account(is_customer))
+        if same_currency_cross and not use_rounding_line:
+            force_balance = self._igtf_cross_force_balance(
+                payment, applied_payment_curr, factura_line, conversion_date)
 
         # --- Construcción de las Líneas base ---
         line_vals = self.prepare_advance_payment_vals(
@@ -451,14 +484,24 @@ class AccountMove(models.Model):
             amount_payment_curr=applied_payment_curr,
             force_balance=force_balance)
         
+        if use_rounding_line:
+            line_vals = self._same_currency_advance_rounding_line(
+                line_vals, payment, conversion_date, is_customer)
+
+        if advance_own_balance is not None:
+            line_vals = self._advance_cross_own_value_line(
+                line_vals, payment, advance_own_balance, force_balance, conversion_date, is_customer)
+
         if is_igtf_journal and igtf_amount > 0.0:
 
             line_vals = self.prepare_igtf_payment_vals(
                 line_vals, payment, igtf_amount, igtf_account, conversion_date, common_vals
             )
+            line_vals = self._igtf_cross_rounding_line(
+                line_vals, payment, igtf_amount, conversion_date, is_customer)
                
         # --- Entry Creation ---
-        advance_journal = self.env.company.advance_payment_igtf_journal_id
+        advance_journal = self.company_id.advance_payment_igtf_journal_id
         
         return self.env["account.move"].create({
             "journal_id": advance_journal.id,
@@ -470,6 +513,248 @@ class AccountMove(models.Model):
             "currency_id": payment.currency_id.id,
             "origin_payment_advanced_payment_id": payment.id, 
         })
+
+    def _igtf_cross_force_balance(self, payment, applied_payment_curr, invoice_line, conversion_date):
+        """Bs. to force in the cross of an advance that exactly covers the balance of the
+        invoice, or None.
+
+        Forcing the Bs. of the cross to those of the invoice balance only serves to absorb
+        rounding cents. If the difference is a REAL rate difference (the
+        advance and the invoice are from different days), forcing it sends the whole exchange difference
+        to the advance account and the receivables close with no difference: the
+        exchange note on sales never appears and the internal entry falls on the advance,
+        unlike a normal payment. With different dates the difference then stays
+        in the invoice's receivables, where the notes logic or the exchange
+        entry sees it, just like in a payment through the wizard.
+        """
+        self.ensure_one()
+        company = self.company_id
+        company_currency = company.currency_id
+        residual_bs = abs(invoice_line.amount_residual)
+        if payment.currency_id == company_currency:
+            unforced = abs(applied_payment_curr)
+        else:
+            unforced = payment.currency_id._convert(
+                abs(applied_payment_curr), company_currency, company,
+                fields.Date.to_date(conversion_date),
+            )
+        # Rounding only: at most one unit of the payment currency (in Bs.) plus a cent, and the
+        # same rate on both dates. A real rate difference is far larger and is never forced.
+        if not self._igtf_rounding_absorbable(payment.currency_id, conversion_date):
+            return None
+        tolerance = company_currency.round(payment.currency_id._convert(
+            payment.currency_id.rounding, company_currency, company,
+            fields.Date.to_date(conversion_date))) + company_currency.rounding
+        if float_compare(abs(unforced - residual_bs), tolerance, precision_rounding=company_currency.rounding) <= 0:
+            return residual_bs
+        return None
+
+    def _igtf_advance_cross_amounts(self, payment, advance_amount, advance_amount_payment_curr,
+                                    invoice_residual, conversion_date):
+        """Amounts of the cross of an advance with IGTF against this invoice.
+
+        The advance holds the gross amount (principal + IGTF). The principal that
+        closes the invoice (or all that it can reach) is crossed, plus the IGTF of that principal:
+
+        * If the advance suffices: principal = invoice balance and IGTF = the one
+            needed to close it (what is missing from the cap).
+        * If it does not suffice: the whole advance is consumed; principal = gross / (1 + %) and
+            IGTF = gross - principal. It is the only place where it is split by dividing, and
+            the IGTF is left as a subtraction so the sum is exact.
+
+        Returns (consumed in payment currency, consumed in invoice
+        currency, IGTF in payment currency, IGTF in invoice currency).
+        """
+        self.ensure_one()
+        company = self.company_id
+        cur_inv, cur_pay = self.currency_id, payment.currency_id
+        pct = (company.igtf_percentage or 0.0) / 100.0
+        ratio = (advance_amount / advance_amount_payment_curr) if advance_amount_payment_curr else 1.0
+        if cur_pay == cur_inv:
+            ratio = 1.0
+        principal_close = cur_pay.round(invoice_residual / ratio) if ratio else invoice_residual
+        if payment._igtf_is_skipped():
+            # The payment was flagged "do not apply IGTF": its amount carries no IGTF, so the
+            # cross consumes only principal and creates no IGTF (same as before this change).
+            principal_pay = min(principal_close, advance_amount_payment_curr)
+            consumed_pay = cur_pay.round(principal_pay)
+            return consumed_pay, cur_inv.round(consumed_pay * ratio), 0.0, 0.0
+        igtf_close = self.env["l10n_ve_igtf.utils"].igtf_for_principal(
+            self, principal_close, cur_pay, conversion_date, company=company,
+        )
+        if cur_pay.compare_amounts(principal_close + igtf_close, advance_amount_payment_curr) <= 0:
+            principal_pay, igtf_pay = principal_close, igtf_close
+        else:
+            principal_pay = cur_pay.round(advance_amount_payment_curr / (1.0 + pct))
+            igtf_pay = cur_pay.round(advance_amount_payment_curr - principal_pay)
+        consumed_pay = cur_pay.round(principal_pay + igtf_pay)
+        consumed_inv = cur_inv.round(consumed_pay * ratio)
+        igtf_inv = cur_inv.round(igtf_pay * ratio)
+        return consumed_pay, consumed_inv, igtf_pay, igtf_inv
+
+    def _igtf_rounding_absorbable(self, payment_currency, conversion_date):
+        """Is the cents difference between the payment (or cross) and these invoices only rounding?
+
+        * Bolivar invoice: yes. It does not change with the rate; the extra or missing Bs. come from
+            rounding the dollar base to cents (C01 and C02), even if the dates differ.
+        * Foreign-currency invoice of the same day as the payment, or with the same rate on different days: yes.
+        * Foreign-currency invoice with another date and another rate: no. Each day has its rate and that
+            difference is a legitimate exchange difference that must stay as such."""
+        if not self:
+            return True
+        company = self[:1].company_id
+        company_currency = company.currency_id
+        if all(invoice.currency_id == company_currency for invoice in self):
+            return True
+        invoice_dates = {invoice.invoice_date or invoice.date for invoice in self}
+        if invoice_dates == {conversion_date}:
+            return True
+        Currency = self.env["res.currency"]
+        foreign = (self.mapped("currency_id") | payment_currency) - company_currency
+        for invoice_date in invoice_dates:
+            for currency in foreign:
+                at_invoice = Currency._get_conversion_rate(currency, company_currency, company, invoice_date)
+                at_payment = Currency._get_conversion_rate(currency, company_currency, company, conversion_date)
+                if not float_is_zero(at_invoice - at_payment, precision_digits=6):
+                    return False
+        return True
+
+    def _igtf_rounding_account(self, is_customer):
+        """The IGTF rounding difference account of the company for this side, or an empty
+        recordset when the option is off or the account is not set."""
+        company = self.company_id
+        if not company.igtf_rounding_diff_enabled:
+            return self.env["account.account"]
+        return (
+            company.igtf_rounding_diff_customer_account_id
+            if is_customer else company.igtf_rounding_diff_supplier_account_id
+        )
+
+    def _same_currency_advance_rounding_line(self, line_vals, payment, conversion_date, is_customer):
+        """Cross of an advance in the SAME foreign currency as the invoice, with the rounding
+        accounts enabled: nothing is forced. If the cross closes the invoice with a difference
+        that is only cents rounding, the invoice line takes its exact Bs. and the cents go to a
+        dedicated line of the cross (Bs. only). A real rate difference (other date and rate) or
+        a difference larger than rounding is left alone: it stays on the invoice, where the
+        exchange difference sees it."""
+        self.ensure_one()
+        account = self._igtf_rounding_account(is_customer)
+        rp_line = self.line_ids.filtered(
+            lambda l: l.account_id.account_type in ("asset_receivable", "liability_payable"))
+        if not account or len(line_vals) < 2 or not rp_line:
+            return line_vals
+        if not self._igtf_rounding_absorbable(payment.currency_id, conversion_date):
+            return line_vals
+        company = self.company_id
+        company_currency = company.currency_id
+        pay_currency = payment.currency_id
+        date = fields.Date.to_date(conversion_date)
+        advance, counterpart = line_vals[0][2], line_vals[1][2]
+        residual_bs = company_currency.round(abs(sum(rp_line.mapped("amount_residual"))))
+        tolerance = company_currency.round(pay_currency._convert(
+            pay_currency.rounding, company_currency, company, date)) + company_currency.rounding
+        if abs(abs(counterpart["balance"]) - residual_bs) > tolerance:
+            return line_vals
+        counterpart["balance"] = residual_bs if counterpart["balance"] > 0 else -residual_bs
+        rounding = company_currency.round(-(advance["balance"] + counterpart["balance"]))
+        if not company_currency.is_zero(rounding):
+            line_vals.append(Command.create({
+                "name": _("Foreign currency advance rounding difference"),
+                "currency_id": pay_currency.id,
+                "amount_currency": 0.0,
+                "balance": rounding,
+                "account_id": account.id,
+                "partner_id": self.partner_id.id,
+                "date": conversion_date,
+                "reconciled": False,
+            }))
+        return line_vals
+
+    def _advance_cross_own_value_line(self, line_vals, payment, advance_own_balance, invoice_balance,
+                                      conversion_date, is_customer):
+        """Cross of a foreign-currency advance with a Bs. invoice: if the company enabled the rounding
+        accounts, the advance line carries the own value of what it consumes (its Bs.), the invoice
+        line its exact Bs. and the cents of difference go to a dedicated line of the cross (Bs.
+        only). So the advance is left with no exchange difference. Without the option, the cross closes the invoice
+        with its Bs. on both lines and the cents are fixed by the native exchange difference."""
+        self.ensure_one()
+        company = self.company_id
+        account = (
+            company.igtf_rounding_diff_customer_account_id
+            if is_customer else company.igtf_rounding_diff_supplier_account_id
+        )
+        if not company.igtf_rounding_diff_enabled or not account or len(line_vals) < 2:
+            return line_vals
+        company_currency = company.currency_id
+        advance, counterpart = line_vals[0][2], line_vals[1][2]
+        advance["balance"] = advance_own_balance if advance["balance"] > 0 else -advance_own_balance
+        counterpart["balance"] = invoice_balance if counterpart["balance"] > 0 else -invoice_balance
+        rounding = company_currency.round(-(advance["balance"] + counterpart["balance"]))
+        if not company_currency.is_zero(rounding):
+            line_vals.append(Command.create({
+                "name": _("Foreign currency advance rounding difference"),
+                "currency_id": payment.currency_id.id,
+                "amount_currency": 0.0,
+                "balance": rounding,
+                "account_id": account.id,
+                "partner_id": self.partner_id.id,
+                "date": conversion_date,
+                "reconciled": False,
+            }))
+        return line_vals
+
+    def _igtf_cross_rounding_line(self, line_vals, payment, igtf_amount, conversion_date, is_customer):
+        """Advance cross with IGTF: if the company enabled the rounding accounts and the cross
+        closes the invoice with a difference that is only cents rounding, the payment on the
+        invoice is left at its exact Bs., the IGTF is currency x rate of the day and the cents go to
+        a dedicated line of the cross (Bs. only, amount in currency 0,00), the same as in a payment.
+        The cross always balances. With another date and rate, with a difference larger than
+        rounding or with the option off nothing changes: the difference stays on the invoice, where
+        the exchange difference or the note sees it."""
+        self.ensure_one()
+        company = self.company_id
+        if not company.igtf_rounding_diff_enabled:
+            return line_vals
+        account = (
+            company.igtf_rounding_diff_customer_account_id
+            if is_customer else company.igtf_rounding_diff_supplier_account_id
+        )
+        rp_line = self.line_ids.filtered(
+            lambda l: l.account_id.account_type in ("asset_receivable", "liability_payable"))
+        if not account or len(line_vals) < 3 or not rp_line:
+            return line_vals
+        if not self._igtf_rounding_absorbable(payment.currency_id, conversion_date):
+            return line_vals
+        company_currency = company.currency_id
+        pay_currency = payment.currency_id
+        date = fields.Date.to_date(conversion_date)
+        vals = [line[2] for line in line_vals]
+        advance, counterpart, igtf = vals[0], vals[1], vals[2]
+        residual_bs = company_currency.round(abs(sum(rp_line.mapped("amount_residual"))))
+        # the cross must close the invoice: its Bs. without rounding differ only by the cents
+        tolerance = company_currency.round(pay_currency._convert(
+            pay_currency.rounding, company_currency, company, date)) + company_currency.rounding
+        if abs(abs(counterpart["balance"]) - residual_bs) > tolerance:
+            return line_vals
+        igtf_exact = company_currency.round(pay_currency._convert(
+            pay_currency.round(igtf_amount), company_currency, company, date))
+        counterpart["balance"] = residual_bs if counterpart["balance"] > 0 else -residual_bs
+        igtf["balance"] = igtf_exact if igtf["balance"] > 0 else -igtf_exact
+        rounding = company_currency.round(-(advance["balance"] + counterpart["balance"] + igtf["balance"]))
+        if abs(rounding) > tolerance:
+            return line_vals
+        if not company_currency.is_zero(rounding):
+            line_vals.append(Command.create({
+                "name": _("IGTF rounding difference"),
+                "currency_id": pay_currency.id,
+                "amount_currency": 0.0,
+                "balance": rounding,
+                "account_id": account.id,
+                "partner_id": self.partner_id.id,
+                "date": conversion_date,
+                "reconciled": False,
+            }))
+        return line_vals
 
     def prepare_advance_payment_vals(self, payment, amount, advance_values, counter_part_values, date, common_vals, amount_payment_curr=None, force_balance=None):
         self.ensure_one()
@@ -777,6 +1062,55 @@ class AccountMove(models.Model):
         partial_reconcile.write({'origin_payment_advanced_payment_id': False})
         origin_payment_id.write({'advanced_move_ids': [(3, partial_reconcile.id)]})
 
+    def _igtf_move_pays_igtf_apart(self, move):
+        """True if the payment/cross `move` pays IGTF but without an IGTF line in its
+        entry. `l10n_ve_igtf_note_debit` overrides it: there the IGTF goes in a
+        separate debit note."""
+        return False
+
+    def _igtf_cap_state(self):
+        """IGTF cap of the invoice and what has already been charged, in the invoice currency.
+
+        It comes from what is APPLIED (the reconciliation partials of the invoice), not from
+        what is stored on each payment: a payment can be applied only in part or to
+        several invoices, and its IGTF is attributed to this invoice in proportion to
+        what was crossed with it.
+
+        * cap     = % x (invoice total - what was paid WITHOUT IGTF)
+        * charged = IGTF of payments/crosses with IGTF, prorated by what was applied
+        """
+        self.ensure_one()
+        company = self.company_id
+        pct = (company.igtf_percentage or 0.0) / 100.0
+        igtf_accounts = company.customer_account_igtf_id | company.supplier_account_igtf_id
+        lines = self.line_ids.filtered(
+            lambda l: l.account_id.account_type in ("asset_receivable", "liability_payable"))
+        partials = (lines.matched_debit_ids | lines.matched_credit_ids).sudo()
+        exchange_moves = partials.exchange_move_id
+        without_igtf = 0.0
+        charged = 0.0
+        for partial in partials:
+            if partial.debit_move_id in lines:
+                inv_amount, other = partial.debit_amount_currency, partial.credit_move_id
+            else:
+                inv_amount, other = partial.credit_amount_currency, partial.debit_move_id
+            move = other.move_id
+            if move in exchange_moves:
+                continue
+            igtf_lines = move.line_ids.filtered(lambda l: l.account_id in igtf_accounts)
+            if not igtf_lines:
+                if self._igtf_move_pays_igtf_apart(move):
+                    continue  # the IGTF of this payment is charged separately (debit note)
+                without_igtf += abs(inv_amount)
+                continue
+            counterpart = move.line_ids.filtered(
+                lambda l: l.account_id.account_type in ("asset_receivable", "liability_payable"))
+            principal = abs(sum(counterpart.mapped("amount_currency")))
+            if principal:
+                charged += abs(sum(igtf_lines.mapped("amount_currency"))) * abs(inv_amount) / principal
+        cap = pct * max(abs(self.amount_total) - without_igtf, 0.0)
+        return cap, charged
+
     def _igtf_base_is_computable(self):
         """¿Se calcula la base de IGTF de esta factura?
 
@@ -850,6 +1184,7 @@ class AccountMove(models.Model):
                     
                     igtf_amount = 0.0
                     amount_base_payment = 0.0
+                    foreign_base_exact = None
                     if bank_line and partner_line:
 
                         factura_lines = rec.line_ids.filtered(lambda l: l.account_id.id == target_account.id)
@@ -879,8 +1214,41 @@ class AccountMove(models.Model):
                             
                         
                         if igtf_line and bank_line and partial:
+                            # Payment/cross with the IGTF computed on the PRINCIPAL (current
+                            # rule): its IGTF is the % of the amount that settles the debt. It is
+                            # detected by the amount (within a cent of the payment currency) and not
+                            # by rounding heuristics. It is attributed to this invoice in
+                            # proportion to what was applied: a half-applied payment, or one applied to several
+                            # invoices, does not charge this one the payment's full IGTF.
+                            pct_igtf = rec.company_id.igtf_percentage / 100
+                            # amounts in the payment currency: what was applied to this invoice, what
+                            # the payment has in receivables and what the customer actually
+                            # handed over without IGTF (bank - IGTF)
+                            applied_cur = sum(
+                                abs(p.debit_amount_currency if p.debit_move_id in partner_line else p.credit_amount_currency)
+                                for p in partial
+                            )
+                            cxc_cur = abs(sum(partner_line.mapped('amount_currency')))
+                            share = min(applied_cur / cxc_cur, 1.0) if cxc_cur else 1.0
+                            paid_principal_cur = max(bank_amount - igtf_amount_currency, 0.0)
+                            base_cur = min(paid_principal_cur * share, applied_cur)
+                            on_principal = bool(
+                                base_cur and applied_cur
+                                and float_compare(abs(igtf_amount_currency * share - base_cur * pct_igtf), bank_line[0].currency_id.rounding,
+                                precision_rounding=bank_line[0].currency_id.rounding) <= 0
+                            )
+                            if on_principal:
+                                # with write-off the applied amount includes the written-off
+                                # difference: the base is what the customer paid with IGTF
+                                ratio = base_cur / applied_cur
+                                amount_base_payment = partial_amount * ratio
+                                igtf_amount = igtf_amount * share
+                                foreign_base_exact = sum(
+                                    abs(p.debit_amount_currency if p.debit_move_id in factura_lines else p.credit_amount_currency)
+                                    for p in partial
+                                ) * ratio
 
-                            if payment_move.origin_payment_id and payment_move.origin_payment_id.reconciled_invoices_count > 1:
+                            elif payment_move.origin_payment_id and payment_move.origin_payment_id.reconciled_invoices_count > 1:
 
                                 amount_base_payment = partial_amount
 
@@ -917,12 +1285,17 @@ class AccountMove(models.Model):
                     if total_bi_igtf > abs(rec.amount_total_signed):
                         total_bi_igtf = abs(rec.amount_total_signed)
 
-                    foreign_bi_igtf += rec.company_id.currency_id._convert(
-                        amount_base_payment, 
-                        rec.currency_id, 
-                        rec.company_id, 
-                        conversion_date,
-                    )
+                    if foreign_base_exact is not None:
+                        # base in the invoice currency taken from what was applied, not from
+                        # reconverting the Bs. at another day's rate (gave 996,22 of 1.000)
+                        foreign_bi_igtf += foreign_base_exact
+                    else:
+                        foreign_bi_igtf += rec.company_id.currency_id._convert(
+                            amount_base_payment,
+                            rec.currency_id,
+                            rec.company_id,
+                            conversion_date,
+                        )
 
                     if foreign_bi_igtf > abs(rec.amount_total):
                         foreign_bi_igtf = abs(rec.amount_total)
