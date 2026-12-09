@@ -26,30 +26,45 @@
 - [x] 2.7 `order_payment_validation.js`: sin datos, reintentar y bloquear la validación con aviso
 - [x] 2.8 Todo el IGTF a una línea de pago y alterna con la conversión de los pagos del reembolso
 - [x] 2.10 `refund_igtf_data` se inicializa solo si no existe (sobrevive a `setup()` al sincronizar)
-- [x] 2.11 `l10n_ve_igtf`: gancho `_igtf_compute_applies` (19.0.1.2.26); `l10n_ve_pos_igtf/models/account_move.py` lo
-      amplía para la NC del PdV en `reversed`
+- [x] 2.11 `l10n_ve_pos_igtf/models/account_move.py` amplía para la NC del PdV en `reversed` el gancho de
+      `compute_bi_igtf`. Era `_igtf_compute_applies` (`l10n_ve_igtf` 19.0.1.2.26, de este PR); al fusionar 19.0 se
+      tomó el del ticket 16785, `_igtf_base_is_computable` (`l10n_ve_igtf` 19.0.1.2.27, ya en 19.0), y el PR ya no
+      cambia el código de `l10n_ve_igtf`
 - [x] 2.12 Orden validada no se recalcula (`setup` con `??=`, guarda en `update_igtf` con `finalized`) y prueba Hoot
 - [x] 2.9 Traducciones en `i18n/es_VE.po` (mensaje del tope y aviso del PdV)
 
-## 3. Pruebas (escritas, no ejecutadas por indicación del usuario)
+## 3. Pruebas
 
 - [x] 3.1 Hoot `static/tests/unit/refund_igtf.test.js`: 88206, 88207, 2-B, mixta, parcial 27,61 (0,60 a 0,20),
       último parcial toma el resto, fallback sin datos
 - [x] 3.2 Python `tests/test_pos_igtf_refund.py` (más import en `tests/__init__.py`): `get_refund_igtf`, tope,
       asiento en caja Bs. y en caja USD (venta y reembolso)
-- [x] 3.5 Gancho `_igtf_compute_applies` de la NC del PdV en `reversed` (l10n_ve_igtf y l10n_ve_pos_igtf): prueba del
-      gancho escrita; los datos del reembolso sobreviven a `setup()` (Hoot)
-- [ ] 3.4 Prueba de que `compute_bi_igtf` llena la NC (out_refund) conciliada con el asiento del reembolso: NO escrita.
-      Exige armar una factura de cliente publicada, una NC con líneas e impuestos y la conciliación con el asiento
-      de pago, y su `amount_residual`/`payment_state` dependen del flujo completo; sin poder ejecutarla aquí no
-      se arriesga una prueba que no se pueda validar. Queda para la prueba funcional 4.1
-- [ ] 3.3 Pruebas existentes de IGTF sin cambios de comportamiento fuera de reembolsos
+- [x] 3.5 Gancho de la NC del PdV en `reversed` (hoy `_igtf_base_is_computable`, ver 2.11): pruebas
+      `test_igtf_base_computable_for_pos_credit_note_reversed` y `..._not_computable_for_non_pos_...`; los datos del
+      reembolso sobreviven a `setup()` (Hoot)
+- [x] 3.4 `compute_bi_igtf` llena la NC (out_refund) conciliada con el asiento del reembolso:
+      `TestPosIgtfRefundCreditNoteBase.test_credit_note_of_pos_refund_computes_igtf_base` factura la venta y el
+      reembolso por la ruta del PdV (`_generate_pos_order_invoice`); la NC queda en 'reversed', conciliada con el
+      asiento que lleva la línea de IGTF, con `bi_igtf` 12,00 e `igtf_top_aply` 0,36. Pasa con PYTHONHASHSEED 0 a 3
+      y falla si se quita la sobrescritura de `_igtf_base_is_computable`
+- [x] 3.3 Pruebas existentes de IGTF sin cambios de comportamiento fuera de reembolsos. Base nueva,
+      PYTHONHASHSEED=0 (2026-12-08): Python de `l10n_ve_igtf`, `l10n_ve_pos` y `l10n_ve_pos_igtf` en la rama, 468
+      pruebas con 5 fallos y 1 error, los mismos que en 19.0 (447 pruebas); Hoot `@l10n_ve_pos_igtf` 34/34 y
+      `@l10n_ve_pos` con los mismos 18 fallos que en 19.0
 
-## 4. Prueba funcional en poscon2
+## 4. Prueba funcional en el PdV (base local con caja Bs. y caja USD, con integra-addons#3427)
 
 - [x] 4.1 (Caja Bs. hecha en poscon2_igtf) 88206: venta Efectivo $ con IGTF, reembolso con Efectivo Bs.: precarga -12,31, desglose, NC con IGTF
       0,36 y cuenta de IGTF revertida
-- [ ] 4.2 88207: replicar pagos, IGTF devuelto 2,12 y sin cambio foráneo espurio
-- [ ] 4.3 Escenario 2-B y mixta ($40 con IGTF + $60 Bs.)
-- [ ] 4.4 Parcial por producto y reembolso final con el resto
-- [ ] 4.5 Revisar asientos con `binaural_pos_multicurrency` activo
+- [x] 4.2 88207 (S2, caja Bs.): Bs. primero y luego $; IGTF devuelto -1.271,39 Bs. (= el cobrado) y sin cambio
+      foráneo; el recibo de la venta sin «Change» negativo
+- [x] 4.3 2-B (S3): venta en Bs. reembolsada en $, IGTF 0. Mixta (S4/S5): reembolso en Bs. o en $, IGTF -145,31
+      (solo el de la parte en $), no -363,27
+- [x] 4.4 Parcial (S6): 1 de 3 unidades devuelve -170,08 y las otras 2 -340,16; suman exacto 510,24 y las bases de
+      las NC suman la base de la factura
+- [x] 4.5 Revisar asientos con `binaural_pos_multicurrency` activo. U1 y U2 de la caja USD (arriba, 2026-12-02,
+      con integra-addons#3427). El 2026-12-08, sonda sobre el mundo E2E de `binaural_pos_multicurrency` con
+      #3427 y esta rama instalados (caja USD a 803,34, base $ 25,90, IGTF $ 0,78, venta y reembolso facturados,
+      reembolso solo con el método en Bs.): la línea de IGTF del asiento de pago vale 626,61 Bs. en la venta y en
+      el reembolso, los asientos cuadran y la NC queda 'reversed', conciliada con el asiento del reembolso, con
+      `bi_igtf` 20.806,51 (un céntimo sobre el pago, ver «Céntimos en la caja USD» en el PR)
