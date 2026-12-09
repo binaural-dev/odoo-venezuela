@@ -257,6 +257,21 @@ class AccountFiscalyearClosing(models.Model):
             limit=1,
         )
 
+    def _get_closing_journals(self):
+        """Journals whose moves the closing takes, or False for all of them.
+
+        Extensions return a subset, e.g. only fiscal or only operative
+        journals. Used for the balances, the draft check and the remaining
+        balance.
+        """
+        self.ensure_one()
+        return False
+
+    def _journal_filter(self, field="journal_id"):
+        """Domain that limits records to the closing journals."""
+        journals = self._get_closing_journals()
+        return [] if journals is False else [(field, "in", journals.ids)]
+
     def draft_moves_check(self):
         for closing in self:
             draft_moves = self.env["account.move"].search(
@@ -266,6 +281,7 @@ class AccountFiscalyearClosing(models.Model):
                     ("date", ">=", closing.date_start),
                     ("date", "<=", closing.date_end),
                 ]
+                + closing._journal_filter()
             )
             if draft_moves:
                 msg = _("Se encontraron uno o más movimientos sin asentar: \n")
@@ -379,7 +395,8 @@ class AccountFiscalyearClosing(models.Model):
                     ("company_id", "=", closing.company_id.id),
                     ("state", "=", "posted"),
                     ("date_start", ">", closing.date_end),
-                ],
+                ]
+                + closing._get_overlap_extra_domain(),
                 order="date_start",
                 limit=1,
             )
@@ -488,7 +505,8 @@ class AccountFiscalyearClosing(models.Model):
                 "|",
                 ("parent_state", "=", "posted"),
                 ("move_id", "in", self.active_move_ids.ids),
-            ],
+            ]
+            + self._journal_filter(),
             aggregates=["balance:sum", "foreign_balance:sum"],
         )
         return balance or 0.0, foreign or 0.0
@@ -566,7 +584,7 @@ class AccountFiscalyearClosing(models.Model):
             for config in closing.move_config_ids.filtered("enabled"):
                 balances, mapped_accounts = closing._get_balances(config)
                 accounts_with_balance = self.env["account.account"].browse(
-                    b["account_id"][0] for b in balances
+                    {closing._balance_account_id(b) for b in balances}
                 )
                 skipped_accounts |= closing._create_closing_moves(
                     config, balances, dest_account, currencies
@@ -645,7 +663,7 @@ class AccountFiscalyearClosing(models.Model):
             ("date", ">=", self.date_start),
             ("date", "<=", self.date_end),
             ("move_id.state", "=", "posted"),
-        ]
+        ] + self._journal_filter()
 
         balances = self.env["account.move.line"].read_group(
             domain=domain,
@@ -654,82 +672,98 @@ class AccountFiscalyearClosing(models.Model):
         )
         return balances, src_accounts
 
+    @api.model
+    def _balance_account_id(self, balance_dict):
+        """Account id of a balance: read_group gives (id, name); extensions
+        that build their own balances (e.g. per subsidiary) give the id."""
+        account = balance_dict["account_id"]
+        return account[0] if isinstance(account, (list, tuple)) else account
+
     def _create_closing_moves(self, config, balances, dest_account, currencies):
+        """Create one closing move per balance; return the skipped accounts."""
         vals = []
         skipped_accounts = self.env["account.account"]
-        company_currency = self.company_id.currency_id
-        foreign_currency = currencies.get("foreign_currency")
-
         for balance_dict in balances:
-            balance = company_currency.round(balance_dict.get("balance", 0) or 0)
-            foreign_balance = balance_dict.get("foreign_balance", 0) or 0
-            if foreign_currency:
-                foreign_balance = foreign_currency.round(foreign_balance)
-            # Saltar solo si no hay nada que cerrar en NINGUNA moneda. En
-            # bimoneda, una cuenta puede tener saldo real en bolivares sin
-            # tener ningun movimiento en dolares (foreign_balance == 0) y
-            # aun asi debe cerrarse; exigir foreign_balance != 0 la
-            # descartaba por completo.
-            if balance == 0 and foreign_balance == 0:
+            move_vals = self._prepare_closing_move_vals(
+                config, balance_dict, dest_account, currencies
+            )
+            if move_vals is None:
                 skipped_accounts |= self.env["account.account"].browse(
-                    balance_dict["account_id"][0]
+                    self._balance_account_id(balance_dict)
                 )
                 continue
-
-            vals.append(
-                {
-                    "ref": config.name,
-                    "date": config.date,
-                    "fyc_id": self.id,
-                    "closing_type": config.move_type,
-                    "journal_id": config.journal_id.id,
-                    # manually_set_rate/foreign_rate/foreign_inverse_rate no se
-                    # setean: el foreign_balance de cada linea ya viene
-                    # extraido de los datos reales de account_move_line, no se
-                    # deriva ninguna tasa sintetica a partir de los totales.
-                    "line_ids": [
-                        (
-                            0,
-                            0,
-                            {
-                                "account_id": balance_dict["account_id"][0],
-                                # amount_currency siempre en moneda de la
-                                # compania: es el campo maestro, de ahi
-                                # Odoo deriva debit/credit correctamente.
-                                # No fijar "currency_id"/"amount_currency"
-                                # explicitos dejaba que el asiento heredara
-                                # la moneda del diario y Odoo recalculara
-                                # amount_currency solo, a la tasa del dia
-                                # del cierre (no la del periodo cerrado).
-                                "currency_id": company_currency.id,
-                                "amount_currency": -balance,
-                                # foreign_balance (alterno) debe respetar el
-                                # signo de amount_currency, no el suyo
-                                # propio: aqui ambos se invierten igual.
-                                "foreign_balance": -foreign_balance,
-                                "not_foreign_recalculate": True,
-                                "name": config.name,
-                                "date": config.date,
-                            },
-                        ),
-                        (
-                            0,
-                            0,
-                            {
-                                "account_id": dest_account.id,
-                                "currency_id": company_currency.id,
-                                "amount_currency": balance,
-                                "foreign_balance": foreign_balance,
-                                "not_foreign_recalculate": True,
-                                "name": _("Result"),
-                                "date": config.date,
-                            },
-                        ),
-                    ],
-                }
-            )
+            vals.append(move_vals)
         self.env["account.move"].create(vals)
         return skipped_accounts
+
+    def _prepare_closing_move_vals(self, config, balance_dict, dest_account, currencies):
+        """Values of the closing move of one balance, or None to skip it.
+
+        Extensions add their own values (e.g. the subsidiary of the move).
+        """
+        company_currency = self.company_id.currency_id
+        foreign_currency = currencies.get("foreign_currency")
+        balance = company_currency.round(balance_dict.get("balance", 0) or 0)
+        foreign_balance = balance_dict.get("foreign_balance", 0) or 0
+        if foreign_currency:
+            foreign_balance = foreign_currency.round(foreign_balance)
+        # Saltar solo si no hay nada que cerrar en NINGUNA moneda. En
+        # bimoneda, una cuenta puede tener saldo real en bolivares sin
+        # tener ningun movimiento en dolares (foreign_balance == 0) y
+        # aun asi debe cerrarse; exigir foreign_balance != 0 la
+        # descartaba por completo.
+        if balance == 0 and foreign_balance == 0:
+            return None
+        return {
+            "ref": config.name,
+            "date": config.date,
+            "fyc_id": self.id,
+            "closing_type": config.move_type,
+            "journal_id": config.journal_id.id,
+            # manually_set_rate/foreign_rate/foreign_inverse_rate no se
+            # setean: el foreign_balance de cada linea ya viene
+            # extraido de los datos reales de account_move_line, no se
+            # deriva ninguna tasa sintetica a partir de los totales.
+            "line_ids": [
+                (
+                    0,
+                    0,
+                    {
+                        "account_id": self._balance_account_id(balance_dict),
+                        # amount_currency siempre en moneda de la
+                        # compania: es el campo maestro, de ahi
+                        # Odoo deriva debit/credit correctamente.
+                        # No fijar "currency_id"/"amount_currency"
+                        # explicitos dejaba que el asiento heredara
+                        # la moneda del diario y Odoo recalculara
+                        # amount_currency solo, a la tasa del dia
+                        # del cierre (no la del periodo cerrado).
+                        "currency_id": company_currency.id,
+                        "amount_currency": -balance,
+                        # foreign_balance (alterno) debe respetar el
+                        # signo de amount_currency, no el suyo
+                        # propio: aqui ambos se invierten igual.
+                        "foreign_balance": -foreign_balance,
+                        "not_foreign_recalculate": True,
+                        "name": config.name,
+                        "date": config.date,
+                    },
+                ),
+                (
+                    0,
+                    0,
+                    {
+                        "account_id": dest_account.id,
+                        "currency_id": company_currency.id,
+                        "amount_currency": balance,
+                        "foreign_balance": foreign_balance,
+                        "not_foreign_recalculate": True,
+                        "name": _("Result"),
+                        "date": config.date,
+                    },
+                ),
+            ],
+        }
 
 
 class AccountFiscalyearClosingMapping(models.Model):
