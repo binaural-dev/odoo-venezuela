@@ -305,10 +305,23 @@ patch(PaymentScreen.prototype, {
   // que devuelve get_payments_order_refund (guardado, o derivado de la tasa de
   // la orden si falta), nunca el monto local: unos Bs. (o el vuelto de unos
   // Bs.) valen $ 0,00 y se mostraban con el monto en Bs. (tarea 88776).
+  // Un pago en una moneda de cobro (EUR...) muestra además lo cobrado en esa
+  // moneda, que es en la que se teclea su método: con solo los Bs. y el
+  // alterno, el cajero tecleaba los $ como euros (5,47 € por 5 €). Igual con
+  // «Efectivo Bs.» en la caja USD, donde el nombre y el alterno salen en $. No
+  // si esa moneda es la alterna: ya está en el alterno.
   _paymentOriginLabel(payment) {
     const method = payment.payment_method_id?.[1] || _t("Método desconocido");
     const foreign = this.utils.formatForeignCurrency(payment.foreign_amount || 0);
-    return `${method} ${payment.display_name || ""} / ${foreign}`;
+    const tenderCurrencyId = payment.tender_currency_id?.[0];
+    const showTender =
+      tenderCurrencyId &&
+      payment.tender_amount &&
+      tenderCurrencyId !== this.pos?.config?.foreign_currency_id?.id;
+    const amounts = showTender
+      ? `${this.utils.formatCurrencyById(payment.tender_amount, tenderCurrencyId)} / ${foreign}`
+      : foreign;
+    return `${method} ${payment.display_name || ""} / ${amounts}`;
   },
   async showPaymentsOrigin() {
     // En Odoo 19, obtener las órdenes origen desde las líneas de reembolso
