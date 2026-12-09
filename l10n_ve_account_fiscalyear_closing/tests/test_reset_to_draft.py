@@ -204,6 +204,21 @@ class TestResetToDraft(TransactionCase):
 
         self.assertEqual(closing.state, "draft")
 
+    def test_cancel_and_recover_require_group(self):
+        closing = self._calculated_closing()
+        with self.assertRaises(AccessError):
+            closing.with_user(self.billing).button_cancel()
+        closing.button_cancel()
+        self.assertEqual(closing.state, "cancelled")
+        with self.assertRaises(AccessError):
+            closing.with_user(self.billing).button_recover()
+        closing.button_recover()
+        self.assertEqual(closing.state, "draft")
+
+    def test_cancel_hidden_in_form(self):
+        arch = self.env["account.fiscalyear.closing"].get_view(view_type="form")["arch"]
+        self.assertRegex(arch, r'name="button_cancel"[^>]*invisible="(1|True)"')
+
     def test_reset_from_calculated(self):
         closing = self._calculated_closing()
         moves = closing.move_ids

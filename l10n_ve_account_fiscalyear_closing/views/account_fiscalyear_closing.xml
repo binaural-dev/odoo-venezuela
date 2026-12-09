@@ -25,10 +25,14 @@
                 <field name="lock_date_set" invisible="not lock_date_set"/>
                 <field name="lock_date_before_post" invisible="not lock_date_set"/>
             </xpath>
-            <!-- A posted closing goes back to draft only through the reset
-                 wizard (permission + reason). -->
+            <!-- Every way back to draft goes through the reset wizard
+                 (permission + reason): Cancel is hidden, and Draft (from a
+                 cancelled closing) needs the permission. -->
             <xpath expr="//header/button[@name='button_cancel']" position="attributes">
-                <attribute name="invisible">state != 'calculated'</attribute>
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <xpath expr="//header/button[@name='button_recover']" position="attributes">
+                <attribute name="groups">l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset</attribute>
             </xpath>
             <xpath expr="//header/button[@name='button_cancel']" position="after">
                 <button
