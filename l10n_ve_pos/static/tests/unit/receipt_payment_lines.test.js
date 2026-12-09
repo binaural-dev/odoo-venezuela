@@ -15,9 +15,13 @@ function makePrinterData(payments) {
     };
 }
 
+let nextId = 1;
+
 function makePayment({ method, amount, amountCurrency, currency, isChange = false }) {
+    const id = nextId++;
     return {
-        raw: { amount, amount_currency: amountCurrency },
+        id,
+        raw: { id, amount, amount_currency: amountCurrency },
         payment_method_id: { name: method },
         pos_order_id: { currency: VEF },
         currency,
@@ -68,5 +72,17 @@ describe("l10n_ve_pos receipt payment lines", () => {
         ]);
         expect(lines.length).toBe(1);
         expect(lines[0].payment_method_data.name).toBe("Efectivo Bs. (USD)");
+    });
+
+    test("the change is left out wherever it sits among the payments", () => {
+        const lines = generate([
+            makePayment({ method: "Efectivo Bs.", amount: -17848.79, amountCurrency: 0, currency: VEF, isChange: true }),
+            makePayment({ method: "ZELLE", amount: 3650, amountCurrency: 10, currency: USD }),
+            makePayment({ method: "TDD BNC", amount: 5000, amountCurrency: 0, currency: VEF }),
+        ]);
+        expect(lines.map((line) => [line.payment_method_data.name, line.amount])).toEqual([
+            ["ZELLE (USD)", "3650 VEF"],
+            ["TDD BNC", "5000 VEF"],
+        ]);
     });
 });
