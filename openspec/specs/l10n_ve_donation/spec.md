@@ -506,3 +506,190 @@ La versión 17 del módulo escribía el dominio `[('is_donation', '=', False)]` 
 - **Dado** que la acción de Desechos tiene otro dominio
 - **Cuando** se actualiza el módulo
 - **Entonces** el dominio se conserva
+
+### Requirement: REQ-DON-037 · «Es Donación» solo donde corresponde
+El campo `is_donation` del formulario de `account.move` DEBE (MUST) mostrarse solo en los asientos manuales (`move_type == 'entry'`) y en los documentos que ya están marcados como donación; en una factura, nota de crédito o nota de débito de cliente o de proveedor que no es donación NO DEBE (MUST NOT) aparecer. En un documento que no es asiento manual el campo es de solo lectura, y en el asiento manual solo se edita en borrador.
+
+#### Scenario: Factura o nota normal
+- **Dado** una factura de venta, una factura de proveedor o una nota de crédito o de débito que no es donación
+- **Cuando** se abre
+- **Entonces** «Es Donación» no aparece
+
+#### Scenario: Factura y nota de crédito de una venta de donación
+- **Dado** la factura de una venta de donación y su nota de crédito
+- **Cuando** se abren
+- **Entonces** «Es Donación» aparece marcado y de solo lectura
+
+#### Scenario: Asiento manual
+- **Dado** un asiento manual en borrador
+- **Cuando** se abre
+- **Entonces** «Es Donación» aparece y se puede editar, para registrar una donación en dinero
+
+### Requirement: REQ-DON-038 · Tipos de donación fuera de los traslados normales
+El selector «Tipo de operación» del formulario de traslados (`picking_type_domain`) NO DEBE (MUST NOT) ofrecer los tipos marcados `is_donation_picking_type` a un traslado que no es donación: un traslado hecho así no queda marcado como donación y se salta el destinatario, el motivo y los documentos. Un traslado que ya es donación (creado desde el menú Donaciones, desde la tarjeta de su tipo o desde un pedido de donación) DEBE (MUST) conservar la lista completa. Los tipos estándar, también los del almacén de donaciones, se siguen ofreciendo.
+
+#### Scenario: Traslado normal
+- **Dado** Inventario > Operaciones > Traslados > Nuevo
+- **Cuando** se abre la lista «Tipo de operación», incluido «Buscar más…»
+- **Entonces** no aparecen los tipos marcados como donación
+
+#### Scenario: Menú Donaciones
+- **Dado** el menú Donaciones
+- **Cuando** se crea un traslado nuevo
+- **Entonces** el selector ofrece solo los tipos marcados como donación y el traslado queda marcado como donación
+
+#### Scenario: Traslado que ya es donación
+- **Dado** un traslado marcado como donación
+- **Cuando** se abre su formulario
+- **Entonces** su tipo de donación sigue disponible
+
+### Requirement: REQ-DON-039 · Formulario de donación por pasos y sin campos que no aplican
+El formulario de un traslado que es donación (`is_donation`) NO DEBE (MUST NOT) mostrar «Es consignación», «Es devolución», «Es guía de despacho» ni «Fecha de Recepción», en ningún estado: una donación no es consignación, no se devuelve (REQ-DON-007), su certificado reemplaza a la guía de despacho y nadie la recibe después. Mientras la donación es un registro nuevo (sin guardar), el formulario DEBE (MUST) mostrar los campos por pasos, cada uno con lo que ya se puede llenar. Un traslado que no es donación NO DEBE (MUST NOT) cambiar. Ningún campo necesario para guardar o validar queda oculto en el paso en que se llena.
+
+| Paso | Qué se ve |
+|---|---|
+| Al dar Nuevo | Tipo de operación, Fecha programada y Es Donación |
+| Con el tipo | Entrega: Dirección de entrega, Ubicación de origen, Motivo de Donación y Motivo de traslado. Recepción: Recibir de y Ubicación de destino |
+| Con la ubicación | Su dirección (Dirección de Origen o de Destino), solo si tiene una cargada |
+| Con el destinatario o el donante (o, en una entrega, el motivo de donación) | Documento origen y las pestañas Operaciones, Información adicional y Nota |
+
+#### Scenario: Donación nueva
+- **Dado** Inventario > Operaciones > Traslados > Donaciones > Nuevo
+- **Cuando** se abre
+- **Entonces** solo se ven Tipo de operación, Fecha programada y Es Donación
+
+#### Scenario: Entrega y recepción
+- **Dado** una donación nueva
+- **Cuando** se elige «Entrega de Donaciones»
+- **Entonces** aparecen Dirección de entrega, Ubicación de origen, Motivo de Donación y Motivo de traslado «Donación»
+- **Y** si se elige «Donaciones Recibidas» aparecen Recibir de y Ubicación de destino, sin los motivos
+
+#### Scenario: Destinatario, donante o motivo
+- **Dado** una donación nueva con el tipo elegido
+- **Cuando** se elige el destinatario o el donante, o se escribe el motivo de una entrega
+- **Entonces** aparecen Documento origen y las pestañas Operaciones, Información adicional y Nota, para poder cargar la mercancía
+
+#### Scenario: Ubicación sin dirección
+- **Dado** una ubicación sin dirección cargada
+- **Cuando** se elige
+- **Entonces** no aparece Dirección de Origen ni de Destino en blanco
+
+#### Scenario: Donación ya guardada
+- **Dado** una donación ya guardada, aunque sea un borrador sin destinatario ni motivo
+- **Cuando** se abre
+- **Entonces** se ve completa, como antes, sin «Es consignación», «Es devolución», «Es guía de despacho» ni «Fecha de Recepción»
+
+#### Scenario: Traslado normal
+- **Dado** Inventario > Operaciones > Traslados > Nuevo
+- **Cuando** se abre
+- **Entonces** se ve igual que antes, con «Es consignación» y «Es devolución»
+
+### Requirement: REQ-DON-040 · Un asiento de valoración por cada traslado de donación
+Al validar varios traslados de donación juntos (por ejemplo desde la lista de traslados), cada uno DEBE (MUST) generar su propio asiento de valoración, como si se validara solo: marcado `is_donation`, con solo los apuntes de su traslado y con el motivo del traslado como referencia (la recepción, que no tiene motivo, conserva el nombre del traslado). El core agrupa los movimientos validados juntos por compañía y contacto contable del traslado (`stock.move._create_account_move`), de modo que varios traslados con el mismo beneficiario, o todos sin beneficiario, quedaban en un solo asiento con los motivos mezclados, la sucursal de uno solo de ellos y sin poder revertir uno sin los demás. Las entregas que vienen de un pedido de donación siguen fuera de este flujo (REQ-DON-005). Los montos no cambian: el valor de cada movimiento se calcula antes de crear el asiento.
+
+#### Scenario: Dos entregas al mismo beneficiario validadas juntas
+- **Dado** dos entregas de donación para el mismo beneficiario, con motivos distintos
+- **Cuando** se validan juntas desde la lista
+- **Entonces** se generan dos asientos publicados y marcados `is_donation`, cada uno con los apuntes de su traslado y su motivo como referencia
+
+#### Scenario: Dos entregas sin beneficiario
+- **Dado** dos entregas de donación sin contacto, solo con motivo
+- **Cuando** se validan juntas
+- **Entonces** se generan dos asientos, cada uno con su motivo
+
+#### Scenario: Una entrega y una recepción validadas juntas
+- **Dado** una entrega y una recepción de donación con cuentas de recibidas
+- **Cuando** se validan juntas
+- **Entonces** son dos asientos: el de la recepción es una donación recibida y su referencia es el nombre del traslado
+
+#### Scenario: Revertir uno del lote
+- **Dado** dos donaciones validadas juntas y un Gestor de Donaciones
+- **Cuando** revierte el asiento de una
+- **Entonces** solo se crea esa reversión y el asiento de la otra queda intacto
+
+#### Scenario: Entrega validada sola
+- **Dado** una entrega de donación validada sola
+- **Cuando** se revisa su asiento
+- **Entonces** es uno solo, con su motivo en la referencia, igual que antes
+
+### Requirement: REQ-DON-041 · Valor declarado de la mercancía recibida en donación
+Cada línea de una recepción de donación de una compañía con cuentas de donaciones recibidas DEBE (MUST) llevar un valor unitario declarado (`stock.move.donation_price_unit`, en la unidad de medida de la línea y en la moneda de la compañía), y ese valor DEBE ser el valor del movimiento, de su asiento de valoración y del costo promedio. El valor se resuelve en `_get_value_from_quotation`, el lugar de la cadena de valoración del core donde va el precio de un documento (la orden de compra, en una compra): después del valor manual, las facturas de proveedor y la producción, y antes de las devoluciones y del costo del producto. Una recepción de donación con productos almacenables NO DEBE (MUST NOT) validarse con una línea sin valor declarado mayor que 0, salvo que la línea sea «Sin valor fiable» (REQ-DON-043). Al elegir el producto, el valor declarado se propone con el costo del producto, para cambiarlo por el del documento del donante. Dos líneas del mismo producto con distinto valor declarado NO DEBEN (MUST NOT) fusionarse. En una compañía sin cuentas de donaciones recibidas la recepción es una recepción normal: el valor declarado, el soporte y la marca «Sin valor fiable» NO DEBEN (MUST NOT) aceptarse en silencio, se rechazan al validar. Las devoluciones, las entregas de donación y las recepciones normales no cambian.
+
+#### Scenario: Producto sin costo recibido con valor declarado
+- **Dado** un producto nunca comprado (costo 0) y una recepción de donación de 10 unidades declaradas a 3.000, con su soporte
+- **Cuando** se valida
+- **Entonces** el movimiento vale 30.000, el asiento de donación es Debe Inventario y Haber la cuenta de donaciones recibidas por 30.000, y el costo promedio se recalcula con ese valor
+
+#### Scenario: El valor declarado reemplaza el costo del producto
+- **Dado** un producto con costo 5.000 y una recepción de 10 unidades declaradas a 4.000
+- **Cuando** se valida
+- **Entonces** el movimiento vale 40.000 y no 50.000
+
+#### Scenario: Línea sin valor declarado
+- **Dado** una línea con valor declarado vacío, 0 o negativo, que no es «Sin valor fiable»
+- **Cuando** se intenta validar
+- **Entonces** se rechaza con el aviso del valor unitario declarado de ese producto y el traslado no cambia de estado
+
+#### Scenario: Unidad de medida distinta a la del producto
+- **Dado** una línea de 1 docena declarada a 12.000
+- **Cuando** se valida
+- **Entonces** el movimiento vale 12.000, el valor declarado es por unidad de la línea
+
+#### Scenario: Compañía sin cuentas de donaciones recibidas
+- **Dado** una compañía sin cuentas de donaciones recibidas y una recepción con valor declarado
+- **Cuando** se intenta validar
+- **Entonces** se rechaza con el aviso de que esos campos solo son para una compañía que recibe donaciones
+
+### Requirement: REQ-DON-042 · Soporte del valor declarado
+Una recepción de donación con productos almacenables de una compañía con cuentas de donaciones recibidas DEBE (MUST) tener, para validarse, un tipo de soporte (`stock.picking.donation_support_type`: acta o carta de donación firmada, factura de compra del donante, cotización, lista de precios o avalúo) y al menos un documento adjunto (`donation_support_attachment_ids`). El avalúo es para activos fijos de valor significativo y es solo un tipo de soporte: no crea el activo fijo. Cualquier documento adjunto cumple, el módulo no valida su contenido. El soporte es por recepción, no por línea.
+
+#### Scenario: Sin soporte
+- **Dado** una recepción con valor declarado y sin tipo de soporte o sin documento adjunto
+- **Cuando** se intenta validar
+- **Entonces** se rechaza con el aviso de indicar el tipo de soporte y adjuntar el documento
+
+#### Scenario: Más de un documento
+- **Dado** una recepción con tipo de soporte y dos documentos adjuntos
+- **Cuando** se valida
+- **Entonces** se valida sin error
+
+### Requirement: REQ-DON-043 · Línea sin valor fiable
+Una línea de una recepción de donación PUEDE (MAY) marcarse «Sin valor fiable» (`donation_no_reliable_value`) con una justificación obligatoria (`donation_no_value_reason`): sus unidades entran al inventario con valor 0 y NO DEBEN (MUST NOT) generar asiento de valoración. La marca NO DEBE (MUST NOT) permitirse en un producto que se compra (`purchase_ok`), porque cambiaría su costo promedio. En una recepción con líneas valoradas y líneas sin valor fiable, el asiento solo lleva las líneas valoradas.
+
+#### Scenario: Unidades sin valor
+- **Dado** una línea de 5 unidades «Sin valor fiable» con justificación, de un producto que no se compra
+- **Cuando** se valida la recepción
+- **Entonces** el stock sube 5, el movimiento vale 0 y la línea no tiene asiento
+
+#### Scenario: Sin justificación
+- **Dado** una línea «Sin valor fiable» con la justificación vacía o solo espacios
+- **Cuando** se intenta validar
+- **Entonces** se rechaza con el aviso de escribir la justificación
+
+#### Scenario: Producto que se compra
+- **Dado** una línea «Sin valor fiable» de un producto con «Puede comprarse»
+- **Cuando** se intenta validar
+- **Entonces** se rechaza con el aviso de que cambiaría su costo promedio
+
+#### Scenario: Recepción mixta
+- **Dado** una recepción con una línea valorada en 30.000 y otra «Sin valor fiable»
+- **Cuando** se valida
+- **Entonces** el asiento vale 30.000 y la segunda línea queda sin asiento
+
+### Requirement: REQ-DON-044 · El certificado y el recibo muestran el valor declarado
+El Certificado de Donación de una recepción valorada con el valor declarado DEBE (MUST) mostrar las columnas «Valor unitario declarado» y «Valor de la donación», con el total como «Valor de la donación»; una línea sin valor fiable se muestra como «Sin valor declarado». Una recepción validada antes de este cambio, sin valor declarado, y las entregas conservan «Costo unitario» y «Total al costo».
+
+#### Scenario: Certificado de una recepción valorada
+- **Dado** una recepción validada con 10 unidades declaradas a 3.000
+- **Cuando** se imprime el Certificado
+- **Entonces** muestra 3.000,00 como valor unitario declarado y 30.000,00 como valor de la donación, sin «Costo unitario»
+
+#### Scenario: Recepción anterior al cambio
+- **Dado** una recepción validada sin valor declarado
+- **Cuando** se imprime el Certificado
+- **Entonces** muestra «Costo unitario» con el valor con que se valoró
+
+#### Scenario: Entrega
+- **Dado** una entrega de donación
+- **Cuando** se imprime su Recibo
+- **Entonces** muestra «Costo unitario», igual que antes

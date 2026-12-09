@@ -26,6 +26,29 @@ class StockPicking(models.Model):
         "them the donation receptions are not handled and have no certificate.",
     )
 
+    donation_support_type = fields.Selection(
+        selection=[
+            ("act", "Signed donation act or letter"),
+            ("invoice", "Purchase invoice of the donor"),
+            ("quotation", "Quotation"),
+            ("price_list", "Price list"),
+            ("appraisal", "Appraisal"),
+        ],
+        string="Support Type",
+        copy=False,
+        help="Document that backs the declared value of the goods of a donation reception. "
+        "The appraisal is for fixed assets of a significant value.",
+    )
+    donation_support_attachment_ids = fields.Many2many(
+        comodel_name="ir.attachment",
+        relation="stock_picking_donation_support_rel",
+        column1="picking_id",
+        column2="attachment_id",
+        string="Support Documents",
+        copy=False,
+        help="The documents of the support of the declared value of a donation reception.",
+    )
+
     @api.depends("company_id.donation_income_account_ids")
     def _compute_has_donation_income_accounts(self):
         for picking in self:
@@ -186,6 +209,26 @@ class StockPicking(models.Model):
                 errors = picking._get_donation_receipt_config_errors()
                 if errors:
                     raise UserError("\n".join(errors))
+                errors = picking._get_donation_declared_value_errors()
+                if errors:
+                    raise UserError("\n".join(errors))
+            elif (
+                picking.is_donation
+                and not picking.sale_id
+                and picking.picking_type_code == "incoming"
+                and (
+                    picking.donation_support_type
+                    or picking.donation_support_attachment_ids
+                    or any(move._has_donation_value_data() for move in picking.move_ids)
+                )
+            ):
+                # The values would be ignored in silence: the company does not
+                # receive donations, its receptions are valued as any other.
+                raise UserError(_(
+                    "The company has no received donations accounts: the declared value, the "
+                    "support and the mark «No Reliable Value» only are for a company that "
+                    "receives donations. Set the accounts in the settings, or clear them."
+                ))
         return super().button_validate()
 
     def _has_real_time_valuation_moves(self):
@@ -264,6 +307,44 @@ class StockPicking(models.Model):
                 ))
         return errors
 
+    def _get_donation_declared_value_errors(self):
+        """Why the value of this donation reception is not documented (empty if
+        it is): the support (its type and a document) and, in each line, a
+        declared unit value greater than 0 or, as the exception, the mark «No
+        Reliable Value» with its justification, which is not allowed for a
+        product that is bought (it would change its average cost).
+        Extension point: other modules append their own checks with `super()`."""
+        self.ensure_one()
+        errors = []
+        # What is not valued (a product that is not storable) is not checked.
+        moves = self.move_ids.filtered(lambda m: m.state != "cancel" and m.product_id.is_storable)
+        if moves and (not self.donation_support_type or not self.donation_support_attachment_ids):
+            errors.append(_(
+                "You must set the support type and attach the support document of the "
+                "declared value to validate a donation reception."
+            ))
+        for move in moves:
+            product = move.product_id.display_name
+            if move.donation_no_reliable_value:
+                if not (move.donation_no_value_reason or "").strip():
+                    errors.append(_(
+                        "The line of %(product)s has no reliable value: write the justification.",
+                        product=product,
+                    ))
+                if move.product_id.purchase_ok:
+                    errors.append(_(
+                        "%(product)s can be bought: its line cannot be marked «No Reliable Value», "
+                        "it would change its average cost.",
+                        product=product,
+                    ))
+            elif not move._has_declared_donation_price():
+                errors.append(_(
+                    "The declared unit value of %(product)s must be greater than 0. If its value "
+                    "is not reliable, mark the line «No Reliable Value» and justify it.",
+                    product=product,
+                ))
+        return errors
+
     def _get_donation_receipt_config_errors(self):
         """Return the list of messages describing why the configuration of
         this donation receipt is not coherent (empty if it is).
@@ -336,6 +417,19 @@ class StockPicking(models.Model):
             move = line.move_id
             valued_qty = move._get_valued_qty() if move.state == "done" else 0.0
             unit_cost = abs(move.value / valued_qty) if valued_qty else 0.0
+            total_value = unit_cost * line.quantity_product_uom
+            # The goods of a donation reception are shown with the value that
+            # the donor documents (the declared one) and not with the cost of
+            # the system; a line without a reliable value is shown as such.
+            # The reception that were validated before keep the value they
+            # were valued with (`move.value`).
+            declared = move.state == "done" and move._is_donation_reception_value_move() and move._has_donation_value_data()
+            no_value = declared and move.donation_no_reliable_value
+            if declared and not no_value:
+                unit_cost = move.donation_price_unit
+                total_value = move.company_id.currency_id.round(unit_cost * line.quantity)
+            elif no_value:
+                unit_cost = total_value = 0.0
             expiration_date = (
                 format_datetime(self.env, line.lot_id.expiration_date, dt_format=False)
                 if line.lot_id and "expiration_date" in line.lot_id._fields and line.lot_id.expiration_date
@@ -344,7 +438,9 @@ class StockPicking(models.Model):
             data.append({
                 "line": line,
                 "unit_cost": unit_cost,
-                "total_value": unit_cost * line.quantity_product_uom,
+                "total_value": total_value,
+                "declared": declared,
+                "no_value": no_value,
                 "expiration_date": expiration_date,
             })
         return data
@@ -359,7 +455,12 @@ class StockPicking(models.Model):
         self.ensure_one()
         lines = self._get_donation_product_lines()
         total = sum(row["total_value"] for row in lines)
-        return {"lines": lines, "total": total, "amounts": self._get_donation_picking_amounts(total)}
+        return {
+            "lines": lines,
+            "total": total,
+            "amounts": self._get_donation_picking_amounts(total),
+            "declared": any(row["declared"] for row in lines),
+        }
 
     def _get_donation_picking_amounts(self, total=None):
         """Amounts of the document of a picking (the Donation Receipt of a delivery

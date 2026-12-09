@@ -184,6 +184,7 @@
                         <t t-set="concept_lines" t-value="[]" />
                         <t t-set="donation_line_data" t-value="goods['lines']" />
                         <t t-set="donation_grand_total" t-value="goods['total']" />
+                        <t t-set="donation_declared_columns" t-value="goods['declared']" />
                         <t t-set="donation_cost_currency" t-value="o.company_id.currency_id" />
                         <t t-set="observations" t-value="o.donation_reason" />
                         <t t-call="l10n_ve_donation.donation_receipt_body" />
