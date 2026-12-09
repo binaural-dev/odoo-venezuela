@@ -401,7 +401,25 @@ class AccountMoveLine(models.Model):
         if company.l10n_ve_exchange_use_nd_nc:
             res['move_values']['l10n_ve_exchange_diff_entry'] = True
 
+        reference_date = self._l10n_ve_exchange_reference_date(counterpart_of | remaining) or exchange_date
+        self._l10n_ve_keep_exchange_entry_date(res, company, reference_date)
         return res
+
+    @api.model
+    def _l10n_ve_keep_exchange_entry_date(self, res, company, exchange_date):
+        """The exchange entry carries the reconciliation date (the later of the two lines).
+
+        Core passes it through `journal.accounting_date`, which on a non-sales journal with
+        an annual sequence returns `max(date, today)`: on purchases the entry got today's
+        date even if the reconciliation was on another date. The reconciliation date is kept
+        unless it falls in a locked period; then the date computed by core applies."""
+        move_values = (res or {}).get('move_values') or {}
+        journal = self.env['account.journal'].browse(move_values.get('journal_id'))
+        if not (exchange_date and move_values.get('line_ids') and journal and company):
+            return
+        if company._get_violated_lock_dates(exchange_date, True, journal):
+            return
+        move_values['date'] = exchange_date
 
     @api.model
     def _create_exchange_difference_moves(self, exchange_diff_values_list):
@@ -762,10 +780,10 @@ class AccountMoveLine(models.Model):
                     _("Expense Account") if is_credit_note else _("Income Account")
                 ),
             ))
-        # Con un anticipo (o su cruce) aplicado a una factura posterior, la nota lleva la misma fecha
-        # que el asiento de diferencial nativo: la más reciente de los dos apuntes que se concilian
-        # (`max` de las fechas en `_prepare_reconciliation_single_partial`). Así nunca queda antes
-        # de la factura. Un pago ordinario conserva su propia fecha.
+        # With an advance (or its cross) applied to a later invoice, the note carries the same date
+        # as the native exchange entry: the most recent of the two lines being reconciled
+        # (`max` of the dates in `_prepare_reconciliation_single_partial`). So it never ends up
+        # before the invoice. An ordinary payment keeps its own date.
         note_date = payment.date or fields.Date.context_today(self)
         is_advance = bool(getattr(payment, 'is_advance_move', False)) or bool(
             getattr(payment.origin_payment_id, 'is_advance_payment', False))

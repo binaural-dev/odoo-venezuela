@@ -1,7 +1,7 @@
 from odoo import fields, models, api, _
 from odoo.exceptions import UserError, ValidationError
 
-# Tipos de cuenta permitidos para la diferencia de redondeo del IGTF (cuentas de resultados).
+# Account types allowed for the IGTF rounding difference (profit and loss accounts).
 IGTF_ROUNDING_ACCOUNT_TYPES = ["income", "income_other", "expense", "expense_direct_cost"]
 
 
@@ -91,6 +91,12 @@ class ResCompany(models.Model):
                 company.igtf_rounding_diff_customer_account_id
                 | company.igtf_rounding_diff_supplier_account_id
             ):
+                if company not in account.company_ids:
+                    raise ValidationError(_(
+                        "The IGTF rounding difference account %(account)s does not belong to "
+                        "the company %(company)s.",
+                        account=account.display_name, company=company.display_name,
+                    ))
                 if account.account_type not in IGTF_ROUNDING_ACCOUNT_TYPES:
                     raise ValidationError(_(
                         "The IGTF rounding difference accounts must be Income, Other Income, "

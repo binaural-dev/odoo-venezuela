@@ -1,15 +1,15 @@
-"""IGTF sobre el importe (principal) y no sobre el monto con IGTF incluido.
+"""IGTF on the principal and not on the amount with IGTF included.
 
-Casos de la matriz de diferencial cambiario que involucran IGTF (VEN/COM-C08,
-C04, C05, D10, D11) y los casos nuevos que salieron del análisis: tope del 3 %
-por factura, pagos de más, pagos en varias partes, y desconciliar y volver a
-aplicar. Todo con `Form` (factura, línea, asistente de pago y pago anticipado),
-con la factura y el pago el mismo día y con fechas distintas, verificando el
-asiento del pago, la base del libro y el asiento/nota de diferencial cambiario.
+Cases of the exchange difference matrix that involve IGTF (VEN/COM-C08,
+C04, C05, D10, D11) and the new cases that came out of the analysis: 3 % cap
+per invoice, overpayments, payments in several parts, and unreconcile and
+reapply. All with `Form` (invoice, line, payment wizard and advance payment),
+with invoice and payment on the same day and on different dates, checking the
+payment entry, the book base and the exchange difference entry/note.
 
-Regla bajo prueba: el usuario edita el IMPORTE (sin IGTF); el IGTF es
-`importe x %` y el total a pagar es la suma de ambos. El IGTF de todos los
-pagos de una factura suma exactamente el % de su total.
+Rule under test: the user edits the PRINCIPAL (without IGTF); the IGTF is
+`principal x %` and the total to pay is the sum of both. The IGTF of all
+payments of an invoice adds up exactly to the % of its total.
 """
 from datetime import timedelta
 
@@ -18,18 +18,18 @@ from odoo.tests import Form, tagged
 
 from . import test_igtf_same_date_payment_balance as _same_date
 
-# Se referencia por módulo (no se importa la clase) para que el cargador de
-# pruebas no la recoja también desde este archivo y la corra dos veces.
+# Referenced by module (the class is not imported) so the test
+# loader does not pick it up from this file too and run it twice.
 _Fixtures = _same_date.TestIgtfSameDatePaymentBalance
 
 PCT = 3.0
-RATES_USD = (855.6625, 857.0058, 860.1753)  # fecha de factura, +3 días, +6 días
+RATES_USD = (855.6625, 857.0058, 860.1753)  # invoice date, +3 days, +6 days
 
 
 @tagged("post_install", "-at_install", "l10n_ve_igtf_principal")
 class TestIgtfPrincipalMatrix(_Fixtures):
 
-    # Solo se heredan las fixtures, no las pruebas de la matriz del mismo día.
+    # Only the fixtures are inherited, not the same-day matrix tests.
     for _name in dir(_Fixtures):
         if _name.startswith("test_"):
             locals()[_name] = None
@@ -48,7 +48,7 @@ class TestIgtfPrincipalMatrix(_Fixtures):
         journal = self.env["account.journal"].sudo().create({
             "name": "Anticipos IGTF", "type": "general", "code": "ANT", "company_id": self.company.id})
         self.company.advance_payment_igtf_journal_id = journal.id
-        self.company.indexaxion_payment_mode = "indexed"  # como la matriz de diferencial
+        self.company.indexaxion_payment_mode = "indexed"  # like the exchange difference matrix
         self.d_invoice = self.payment_date - timedelta(days=6)
         self.d_pay1 = self.payment_date - timedelta(days=3)
         self.d_pay2 = self.payment_date
@@ -57,9 +57,9 @@ class TestIgtfPrincipalMatrix(_Fixtures):
         self._set_rate(self.currency_eur, self.d_invoice, 972.648677)
         self._set_rate(self.currency_eur, self.d_pay1, 976.90091142)
         self._set_rate(self.currency_eur, self.d_pay2, 976.84087593)
-        # El asiento de diferencial cambiario se fecha en min(hoy, fin de mes del pago): si el pago
-        # cae en un mes anterior al de hoy queda en un día sin tasa propia y la tasa se busca solo
-        # para la fecha exacta. Cada día intermedio hereda la última tasa conocida.
+        # The exchange difference entry is dated min(today, end of the payment month): if the payment
+        # falls in a month before today's it lands on a day with no rate of its own and the rate is looked up only
+        # for the exact date. Each intermediate day inherits the last known rate.
         known = {
             self.d_invoice: (RATES_USD[0], 972.648677),
             self.d_pay1: (RATES_USD[1], 976.90091142),
@@ -74,7 +74,7 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                 self._set_rate(self.currency_usd, day, last[0])
                 self._set_rate(self.currency_eur, day, last[1])
 
-    # -- configuración opcional: nota de diferencial para ventas --------------
+    # -- optional configuration: exchange note for sales --------------
 
     def _enable_exchange_notes(self):
         env, company = self.env, self.company
@@ -94,21 +94,21 @@ class TestIgtfPrincipalMatrix(_Fixtures):
             "default_account_id": self.account_income.id})
         company.write({"l10n_ve_exchange_note_product_id": product.id,
                        "l10n_ve_exchange_note_pricelist_id": pricelist.id})
-        # una pérdida se documenta con una NC: el diario de ventas necesita su propia secuencia
+        # a loss is documented with a CN: the sales journal needs its own sequence
         refund_seq = env["ir.sequence"].create({
             "name": "NC dif", "code": "zz.nc.p", "company_id": company.id,
             "prefix": "NCD/%(year)s/", "padding": 4})
         self.sale_journal.write({"refund_sequence": True, "refund_sequence_id": refund_seq.id})
         company.l10n_ve_exchange_use_nd_nc = True
 
-    # -- operaciones con Form --------------------------------------------------
+    # -- operations with Form --------------------------------------------------
 
     def _invoice(self, side, currency, date=None, mode="incl"):
         return self._document(side, currency, mode, invoice_date=date or self.d_invoice)
 
     def _wizard(self, invoice, journal_key, currency, date, principal=None, handling=None):
-        """Abre el asistente como en pantalla. `principal` es el IMPORTE sin IGTF,
-        que se escribe en el campo «Monto sin IGTF»."""
+        """Opens the wizard as on screen. `principal` is the PRINCIPAL without IGTF,
+        which is typed in the «Monto sin IGTF» field."""
         with Form.from_action(self.env, invoice.action_register_payment()) as form:
             form.journal_id = self.journals[journal_key]
             form.save()
@@ -132,9 +132,9 @@ class TestIgtfPrincipalMatrix(_Fixtures):
         return wizard._create_payments(), proposed, wizard
 
     def _advance(self, side, journal_key, currency, date, amount):
-        """Anticipo registrado como el usuario: formulario de pago marcado
-        como anticipo, con el diario (con IGTF), la moneda, la fecha y el
-        monto que entrega el cliente."""
+        """Advance registered like the user: payment form flagged
+        as advance, with the journal (with IGTF), the currency, the date and the
+        amount handed over by the customer."""
         sale = side == "ven"
         ctx = {"default_payment_type": "inbound" if sale else "outbound",
                "default_partner_type": "customer" if sale else "supplier",
@@ -150,11 +150,11 @@ class TestIgtfPrincipalMatrix(_Fixtures):
         payment.action_post()
         return payment
 
-    # -- lectura de asientos ---------------------------------------------------
+    # -- reading entries ---------------------------------------------------
 
     def _roles(self, move):
-        """{rol: monto en la moneda del documento (positivo = débito)} por rol
-        de cuenta del asiento: banco, cxc/cxp, igtf, anticipo, ajuste."""
+        """{role: amount in the document currency (positive = debit)} per account
+        role of the entry: bank, ar/ap, igtf, advance, write-off."""
         company = self.company
         igtf_accounts = company.customer_account_igtf_id | company.supplier_account_igtf_id
         out = {}
@@ -174,16 +174,16 @@ class TestIgtfPrincipalMatrix(_Fixtures):
         return out
 
     def _assert_roles(self, move, expected, msg=""):
-        """`expected`: {rol: monto absoluto}; compara en valor absoluto (el
-        signo cambia entre ventas y compras)."""
+        """`expected`: {role: absolute amount}; compares in absolute value (the
+        sign changes between sales and purchases)."""
         got = {k: abs(v) for k, v in self._roles(move).items()}
         for role, value in expected.items():
             self.assertAlmostEqual(got.get(role, 0.0), value, 2, f"{msg} [{role}] asiento: {got}")
 
     def _assert_igtf_state(self, invoice, state, foreign_base, msg="", alter_bs=None, bi_bs=None):
-        """Estado de pago de la factura y base de IGTF: `foreign_bi_igtf` (importe con
-        IGTF aplicado, en la moneda de la factura), `bi_igtf` y `alter_bi_igtf` (en Bs.,
-        solo si se pasan)."""
+        """Payment state of the invoice and IGTF base: `foreign_bi_igtf` (amount with
+        IGTF applied, in the invoice currency), `bi_igtf` and `alter_bi_igtf` (in Bs.,
+        only if passed)."""
         invoice.invalidate_recordset()
         states = (state,) if isinstance(state, str) else tuple(state)
         self.assertIn(invoice.payment_state, states, f"{msg} estado de la factura")
@@ -197,9 +197,9 @@ class TestIgtfPrincipalMatrix(_Fixtures):
         return round(sum(payments.mapped("igtf_amount")), 2)
 
     def _notes_and_exchange(self, invoice):
-        """Asientos de diferencial de los parciales de la factura y notas ND/NC
-        del diferencial. El enlace de la nota con la factura cambió de nombre
-        entre versiones del módulo; se prueba con el que exista."""
+        """Exchange difference entries of the invoice partials and ND/NC exchange
+        notes. The link of the note to the invoice changed name
+        between module versions; the one that exists is used."""
         ar = invoice.line_ids.filtered(lambda l: l.account_id.account_type in ("asset_receivable", "liability_payable"))
         exch = (ar.matched_debit_ids | ar.matched_credit_ids).mapped("exchange_move_id")
         notes = self.env["account.move"]
@@ -210,7 +210,7 @@ class TestIgtfPrincipalMatrix(_Fixtures):
         return exch, notes
 
     def _exchange(self, invoice):
-        """(Bs. del diferencial por asientos, lista de notas) de la factura."""
+        """(Bs. of the exchange difference from entries, list of notes) of the invoice."""
         exch, notes = self._notes_and_exchange(invoice)
         bs = round(sum(abs(l.balance) for m in exch for l in m.line_ids
                        if l.account_id in (self.company.income_currency_exchange_account_id
@@ -218,7 +218,7 @@ class TestIgtfPrincipalMatrix(_Fixtures):
         return bs, notes
 
     # =========================================================================
-    # 1. Pago parcial: el IGTF sale del importe (VEN/COM-C08)
+    # 1. Partial payment: the IGTF comes from the principal (VEN/COM-C08)
     # =========================================================================
 
     def test_01_c08_partial_payment_igtf_on_principal(self):
@@ -241,7 +241,7 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                 self.assertAlmostEqual(self._igtf_paid(pay1 | pay2), 30.0, 2, "IGTF total = 3 % de la factura")
 
     def test_02_igtf_total_is_exact_in_three_payments(self):
-        """Redondeo acumulado: la suma de los IGTF es exactamente el 3 % del total."""
+        """Accumulated rounding: the sum of the IGTF is exactly 3 % of the total."""
         for side in ("ven", "com"):
             with self.subTest(side=side), self.env.cr.savepoint():
                 invoice = self._invoice(side, self.currency_usd, date=self.d_pay2)
@@ -254,7 +254,7 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                 self.assertAlmostEqual(self._igtf_paid(paid), 30.0, 2)
 
     # =========================================================================
-    # 2. Tope del 3 % en cualquier combinación de monedas
+    # 2. 3 % cap in any currency combination
     # =========================================================================
 
     def test_03_cap_across_currencies(self):
@@ -287,7 +287,7 @@ class TestIgtfPrincipalMatrix(_Fixtures):
         self.assertFalse(failures, "\n".join(failures))
 
     # =========================================================================
-    # 3. Pago de más y diferencias cerca del total
+    # 3. Overpayment and differences near the total
     # =========================================================================
 
     def test_04_overpayment_goes_to_advance_or_adjustment(self):
@@ -310,7 +310,7 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                 self._assert_roles(pay.move_id, {"banco": 1100.0, "cuenta": 1000.0, "igtf": 30.0, "ajuste": 70.0})
 
     def test_05_close_to_total_amounts(self):
-        """Importe un poco menor al saldo: el IGTF es el 3 % del importe (no 30 fijo)."""
+        """Principal slightly below the balance: the IGTF is 3 % of the principal (not a fixed 30)."""
         for side in ("ven", "com"):
             with self.subTest(side=side), self.env.cr.savepoint():
                 invoice = self._invoice(side, self.currency_usd, date=self.d_pay2)
@@ -321,7 +321,7 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                 self._assert_igtf_state(invoice, "partial", 999.0, "importe de 999")
 
     # =========================================================================
-    # 4. Fechas distintas: diferencial cambiario solo sobre el importe
+    # 4. Different dates: exchange difference only on the principal
     # =========================================================================
 
     def _two_payments_with_dates(self, side, nd_nc):
@@ -334,17 +334,17 @@ class TestIgtfPrincipalMatrix(_Fixtures):
         return invoice, pay1, pay2, loss1
 
     def test_06_different_dates_exchange_difference_only_on_principal(self):
-        """VEN/COM-C08 con fechas distintas: factura 25/09 (855,6625), pago 1 de 400 + 12
-        el 28/09 (857,0058) y pago 2 de 600 + 18 el 01/10 (860,1753). El diferencial es
-        sobre el IGTF no se calcula: 400 x 1,3433 = 537,32 y 600 x 4,5128 = 2.707,68."""
+        """VEN/COM-C08 with different dates: invoice 25/09 (855,6625), payment 1 of 400 + 12
+        on 28/09 (857,0058) and payment 2 of 600 + 18 on 01/10 (860,1753). The exchange difference is
+        on the principal; no exchange difference is computed on the IGTF: 400 x 1,3433 = 537,32 and 600 x 4,5128 = 2.707,68."""
         for side in ("ven", "com"):
             for nd_nc in (False, True):
                 if nd_nc and "l10n_ve_exchange_use_nd_nc" not in self.company._fields:
-                    continue  # sin l10n_ve_exchange_difference instalado no hay notas de diferencial
+                    continue  # without l10n_ve_exchange_difference installed there are no exchange notes
                 with self.subTest(side=side, notas=nd_nc), self.env.cr.savepoint():
                     invoice, pay1, pay2, (bs1, notes1) = self._two_payments_with_dates(side, nd_nc)
-                    # la base en Bs. sale de lo aplicado (a la tasa de la factura) y el IGTF
-                    # en Bs. de cada pago a la tasa de su fecha
+                    # the Bs. base comes from what was applied (at the invoice rate) and the IGTF
+                    # in Bs. of each payment at the rate of its date
                     self._assert_igtf_state(
                         invoice, ("paid", "in_payment"), 1000.0, "fechas distintas",
                         alter_bs=12.0 * RATES_USD[1] + 18.0 * RATES_USD[2], bi_bs=1000.0 * RATES_USD[0],
@@ -352,7 +352,7 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                     self.assertAlmostEqual(self._igtf_paid(pay1 | pay2), 30.0, 2)
                     self._assert_roles(pay1.move_id, {"banco": 412.0, "cuenta": 400.0, "igtf": 12.0})
                     self._assert_roles(pay2.move_id, {"banco": 618.0, "cuenta": 600.0, "igtf": 18.0})
-                    # IGTF en Bs. a la tasa de la fecha de cada pago
+                    # IGTF in Bs. at the rate of the date of each payment
                     igtf_accounts = self.company.customer_account_igtf_id | self.company.supplier_account_igtf_id
                     igtf1 = sum(abs(l.balance) for l in pay1.move_id.line_ids if l.account_id in igtf_accounts)
                     self.assertAlmostEqual(igtf1, 12.0 * RATES_USD[1], delta=0.02)
@@ -364,13 +364,13 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                         self.assertAlmostEqual(total_bs, 537.32 + 2707.68, delta=0.05)
 
     # =========================================================================
-    # 5. Configuración de anticipos: mensaje claro, sin errores técnicos
+    # 5. Advance configuration: clear message, no technical errors
     # =========================================================================
 
     def test_07_surplus_without_advance_config_gives_clear_message(self):
-        """El sobrante se guarda como anticipo; si falta el diario de anticipos el
-        asistente avisa antes de crear nada. Sin la cuenta de anticipo del tercero el
-        IGTF directamente no aplica (comportamiento existente de
+        """The surplus is stored as an advance; if the advance journal is missing the
+        wizard warns before creating anything. Without the partner's advance account the
+        IGTF simply does not apply (existing behavior of
         `_check_igtf_apply_improved`)."""
         from odoo.exceptions import UserError
         for side in ("ven", "com"):
@@ -395,8 +395,8 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                 self.assertIn(invoice.payment_state, ("paid", "in_payment"))
 
     def test_07b_partner_without_advance_account_has_no_igtf(self):
-        """Sin la cuenta de anticipo del tercero el IGTF no aplica (comportamiento de
-        `_check_igtf_apply_improved`): el asistente propone solo la deuda."""
+        """Without the partner's advance account the IGTF does not apply (behavior of
+        `_check_igtf_apply_improved`): the wizard proposes only the debt."""
         self.partner.write({"default_advance_customer_account_id": False,
                             "default_advance_supplier_account_id": False})
         for side in ("ven", "com"):
@@ -406,15 +406,15 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                 self.assertEqual(proposed, (1000.0, 0.0), "Sin cuenta de anticipo no se aplica IGTF.")
 
     # =========================================================================
-    # 6. IGTF con ajuste (write-off): pagando de menos o de más
+    # 6. IGTF with write-off: underpaying or overpaying
     # =========================================================================
 
     def test_08_writeoff_paying_less_or_more(self):
-        """Con «Marcar como pagado» la diferencia va a la cuenta de ajuste y la factura
-        se cierra. De menos: el IGTF es el % de lo que realmente se abona (995 ->
-        29,85). De más: el IGTF se limita al tope (30,00) y el sobrante va al ajuste.
-        El ajuste nunca incluye IGTF. Con la factura y el pago el mismo día y con
-        fechas distintas."""
+        """With "Mark as paid" the difference goes to the write-off account and the invoice
+        is closed. Underpaying: the IGTF is the % of what is actually credited (995 ->
+        29,85). Overpaying: the IGTF is limited to the cap (30,00) and the surplus goes to the write-off.
+        The write-off never includes IGTF. With invoice and payment on the same day and with
+        different dates."""
         cases = (
             ("menos", 995.0, 29.85, 1024.85, 5.0),
             ("mas", 1100.0, 30.0, 1100.0, 70.0),
@@ -436,7 +436,7 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                         self.assertAlmostEqual(self._igtf_paid(pay), igtf, 2)
 
     # =========================================================================
-    # 7. Mezcla con pagos y anticipos SIN IGTF en la misma factura
+    # 7. Mix of payments and advances WITHOUT IGTF on the same invoice
     # =========================================================================
 
     def _apply_advance(self, invoice, payment):
@@ -446,9 +446,9 @@ class TestIgtfPrincipalMatrix(_Fixtures):
         invoice.with_context({}).js_assign_outstanding_line(line[0].id)
 
     def test_09_mixed_with_non_igtf_payment_or_advance(self):
-        """Una parte de la factura se paga sin IGTF (pago normal o anticipo con diario
-        normal) y el resto con IGTF: el tope baja a % x lo que se paga con IGTF (18,00
-        de 600) y la suma de los IGTF no pasa de eso."""
+        """Part of the invoice is paid without IGTF (normal payment or advance with a normal
+        journal) and the rest with IGTF: the cap drops to % x what is paid with IGTF (18,00
+        of 600) and the sum of the IGTF does not exceed that."""
         for side in ("ven", "com"):
             for via in ("pago", "anticipo"):
                 with self.subTest(side=side, parte_sin_igtf=via), self.env.cr.savepoint():
@@ -469,10 +469,10 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                     self._assert_roles(pay.move_id, {"banco": 618.0, "cuenta": 600.0, "igtf": 18.0})
 
     def test_09b_mixed_with_typed_importe_keeps_cap(self):
-        """Una parte sin IGTF (400) y el resto en dos pagos con IGTF donde el usuario escribe
-        el importe: 400 + 12 y luego lo que falta. El tope de la factura (18,00 sobre los 600
-        pagados con IGTF) se reparte 12,00 + 6,00. Si el IGTF se sacara del monto digitado el
-        primer pago cobraría 12,36 y el último solo podría cobrar 5,64."""
+        """One part without IGTF (400) and the rest in two payments with IGTF where the user types
+        the principal: 400 + 12 and then what is missing. The invoice cap (18,00 on the 600
+        paid with IGTF) is split 12,00 + 6,00. If the IGTF were taken from the typed amount the
+        first payment would charge 12,36 and the last could only charge 5,64."""
         for side in ("ven", "com"):
             with self.subTest(side=side), self.env.cr.savepoint():
                 invoice = self._invoice(side, self.currency_usd, date=self.d_pay2)
@@ -491,8 +491,8 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                 self._assert_igtf_state(invoice, ("paid", "in_payment"), 600.0, "mixto con importe escrito")
 
     # =========================================================================
-    # 8. Anticipo sin IGTF aplicado en otra fecha (VEN/COM-D05): el diferencial
-    #    queda en las cuentas por cobrar, no contra la cuenta de anticipo
+    # 8. Advance without IGTF applied on another date (VEN/COM-D05): the exchange difference
+    #    stays in receivables, not against the advance account
     # =========================================================================
 
     def _advance_accounts_balance(self):
@@ -503,15 +503,15 @@ class TestIgtfPrincipalMatrix(_Fixtures):
         return round(sum(lines.mapped("balance")), 2)
 
     def test_10_advance_other_date_difference_stays_on_receivable(self):
-        """Anticipo de USD 1.000 el día 0 (855,6625) aplicado a una factura de USD 1.000
-        del día 3 (857,0058): diferencial de 1.000 x 1,3433 = 1.343,30. Queda en las
-        cuentas por cobrar de la factura (nota de diferencial en ventas con la opción
-        activa; asiento interno sin la opción o en compras) y la cuenta de anticipo
-        cierra en cero, igual que con un pago normal. El mismo día no hay diferencial."""
+        """USD 1.000 advance on day 0 (855,6625) applied to a USD 1.000 invoice
+        of day 3 (857,0058): exchange difference of 1.000 x 1,3433 = 1.343,30. It stays in
+        the invoice's receivables (exchange note on sales with the option
+        enabled; internal entry without the option or on purchases) and the advance account
+        closes at zero, just like with a normal payment. On the same day there is no exchange difference."""
         for side in ("ven", "com"):
             for nd_nc in (False, True):
                 if nd_nc and "l10n_ve_exchange_use_nd_nc" not in self.company._fields:
-                    continue  # sin l10n_ve_exchange_difference no hay notas de diferencial
+                    continue  # without l10n_ve_exchange_difference there are no exchange notes
                 with self.subTest(side=side, notas=nd_nc), self.env.cr.savepoint():
                     if nd_nc and side == "ven":
                         self._enable_exchange_notes()

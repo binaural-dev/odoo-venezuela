@@ -388,9 +388,9 @@ class TestIgtfNoteDebitAdvancePayment(IGTFTestCommon):
         self.assertFalse(debit_note.origin_payment_to_pay_igtf)
 
     def test_usd_payment_full_cycle_pay_unreconcile_reapply(self):
-        """Ciclo completo con nota de débito: pagar con el diario IGTF (nace la ND), desconciliar (la ND se
-        reversa con una NC) y volver a aplicar el mismo pago. El pago queda conciliado y existen dos ND:
-        la original (reversada) y una nueva, ya cobrada con el pago reaplicado."""
+        """Full cycle with debit note: pay with the IGTF journal (the ND arises), unreconcile (the ND is
+        reversed with a CN) and reapply the same payment. The payment ends up reconciled and there are two ND:
+        the original (reversed) and a new one, already charged with the reapplied payment."""
         invoice = self._create_invoice_usd(1000.00)
         invoice.with_context(move_action_post_alert=True).action_post()
         action_data = invoice.action_register_payment()
@@ -440,9 +440,9 @@ class TestIgtfNoteDebitAdvancePayment(IGTFTestCommon):
         self.assertEqual(new_note.payment_state, "paid", "El pago reaplicado cubre el IGTF de la ND nueva.")
 
     def test_usd_payment_total_with_igtf_included_splits_importe_and_igtf(self):
-        """Con «Incluir IGTF en el pago» el total digitado (1.000) es importe + IGTF: la factura recibe
-        solo el importe (970,87), el IGTF (3 % del importe = 29,13) va a la ND en Bs. y se cobra con el
-        mismo pago. Al desconciliar, la ND se reversa con una NC en Bs. por el mismo monto."""
+        """With "Include IGTF in the payment" the typed total (1.000) is principal + IGTF: the invoice receives
+        only the principal (970,87), the IGTF (3 % of the principal = 29,13) goes to the ND in Bs. and is charged with the
+        same payment. On unreconciling, the ND is reversed with a CN in Bs. for the same amount."""
         invoice = self._create_invoice_usd(1000.00)
         invoice.with_context(move_action_post_alert=True).action_post()
         action_data = invoice.action_register_payment()

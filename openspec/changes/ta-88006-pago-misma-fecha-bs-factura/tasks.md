@@ -34,6 +34,16 @@
 - [x] 3c.1 `l10n_ve_exchange_difference`: con un anticipo (o su cruce) aplicado a una factura posterior, la nota lleva la fecha más reciente de los dos apuntes que se concilian (igual que el asiento de diferencial nativo, que usa el `max` de las fechas), nunca anterior a la factura. Un pago ordinario conserva su fecha
 - [x] 3c.2 Prueba con `Form` en `test_igtf_principal_matrix.py`: anticipo del día 0 aplicado a factura del día 3, la nota lleva la fecha de la factura
 
+## 3d. Anticipo en divisa aplicado a una factura en Bs. (D02 y D03 de la matriz)
+
+- [x] 3d.1 `l10n_ve_igtf`: el widget de anticipos propone el valor del asiento del anticipo (sus Bs. y su divisa) y el cruce lo toma; la factura queda en sus Bs. exactos, sin ND/NC por centavos y sin pasar la divisa a la tasa de la factura
+- [x] 3d.2 Con «Cuentas de diferencia por redondeo del IGTF» activa, los centavos van a la cuenta de redondeo y el anticipo se consume completo. Sin la opción, los centavos siguen como diferencial nativo sobre el anticipo (pendiente de decidir)
+- [x] 3d.3 `test_igtf_advance_bs_invoice.py`: ventas/compras, USD/EUR, factura exacta, sin notas y anticipo conciliado
+
+## 3e. Fecha del asiento de diferencia en compras
+
+- [x] 3e.1 `l10n_ve_exchange_difference` y `l10n_ve_accountant`: el asiento de diferencia lleva la fecha de la factura, no la de hoy; la regla del diario solo aplica si la fecha cae en un período bloqueado
+
 ## 4. Verificación
 
 - [x] 4.1 Las pruebas nuevas fallan en el código anterior y pasan con el cambio
@@ -41,4 +51,5 @@
 - [x] 4.3 `l10n_ve_igtf_note_debit`: 57 pruebas, 0 fallas
 - [x] 4.4 Matriz de 204 resultados contra el código anterior: cambian 8 (IVA3 ×4 objetivo; COM/VEN-C04x y C05x por la corrección del write-off)
 - [x] 4.6 Las tres suites juntas (`l10n_ve_igtf`, `l10n_ve_igtf_note_debit`, `l10n_ve_exchange_difference`): 367 pruebas, 0 fallas
+- [x] 4.7 Cuatro suites (`l10n_ve_igtf`, `l10n_ve_igtf_note_debit`, `l10n_ve_exchange_difference`, `l10n_ve_accountant`): 884 pruebas, 0 fallas; matriz de 222 casos contra el código anterior: solo cambian D02/D03 y sus variantes por diario
 - [ ] 4.5 Revisar en el wizard real (staging): COM/VEN-E01 con pago en USD el mismo día

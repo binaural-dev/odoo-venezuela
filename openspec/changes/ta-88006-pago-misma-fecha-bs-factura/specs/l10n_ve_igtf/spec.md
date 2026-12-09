@@ -92,6 +92,75 @@ El cálculo DEBE (MUST) ejecutarse cuando `_igtf_base_is_computable` es verdader
 
 **Nota sobre la decisión de no recalcular facturas cerradas:** se mantiene la decisión vigente (sin migración): los campos se recalculan cuando la factura vuelve a tocarse. La nota anterior que describía `payment_state` como una simplificación sin escenario conocido queda sustituida por esta compuerta: sí había un escenario (el orden de recálculo entre procesos) y se corrige quitando `payment_state` de la compuerta.
 
+### Requirement: El monto del wizard incluye el IGTF
+
+Cuando `is_igtf` está activo, `_compute_amount` del wizard DEBE (MUST) fijar `amount` como el importe por defecto a pagar más el IGTF calculado sobre ese importe, exponiendo el IGTF en `igtf_amount`/`igtf_to_show`. El campo editable es el importe («Importe», `amount_without_difference`) y `amount` queda de solo lectura; el IGTF se recalcula sobre el importe editado y `payment_difference` se calcula contra el importe efectivo (monto menos IGTF).
+
+#### Scenario: Apertura del wizard con IGTF
+
+- **WHEN** el wizard se abre con IGTF aplicable
+- **THEN** el importe es el residual por defecto, el IGTF es el porcentaje de ese importe y `amount` es la suma
+
+#### Scenario: Edición manual del importe
+
+- **WHEN** el usuario cambia el importe del pago
+- **THEN** el IGTF se recalcula sobre el nuevo importe y `payment_difference` compara el importe efectivo contra lo adeudado
+
+### Requirement: Cruce de anticipo al aplicarlo a una factura
+
+Al aplicar un anticipo desde el widget (`js_assign_outstanding_line` sobre una línea de anticipo: `is_advance_move`, con `origin_payment_advanced_payment_id`, o cuyo pago origen tiene `is_advance_payment`), el sistema DEBE (MUST) crear un asiento de cruce ("CRUCE DE ANTICIPO") en el diario `advance_payment_igtf_journal_id`, con una línea en la cuenta de anticipo y su contrapartida en la cuenta por cobrar/pagar de la factura por el mínimo entre el residual de la factura y el anticipo disponible según el widget, fechado en la fecha de conversión del widget (o en la del pago con `keep_alter_value_vef`), publicarlo y conciliarlo: las líneas de anticipo contra el pago original y las por cobrar/pagar contra la factura (`_reconcile_move_with_payment_difference`). La línea "IGTF" solo se agrega cuando el diario del pago es IGTF, el partner aplica IGTF, el diario de la factura no es de compra internacional, el pago no está marcado «no aplicar IGTF» y el IGTF del importe cruzado (`_igtf_advance_cross_amounts`) es mayor que cero.
+
+En una factura en Bs. con anticipo en divisa el widget propone el valor del propio asiento del anticipo y el cruce lo toma (sus Bs. y su divisa); los centavos de redondeo no son diferencial y, con la opción de redondeo activa, van a la cuenta de redondeo del IGTF.
+
+`_reconcile_move_with_payment_difference` DEBE (MUST), tras conciliar las líneas por cobrar/pagar, forzar el recálculo (`env.add_to_compute`) de `payment_state` en la factura.
+
+#### Scenario: Aplicación de anticipo simple
+
+- **WHEN** se aplica un anticipo sin IGTF a una factura con saldo
+- **THEN** se crea y publica un asiento de cruce por el monto aplicado y la factura queda conciliada por esa porción
+
+#### Scenario: Cruce de anticipo que salda la factura actualiza payment_state
+
+- **GIVEN** una factura con residual pendiente
+- **WHEN** se aplica un anticipo que salda la factura por completo
+- **THEN** `payment_state` de la factura queda en `paid`
+
+#### Scenario: Anticipo con IGTF
+
+- **WHEN** el anticipo proviene de un diario IGTF, el partner aplica IGTF y la factura no es de compra internacional
+- **THEN** el cruce incluye una línea "IGTF" calculada sobre el importe cruzado
+
+#### Scenario: Anticipo aplicado a una importación
+
+- **WHEN** la factura pertenece a un diario con `is_purchase_international`
+- **THEN** el cruce se crea sin línea de IGTF
+
+#### Scenario: Anticipo agotado
+
+- **WHEN** el monto disponible del anticipo para la factura es cero
+- **THEN** se lanza un error indicando que no se encontró el monto de anticipo a aplicar
+
+#### Scenario: Anticipo en divisa a factura en Bs.
+
+- **GIVEN** un anticipo de USD 116,87 y una factura en Bs. del mismo valor
+- **WHEN** se aplica el anticipo
+- **THEN** el widget propone los Bs. del asiento del anticipo, la factura cierra con sus Bs. exactos y no queda diferencial en la cuenta de anticipo
+
+### Requirement: Columna IGTF en los libros fiscales
+
+El módulo DEBE (MUST) extender los libros de ventas y compras de `l10n_ve_invoice` con un grupo/columna "IGTF" que muestra el IGTF realmente cobrado (`alter_bi_igtf`) de cada documento cuando es mayor que cero (0 en caso contrario), con signo negativo únicamente en las notas de crédito (`out_refund` en ventas, `in_refund` en compras); los flags `not_show_igtf_sale_order` / `not_show_igtf_purchase_order` de la compañía del wizard suprimen el grupo de columnas IGTF del Excel.
+
+#### Scenario: Factura con IGTF en el libro de ventas
+
+- **WHEN** una factura del libro tiene IGTF aplicado
+- **THEN** su línea muestra el IGTF cobrado en la columna IGTF
+
+#### Scenario: Columna oculta
+
+- **WHEN** la compañía del wizard tiene `not_show_igtf_sale_order`
+- **THEN** el libro de ventas se genera sin el grupo de columnas IGTF
+
+## ADDED Requirements
 
 ### Requirement: El IGTF se calcula sobre el importe y el total es la suma
 
@@ -108,9 +177,9 @@ El IGTF de un pago o cruce con diario de IGTF DEBE (MUST) ser el porcentaje del 
 - **WHEN** el importe es 995 con «Marcar como pagado», o 1.070 con «Marcar como pagado»
 - **THEN** el IGTF es 29,85 (el % de lo pagado) o 30,00 (el tope), y la diferencia va a la cuenta de ajuste sin incluir IGTF
 
-### Requirement: Cruce de anticipos con IGTF
+### Requirement: Cruce de anticipos con IGTF sobre el importe
 
-El cruce de un anticipo con IGTF DEBE (MUST) consumir importe más IGTF: si el anticipo alcanza, el importe es el saldo de la factura y el IGTF lo que falta del tope; si no alcanza, el importe es el bruto entre 1 + porcentaje y el IGTF la resta. Al desconciliar y volver a aplicar el mismo pago el IGTF y la base del libro DEBEN (MUST) ser los del pago original. Sin diario de anticipos configurado DEBE (MUST) avisar con un mensaje claro antes de crear el asiento.
+El cruce de un anticipo con IGTF DEBE (MUST) consumir importe más IGTF: si el anticipo alcanza, el importe es el saldo de la factura y el IGTF lo que falta del tope; si no alcanza, el importe es el bruto entre 1 + porcentaje y el IGTF la resta. Al desconciliar y volver a aplicar el mismo pago el IGTF y la base del libro DEBEN (MUST) ser los del pago original. Si el pago está marcado «no aplicar IGTF» (`_igtf_is_skipped()`, que extienden módulos como `binaural_operative_igtf`) el cruce NO DEBE (MUST NOT) crear IGTF: consume solo el importe. Sin diario de anticipos configurado DEBE (MUST) avisar con un mensaje claro antes de crear el asiento.
 
 El cruce de un anticipo sin IGTF solo DEBE (MUST) forzar los Bs. al saldo de la factura cuando la diferencia es de redondeo; con una diferencia real de tasa el diferencial queda en las cuentas por cobrar de la factura.
 
@@ -119,3 +188,23 @@ El cruce de un anticipo sin IGTF solo DEBE (MUST) forzar los Bs. al saldo de la 
 - **GIVEN** un anticipo de USD 1.000 del día 0 (855,6625) y una factura de USD 1.000 del día 3 (857,0058)
 - **WHEN** se aplica el anticipo a la factura
 - **THEN** el diferencial de Bs. 1.343,30 queda en las cuentas por cobrar (nota de diferencial en ventas con la opción activa; asiento interno en compras) y la cuenta de anticipo cierra en cero
+
+#### Scenario: Anticipo marcado «no aplicar IGTF»
+
+- **GIVEN** un pago con diario IGTF marcado para no aplicar IGTF, que queda como anticipo
+- **WHEN** se aplica el anticipo a una factura
+- **THEN** el cruce no crea línea ni nota de IGTF y consume solo el importe
+
+### Requirement: Cuentas de diferencia por redondeo del IGTF
+
+La compañía DEBE (MUST) poder activar `igtf_rounding_diff_enabled` y configurar una cuenta de clientes y una de proveedores (de resultados: Ingresos, Otros ingresos, Gastos o Costos directos, pertenecientes a la compañía). Con la opción activa, la diferencia de centavos en Bs. entre el pago (o cruce de anticipo) y la factura, causada solo por redondear la divisa a centavos, DEBE (MUST) ir a una línea propia dentro del mismo asiento y el IGTF conserva su valor exacto. Con la opción apagada nada cambia. Una diferencia real de tasa NO DEBE (MUST NOT) absorberse. Activar la opción sin ambas cuentas, o con cuentas de otra compañía, DEBE (MUST) fallar al guardar.
+
+#### Scenario: Pago con redondeo y opción activa
+
+- **WHEN** un pago con IGTF deja Bs. 1,03 de diferencia por redondeo de la divisa
+- **THEN** esos Bs. quedan en la cuenta de redondeo y la línea de IGTF queda con su valor exacto
+
+#### Scenario: Opción sin cuentas
+
+- **WHEN** se activa la opción sin indicar la cuenta de clientes o la de proveedores
+- **THEN** se muestra un error y no se guarda

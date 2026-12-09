@@ -311,8 +311,8 @@ class TestIgtfNoteDebitWizard(IGTFTestCommon):
             float_compare(invoice.alter_bi_igtf, abs(dn.amount_total_signed), precision_digits=2), 0,
             "alter_bi_igtf debe calzar con la ND generada aun en pago parcial.",
         )
-        # Con «Incluir IGTF en el pago» el 400 digitado es importe + IGTF: la factura recibe el
-        # importe (400 / 1,03 = 388,35) y el IGTF (11,65) sale con la ND en el mismo pago.
+        # With "Include IGTF in the payment" the typed 400 is principal + IGTF: the invoice receives the
+        # principal (400 / 1,03 = 388,35) and the IGTF (11,65) goes out with the ND in the same payment.
         self.assertEqual(
             float_compare(invoice.foreign_bi_igtf, 388.35, precision_digits=2), 0,
             f"La base de IGTF debe ser el importe (388,35), no {invoice.foreign_bi_igtf}.",

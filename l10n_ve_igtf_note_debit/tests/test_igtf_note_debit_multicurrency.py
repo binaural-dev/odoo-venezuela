@@ -120,7 +120,7 @@ class TestIgtfNoteDebitMulticurrency(IGTFTestCommon):
 
         self.assertEqual(payment.state, "paid")
         self.assertEqual(float_compare(payment.amount, 600.00, precision_digits=2), 0)
-        self._assert_debit_note_generated(invoice, payment, expected_igtf_amount_foreign_curr=17.48)  # importe 582,52 x 3 %
+        self._assert_debit_note_generated(invoice, payment, expected_igtf_amount_foreign_curr=17.48)  # principal 582,52 x 3 %
 
     def test_eur_invoice_full_payment_generates_debit_note(self):
         """Factura en EUR, pagada en su totalidad a través del diario IGTF
@@ -131,7 +131,7 @@ class TestIgtfNoteDebitMulticurrency(IGTFTestCommon):
         payment = self._register_payment(invoice, self.bank_journal_eur, 500.00)
 
         self.assertEqual(payment.state, "paid")
-        # el monto digitado (500) incluye el IGTF: importe 485,44 x 3 % = 14,56
+        # the typed amount (500) includes the IGTF: principal 485,44 x 3 % = 14,56
         self._assert_debit_note_generated(invoice, payment, expected_igtf_amount_foreign_curr=14.56)
 
     def test_usd_invoice_separate_vef_payment_mode(self):

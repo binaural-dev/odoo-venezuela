@@ -240,7 +240,15 @@ class TestInvoicePriceUnitPricelist(TransactionCase):
         self.assertEqual(invoice.currency_id, self.currency_usd)
         self.env.user.write({"company_ids": [(4, branch.id)]})
 
-        invoice.journal_id = other_journal
+        # Like the web client: it also sends company_id and currency_id, and the
+        # check of account_invoice_pricelist is on (it is off while testing).
+        invoice.with_context(force_check_currecy=True).write(
+            {
+                "journal_id": other_journal.id,
+                "company_id": branch.id,
+                "currency_id": self.currency_usd.id,
+            }
+        )
         self.assertEqual(invoice.company_id, branch)
         self.assertEqual(invoice.pricelist_id, usd_pricelist)
         self.assertEqual(invoice.currency_id, self.currency_usd)
@@ -266,3 +274,84 @@ class TestInvoicePriceUnitPricelist(TransactionCase):
         self.assertEqual(invoice.pricelist_id, self.pricelist)
         invoice.partner_id = other_partner
         self.assertEqual(invoice.pricelist_id, usd_pricelist)
+
+    def test_partner_change_to_vef_pricelist_recomputes_from_usd(self):
+        """Contrast case: the invoice has a USD pricelist and the new customer
+        uses the VEF one, so the pricelist must follow the customer."""
+        usd_pricelist = self.env["product.pricelist"].create(
+            {
+                "name": "Contrast USD pricelist",
+                "currency_id": self.currency_usd.id,
+                "company_id": self.company.id,
+            }
+        )
+        invoice = self._create_invoice(quantity=1, price_unit=10.0)
+        invoice.write({"pricelist_id": usd_pricelist.id})
+        other_partner = self.env["res.partner"].create(
+            {
+                "name": "VEF customer",
+                "property_account_receivable_id": self.account_receivable.id,
+                "property_product_pricelist": self.pricelist.id,
+            }
+        )
+        invoice.partner_id = other_partner
+        self.assertEqual(invoice.pricelist_id, self.pricelist)
+
+    def test_partner_then_journal_change_keeps_pricelist(self):
+        """The partner-change mark is consumed: a journal change afterwards, in
+        the same transaction, keeps the pricelist."""
+        usd_pricelist = self.env["product.pricelist"].create(
+            {
+                "name": "Mark USD pricelist",
+                "currency_id": self.currency_usd.id,
+                "company_id": self.company.id,
+            }
+        )
+        other_partner = self.env["res.partner"].create(
+            {
+                "name": "USD customer",
+                "property_account_receivable_id": self.account_receivable.id,
+                "property_product_pricelist": usd_pricelist.id,
+            }
+        )
+        branch = self.env["res.company"].create(
+            {
+                "name": "Branch marks",
+                "parent_id": self.company.id,
+                "currency_id": self.currency_vef.id,
+            }
+        )
+        other_journal = self.sale_journal.copy(
+            {"name": "Marks sale journal", "code": "MSJ", "company_id": branch.id}
+        )
+        self.env.user.write({"company_ids": [(4, branch.id)]})
+        invoice = self._create_invoice(quantity=1, price_unit=10.0)
+        invoice.invoice_line_ids.tax_ids = False
+        invoice.partner_id = other_partner
+        self.assertEqual(invoice.pricelist_id, usd_pricelist)
+        other_pricelist = self.env["product.pricelist"].create(
+            {"name": "Manual USD pricelist", "currency_id": self.currency_usd.id, "company_id": self.company.id}
+        )
+        invoice.write({"pricelist_id": other_pricelist.id})
+        invoice.write({"journal_id": other_journal.id, "company_id": branch.id})
+        self.assertEqual(invoice.pricelist_id, other_pricelist)
+
+    def test_pricelist_of_unrelated_company_is_recomputed(self):
+        """A pricelist of a company that is not the invoice company nor one of
+        its parents is not kept when the company changes."""
+        other_company = self.env["res.company"].create(
+            {"name": "Unrelated company 16820", "currency_id": self.currency_vef.id}
+        )
+        foreign_pricelist = self.env["product.pricelist"].create(
+            {
+                "name": "Unrelated pricelist",
+                "currency_id": self.currency_vef.id,
+                "company_id": other_company.id,
+            }
+        )
+        invoice = self._create_invoice(quantity=1, price_unit=10.0)
+        invoice.invoice_line_ids.tax_ids = False
+        invoice.write({"pricelist_id": foreign_pricelist.id})
+        invoice.write({"journal_id": self.sale_journal.id})
+        invoice._compute_pricelist_id()
+        self.assertNotEqual(invoice.pricelist_id, foreign_pricelist)

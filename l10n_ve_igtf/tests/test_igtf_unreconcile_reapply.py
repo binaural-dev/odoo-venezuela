@@ -1,30 +1,29 @@
-"""Desconciliar y volver a aplicar pagos y anticipos con IGTF (TA-88006).
+"""Unreconcile and reapply payments and advances with IGTF (TA-88006).
 
-Al desconciliar un pago con IGTF el módulo borra la línea de IGTF, pasa su monto al anticipo y
-el IGTF se recalcula al volver a aplicarlo. Estas pruebas recorren el ciclo como lo hace el
-usuario (asistente de pago, botón de desconciliar de la factura y widget de anticipos):
+When unreconciling a payment with IGTF the module deletes the IGTF line, moves its amount to the advance and
+the IGTF is recomputed when reapplying it. These tests go through the cycle as the
+user does (payment wizard, the invoice's unreconcile button and advances widget):
 
-* pago total, parcial, y aplicado a otra factura;
-* anticipo con IGTF aplicado a una factura de otra fecha (otra tasa).
+* full payment, partial, and applied to another invoice;
+* advance with IGTF applied to an invoice of another date (another rate).
 """
+from unittest.mock import patch
+
 from odoo.tests import tagged
 
 from . import test_igtf_principal_matrix as _pm
+from .form_helpers import disable_inherited_tests
 
 _Base = _pm.TestIgtfPrincipalMatrix
 
 
 @tagged("post_install", "-at_install", "l10n_ve_igtf_unreconcile_reapply")
+@disable_inherited_tests
 class TestIgtfUnreconcileReapply(_Base):
 
-    # Solo se heredan las fixtures, no las pruebas de la matriz.
-    for _n in dir(_Base):
-        if _n.startswith("test_"):
-            locals()[_n] = None
-    del _n
 
     def _unreconcile(self, invoice):
-        """Desconcilia todos los pagos de la factura desde su botón, como en pantalla."""
+        """Unreconciles all the payments of the invoice from its button, as on screen."""
         line = invoice.line_ids.filtered(lambda l: l.account_type in ("asset_receivable", "liability_payable"))
         for partial in (line.matched_debit_ids | line.matched_credit_ids):
             invoice.with_context({}).js_remove_outstanding_partial(partial.id)
@@ -41,8 +40,8 @@ class TestIgtfUnreconcileReapply(_Base):
         return self.env["account.move"].search([("origin_payment_advanced_payment_id", "=", payment.id)])
 
     def test_01_total_payment_unreconcile_and_reapply(self):
-        """Pago total con IGTF el mismo día: al desconciliar la factura vuelve a quedar por pagar sin
-        base de IGTF y el pago pasa a anticipo; al reaplicarlo se salda otra vez con el mismo IGTF."""
+        """Full payment with IGTF on the same day: on unreconciling, the invoice goes back to unpaid without
+        IGTF base and the payment becomes an advance; on reapplying it is settled again with the same IGTF."""
         for side in ("ven", "com"):
             with self.subTest(side=side), self.env.cr.savepoint():
                 invoice = self._invoice(side, self.currency_usd, date=self.d_pay1)
@@ -61,8 +60,8 @@ class TestIgtfUnreconcileReapply(_Base):
                 self.assertAlmostEqual(sum(cross.line_ids.mapped("balance")), 0.0, 2)
 
     def test_02_partial_payment_unreconcile_and_reapply(self):
-        """Pago parcial de 400 con IGTF de 12: al reaplicarlo la factura vuelve a deber 600 con base 400
-        y, al pagar el resto, el IGTF total es exactamente el 3 % de la factura."""
+        """Partial payment of 400 with IGTF of 12: on reapplying, the invoice owes 600 again with base 400
+        and, when paying the rest, the total IGTF is exactly 3 % of the invoice."""
         for side in ("ven", "com"):
             with self.subTest(side=side), self.env.cr.savepoint():
                 invoice = self._invoice(side, self.currency_usd, date=self.d_pay1)
@@ -80,8 +79,8 @@ class TestIgtfUnreconcileReapply(_Base):
                                        "el IGTF del resto completa el 3 % de la factura")
 
     def test_03_apply_to_another_invoice(self):
-        """El pago desconciliado de una factura se aplica a otra: la otra se salda y la primera sigue
-        por pagar, sin base de IGTF."""
+        """The unreconciled payment of an invoice is applied to another: the other is settled and the first stays
+        unpaid, with no IGTF base."""
         for side in ("ven", "com"):
             with self.subTest(side=side), self.env.cr.savepoint():
                 first = self._invoice(side, self.currency_usd, date=self.d_pay1)
@@ -94,9 +93,9 @@ class TestIgtfUnreconcileReapply(_Base):
                 self.assertAlmostEqual(first.amount_residual, 1000.0, 2)
 
     def test_04_advance_with_igtf_other_date(self):
-        """Anticipo de USD 1.030 con IGTF del día 0 (855,6625) aplicado a una factura de USD 1.000 del día 3
-        (857,0058): el IGTF son USD 30, el cruce cuadra, la factura se salda y la diferencia de tasa
-        legítima (USD 1.000 x 1,3433) queda como diferencial, no como redondeo."""
+        """USD 1.030 advance with IGTF of day 0 (855,6625) applied to a USD 1.000 invoice of day 3
+        (857,0058): the IGTF is USD 30, the cross balances, the invoice is settled and the legitimate
+        rate difference (USD 1.000 x 1,3433) remains as exchange difference, not as rounding."""
         for side in ("ven", "com"):
             with self.subTest(side=side), self.env.cr.savepoint():
                 advance = self._advance(side, "USD-IGTF", self.currency_usd, self.d_invoice, 1030.0)
@@ -111,3 +110,20 @@ class TestIgtfUnreconcileReapply(_Base):
                 self.assertTrue(exch or notes, "la diferencia de tasa sale como diferencial")
                 self.assertAlmostEqual(self._advance_accounts_balance(), 0.0, delta=0.02,
                                        msg="la cuenta de anticipo cierra en cero")
+
+    def test_05_advance_flagged_not_to_apply_igtf(self):
+        """An advance flagged "do not apply IGTF" (`_igtf_is_skipped`, extended by
+        binaural_operative_igtf) creates no IGTF when it is applied to an invoice: the cross
+        consumes only the principal."""
+        payment_model = type(self.env["account.payment"])
+        for side in ("ven", "com"):
+            with self.subTest(side=side), self.env.cr.savepoint():
+                advance = self._advance(side, "USD-IGTF", self.currency_usd, self.d_invoice, 1000.0)
+                invoice = self._invoice(side, self.currency_usd, date=self.d_invoice)
+                with patch.object(payment_model, "_igtf_is_skipped", lambda payment: True):
+                    self._apply_advance(invoice, advance)
+                cross = self._cross_moves(advance)
+                self.assertEqual(len(cross), 1)
+                self.assertFalse(self._igtf_of(cross), "no IGTF line when the payment skips it")
+                self.assertIn(invoice.payment_state, ("paid", "in_payment"))
+                self.assertAlmostEqual(invoice.amount_residual, 0.0, 2)
