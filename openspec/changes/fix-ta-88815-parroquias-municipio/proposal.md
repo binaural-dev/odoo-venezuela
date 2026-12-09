@@ -8,9 +8,12 @@ suyas.
 
 ## What Changes
 
-- Las parroquias `res_country_parish_651` a `_655` (Valmore Rodríguez, Cristóbal Mendoza, Cruz
-  Carrillo, Chiquinquirá y Matriz) pasan de Libertador al municipio Trujillo
-  (`res_country_municipality_289`), donde ya estaban `_647` a `_650` de la misma lista.
+- Las parroquias `res_country_parish_652` a `_655` (Cristóbal Mendoza, Cruz Carrillo,
+  Chiquinquirá y Matriz) pasan de Libertador al municipio Trujillo
+  (`res_country_municipality_289`).
+- `res_country_parish_651` (Valmore Rodríguez) pasa de Libertador al municipio Sucre del estado
+  Trujillo (`res_country_municipality_288`, capital Sabana de Mendoza). Fuente: es.wikipedia.org,
+  "Anexo:Parroquias del estado Trujillo".
 - `res_country_parish_673` (San Pedro), `_674` (Santa Rosalía) y `_675` (Santa Teresa) pasan de
   Alto Orinoco a Libertador; `_676` (Sucre) pasa de Vargas a Libertador.
 - `res_country_parish_677` (antes «Veintitres de Enero», en Alto Orinoco) pasa a Libertador y se
@@ -21,6 +24,12 @@ suyas.
 - La pre-migración 19.0.1.3.1 corrige el `municipality` del contacto cuando todavía es el
   municipio anterior de su parroquia reubicada.
 - Versión del módulo: 19.0.1.3.1.
+
+## Fuera de alcance
+
+El resto del estado Trujillo tiene parroquias corridas un municipio en la data (por ejemplo
+`_647` a `_650` siguen en Trujillo, cuando `_648` a `_650` son de Sucre y `_647` duplica a
+`_1181`, que es de San Rafael de Carvajal). Se corrige en un ticket aparte.
 
 ## Impact
 

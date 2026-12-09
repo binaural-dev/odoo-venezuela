@@ -4716,7 +4716,7 @@
     <record id="res_country_parish_651" model="res.country.parish">
       <field name="name">Valmore Rodriguez</field>
       <field name="code">651</field>
-      <field name="municipality_id" ref="res_country_municipality_289"/>
+      <field name="municipality_id" ref="res_country_municipality_288"/>
     </record>
 
     <record id="res_country_parish_652" model="res.country.parish">

@@ -1,6 +1,7 @@
 ## 1. Datos
 
-- [x] 1.1 Reubicar las parroquias 651-655 en Trujillo y 673-677 en Libertador, y corregir los
+- [x] 1.1 Reubicar las parroquias 652-655 en Trujillo, 651 en Sucre (Trujillo) y 673-677 en
+  Libertador, y corregir los
   nombres de las parroquias 20 y 677 (`l10n_ve_location/data/res_country_parish_data.xml`)
 - [x] 1.2 Subir la versión a 19.0.1.3.1 (`l10n_ve_location/__manifest__.py`)
 
@@ -11,7 +12,8 @@
 
 ## 3. Pruebas
 
-- [x] 3.1 Datos maestros: Libertador con sus 22 parroquias, 651-655 fuera, 673-677 dentro,
+- [x] 3.1 Datos maestros: Libertador con sus 22 parroquias, 651-655 fuera (651 en Sucre,
+  Trujillo), 673-677 dentro,
   «Leoncio Martínez» y «23 de Enero»
   (`l10n_ve_location/tests/test_res_country_parish_data.py`)
 - [x] 3.2 Migración: contacto con el municipio anterior, con otro municipio, ya correcto y

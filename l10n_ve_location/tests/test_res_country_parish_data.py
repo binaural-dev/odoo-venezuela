@@ -53,6 +53,7 @@ class TestResCountryParishData(TransactionCase):
         super().setUpClass()
         cls.libertador = cls.env.ref("l10n_ve_location.res_country_municipality_1")
         cls.trujillo = cls.env.ref("l10n_ve_location.res_country_municipality_289")
+        cls.sucre_trujillo = cls.env.ref("l10n_ve_location.res_country_municipality_288")
 
     def _parish(self, number):
         return self.env.ref(f"l10n_ve_location.res_country_parish_{number}")
@@ -68,10 +69,16 @@ class TestResCountryParishData(TransactionCase):
             self.assertEqual(self._parish(number).municipality_id, self.libertador, number)
 
     def test_trujillo_parishes_are_not_in_libertador(self):
-        for number in (651, 652, 653, 654, 655):
+        for number in (652, 653, 654, 655):
             parish = self._parish(number)
             self.assertNotEqual(parish.municipality_id, self.libertador, number)
             self.assertEqual(parish.municipality_id, self.trujillo, number)
+
+    def test_valmore_rodriguez_belongs_to_sucre_trujillo(self):
+        """Valmore Rodríguez is a parish of the Sucre municipality (seat Sabana de Mendoza)."""
+        parish = self._parish(651)
+        self.assertEqual(parish.municipality_id, self.sucre_trujillo)
+        self.assertNotIn(parish.municipality_id, self.libertador | self.trujillo)
 
     def test_twenty_three_de_enero_exists_in_libertador(self):
         parish = self.env["res.country.parish"].search(
@@ -124,6 +131,12 @@ class TestMigrationParroquias(TransactionCase):
         partner = self._partner(parish, self.libertador)
         self._run()
         self.assertEqual(partner.municipality, self.trujillo)
+
+    def test_valmore_rodriguez_partner_is_realigned_to_sucre(self):
+        parish = self.env.ref("l10n_ve_location.res_country_parish_651")
+        partner = self._partner(parish, self.libertador)
+        self._run()
+        self.assertEqual(partner.municipality, self.env.ref("l10n_ve_location.res_country_municipality_288"))
 
     def test_partner_with_other_municipality_is_untouched(self):
         parish = self.env.ref("l10n_ve_location.res_country_parish_674")

@@ -6,9 +6,10 @@ La data maestra DEBE (MUST) ubicar cada parroquia en su municipio. El municipio 
 (`res_country_municipality_1`, Distrito Capital) DEBE (MUST) tener exactamente las 22 parroquias
 de Caracas: Altagracia, Antímano, Caricuao, Catedral, Coche, El Junquito, El Paraíso, El Recreo,
 El Valle, La Candelaria, La Pastora, La Vega, Macarao, San Agustín, San Bernardino, San José, San
-Juan, San Pedro, Santa Rosalía, Santa Teresa, Sucre y 23 de Enero. Las parroquias Valmore
-Rodríguez, Cristóbal Mendoza, Cruz Carrillo, Chiquinquirá y Matriz (`res_country_parish_651` a
-`_655`) DEBEN (MUST) pertenecer al municipio Trujillo, y la parroquia `res_country_parish_20` DEBE
+Juan, San Pedro, Santa Rosalía, Santa Teresa, Sucre y 23 de Enero. Las parroquias Cristóbal
+Mendoza, Cruz Carrillo, Chiquinquirá y Matriz (`res_country_parish_652` a `_655`) DEBEN (MUST)
+pertenecer al municipio Trujillo, la parroquia Valmore Rodríguez (`res_country_parish_651`) DEBE
+(MUST) pertenecer al municipio Sucre del estado Trujillo, y la parroquia `res_country_parish_20` DEBE
 (MUST) llamarse «Leoncio Martínez». Una parroquia mal ubicada se corrige cambiando su municipio o
 su nombre en el mismo registro, nunca borrándola ni recreándola, para que los contactos que ya la
 usan no la pierdan.
@@ -21,7 +22,7 @@ usan no la pierdan.
 #### Scenario: Parroquias de Trujillo fuera de Caracas
 
 - **WHEN** se consultan las parroquias de Libertador
-- **THEN** no aparece ninguna de `res_country_parish_651` a `_655`, que pertenecen a Trujillo
+- **THEN** no aparece ninguna de `res_country_parish_651` a `_655`: `_652` a `_655` pertenecen al municipio Trujillo y `_651` al municipio Sucre (Trujillo)
 
 #### Scenario: Contacto con parroquia reubicada
 

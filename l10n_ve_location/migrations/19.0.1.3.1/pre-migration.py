@@ -17,7 +17,7 @@ MODULE = "l10n_ve_location"
 
 # parish -> (old municipality, correct municipality)
 RELOCATED_PARISHES = {
-    "res_country_parish_651": ("res_country_municipality_1", "res_country_municipality_289"),
+    "res_country_parish_651": ("res_country_municipality_1", "res_country_municipality_288"),
     "res_country_parish_652": ("res_country_municipality_1", "res_country_municipality_289"),
     "res_country_parish_653": ("res_country_municipality_1", "res_country_municipality_289"),
     "res_country_parish_654": ("res_country_municipality_1", "res_country_municipality_289"),
