@@ -311,6 +311,12 @@ class AccountFiscalyearClosing(models.Model):
             )
 
     def button_cancel(self):
+        """Hidden in the form: going back goes through 'Reset to Draft'.
+
+        Still guarded for calls from code: it needs the reset permission and
+        never applies to a posted closing.
+        """
+        self._check_reset_permission()
         if any(closing.state == "posted" for closing in self):
             raise UserError(
                 _(
@@ -319,6 +325,19 @@ class AccountFiscalyearClosing(models.Model):
                 )
             )
         return super().button_cancel()
+
+    def button_recover(self):
+        """Cancelled to draft also needs the reset permission."""
+        self._check_reset_permission()
+        return super().button_recover()
+
+    def _check_reset_permission(self):
+        if not self.env.user.has_group(
+            "l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset"
+        ):
+            raise AccessError(
+                _("You are not allowed to reset fiscal year closings to draft.")
+            )
 
     def action_open_reset_to_draft(self):
         self.ensure_one()
@@ -341,12 +360,7 @@ class AccountFiscalyearClosing(models.Model):
         its posted moves (a hard lock date can never be removed; a manual
         lock date must be moved back by hand first).
         """
-        if not self.env.user.has_group(
-            "l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset"
-        ):
-            raise AccessError(
-                _("You are not allowed to reset fiscal year closings to draft.")
-            )
+        self._check_reset_permission()
         for closing in self:
             if closing.state not in ("calculated", "posted"):
                 raise UserError(
