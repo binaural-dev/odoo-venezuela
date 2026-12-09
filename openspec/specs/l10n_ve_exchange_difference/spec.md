@@ -660,3 +660,12 @@ Un pago (`account.payment`) o un asistente de registrar pago con fecha posterior
 
 - **WHEN** una nota de diferencial se revierte con el wizard estándar
 - **THEN** la reversión no debe tener `invoice_date` (tasa) posterior a su `invoice_date_display`; el test usa la misma fecha de la nota original
+
+### Requirement: Notas de diferencial en la vista previa
+
+En modo de vista previa la nota de diferencial DEBE (MUST) contarse en el resumen sin quedar creada.
+
+#### Scenario: Vista previa con notas de diferencial activas
+
+- **WHEN** la compañía genera notas de diferencial y se pide la vista previa de un cruce
+- **THEN** el resumen muestra la nota como documento y no queda ninguna nota creada
