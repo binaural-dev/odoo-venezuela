@@ -1,8 +1,10 @@
 import logging
+from collections import defaultdict
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 from odoo.osv import expression
+from odoo.tools import float_compare
 
 _logger = logging.getLogger(__name__)
 
@@ -244,58 +246,35 @@ class StockPicking(models.Model):
         return super().action_assign()
 
     def button_validate(self):
+        # The availability is checked before validating: once validated, the stock has already
+        # left the location and the moved quantity would be discounted twice, blocking any
+        # transfer of more than half of what the location (or lot) holds.
         if self.env.company.not_allow_negative_stock_movement:
-            res = super(StockPicking, self).button_validate()
-            if isinstance(res, dict) and res.get('res_model') == 'stock.backorder.confirmation':
-                return res
-            else:
-                self._check_stock_availability_for_pickings()
+            self._check_stock_availability_for_pickings()
         return super().button_validate()
-        
+
     def _check_stock_availability_for_pickings(self):
-        if self.picking_type_id.code in ['internal', 'outgoing']:
-            group_product_location_lot = {}
-            
-            all_move_lines_to_check = self.env['stock.move.line']
-            for picking in self:
-                all_move_lines_to_check |= picking.move_line_ids
+        """Block internal transfers and deliveries that would leave a product, or one of its lots,
+        with negative stock in its source location."""
+        pickings = self.filtered(lambda picking: picking.picking_type_id.code in ("internal", "outgoing"))
+        to_move = defaultdict(float)
+        for line in pickings.move_line_ids:
+            if line.product_id.type != "product" or line.quantity <= 0:
+                continue
+            to_move[(line.product_id, line.lot_id, line.location_id)] += line.quantity_product_uom
 
-            for line in all_move_lines_to_check:
-                if line.product_id.type == 'product':
-                    qty_done_line = line.quantity 
-                    if qty_done_line <= 0:
-                        continue 
+        stock_msg = []
+        for (product, lot, location), qty_to_move in to_move.items():
+            context_to_stock = {"location": location.id}
+            if lot:
+                context_to_stock["lot_id"] = lot.id
+            available = product.with_context(**context_to_stock).qty_available
+            if float_compare(available, qty_to_move, precision_rounding=product.uom_id.rounding) < 0:
+                info_lote_serial = f" ({_('Lot/Serial')}: {lot.name})" if lot else ""
+                stock_msg.append(_("%s%s", product.display_name, info_lote_serial))
 
-                    key = (line.product_id.id, line.lot_id.id if line.lot_id else False, line.location_id.id)
-                    
-                    group_product_location_lot[key] = \
-                        group_product_location_lot.get(key, 0.0) + qty_done_line
-
-            stock_msg = []
-
-            for key, total_qty_to_move in group_product_location_lot.items():
-                product_id, lot_id, location_id = key
-                
-                product_obj = self.env['product.product'].browse(product_id)
-                location_obj = self.env['stock.location'].browse(location_id)
-                lot_obj = self.env['stock.lot'].browse(lot_id) if lot_id else False
-
-                context_to_stock = {'location': location_obj.id}
-                if lot_obj:
-                    context_to_stock['lot_id'] = lot_obj.id
-                
-                qty_real_allow = \
-                    product_obj.with_context(context_to_stock).qty_available - \
-                    total_qty_to_move
-                
-                if qty_real_allow < 0:
-                    info_lote_serial = f" ({_('Lot/Serial')}: {lot_obj.name})" if lot_obj else ""
-                    stock_msg.append(
-                        _("%s%s", product_obj.display_name, info_lote_serial)
-                    )
-            
-            if stock_msg:
-                error_msg = _(
-                    "Insufficient stock:\n%s\n\nAdjust quantitys or request stock for this location."
-                ) % "\n".join(stock_msg)
-                raise ValidationError(error_msg)
+        if stock_msg:
+            error_msg = _(
+                "Insufficient stock:\n%s\n\nAdjust quantitys or request stock for this location."
+            ) % "\n".join(stock_msg)
+            raise ValidationError(error_msg)
