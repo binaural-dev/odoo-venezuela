@@ -1,0 +1,4 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_fiscalyear_closing_reset_wizard,account.fiscalyear.closing.reset.wizard,model_account_fiscalyear_closing_reset_wizard,group_fiscalyear_closing_reset,1,1,1,1
+access_fiscalyear_closing_auto_wizard,account.fiscalyear.closing.auto.wizard,model_account_fiscalyear_closing_auto_wizard,account.group_account_manager,1,1,1,1
+access_fiscalyear_closing_auto_wizard_line,account.fiscalyear.closing.auto.wizard.line,model_account_fiscalyear_closing_auto_wizard_line,account.group_account_manager,1,1,1,1
