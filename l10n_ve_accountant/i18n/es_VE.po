@@ -1091,6 +1091,7 @@ msgstr "Limite para la venta (Presupuesto)"
 
 #. module: l10n_ve_accountant
 #: model:ir.model,name:l10n_ve_accountant.model_account_payment_register
+#: code:addons/l10n_ve_accountant/wizard/payment_register_review.py:0
 msgid "Pay"
 msgstr "Pagar"
 
@@ -2198,3 +2199,350 @@ msgid ""
 "is posted."
 msgstr ""
 "No hay tasa para la fecha %(date)s; se calculará al publicar el asiento."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
+msgid "An exchange difference preview is already running."
+msgstr "Ya hay una vista previa del diferencial cambiario en curso."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
+msgid "The exchange difference could not be calculated right now (another user may be working on the same documents). It will be checked again when you apply."
+msgstr "No se pudo calcular el diferencial cambiario en este momento (puede que otro usuario esté trabajando con los mismos documentos). Se revisará de nuevo al aplicar."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_posting_date
+msgid "Posting date"
+msgstr "Fecha de publicación"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_account_payment_register__l10n_ve_posting_date
+msgid "Date on which the payment will be posted. It differs from the payment date when that date falls in a locked period."
+msgstr "Fecha en que se publicará el pago. Es distinta de la fecha del pago cuando esa fecha cae en un período bloqueado."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_date_message
+msgid "L10N Ve Date Message"
+msgstr "Aviso de fecha"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_review_needed
+msgid "L10N Ve Review Needed"
+msgstr "Requiere revisión"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_review_key
+msgid "L10N Ve Review Key"
+msgstr "Clave de la revisión"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_review_changed
+msgid "L10N Ve Review Changed"
+msgstr "La revisión cambió"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_review_acknowledged
+msgid "I have reviewed the posting date and the exchange difference"
+msgstr "Revisé la fecha de publicación y el diferencial cambiario"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_review_posted_date
+msgid "Payment posted on"
+msgstr "El pago se publicará el"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_exchange_native
+msgid "Exchange difference (company currency)"
+msgstr "Diferencial cambiario (moneda de la compañía)"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_exchange_foreign
+msgid "Exchange difference (alternate currency)"
+msgstr "Diferencial cambiario (moneda alterna)"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_exchange_date
+msgid "Exchange difference date"
+msgstr "Fecha del diferencial"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_exchange_journal_id
+msgid "Exchange difference journal"
+msgstr "Diario del diferencial"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_exchange_document
+msgid "Exchange difference document"
+msgstr "Documento del diferencial"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_exchange_message
+msgid "L10N Ve Exchange Message"
+msgstr "Aviso del diferencial"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/payment_register_review.py:0
+msgid "The period is locked (%(lock_dates)s): the payment will be posted on %(posting)s, not on %(date)s."
+msgstr "El período está bloqueado (%(lock_dates)s): el pago se publicará el %(posting)s, no el %(date)s."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/payment_register_review.py:0
+msgid "Debit/credit note"
+msgstr "Nota de débito/crédito"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/payment_register_review.py:0
+msgid "Journal entry"
+msgstr "Asiento contable"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/payment_register_review.py:0
+msgid "This payment will record an exchange difference: %s."
+msgstr "Este pago registrará un diferencial cambiario: %s."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
+msgid "native"
+msgstr "nativo"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
+msgid "alternate"
+msgstr "alterno"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
+msgid "%(kind)s of %(amount)s (%(effect)s)"
+msgstr "%(kind)s de %(amount)s (%(effect)s)"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
+msgid "gain"
+msgstr "ganancia"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
+msgid "loss"
+msgstr "pérdida"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
+msgid " and "
+msgstr " y "
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_account_payment_register_form_l10n_ve_review
+msgid "The result changed since it was shown: review it again."
+msgstr "El resultado cambió desde que se mostró: revíselo de nuevo."
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_account_payment_register_form_l10n_ve_review
+msgid "Review before creating the payment"
+msgstr "Revisar antes de crear el pago"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/payment_date_check_mixin.py:0
+msgid "%(amount)s (%(company_amount)s at the rate of %(date)s)"
+msgstr "%(amount)s (%(company_amount)s a la tasa del %(date)s)"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_exchange_review_wizard_form
+msgid ""
+"A positive amount is a gain and a negative one a loss. It is the result of applying this credit;\n"
+"                    nothing has been saved yet."
+msgstr "Un monto positivo es ganancia y uno negativo, pérdida. Es el resultado de aplicar este crédito; todavía no se ha guardado nada."
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_account_payment_register_form_l10n_ve_review
+msgid ""
+"A positive amount is a gain and a negative one a loss. It is the result of creating this\n"
+"                        payment; nothing has been saved yet."
+msgstr "Un monto positivo es ganancia y uno negativo, pérdida. Es el resultado de crear este pago; todavía no se ha guardado nada."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_account_payment_register__l10n_ve_review_amount
+msgid "Amount of the payment in the company currency, as it is posted."
+msgstr "Monto del pago en la moneda de la compañía, tal como se publica."
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_exchange_review_wizard_form
+msgid "Apply"
+msgstr "Aplicar"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/exchange_review_wizard.py:0
+msgid "Applying this credit will record an exchange difference: %s."
+msgstr "Aplicar este crédito registrará un diferencial cambiario: %s."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__changed
+msgid "Changed"
+msgstr "Cambió"
+
+#. module: l10n_ve_accountant
+#: model:ir.model,name:l10n_ve_accountant.model_l10n_ve_payment_lock_confirm
+msgid "Confirm a payment in a locked period"
+msgstr "Confirmar un pago en un periodo bloqueado"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/exchange_review_wizard.py:0
+msgid ""
+"Confirm that you understand that an exchange difference will be recorded "
+"before applying."
+msgstr "Confirme que entiende que se registrará un diferencial cambiario antes de aplicar."
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_payment_lock_confirm_form
+msgid "Confirm with that date"
+msgstr "Confirmar con esa fecha"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__document
+msgid "Document"
+msgstr "Documento"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__date
+msgid "Entry date"
+msgstr "Fecha del asiento"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/exchange_review_wizard.py:0
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_exchange_review_wizard_form
+msgid "Exchange difference"
+msgstr "Diferencial cambiario"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_payment_lock_confirm_form
+msgid "Go back and change the date"
+msgstr "Volver y cambiar la fecha"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__acknowledged
+msgid "I understand that an exchange difference will be recorded"
+msgstr "Entiendo que se registrará un diferencial cambiario"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__key
+msgid "Key"
+msgstr "Clave"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__line_id
+msgid "Line"
+msgstr "Línea"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/payment_lock_warning.py:0
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_payment_lock_confirm_form
+msgid "Locked period"
+msgstr "Periodo bloqueado"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/exchange_review_wizard.py:0
+msgid "Matching this bank transaction will record an exchange difference: %s."
+msgstr "Conciliar este movimiento bancario registrará un diferencial cambiario: %s."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__message
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_payment_lock_confirm__message
+msgid "Message"
+msgstr "Mensaje"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_payment_lock_confirm_form
+msgid ""
+"Odoo will post the payment on the first free date. Go back if you prefer to "
+"change the payment date."
+msgstr "Odoo publicará el pago en la primera fecha libre. Vuelva si prefiere cambiar la fecha del pago."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_review_amount
+msgid "Posted amount"
+msgstr "Monto publicado"
+
+#. module: l10n_ve_accountant
+#: model:ir.model,name:l10n_ve_accountant.model_l10n_ve_exchange_review_wizard
+msgid "Review the exchange difference before applying a credit"
+msgstr "Revisar el diferencial cambiario antes de aplicar un crédito"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__st_line_id
+msgid "St Line"
+msgstr "Línea del extracto"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/payment_lock_warning.py:0
+msgid ""
+"The payment date was %(date)s but the period was locked: it was posted on "
+"%(posting)s."
+msgstr "La fecha del pago era %(date)s pero el periodo estaba bloqueado: se publicó el %(posting)s."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/payment_date_check_mixin.py:0
+msgid ""
+"The period is locked (%(lock_dates)s): the payment will be posted on "
+"%(posting)s, not on %(date)s, for %(amount)s."
+msgstr "El periodo está bloqueado (%(lock_dates)s): el pago se publicará el %(posting)s, no el %(date)s, por %(amount)s."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
+msgid ""
+"%(journal)s: the journal sequence restarts every period, so the entry dated "
+"%(date)s will be posted on %(posting)s, the last day of that period."
+msgstr "%(journal)s: la secuencia del diario reinicia cada período, así que el asiento con fecha %(date)s se publicará el %(posting)s, último día de ese período."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
+msgid ""
+"%(journal)s: the period is locked (%(lock_dates)s), so the entry dated "
+"%(date)s will be posted on %(posting)s."
+msgstr "%(journal)s: el período está bloqueado (%(lock_dates)s), así que el asiento con fecha %(date)s se publicará el %(posting)s."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/exchange_review_wizard.py:0
+msgid ""
+"Confirm that you have reviewed the exchange difference and the posting dates"
+" before applying."
+msgstr "Confirme que revisó el diferencial cambiario y las fechas de publicación antes de aplicar."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__acknowledged
+msgid "I have reviewed the exchange difference and the posting dates"
+msgstr "Revisé el diferencial cambiario y las fechas de publicación"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_review_date_message
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__date_message
+msgid "Moved posting dates"
+msgstr "Fechas de publicación movidas"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/exchange_review_wizard.py:0
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_exchange_review_wizard_form
+msgid "Review before applying"
+msgstr "Revisar antes de aplicar"

@@ -458,6 +458,16 @@ class AccountMoveLine(models.Model):
         try:
             exchange_moves = super()._create_exchange_difference_moves(exchange_diff_values_list)
 
+            preview_rows = getattr(self.env.cr, '_l10n_ve_exchange_preview', None)
+            if preview_rows is not None:
+                # Vista previa del diferencial (TA-88008, `l10n_ve_accountant/
+                # models/exchange_preview.py`): se informa la nota sin emitirla.
+                for descriptor in pending_notes:
+                    preview_rows.append(descriptor['line']._l10n_ve_preview_row_from_note(
+                        descriptor['invoice'], descriptor['residual'],
+                    ))
+                return exchange_moves
+
             for descriptor in pending_notes:
                 descriptor['line']._create_exchange_difference_note(
                     descriptor['invoice'], descriptor['payment'], descriptor['residual'],
@@ -491,6 +501,20 @@ class AccountMoveLine(models.Model):
             # fiscal con correlativo consumido por un monto que ya no
             # corresponde a nada, sin ningún error visible.
             self.env.cr._l10n_ve_exchange_pending_notes = []
+
+    def _l10n_ve_preview_row_from_note(self, invoice, residual):
+        """Fila de la vista previa para una nota de débito/crédito por
+        diferencial. Como en `_create_exchange_difference_note`, un residual
+        positivo es nota de crédito (pérdida) y uno negativo, de débito
+        (ganancia)."""
+        return {
+            'kind': 'note',
+            'native': -residual,
+            'foreign': 0.0,
+            'date': False,
+            'journal_id': False,
+            'company_id': invoice.company_id.id,
+        }
 
     def _create_exchange_difference_note(self, invoice, payment, residual, invoice_line=None):
         """Settles the exchange difference (exact `residual` amount, in

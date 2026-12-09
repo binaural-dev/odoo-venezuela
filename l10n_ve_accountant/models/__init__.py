@@ -16,3 +16,5 @@ from . import res_config_settings
 from . import account_journal
 from . import account_payment_method_line
 from . import product_template
+from . import exchange_preview
+from . import payment_lock_warning
