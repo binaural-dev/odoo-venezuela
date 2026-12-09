@@ -330,6 +330,7 @@ patch(PaymentScreen.prototype, {
       return;
     }
 
+    let payment;
     try {
       // Obtener pagos de las órdenes origen
       const payments = await this.orm.call("pos.order", "get_payments_order_refund", [
@@ -353,7 +354,7 @@ patch(PaymentScreen.prototype, {
         }
       });
 
-      await makeAwaitable(this.dialog, SelectionPopup, {
+      payment = await makeAwaitable(this.dialog, SelectionPopup, {
         title: _t("Pagos de la orden original"),
         list: payment_list,
       });
@@ -363,6 +364,96 @@ patch(PaymentScreen.prototype, {
         title: _t("Error"),
         body: _t("No se pudieron obtener los pagos de la orden original"),
       });
+      return;
     }
-  }
+    // Cerrar el popup sin elegir no agrega nada.
+    if (payment) {
+      await this._addRefundLineFromOrigin(payment);
+    }
+  },
+  // Pago de la orden original elegido en "View Payments Origin": agrega al
+  // reembolso una línea con su método y su monto, por el mismo camino que el
+  // cajero (botón del método y teclado). Así aplican el IGTF fijo del
+  // reembolso, la tasa de la venta y la moneda de cobro (EUR; Bs. en la caja
+  // USD). Nunca devuelve más de lo que falta: si el pago original es mayor
+  // (reembolso parcial), queda la precarga de lo adeudado (tarea 88776).
+  async _addRefundLineFromOrigin(payment) {
+    const order = this.currentOrder;
+    const methodId = payment.payment_method_id?.[0];
+    if (payment.is_change) {
+      this.dialog.add(AlertDialog, {
+        title: _t("Change of the sale"),
+        body: _t("This payment is the change given in the sale: it is not refunded."),
+      });
+      return false;
+    }
+    const method = this.payment_methods_from_config.find((m) => m.id === methodId);
+    if (!method) {
+      this.dialog.add(AlertDialog, {
+        title: _t("Payment method not available"),
+        body: _t("The payment method %(method)s is not available in this register.", {
+          method: payment.payment_method_id?.[1] || "",
+        }),
+      });
+      return false;
+    }
+    if (this.pos.currency.isZero(order.remainingDue)) {
+      this.notification.add(_t("There is nothing left to refund."), { type: "info" });
+      return false;
+    }
+    if (!(await this.addNewPaymentLine(method))) {
+      return false;
+    }
+    const line = this.selectedPaymentLine;
+    // Con terminal de pago el monto lo maneja su flujo: queda la precarga.
+    if (!line || line.payment_method_id !== method || method.payment_terminal) {
+      return true;
+    }
+    const { original, prefilled, currency, format } = this._paymentOriginInputAmounts(payment, line);
+    // Recorta solo si el pago original es menor por más de un céntimo: un
+    // céntimo de redondeo entre monedas dejaría 0,01 por devolver. Sin monto
+    // en esa moneda (pago viejo u otra moneda) queda la precarga.
+    if (
+      original &&
+      typeof currency?.comp === "function" &&
+      currency.comp(Math.abs(prefilled) - Math.abs(original), currency.rounding) === GT
+    ) {
+      this.updateSelectedPaymentline(prefilled < 0 ? -Math.abs(original) : Math.abs(original));
+      this.numberBuffer.set(format(this._paymentOriginInputAmounts(payment, line).prefilled));
+    }
+    return true;
+  },
+  // Monto del pago original y de la línea nueva en la moneda en que se teclea
+  // ese método (la que usa updateSelectedPaymentline): la de cobro (EUR; Bs.
+  // en la caja USD), la alterna (método en divisas) o la de la caja. El pago
+  // original solo cuenta si se cobró en esa misma moneda.
+  _paymentOriginInputAmounts(payment, line) {
+    const order = this.currentOrder;
+    const utils = this.env.utils;
+    const tenderCurrency = line.getTenderCurrency?.();
+    if (tenderCurrency) {
+      const sameCurrency = payment.tender_currency_id?.[0] === tenderCurrency.id;
+      return {
+        original: sameCurrency ? payment.tender_amount || 0 : 0,
+        prefilled: line.getTenderAmount(),
+        currency: tenderCurrency,
+        format: (value) => utils.formatCurrencyById(value, tenderCurrency.id, false),
+      };
+    }
+    if (line.payment_method_id.is_foreign_currency) {
+      return {
+        original: payment.foreign_amount || 0,
+        prefilled: line.foreign_amount || 0,
+        currency: order._resolveCurrencyRecord?.(order._getForeignCurrencyRecord?.()),
+        format: (value) => utils.formatForeignCurrency(value, false),
+      };
+    }
+    const sameCurrency = !payment.currency_id || payment.currency_id[0] === this.pos.currency.id;
+    return {
+      original: sameCurrency ? payment.amount || 0 : 0,
+      prefilled: line.amount || 0,
+      currency: this.pos.currency,
+      format: (value) => utils.formatCurrency(value, false),
+    };
+  },
 })
