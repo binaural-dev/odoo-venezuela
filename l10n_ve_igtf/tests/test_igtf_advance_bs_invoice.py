@@ -67,8 +67,11 @@ class TestIgtfAdvanceBsInvoice(_Base):
         later (857,0058): the exchange entry (Bs. 671,65) carries the invoice date. The
         accounting date of a vendor bill can be another (the open period's), and the
         entry must not follow it."""
-        advance_date = self.payment_date - timedelta(days=70)
-        bill_date = advance_date + timedelta(days=3)
+        # Advance and bill in the same past month, the bill on its last day: for a bill of a past
+        # month the core accounts it on that month's last day, so its accounting date is its
+        # invoice date whatever day the test runs, and no rate is asked outside these two days.
+        bill_date = self.payment_date.replace(day=1) - timedelta(days=1)
+        advance_date = bill_date - timedelta(days=3)
         for date, rate in ((advance_date, 855.6625), (bill_date, 857.0058)):
             self._set_rate(self.currency_usd, date, rate)
             self._set_rate(self.currency_eur, date, 972.648677)

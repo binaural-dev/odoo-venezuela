@@ -177,6 +177,11 @@ class TestExchangeDiffDateVsNative(ForeignExchangeDiffMixin, TransactionCase):
     def test_alt_exchange_date_respects_lock_date(self):
         """Con fecha de bloqueo, la regla del diario empuja la fecha fuera del
         periodo bloqueado (igual que lo haria para el asiento nativo)."""
+        # el bloqueo duro exige que no queden borradores en el periodo; segun los
+        # modulos instalados la base puede traer alguno de sus datos
+        self.env["account.move"].search(
+            [("company_id", "=", self.company.id), ("state", "=", "draft")]
+        ).unlink()
         self.company.hard_lock_date = date(2026, 9, 30)
         debit, credit = self._fake_lines(date(2026, 9, 3), date(2026, 9, 1))
         with freeze_time("2026-10-27 12:00:00"):

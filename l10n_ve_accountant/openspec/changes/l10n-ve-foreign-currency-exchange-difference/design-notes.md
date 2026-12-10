@@ -31,20 +31,23 @@ Cubierto por `test_foreign_exposure_at_residual_is_exact_at_both_extremes` y
 
 ## § Exclusión: factura ya denominada en la moneda alterna
 
-`_alt_exchange_diff_currency(rate_source)` retorna `False` (sin intentar
-ningún cálculo) si: el toggle de compañía está apagado, no hay moneda
-alterna configurada (o coincide con la de compañía), o `rate_source` (el
-lado factura del partial, o el lado de fecha más antigua si ninguno es
-factura — ver `_prepare_reconciliation_single_partial`) está denominado
-directamente en esa moneda alterna.
+`_alt_exchange_diff_currency(rate_source=None)` retorna `False` si el toggle
+de compañía está apagado o no hay moneda alterna configurada (o coincide con
+la de compañía). SOLO cuando se le pasa `rate_source` (el tramo que se
+inyecta al asiento nativo de core: `_compute_alt_exchange_diff_from_slice`)
+retorna además `False` si `rate_source` está denominado en la moneda alterna.
 
-Ese último caso preserva la exclusión histórica: cuando la factura ya está
-en la moneda alterna, su exposición en esa moneda es fija y exacta desde el
-origen (`amount_currency`) — no hay nada que revaluar, sin importar cuánto
-diferencial nativo en VEF se genere (ese diferencial es un artefacto de
-medir valor en una moneda que se devaluó, no un cambio real en la deuda en
-USD). Ver requirement "Ninguna factura denominada en la moneda alterna
-genera diferencial alterno" en `specs/foreign-currency-exchange-difference/spec.md`.
+La exclusión aplica únicamente al TRAMO: cuando la factura ya está en la
+moneda alterna, su exposición es fija y exacta desde el origen
+(`amount_currency`), y el diferencial nativo en VEF es un artefacto de medir
+valor en una moneda que se devaluó — inyectarlo daría un monto ficticio. El
+NETO de ambas líneas (`_compute_alt_exchange_diff_from_settlement`, que ya no
+pasa por la exclusión) es cero por sí solo cuando ambos lados son exactos, y
+lo que quede es real (p. ej. un pago en VEF cuyo alterno quedó a otra fecha).
+`_prepare_reconciliation_single_partial` lo escribe en el asiento nativo si
+core lo crea (`_set_alt_on_exchange_pair`) y, si no, en el standalone. Ver
+requirement "Una factura en la moneda alterna solo genera el neto real de
+ambas líneas" en `specs/foreign-currency-exchange-difference/spec.md`.
 
 ## § compute_alt_exchange_diff_from_settlement (caso standalone)
 

@@ -138,7 +138,13 @@ class AccountMove(models.Model):
                 if line.account_id.is_advance_account or line.payment_id_advance:
                     date_to_convert = max(move.invoice_date, line.date)
                     amount = False
-                    if line.currency_id == move.currency_id:
+                    vef_advance = move._l10n_ve_revalorize_applies(line)
+                    if vef_advance:
+                        # Anticipo en Bs contra factura en otra moneda (ticket 88205): histórico o tasa mayor
+                        amount, date_to_convert = move._l10n_ve_advance_amount_date(
+                            line, move._l10n_ve_revalorize_choice(
+                                line.payment_id or line.move_id.origin_payment_advanced_payment_id))
+                    elif line.currency_id == move.currency_id:
                         amount = abs(line.amount_residual_currency)
                         date_to_convert = line.date
                     elif (move.currency_id == move.company_currency_id
@@ -198,6 +204,7 @@ class AccountMove(models.Model):
                         "move_id": line.move_id.id,
                         "payment_id": line.payment_id.id,
                         "keep_alter_value_vef": line.payment_id.keep_alter_value_vef,
+                        "revalorize_wizard": vef_advance and move.company_id.revalorize_alter_mode == "mixed",
                         "position": move.currency_id.position,
                         "digits": [69, move.currency_id.decimal_places],
                         "payment_date": fields.Date.to_string(line.date),
@@ -323,6 +330,52 @@ class AccountMove(models.Model):
 
             move.invoice_outstanding_credits_debits_widget = payments_widget_vals
     
+    def _l10n_ve_revalorize_applies(self, line):
+        """Ticket 88205: solo un anticipo en Bs (VEF) que se cruza contra una factura en OTRA moneda.
+        VEF contra VEF no hay revalorización."""
+        self.ensure_one()
+        vef = self.env.ref("base.VEF", raise_if_not_found=False)
+        payment = line.payment_id or line.move_id.origin_payment_advanced_payment_id
+        return bool(
+            vef and payment and payment.is_advance_payment
+            and self.company_id.currency_id == vef
+            and line.currency_id == vef and payment.currency_id == vef
+            and self.currency_id != vef
+        )
+
+    def _l10n_ve_advance_amount_date(self, line, revalorize):
+        """(monto en la moneda de la factura, fecha de valoración) del anticipo en Bs `line`.
+        Histórico: los Bs al tipo del día del anticipo. Revalorizado: los Bs a la tasa de la fecha mayor entre la
+        «Fecha de tasa» de la factura y la del anticipo."""
+        self.ensure_one()
+        date = max(self.invoice_date or line.date, line.date) if revalorize else line.date
+        bs = abs(line.amount_residual_currency if revalorize else line.amount_residual)
+        return line.currency_id._convert(bs, self.currency_id, self.company_id, date), date
+
+    def _l10n_ve_revalorize_choice(self, payment):
+        """True = tasa de la fecha mayor entre factura y anticipo; False = histórico (tasa del día del anticipo).
+        Activo: histórico. Desactivado: tasa mayor. Mixto: lo elegido en el wizard (contexto) o, sin wizard,
+        lo marcado en el pago (check «conservar monto alterno» marcado = histórico)."""
+        mode = self.company_id.revalorize_alter_mode
+        if mode == "mixed":
+            choice = self.env.context.get("l10n_ve_revalorize_choice")
+            return choice == "revalorized" if choice else not payment.keep_alter_value_vef
+        return mode == "inactive"
+
+    def action_open_revalorize_wizard(self, line_id):
+        self.ensure_one()
+        wizard = self.env["l10n_ve.revalorize.advance.wizard"].create(
+            {"move_id": self.id, "line_id": line_id})
+        return {
+            "type": "ir.actions.act_window",
+            "name": _("Apply advance · %s", wizard.payment_id.name or ""),
+            "res_model": "l10n_ve.revalorize.advance.wizard",
+            "res_id": wizard.id,
+            "view_mode": "form",
+            "views": [(False, "form")],
+            "target": "new",
+        }
+
     def _create_advance_payment_move(self, amount_residual, lines):
         self.ensure_one()
         advance_amount = 0.0
@@ -339,11 +392,16 @@ class AccountMove(models.Model):
         advance_amount_payment_curr = matched_content.get('amount_residual_currency', 0.0) if matched_content else 0.0
 
         conversion_date = matched_content.get('date_to_convert') if matched_content else False
+        vef_line = lines.filtered(lambda l: l.id == (matched_content or {}).get('id'))[:1] or lines[:1]
+        payment = lines.move_id.origin_payment_advanced_payment_id or lines.move_id.origin_payment_id
+        vef_advance = self._l10n_ve_revalorize_applies(vef_line)
+        revalorize = vef_advance and self._l10n_ve_revalorize_choice(payment)
+        if vef_advance:
+            advance_amount, conversion_date = self._l10n_ve_advance_amount_date(vef_line, revalorize)
 
         if not advance_amount or advance_amount == 0.0:
             raise UserError(_('The advance amount to apply was not found.'))            
        
-        payment = lines.move_id.origin_payment_advanced_payment_id or lines.move_id.origin_payment_id
 
         advance_amount_residual = amount_residual 
         if not payment:
@@ -500,12 +558,15 @@ class AccountMove(models.Model):
             line_vals = self._igtf_cross_rounding_line(
                 line_vals, payment, igtf_amount, conversion_date, is_customer)
                
+        if vef_advance and not revalorize:
+            line_vals = self._l10n_ve_historic_alt_at_applied_rate(line_vals, vef_line)
+
         # --- Entry Creation ---
         advance_journal = self.company_id.advance_payment_igtf_journal_id
         
         return self.env["account.move"].create({
             "journal_id": advance_journal.id,
-            "date": conversion_date if not payment.keep_alter_value_vef else payment.date,
+            "date": conversion_date if (vef_advance or not payment.keep_alter_value_vef) else payment.date,
             "partner_id": self.partner_id.id,
             "ref": "CRUCE DE ANTICIPO",
             "line_ids": line_vals,
@@ -513,6 +574,30 @@ class AccountMove(models.Model):
             "currency_id": payment.currency_id.id,
             "origin_payment_advanced_payment_id": payment.id, 
         })
+
+    def _l10n_ve_historic_alt_at_applied_rate(self, line_vals, vef_line):
+        """Ticket 88205: cruce HISTÓRICO de un anticipo en Bs contra una factura en la moneda alterna.
+
+        Los Bs del anticipo cierran la factura a su valor de la fecha de tasa aplicada (la mayor entre la fecha de
+        tasa de la factura y la del anticipo). Si el alterno del cruce quedara al del día del anticipo, la factura se
+        cerraría por más alterno del que valen los Bs que se le entregan (sobrecierre) y la diferencia sólo
+        aparecería en Bs (EXCH nativo con alterno 0). Con ambas líneas del cruce al alterno de la tasa aplicada, el
+        motor genera la diferencia alterna contra el pago y el EXCH nativo lleva su alterno."""
+        self.ensure_one()
+        company = self.company_id
+        foreign = company.foreign_currency_id
+        if not (company.l10n_ve_use_foreign_exchange_diff and foreign and foreign != company.currency_id
+                and self.currency_id == foreign):
+            return line_vals
+        applied_date = self._l10n_ve_advance_amount_date(vef_line, True)[1]
+        if applied_date == vef_line.date or len(line_vals) != 2:
+            return line_vals
+        for command in line_vals:
+            vals = command[2]
+            balance = vals["balance"]
+            alt = foreign.round(company.currency_id._convert(abs(balance), foreign, company, applied_date))
+            vals["foreign_debit_adjustment" if balance > 0 else "foreign_credit_adjustment"] = alt
+        return line_vals
 
     def _igtf_cross_force_balance(self, payment, applied_payment_curr, invoice_line, conversion_date):
         """Bs. to force in the cross of an advance that exactly covers the balance of the

@@ -96,21 +96,26 @@ distintos de cero.
 - **WHEN** se concilian factura y pago
 - **THEN** el sistema SHALL NOT crear ningún asiento, ni nativo ni standalone
 
-### Requirement: Ninguna factura denominada en la moneda alterna genera diferencial alterno
+### Requirement: Una factura en la moneda alterna solo genera el neto real de ambas líneas
 
 Cuando la línea que fija la tasa de referencia del partial (el lado factura)
 está denominada EN `company.foreign_currency_id`, el sistema SHALL NOT
-inyectar ni crear ningún monto de diferencial alterno para ese partial, sin
-importar cuánto diferencial NATIVO en moneda de compañía se genere ni en qué
-moneda se haya pagado.
+inyectar en el asiento nativo el monto alterno del tramo (el delta de VEF
+por la diferencia de tasas). SHALL registrar, en cambio, el NETO de ambas
+líneas del partial: `consumido(débito) + consumido(crédito)`, cada uno
+calculado solo con el monto alterno FIJO de esa línea. Ese neto SHALL ir en
+el asiento nativo cuando core lo crea (un solo asiento, ambas monedas) y, si
+no hay nativo, en un asiento standalone solo alterno. Si ambos lados son
+exactos, el neto es cero y SHALL NOT crearse ningún monto alterno.
 
 Motivo: cuando la factura ya está en la moneda alterna, su exposición en esa
 moneda es fija y exacta desde el origen (`amount_currency`) — el diferencial
-nativo en VEF que sí puede dispararse es un artefacto de medir valor en una
-moneda que se devaluó, no un cambio real en la deuda denominada en la moneda
-alterna. Calcular un monto alterno igualmente (multiplicando el delta de VEF
-por la diferencia de tasas) produce un valor ficticio que descuadra el total
-en la moneda alterna.
+nativo en VEF es un artefacto de medir valor en una moneda que se devaluó.
+Calcular el monto alterno del tramo produce un valor ficticio. Pero el pago
+sí puede traer su propio alterno distinto (por ejemplo un pago en VEF
+valorado en el widget a la fecha mayor entre pago y factura mientras su
+alterno quedó a la fecha del pago): esa diferencia es real y debe cerrarse
+para que las cuentas alternas cuadren.
 
 #### Scenario: Factura en USD pagada en USD — el caso que expuso el bug
 
@@ -123,6 +128,17 @@ en la moneda alterna.
 - **AND** `l10n_ve_exchange_foreign_diff_entry` SHALL ser `False` en ese
   asiento
 - **AND** el sistema SHALL NOT crear ningún asiento standalone adicional
+  (el neto de ambas líneas es cero: 100 USD contra 100 USD)
+
+#### Scenario: Factura en USD, pago en VEF con alterno propio distinto
+
+- **GIVEN** una factura de 21,64 USD (20.003,01 VEF) y un pago normal de
+  20.003,01 VEF cuyo alterno quedó en 22,49 USD (tasa de su fecha)
+- **WHEN** se concilian y el widget valora el pago a la fecha mayor
+- **THEN** los VEF SHALL cuadrar exactos y NO se crea asiento nativo
+- **AND** el sistema SHALL crear un asiento standalone solo alterno por la
+  diferencia de 0,85 USD
+- **AND** el alterno de la cuenta por cobrar SHALL quedar en 0,00
 
 #### Scenario: Factura en USD, cuota pagada en VEF efectivo
 

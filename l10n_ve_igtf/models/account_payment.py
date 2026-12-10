@@ -51,17 +51,45 @@ class AccountPaymentAndIgtf(models.Model):
     invoices_origin_ids = fields.Many2many('account.move', string='Invoices Origin')
 
     def _get_default_keep_alter(self):
-        return self.env.company.revalorize_payments_vef
+        # Solo los anticipos usan el check: Activo y Mixto nacen marcado (histórico), Desactivado desmarcado.
+        # Los pagos que no son anticipo siempre nacen desmarcados (las retenciones lo fijan por su cuenta).
+        return (bool(self.env.context.get("default_is_advance_payment"))
+                and self.env.company.revalorize_alter_mode != "inactive")
 
-    keep_alter_value_vef = fields.Boolean('Keep Amount in alter value', default=_get_default_keep_alter)
+    revalorize_alter_mode = fields.Selection(related="company_id.revalorize_alter_mode")
 
-    
+    # El nombre se conserva (migraciones, otros módulos y clientes); solo cambia la etiqueta.
+    # Marcado = conserva el monto alterno histórico; desmarcado = tasa de la fecha mayor.
+    keep_alter_value_vef = fields.Boolean(
+        'Ajuste de Conversión de moneda alterna', default=_get_default_keep_alter)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        # Un pago creado por código (app móvil, importaciones) no trae el contexto del formulario:
+        # se decide aquí, con los valores del propio pago. Si el campo viene en los valores
+        # (retenciones, formularios) se respeta tal cual.
+        for vals in vals_list:
+            if "keep_alter_value_vef" in vals:
+                continue
+            company = self.env["res.company"].browse(vals.get("company_id")) if vals.get("company_id") else self.env.company
+            is_advance = vals.get("is_advance_payment", self.env.context.get("default_is_advance_payment"))
+            vef = not vals.get("currency_id") or vals["currency_id"] == company.currency_id.id
+            vals["keep_alter_value_vef"] = bool(is_advance) and vef and company.revalorize_alter_mode != "inactive"
+        return super().create(vals_list)
+
     @api.onchange('currency_id','date')
     def _onchange_keep_alter_value_vef(self):
         for rec in self:
             if rec.currency_id != rec.company_id.currency_id:
                 rec.keep_alter_value_vef = False
-                
+
+    @api.onchange('is_advance_payment')
+    def _onchange_is_advance_keep_alter(self):
+        for rec in self:
+            rec.keep_alter_value_vef = (
+                rec.is_advance_payment and rec.currency_id == rec.company_id.currency_id
+                and rec.company_id.revalorize_alter_mode != "inactive")
+
     @api.onchange('journal_id','is_advance_payment')
     def _onchange_journal_id(self):
        for rec in self:
