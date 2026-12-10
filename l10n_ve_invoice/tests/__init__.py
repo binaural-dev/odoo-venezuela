@@ -23,3 +23,4 @@ from . import test_contingency_name_editable
 from . import test_correlative_sequence
 from . import test_vendor_correlative_with_ref
 from . import test_vendor_correlative_branches
+from . import test_import_data_block_view
