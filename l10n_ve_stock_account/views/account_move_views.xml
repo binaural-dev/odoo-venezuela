@@ -9,8 +9,13 @@
            
 
             <xpath expr="//field[@name='ref']" position="after">
-                <field name="guide_number"/>
                 <field name="transfer_ids" widget="many2many_tags" invisible="1" />
+            </xpath>
+
+            <!-- The guide number is computed from the pickings and cannot be
+                 typed, so it is hidden whenever it is empty. -->
+            <xpath expr="//group[@id='header_right_group']/field[@name='invoice_origin']" position="after">
+                <field name="guide_number" invisible="not guide_number"/>
             </xpath>
 
             <xpath expr="//page[@name='other_info']//group[@name='accounting_info_group']" position="inside">
