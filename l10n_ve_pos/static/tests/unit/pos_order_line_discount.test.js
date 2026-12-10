@@ -1,5 +1,5 @@
 import { test, expect, describe, beforeEach } from "@odoo/hoot";
-import { makeMockEnv, patchWithCleanup } from "@web/../tests/web_test_helpers";
+import { makeMockEnv, mockService, patchWithCleanup } from "@web/../tests/web_test_helpers";
 import { localization } from "@web/core/l10n/localization";
 import { PosOrderline } from "@point_of_sale/app/models/pos_order_line";
 import { OrderSummary } from "@point_of_sale/app/screens/product_screen/order_summary/order_summary";
@@ -21,7 +21,16 @@ import "@l10n_ve_pos/overrides/screens/product_screen/order_summary/order_summar
 // `Number()` nativo (igual que el propio `setUnitPrice` del core) antes de
 // caer al parser de locale.
 
-beforeEach(makeMockEnv);
+// Las pruebas trabajan sobre stubs: del entorno solo usan las traducciones
+// (`_t`). `makeMockEnv` arranca todos los servicios registrados, y los del PdV
+// no arrancan sin una caja cargada: `pos_data` registra el dispositivo con un
+// RPC a `pos.config`, y `pos` y `contextual_utils_service` leen sus datos.
+beforeEach(() => {
+    for (const name of ["pos_data", "pos", "contextual_utils_service"]) {
+        mockService(name, () => ({}));
+    }
+    return makeMockEnv();
+});
 
 const DISCOUNT_PRODUCT_ID = 42;
 
@@ -103,10 +112,12 @@ describe("l10n_ve_pos discount line setUnitPrice", () => {
 describe("l10n_ve_pos discount line +/- no-op (OrderSummary.updateSelectedOrderline)", () => {
     function makeOrderSummaryStub({ numpadMode = "price" } = {}) {
         const calls = { reset: 0 };
-        const stub = {
+        // Hereda de OrderSummary.prototype: `updateSelectedOrderline` llama a
+        // `this._shouldSkipDiscountLineSignToggle`.
+        const stub = Object.assign(Object.create(OrderSummary.prototype), {
             pos: { numpadMode },
             numberBuffer: { reset: () => calls.reset++ },
-        };
+        });
         return { stub, calls };
     }
 
