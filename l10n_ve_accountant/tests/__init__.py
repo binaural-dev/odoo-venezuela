@@ -38,3 +38,4 @@ from . import test_account_move_unique_name_index
 from . import test_bank_statement_foreign_balance
 from . import test_reversal_payment_term_balance
 from . import test_draft_residual_after_line_write
+from . import test_entry_foreign_rounding
