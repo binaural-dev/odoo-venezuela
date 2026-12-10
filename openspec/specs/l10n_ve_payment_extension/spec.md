@@ -512,10 +512,41 @@ El sistema DEBE (MUST) impedir pasar a borrador o cancelar un pago marcado con `
 
 `action_cancel` DEBE (MUST): desconciliar los apuntes conciliados de los pagos del comprobante, pasarlos a borrador y cancelarlos (con `bypass_retention_lock`), desmarcarlos como retención y desvincularlos, limpiar los números de comprobante en las facturas y dejar el comprobante en estado `cancel` sin pagos asociados.
 
+Además, al cancelar un comprobante IVA o ISLR, el sistema DEBE (MUST) desmarcar en sus facturas el check de generación del mismo tipo (`generate_iva_retention` o `generate_islr_retention`), salvo en las facturas que sigan teniendo otro comprobante de ese tipo sin cancelar. Así, si la factura vuelve a borrador y se publica de nuevo, no crea una retención que nadie pidió. Los comprobantes municipales no tienen check en la factura. Cambia frente a 19, donde el check queda marcado.
+
 #### Scenario: Cancelar comprobante emitido con pagos conciliados
 
 - **WHEN** se cancela un comprobante emitido cuyos pagos están conciliados con facturas
 - **THEN** los pagos quedan cancelados y desvinculados, las facturas pierden el número de comprobante y el comprobante queda en `cancel`
+
+#### Scenario: Cancelar el único comprobante IVA de la factura
+
+- **WHEN** se cancela el comprobante IVA de una factura que se publicó con `generate_iva_retention`
+- **THEN** la factura queda con `generate_iva_retention` desmarcado
+
+#### Scenario: Cancelar un comprobante ISLR
+
+- **WHEN** se cancela el comprobante ISLR de una factura que se publicó con `generate_islr_retention`
+- **THEN** la factura queda con `generate_islr_retention` desmarcado
+
+#### Scenario: Otro comprobante del mismo tipo sigue vigente
+
+- **WHEN** se cancela un comprobante IVA y la factura tiene otro comprobante IVA sin cancelar
+- **THEN** la factura conserva `generate_iva_retention` marcado
+
+### Requirement: Aviso de retenciones de IVA por aprobar
+
+El formulario de la factura DEBE (MUST) mostrar el aviso «Advertencia: Tiene retenciones de IVA por aprobar» cuando la factura tiene al menos un comprobante IVA sin cancelar (`count_iva_retention > 0`) y ninguno emitido (`has_emited_iva_retention` falso), con la misma regla que el aviso de ISLR por aprobar. Cambia frente a 19, que solo avisa de las de ISLR.
+
+#### Scenario: Retención de IVA de cliente en borrador
+
+- **WHEN** se publica una factura de cliente con `generate_iva_retention` y su comprobante IVA queda en borrador
+- **THEN** la factura cuenta un comprobante IVA, ninguno emitido, y el aviso se muestra
+
+#### Scenario: Retención de IVA aprobada
+
+- **WHEN** el comprobante IVA de la factura se emite
+- **THEN** el aviso deja de mostrarse
 
 ### Requirement: Cálculo de la retención municipal por actividad económica
 
