@@ -1,4 +1,5 @@
 import logging
+import re
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
@@ -9,6 +10,26 @@ from datetime import date, datetime, timedelta
 import calendar
 
 _logger = logging.getLogger(__name__)
+
+# Campos de transporte que exige la compañía cuando activa
+# "Require Transport Data".
+TRANSPORT_REQUIRED_FIELDS = (
+    "transport_driver_name",
+    "transport_driver_vat",
+    "transport_vehicle_plate",
+)
+TRANSPORT_PLATE_FIELDS = ("transport_vehicle_plate", "transport_trailer_plate")
+# Prefijos de cédula/RIF que identifican una empresa, un ente publico o un
+# consejo comunal (no una persona): no tiene sentido como conductor.
+TRANSPORT_DRIVER_VAT_COMPANY_PREFIXES = ("J", "G", "C")
+# Grados de la licencia de conducir venezolana.
+DRIVER_LICENSE_TYPES = [
+    ("1", "1st Degree"),
+    ("2", "2nd Degree"),
+    ("3", "3rd Degree"),
+    ("4", "4th Degree"),
+    ("5", "5th Degree"),
+]
 
 class StockPicking(models.Model):
     _inherit = "stock.picking"
@@ -118,7 +139,31 @@ class StockPicking(models.Model):
         store=True,
     )
     partner_required = fields.Boolean(compute='_compute_partner_required', store=True)
-    
+
+    # Datos de transporte de la guía de despacho. Son una copia fija (la guía
+    # es un documento fiscal): se escriben a mano o los copia
+    # l10n_ve_stock_account_fleet al elegir un vehículo de Flota.
+    transport_driver_name = fields.Char(string="Driver", copy=False, tracking=True)
+    transport_driver_vat = fields.Char(string="Driver ID Number", copy=False, tracking=True)
+    transport_driver_license_type = fields.Selection(
+        DRIVER_LICENSE_TYPES, string="Driver License Type", copy=False, tracking=True
+    )
+    transport_driver_contact = fields.Char(string="Driver Contact", copy=False, tracking=True)
+    transport_vehicle_type = fields.Char(string="Vehicle Type", copy=False, tracking=True)
+    transport_vehicle_number = fields.Char(string="Transport Number", copy=False, tracking=True)
+    transport_vehicle_brand = fields.Char(string="Vehicle Brand", copy=False, tracking=True)
+    transport_vehicle_model = fields.Char(string="Vehicle Model", copy=False, tracking=True)
+    transport_vehicle_plate = fields.Char(string="Vehicle Plate", copy=False, tracking=True)
+    transport_trailer_plate = fields.Char(string="Trailer Plate", copy=False, tracking=True)
+    transport_data_source = fields.Selection(related="company_id.transport_data_source")
+    # Overridden by l10n_ve_stock_account_fleet: True cuando los datos de
+    # vehículo provienen de un vehículo/batea de Flota ya elegido, para
+    # bloquear solo esas guías y no todas las que usan la fuente 'fleet'
+    # (p. ej. un transportista externo sin ficha en Flota). Solo se usa en
+    # las vistas para bloquear los campos de VEHÍCULO: el conductor del día
+    # siempre debe poder corregirse a mano, aunque haya un vehículo elegido.
+    transport_data_locked = fields.Boolean(compute="_compute_transport_data_locked")
+
     is_consignment = fields.Boolean(compute="_compute_is_consignment", store=True)
     is_consignment_readonly = fields.Boolean(default=False)
 
@@ -868,7 +913,11 @@ class StockPicking(models.Model):
                 ]
             )
 
-    @api.depends("picking_type_id", "partner_id", "sale_id")
+    # Sin "sale_id": depende de move_ids, y editar una línea desde el formulario
+    # recalcularía la ubicación de origen de sus movimientos (p. ej. la de
+    # subcontratación de una recepción). La venta ya se lee al elegir el tipo de
+    # operación, y la ubicación solo se llena si está vacía.
+    @api.depends("picking_type_id", "partner_id")
     def _compute_location_id(self):
         for picking in self:
             location_dest_id = None
@@ -879,26 +928,31 @@ class StockPicking(models.Model):
 
             if not picking.location_id:
                 if picking.sale_id and picking.sale_id.is_consignation:
+                    # is_consignation_warehouse de stock.location no se guarda y no
+                    # se puede buscar: se filtra por el almacén de la ubicación.
                     location_id = (
                         self.env["stock.location"]
                         .search(
                             [
                                 ("partner_id", "=", picking.sale_id.partner_id.id),
                                 ("usage", "=", "internal"),
-                                ("is_consignation_warehouse", "=", True),
+                                ("warehouse_id.is_consignation_warehouse", "=", True),
                             ],
                             limit=1,
                         )
                         .id
                     )
-                elif picking.picking_type_id.default_location_src_id:
-                    location_id = picking.picking_type_id.default_location_src_id.id
-                elif picking.partner_id:
-                    location_id = picking.partner_id.property_stock_supplier.id
-                else:
-                    _customerloc, location_id = self.env[
-                        "stock.warehouse"
-                    ]._get_partner_locations()
+                # Sin ubicación del cliente en el almacén de consignación, la del
+                # tipo de operación, como cualquier traslado.
+                if not location_id:
+                    if picking.picking_type_id.default_location_src_id:
+                        location_id = picking.picking_type_id.default_location_src_id.id
+                    elif picking.partner_id:
+                        location_id = picking.partner_id.property_stock_supplier.id
+                    else:
+                        _customerloc, location_id = self.env[
+                            "stock.warehouse"
+                        ]._get_partner_locations()
                 picking.location_id = location_id
 
             if not picking.location_dest_id:
@@ -908,7 +962,6 @@ class StockPicking(models.Model):
                     location_dest_id, _supplierloc = self.env[
                         "stock.warehouse"
                     ]._get_partner_locations()
-                picking.location_id = location_id
                 picking.location_dest_id = location_dest_id
 
     @api.depends(
@@ -1073,7 +1126,20 @@ class StockPicking(models.Model):
                 and picking.transfer_reason_id == transfer_between_warehouses_reason
             )
 
-    @api.depends("is_dispatch_guide", "operation_code", "location_dest_id")
+    def _is_point_of_sale_picking(self):
+        """Whether the picking comes from a point of sale order or session."""
+        self.ensure_one()
+        return "pos_order_id" in self._fields and bool(self.pos_order_id or self.pos_session_id)
+
+    def _allowed_reason_ids_depends(self):
+        """The point of sale writes pos_order_id and pos_session_id after creating the picking: the
+        reasons are computed again then, only when point_of_sale is installed."""
+        depends = ["is_dispatch_guide", "operation_code", "location_dest_id"]
+        if "pos_order_id" in self._fields:
+            depends += ["pos_order_id", "pos_session_id"]
+        return depends
+
+    @api.depends(lambda self: self._allowed_reason_ids_depends())
     def _compute_allowed_reason_ids(self):
         for picking in self:
             allowed_reason_ids = []
@@ -1095,7 +1161,9 @@ class StockPicking(models.Model):
             }
 
             is_outgoing = picking.operation_code == "outgoing"
-            has_sale = bool(picking.sale_id)
+            # A point of sale picking is a sale without sale order. point_of_sale is not a
+            # dependency, so its fields are only read when the module is installed.
+            has_sale = bool(picking.sale_id) or picking._is_point_of_sale_picking()
 
             # Outgoing with sale
             if is_outgoing and has_sale:
@@ -1152,10 +1220,31 @@ class StockPicking(models.Model):
                     and warehouse
                     and warehouse.is_consignation_warehouse
                 ):
-                    picking.transfer_reason_id = consignment_reason.id
-                    picking.is_consignment_readonly = True
+                    # Solo se asigna lo que cambia: asignar un campo no calculado
+                    # dentro del compute hace un write() completo por albaran
+                    # (fill_historical_transfer_reasons recalcula todos al instalar).
+                    if picking.transfer_reason_id != consignment_reason:
+                        picking.transfer_reason_id = consignment_reason.id
+                    if not picking.is_consignment_readonly:
+                        picking.is_consignment_readonly = True
                 else:
-                    picking.is_consignment_readonly = False
+                    if picking.is_consignment_readonly:
+                        picking.is_consignment_readonly = False
+                    # Sin una razon valida, el respaldo generico de abajo tomaba la
+                    # primera permitida (consignacion) en almacenes que no lo son:
+                    # se usa la de la compania o, si no hay, traslado entre almacenes.
+                    if picking.transfer_reason_id.id not in allowed_reason_ids:
+                        default_reason = picking._get_default_internal_transfer_reason(
+                            picking.picking_type_id, picking.company_id, picking.location_dest_id
+                        )
+                        reason = default_reason or transfer_between_warehouses_reason
+                        # Al instalar el modulo sobre albaranes existentes, este calculo
+                        # corre antes de cargar data/transfer_reason.xml: no hay motivo
+                        # que asignar, y escribir uno vacio dispara
+                        # _check_transfer_reason_required y aborta la instalacion. El
+                        # post_init_hook rellena los historicos cuando los motivos existen.
+                        if reason:
+                            picking.transfer_reason_id = reason
 
             # Force update of transfer_reason_id field to avoid inconsistencies
             if allowed_reason_ids:
@@ -1359,14 +1448,15 @@ class StockPicking(models.Model):
             )
 
     def button_validate(self):
-        '''Override to set the state_guide_dispatch to 'emited' when the transfer reason is 'transfer_between_warehouses' 
+        '''Override to set the state_guide_dispatch to 'emited' when the transfer reason is 'transfer_between_warehouses'
         and the operational_code is internal
         '''
+        self._check_transport_data()
         for picking in self:
             if picking.operation_code == 'internal' and picking.transfer_reason_id.id == self.env.ref('l10n_ve_stock_account.transfer_reason_transfer_between_warehouses').id:
                 picking.state_guide_dispatch = 'emited'
         return super(StockPicking, self).button_validate()
-    
+
     def _assign_partner_from_location(self):
         """Set partner_id from the destination location when required."""
         for picking in self:
@@ -1377,6 +1467,7 @@ class StockPicking(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        vals_list = [self._transport_normalize_vals(dict(vals)) for vals in vals_list]
         for vals in vals_list:
             if vals.get("picking_type_id") and not vals.get("transfer_reason_id"):
                 picking_type = self.env["stock.picking.type"].browse(vals["picking_type_id"])
@@ -1396,6 +1487,7 @@ class StockPicking(models.Model):
         return records
 
     def write(self, vals):
+        vals = self._transport_normalize_vals(dict(vals))
         res = super().write(vals)
         for picking in self:
             if picking.partner_required:
@@ -1404,4 +1496,70 @@ class StockPicking(models.Model):
                     'is_consignment', 'is_dispatch_guide', 'partner_required']):
                     picking._assign_partner_from_location()
         return res
+
+    # === TRANSPORT DATA ===#
+
+    @api.depends("transport_data_source")
+    def _compute_transport_data_locked(self):
+        # Sin l10n_ve_stock_account_fleet no hay fuente distinta de 'manual':
+        # los datos de transporte nunca están bloqueados.
+        for picking in self:
+            picking.transport_data_locked = False
+
+    @api.model
+    def _transport_normalize_vals(self, vals):
+        """Placas y cédula en mayúsculas, sin espacios, puntos ni guiones."""
+        for fname in TRANSPORT_PLATE_FIELDS:
+            if vals.get(fname):
+                vals[fname] = re.sub(r"[\s-]", "", vals[fname]).upper()
+        if vals.get("transport_driver_vat"):
+            vals["transport_driver_vat"] = re.sub(
+                r"[\s.-]", "", vals["transport_driver_vat"]
+            ).upper()
+        return vals
+
+    @api.constrains("transport_driver_vat")
+    def _check_transport_driver_vat_is_not_company(self):
+        for picking in self:
+            vat = picking.transport_driver_vat
+            if vat and vat[0] in TRANSPORT_DRIVER_VAT_COMPANY_PREFIXES:
+                raise ValidationError(
+                    _(
+                        "The driver's ID number '%s' belongs to a company, "
+                        "government entity or communal council (prefix '%s'), "
+                        "not a person."
+                    )
+                    % (vat, vat[0])
+                )
+
+    def _must_check_transport_data(self):
+        """True si es una guía de despacho de salida (no recepción) y la
+        compañía exige los datos de transporte."""
+        self.ensure_one()
+        return (
+            self.is_dispatch_guide
+            and self.picking_type_id.code != "incoming"
+            and self.company_id.transport_data_required
+        )
+
+    def _get_transport_missing_fields(self):
+        """Etiquetas (traducidas) de los datos obligatorios que faltan."""
+        self.ensure_one()
+        return [
+            self._fields[fname]._description_string(self.env)
+            for fname in TRANSPORT_REQUIRED_FIELDS
+            if not self[fname]
+        ]
+
+    def _check_transport_data(self):
+        errors = []
+        for picking in self.filtered(lambda p: p._must_check_transport_data()):
+            missing = picking._get_transport_missing_fields()
+            if missing:
+                errors.append("%s: %s" % (picking.name, ", ".join(missing)))
+        if errors:
+            raise UserError(
+                _("The following dispatch guides are missing transport data:\n%s")
+                % "\n".join(errors)
+            )
             

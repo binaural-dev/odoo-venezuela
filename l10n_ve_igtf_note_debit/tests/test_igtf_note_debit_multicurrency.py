@@ -3,6 +3,7 @@ from odoo.tools import float_compare
 from odoo import fields
 
 from odoo.addons.l10n_ve_igtf.tests.test_igtf_common_partner_formal_VEF import IGTFTestCommon
+from odoo.addons.l10n_ve_igtf.tests.form_helpers import set_payment_amount
 
 
 @tagged("igtf_note_debit", "-at_install", "post_install")
@@ -45,7 +46,7 @@ class TestIgtfNoteDebitMulticurrency(IGTFTestCommon):
     def _register_payment(self, invoice, journal, amount, include_igtf_in_payment=None):
         with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
             pay_form.journal_id = journal
-            pay_form.amount = amount
+            set_payment_amount(pay_form, amount)
             pay_form.save()
             if include_igtf_in_payment is not None:
                 pay_form.igtf_note_debit_include_in_payment = include_igtf_in_payment
@@ -119,7 +120,7 @@ class TestIgtfNoteDebitMulticurrency(IGTFTestCommon):
 
         self.assertEqual(payment.state, "paid")
         self.assertEqual(float_compare(payment.amount, 600.00, precision_digits=2), 0)
-        self._assert_debit_note_generated(invoice, payment, expected_igtf_amount_foreign_curr=18.0)
+        self._assert_debit_note_generated(invoice, payment, expected_igtf_amount_foreign_curr=17.48)  # principal 582,52 x 3 %
 
     def test_eur_invoice_full_payment_generates_debit_note(self):
         """Factura en EUR, pagada en su totalidad a través del diario IGTF
@@ -130,8 +131,8 @@ class TestIgtfNoteDebitMulticurrency(IGTFTestCommon):
         payment = self._register_payment(invoice, self.bank_journal_eur, 500.00)
 
         self.assertEqual(payment.state, "paid")
-        # 3% de 500 = 15.00
-        self._assert_debit_note_generated(invoice, payment, expected_igtf_amount_foreign_curr=15.0)
+        # the typed amount (500) includes the IGTF: principal 485,44 x 3 % = 14,56
+        self._assert_debit_note_generated(invoice, payment, expected_igtf_amount_foreign_curr=14.56)
 
     def test_usd_invoice_separate_vef_payment_mode(self):
         """Con el check "Incluir IGTF en el pago" desmarcado en el wizard,
@@ -196,3 +197,28 @@ class TestIgtfNoteDebitMulticurrency(IGTFTestCommon):
             invoice.debit_note_ids.filtered(lambda dn: dn.l10n_ve_igtf_note_debit_origin),
             "Un diario sin IGTF no debe generar Nota de Débito.",
         )
+
+    def test_invoice_with_two_installments_computes_bi_igtf(self):
+        """Factura con DOS cuotas por cobrar pagada vía diario IGTF en modo
+        'debit_note'. `compute_bi_igtf` (y su variante de este módulo) buscaba
+        los parciales con `factura_line.id` asumiendo UNA sola línea por
+        cobrar y reventaba con `Expected singleton`."""
+        term = self.env["account.payment.term"].create({
+            "name": "50/50 (test IGTF ND)",
+            "line_ids": [
+                (0, 0, {"value": "percent", "value_amount": 50.0, "delay_type": "days_after", "nb_days": 0}),
+                (0, 0, {"value": "percent", "value_amount": 50.0, "delay_type": "days_after", "nb_days": 30}),
+            ],
+        })
+        invoice = self._create_invoice_usd(1000.00)
+        with Form(invoice) as form:
+            form.invoice_payment_term_id = term
+        invoice.with_context(move_action_post_alert=True).action_post()
+        receivable = invoice.line_ids.filtered(lambda l: l.account_type == "asset_receivable")
+        self.assertEqual(len(receivable), 2, "Setup: la factura debía quedar con dos cuotas")
+
+        payment = self._register_payment(invoice, self.bank_journal_usd, 600.00)
+
+        self.assertEqual(payment.state, "paid")
+        self.assertGreater(invoice.bi_igtf, 0.0)
+        self.assertGreaterEqual(invoice.foreign_bi_igtf, 0.0)

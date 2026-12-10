@@ -1,6 +1,7 @@
 import logging
 
 from odoo import api, fields, models, _
+from odoo.tools import float_compare
 from odoo.exceptions import UserError
 
 _logger = logging.getLogger(__name__)
@@ -39,6 +40,20 @@ class AccountMove(models.Model):
     )
 
   
+
+    def _l10n_ve_allows_future_date(self):
+        """The IGTF debit note is generated automatically from a payment, so
+        it may skip the date guard when the caller requests it."""
+        self.ensure_one()
+        return bool(
+            super()._l10n_ve_allows_future_date()
+            or (
+                self.l10n_ve_igtf_note_debit_origin
+                and self.origin_payment_to_pay_igtf
+                and self.debit_origin_id
+            )
+        )
+
     def prepare_igtf_payment_debit_note(self, igtf_amount_company_curr, invoice, payment):
 
         self.ensure_one()
@@ -107,7 +122,10 @@ class AccountMove(models.Model):
                 "tax_ids": [(6, 0, product_taxes.ids)],
             })],
         })
-        debit_note.with_context(move_action_post_alert=True).action_post()
+        debit_note.with_context(
+            move_action_post_alert=True,
+            l10n_ve_skip_future_date_check=True,
+        ).action_post()
         return debit_note
 
    
@@ -188,6 +206,32 @@ class AccountMove(models.Model):
         return vef_payment
 
  
+    def _igtf_move_pays_igtf_apart(self, move):
+        """In debit note mode the IGTF of a payment with an IGTF journal has no
+        line in its entry: it goes in a separate ND."""
+        if self.company_id.igtf_note_debit_mode != "debit_note":
+            return super()._igtf_move_pays_igtf_apart(move)
+        origin_payment = move.origin_payment_advanced_payment_id or move.origin_payment_id
+        return bool(origin_payment and origin_payment.journal_id.is_igtf)
+
+    def _igtf_cap_state(self):
+        """IGTF cap and charged; with ND, what is charged are the invoice's active IGTF
+        debit notes (in the invoice currency)."""
+        cap, charged = super()._igtf_cap_state()
+        company = self.company_id
+        if company.igtf_note_debit_mode != "debit_note":
+            return cap, charged
+        notes = self.debit_note_ids.filtered(
+            lambda dn: dn.l10n_ve_igtf_note_debit_origin
+            and dn.state == "posted"
+            and dn.payment_state not in ("reversed", "cancelled")
+        )
+        for note in notes:
+            charged += self.currency_id.round(company.currency_id._convert(
+                abs(note.amount_total_signed), self.currency_id, company, note.date,
+            ))
+        return cap, charged
+
     def js_assign_outstanding_line(self, line_id):
         self.ensure_one()
         if self.company_id.igtf_note_debit_mode != "debit_note":
@@ -247,33 +291,27 @@ class AccountMove(models.Model):
             return super().js_assign_outstanding_line(line_id)
 
         advance_amount_residual = abs(self.amount_residual)
-    
-        base_amount_applied = min(advance_amount_residual, advance_amount)
 
-        applied_payment_curr = advance_amount_payment_curr
-        if advance_amount > 0:
-            applied_payment_curr = payment.currency_id.round(
-                advance_amount_payment_curr * (base_amount_applied / advance_amount))
+        # The payment carries the amount with IGTF included: the principal that closes
+        # the invoice is crossed (or all that it can reach, separating the IGTF at the end) and the IGTF
+        # of that principal is charged with the ND. Same computation as the advance cross.
+        consumed_pay, consumed_inv, igtf_pay, igtf_inv = self._igtf_advance_cross_amounts(
+            payment, advance_amount, advance_amount_payment_curr,
+            advance_amount_residual, conversion_date,
+        )
+        base_amount_applied = self.currency_id.round(consumed_inv - igtf_inv)
+        applied_payment_curr = payment.currency_id.round(consumed_pay - igtf_pay)
 
-                         
         company_currency = self.company_id.currency_id
-        igtf_amount_company_curr = abs(payment.calculate_igtf_for_payment(
-            self, base_amount_applied, company_currency, conversion_date
-        ))
-
-        if is_igtf_journal:
-            if (base_amount_applied + igtf_amount_company_curr) < advance_amount:
-                base_amount_applied = self.currency_id.round(base_amount_applied + igtf_amount_company_curr)
-                if advance_amount > 0:
-                    applied_payment_curr = payment.currency_id.round(
-                        advance_amount_payment_curr * (base_amount_applied / advance_amount))
-                
-
+        igtf_amount_company_curr = payment.currency_id._convert(
+            igtf_pay, company_currency, self.company_id, conversion_date,
+        ) if payment.currency_id != company_currency else igtf_pay
         
         factura_line = receivable_payable_line
         force_balance = None
         if abs(base_amount_applied - advance_amount_residual) <= self.currency_id.rounding:
-            force_balance = abs(factura_line.amount_residual)
+            force_balance = self._igtf_cross_force_balance(
+                payment, applied_payment_curr, factura_line, conversion_date)
 
         lines_to_match = receivable_payable_line + outstanding_line
         debit_line = lines_to_match.filtered(lambda l: l.balance > 0.0)[:1]
@@ -353,13 +391,23 @@ class AccountMove(models.Model):
             else False
         )
 
-        base_amount_applied = min(advance_amount_residual, advance_amount)
-
-        applied_payment_curr = advance_amount_payment_curr
-        if advance_amount > 0:
-            applied_payment_curr = payment.currency_id.round(
-                advance_amount_payment_curr * (base_amount_applied / advance_amount)
+        igtf_amount = 0.0
+        if is_igtf_journal:
+            # See `js_assign_outstanding_line`: principal + IGTF from what
+            # the advance can cover; the IGTF goes in the ND with what is left of the advance.
+            consumed_pay, consumed_inv, igtf_amount, igtf_inv = self._igtf_advance_cross_amounts(
+                payment, advance_amount, advance_amount_payment_curr,
+                advance_amount_residual, conversion_date,
             )
+            base_amount_applied = self.currency_id.round(consumed_inv - igtf_inv)
+            applied_payment_curr = payment.currency_id.round(consumed_pay - igtf_amount)
+        else:
+            base_amount_applied = min(advance_amount_residual, advance_amount)
+            applied_payment_curr = advance_amount_payment_curr
+            if advance_amount > 0:
+                applied_payment_curr = payment.currency_id.round(
+                    advance_amount_payment_curr * (base_amount_applied / advance_amount)
+                )
 
         advance_line = lines.filtered_domain([
             "|",
@@ -368,6 +416,9 @@ class AccountMove(models.Model):
             ("account_id.reconcile", "=", True),
         ])
         advance_line = advance_line.account_id[:1]
+        self.env["l10n_ve_igtf.utils"].check_advance_config(
+            self.company_id, self.partner_id, is_customer, need_account=not advance_line,
+        )
         if not advance_line:
             advance_line = (
                 self.partner_id.default_advance_customer_account_id if is_customer
@@ -389,16 +440,11 @@ class AccountMove(models.Model):
         advance_val = {"name": name_adv, "account_id": account_adv}
         counter_part_val = {"name": name_rp, "account_id": account_rp}
 
-        igtf_amount = 0.0
-        if is_igtf_journal:
-            igtf_amount = abs(payment.calculate_igtf_for_payment(
-                self, applied_payment_curr, payment.currency_id, conversion_date
-            ))
-
         force_balance = None
         if (abs(base_amount_applied - advance_amount_residual) <= self.currency_id.rounding
                 and payment.currency_id == self.currency_id):
-            force_balance = abs(receivable_payable_line.amount_residual)
+            force_balance = self._igtf_cross_force_balance(
+                payment, applied_payment_curr, receivable_payable_line, conversion_date)
 
         line_vals = self.prepare_advance_payment_vals(
             payment, base_amount_applied, advance_val, counter_part_val,
@@ -407,7 +453,7 @@ class AccountMove(models.Model):
             force_balance=force_balance,
         )
 
-        advance_journal = self.env.company.advance_payment_igtf_journal_id
+        advance_journal = self.company_id.advance_payment_igtf_journal_id
         move = self.env["account.move"].create({
             "journal_id": advance_journal.id,
             "date": conversion_date if not payment.keep_alter_value_vef else payment.date,
@@ -433,12 +479,14 @@ class AccountMove(models.Model):
 
     @api.depends(
         'amount_residual',
+        'payment_state',
         'debit_note_ids.origin_payment_to_pay_igtf',
         'debit_note_ids.state',
         'debit_note_ids.payment_state',
         'debit_note_ids.amount_total_signed',
     )
     def compute_bi_igtf(self):
+        """Base imponible de IGTF (modo `debit_note`); busca los parciales contra TODAS las cuotas."""
         # 100% opt-in: las compañías en modo 'inline' (o cualquier modo
         # distinto de 'debit_note') delegan enteramente en la implementación
         # base de `l10n_ve_igtf`, sin ninguna diferencia de comportamiento.
@@ -453,7 +501,7 @@ class AccountMove(models.Model):
             rec.foreign_bi_igtf = 0.0
             rec.bi_igtf = 0.0
 
-            if abs(rec.amount_residual) > 0 or rec.payment_state in ['paid','in_payment']:
+            if rec._igtf_base_is_computable():
                 rec.igtf_top_aply = abs(rec.amount_total_signed) * (rec.company_id.igtf_percentage / 100)
                 receivable_payable_lines = rec.line_ids.filtered(lambda line: line.account_id.reconcile)
 
@@ -507,14 +555,15 @@ class AccountMove(models.Model):
                     
                     igtf_amount = 0.0
                     amount_base_payment = 0.0
+                    foreign_base_exact = None
                     if bank_line and partner_line:
 
-                        factura_line = rec.line_ids.filtered(lambda l: l.account_id.id == target_account.id)
+                        factura_lines = rec.line_ids.filtered(lambda l: l.account_id.id == target_account.id)
 
                         partial = self.env['account.partial.reconcile'].search([
                             '|',
-                            '&', ('debit_move_id', '=', factura_line.id), ('credit_move_id', '=', partner_line.ids),
-                            '&', ('debit_move_id', '=', partner_line.ids), ('credit_move_id', '=', factura_line.id)
+                            '&', ('debit_move_id', 'in', factura_lines.ids), ('credit_move_id', 'in', partner_line.ids),
+                            '&', ('debit_move_id', 'in', partner_line.ids), ('credit_move_id', 'in', factura_lines.ids),
                         ])
                         bank_amount = abs(bank_line[0].amount_currency)
                         bank_amount_balance = abs(bank_line[0].balance)
@@ -541,8 +590,31 @@ class AccountMove(models.Model):
                             
                         
                         if has_igtf and bank_line and partial:
+                            # IGTF computed on the PRINCIPAL (current rule): it is the % of what was
+                            # applied to this invoice. The ND is one per application; the inline
+                            # IGTF (no ND) is attributed in proportion to what was applied. It is
+                            # detected by the amount, within a cent of the payment currency.
+                            pct_igtf = rec.company_id.igtf_percentage / 100
+                            partial_cur = sum(
+                                abs(p.debit_amount_currency if p.debit_move_id in partner_line else p.credit_amount_currency)
+                                for p in partial
+                            )
+                            cxc_cur = abs(sum(partner_line.mapped('amount_currency')))
+                            share = 1.0 if igtf_debit_note or not cxc_cur else min(partial_cur / cxc_cur, 1.0)
+                            on_principal = bool(
+                                partial_cur
+                                and float_compare(abs(igtf_amount_currency * share - partial_cur * pct_igtf), bank_line[0].currency_id.rounding,
+                                precision_rounding=bank_line[0].currency_id.rounding) <= 0
+                            )
+                            if on_principal:
+                                amount_base_payment = partial_amount
+                                foreign_base_exact = sum(
+                                    abs(p.debit_amount_currency if p.debit_move_id in factura_lines else p.credit_amount_currency)
+                                    for p in partial
+                                )
+                                igtf_amount = igtf_amount * share
 
-                            if payment_move.origin_payment_id and payment_move.origin_payment_id.reconciled_invoices_count > 1:
+                            elif payment_move.origin_payment_id and payment_move.origin_payment_id.reconciled_invoices_count > 1:
 
                                 amount_base_payment = partial_amount
 
@@ -579,12 +651,17 @@ class AccountMove(models.Model):
                     if total_bi_igtf > abs(rec.amount_total_signed):
                         total_bi_igtf = abs(rec.amount_total_signed)
 
-                    foreign_bi_igtf += rec.company_id.currency_id._convert(
-                        amount_base_payment, 
-                        rec.currency_id, 
-                        rec.company_id, 
-                        conversion_date,
-                    )
+                    if foreign_base_exact is not None:
+                        # base in the invoice currency taken from what was applied, not from
+                        # reconverting the Bs. at another day's rate (gave 996,22 of 1.000)
+                        foreign_bi_igtf += foreign_base_exact
+                    else:
+                        foreign_bi_igtf += rec.company_id.currency_id._convert(
+                            amount_base_payment,
+                            rec.currency_id,
+                            rec.company_id,
+                            conversion_date,
+                        )
 
                     if foreign_bi_igtf > abs(rec.amount_total):
                         foreign_bi_igtf = abs(rec.amount_total)
@@ -630,8 +707,11 @@ class AccountMove(models.Model):
             )[:1]
 
             vef = self.env.ref("base.VEF", raise_if_not_found=False) or self.env["res.currency"]
-            is_vef_direct_payment = (
-                payment_move.currency_id == vef and not payment_move.origin_payment_advanced_payment_id
+            is_vef_direct_payment = bool(
+                payment_move
+                and payment_move.currency_id == vef
+                and not payment_move.origin_payment_advanced_payment_id
+                and not payment_move._is_advance_cross()
             )
 
             if payment_move and not is_vef_direct_payment:
@@ -714,7 +794,18 @@ class AccountMove(models.Model):
             reversal_action = move_reversal.refund_moves()
             reversal_move = self.env['account.move'].browse(reversal_action['res_id'])
             reversal_move.origin_payment_id = False
+            if reversal_move.currency_id != target_debit_note.currency_id:
+                # The IGTF ND is issued in the company currency, but the reversal
+                # was born in the currency of the source invoice (USD) with the amount in Bs.: the CN
+                # was worth Bs. x rate and did not cancel the ND. It is aligned with the ND's.
+                reversal_move.write({"currency_id": target_debit_note.currency_id.id})
             reversal_move._post(soft=False)
+            # The CN and the ND are reconciled with each other: the ND is cancelled (reversed) and stops
+            # counting as IGTF charged on the invoice.
+            pending = (target_debit_note | reversal_move).line_ids.filtered(
+                lambda l: l.account_type in ("asset_receivable", "liability_payable") and not l.reconciled)
+            if len(pending.account_id) == 1 and len(pending) == 2:
+                pending.reconcile()
             _logger.info(
                 "IGTF: credit note %s (id=%s) created and posted for debit note %s (id=%s)",
                 reversal_move.name, reversal_move.id, target_debit_note.name, target_debit_note.id)
@@ -740,7 +831,7 @@ class AccountMove(models.Model):
         line.remove_move_reconcile()
         if counterpart_move.origin_payment_advanced_payment_id:
             advance_payment = counterpart_move.origin_payment_advanced_payment_id
-            counterpart_move.button_draft()
+            counterpart_move.with_context(move_action_cancel_advance_payment=True).button_draft()
             counterpart_move.write({'origin_payment_advanced_payment_id': False})
             counterpart_move.with_context(
                 move_action_cancel_advance_payment=True

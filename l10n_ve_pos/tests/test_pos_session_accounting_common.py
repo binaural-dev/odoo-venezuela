@@ -11,8 +11,19 @@ Spec: ``openspec/changes/l10n-ve-pos-migration-plan/specs/pos-odoo19-session-acc
 Doc:   ``.../specs/pos-odoo19-session-accounting/key-map.md``
 """
 
-from odoo import Command
+from odoo import Command, fields
 from odoo.tests import TransactionCase
+from odoo.tools import SQL
+
+
+def mark_legacy_foreign_currency(methods):
+    """Simulate methods saved before journals became mandatory."""
+    methods.flush_recordset(["is_foreign_currency"])
+    methods.env.cr.execute(
+        SQL("UPDATE pos_payment_method SET is_foreign_currency = TRUE WHERE id IN %s", tuple(methods.ids))
+    )
+    methods.invalidate_recordset(["is_foreign_currency"])
+    methods.modified(["is_foreign_currency"])
 
 
 class TestPosSessionAccountingBase(TransactionCase):
@@ -27,6 +38,9 @@ class TestPosSessionAccountingBase(TransactionCase):
     - ``account_cash``          — generic asset_cash (cash journal default)
     - ``account_bank``          — generic asset_cash (bank journal default)
     - ``account_pos_receivable``— POS-default receivable (bank journal uses this)
+    - ``exchange_journal``      — company exchange difference journal
+    - ``account_exchange_gain`` / ``account_exchange_loss`` — company exchange
+      difference accounts
     - ``cash_journal``          — combined cash journal (VEF)
     - ``split_cash_journal``    — split cash journal (VEF)
     - ``bank_journal``          — bank journal (VEF, with inbound payment method line)
@@ -40,29 +54,51 @@ class TestPosSessionAccountingBase(TransactionCase):
     - ``product_category``      — category for the test product
     - ``product``               — single test product
     - ``config``                — POS config (foreign-currency, all four methods)
+
+    The company carries the exchange difference journal and accounts that its
+    chart of accounts would set: ``l10n_ve_accountant`` keeps "Use Alternate
+    Currency Exchange Difference" on by default and refuses to reconcile an
+    alternate currency difference without them.
     """
+
+    # Company and foreign currency of the fixture, by name: by default the
+    # company in USD with VEF as foreign currency. A subclass can swap them
+    # (the real setup, a company in Bs with USD as foreign currency).
+    company_currency_name = "USD"
+    foreign_currency_name = "VEF"
+    # Whether the journals and the POS config work in the alternate currency
+    # (default) or in the company currency (a company in Bs, as in production).
+    sales_in_foreign = True
+
+    @classmethod
+    def _journal_currency_id(cls):
+        """Currency of the journals and the POS config: the alternate one, or
+        none (the company currency) when ``sales_in_foreign`` is off."""
+        return cls.foreign_currency.id if cls.sales_in_foreign else False
+
+    @classmethod
+    def _get_fixture_currency(cls, name):
+        currency = (
+            cls.env["res.currency"]
+            .with_context(active_test=False)
+            .search([("name", "=", name)], limit=1)
+        )
+        if currency and not currency.active:
+            currency.active = True
+        return currency
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        usd = cls.env.ref("base.USD")
         cls.company = cls.env["res.company"].create(
             {
                 "name": "Test VE Slice C Co",
-                "currency_id": usd.id,
+                "currency_id": cls._get_fixture_currency(cls.company_currency_name).id,
                 "country_id": cls.env.ref("base.ve").id,
             }
         )
 
-
-        vef = (
-            cls.env["res.currency"]
-            .with_context(active_test=False)
-            .search([("name", "=", "VEF")], limit=1)
-        )
-        if vef and not vef.active:
-            vef.active = True
-        cls.foreign_currency = vef
+        cls.foreign_currency = cls._get_fixture_currency(cls.foreign_currency_name)
         cls.company.write({"foreign_currency_id": cls.foreign_currency.id})
 
         Account = cls.env["account.account"]
@@ -93,6 +129,37 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "code": "400000C",
                 "account_type": "income",
                 "company_ids": [(6, 0, [cls.company.id])],
+            }
+        )
+        cls.account_exchange_gain = Account.create(
+            {
+                "name": "C Exchange Gain",
+                "code": "770000C",
+                "account_type": "income_other",
+                "company_ids": [(6, 0, [cls.company.id])],
+            }
+        )
+        cls.account_exchange_loss = Account.create(
+            {
+                "name": "C Exchange Loss",
+                "code": "870000C",
+                "account_type": "expense",
+                "company_ids": [(6, 0, [cls.company.id])],
+            }
+        )
+        cls.exchange_journal = cls.env["account.journal"].create(
+            {
+                "name": "C Exchange Difference",
+                "type": "general",
+                "code": "CEXCH",
+                "company_id": cls.company.id,
+            }
+        )
+        cls.company.write(
+            {
+                "currency_exchange_journal_id": cls.exchange_journal.id,
+                "income_currency_exchange_account_id": cls.account_exchange_gain.id,
+                "expense_currency_exchange_account_id": cls.account_exchange_loss.id,
             }
         )
         # The company's partner must point at the test receivable account,
@@ -133,7 +200,7 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "cash",
                 "code": "CSC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
                 "default_account_id": cls.account_cash.id,
             }
         )
@@ -143,7 +210,7 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "cash",
                 "code": "SCC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
                 "default_account_id": cls.account_cash.id,
             }
         )
@@ -156,7 +223,6 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "journal_id": cls.cash_journal.id,
             }
         )
-        cls.combined_cash_method.write({"is_foreign_currency": True})
         cls.split_cash_method = cls.env["pos.payment.method"].create(
             {
                 "name": "C Split Cash",
@@ -166,7 +232,6 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "journal_id": cls.split_cash_journal.id,
             }
         )
-        cls.split_cash_method.write({"is_foreign_currency": True})
 
         # --- Bank journal (C2 split + combine) ---
         # A bank journal in Odoo 19 must have BOTH inbound and outbound
@@ -181,7 +246,7 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "bank",
                 "code": "BJC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
                 "default_account_id": cls.account_bank.id,
                 "inbound_payment_method_line_ids": [
                     (
@@ -215,7 +280,6 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "outstanding_account_id": cls.account_bank.id,
             }
         )
-        cls.combined_bank_method.write({"is_foreign_currency": True})
         cls.split_bank_method = cls.env["pos.payment.method"].create(
             {
                 "name": "C Split Bank",
@@ -226,7 +290,9 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "outstanding_account_id": cls.account_bank.id,
             }
         )
-        cls.split_bank_method.write({"is_foreign_currency": True})
+        mark_legacy_foreign_currency(
+            cls.combined_cash_method | cls.split_cash_method | cls.combined_bank_method | cls.split_bank_method
+        )
 
         # --- Tax + product (needed for any order) ---
         cls.tax_group = cls.env["account.tax.group"].create(
@@ -299,7 +365,7 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "sale",
                 "code": "SJC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
             }
         )
         cls.invoice_journal = cls.env["account.journal"].create(
@@ -308,14 +374,14 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "sale",
                 "code": "IJC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
             }
         )
         cls.config = cls.env["pos.config"].create(
             {
                 "name": "C Config",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
                 "journal_id": cls.sale_journal.id,
                 "invoice_journal_id": cls.invoice_journal.id,
                 "payment_method_ids": [
@@ -336,6 +402,29 @@ class TestPosSessionAccountingBase(TransactionCase):
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+    @classmethod
+    def _create_rate_of_day(cls, rate):
+        """VEF rate dated the user's today, the date of the moves these tests create.
+
+        ``l10n_ve_rate`` only accepts the rate of the move's exact date, so a
+        test that creates moves without one stops on "There is no rate
+        assigned". Pass a value different from the sale rate, so the moves
+        that keep the order's rate are still told apart from the day's one.
+
+        The user's day, not the UTC one (``fields.Date.today()``): the core
+        and the cross move date their moves with ``context_today``, so in a
+        database whose user has a time zone (America/Caracas) the two days
+        differ from 8 pm on and the moves would not find this rate.
+        """
+        cls.env["res.currency.rate"].create(
+            {
+                "name": fields.Date.context_today(cls.env.user),
+                "currency_id": cls.foreign_currency.id,
+                "company_id": cls.company.id,
+                "rate": rate,
+            }
+        )
+
     @classmethod
     def _create_paid_order(
         cls,

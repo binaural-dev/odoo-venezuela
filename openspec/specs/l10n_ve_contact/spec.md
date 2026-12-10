@@ -8,12 +8,75 @@ Adapta los contactos (`res.partner`) a la identificación fiscal venezolana: pre
 
 ### Requirement: Prefijo de identificación fiscal
 
-Cada contacto DEBE (MUST) tener un campo `prefix_vat` de selección con los valores `V`, `E`, `J`, `G`, `P` y `C`, con `V` como valor por defecto y `tracking=True`, mostrado junto al `vat` en el formulario de contacto.
+Cada contacto DEBE (MUST) tener un campo `prefix_vat` de selección con los valores `V`, `E`, `J`, `G`, `P` y `C`, con `tracking=True`, mostrado junto al `vat` en el formulario de contacto. El valor por defecto DEBE (MUST) seguir al tipo del registro: `V` para una persona y `J` para una empresa (`is_company` verdadero). Al guardar, el defecto se fija en `_add_missing_default_values` a partir de los valores del propio registro, y no del contexto de la acción, de modo que un contacto persona creado desde la acción de Clientes (`default_is_company`) o como hijo de una empresa queda en `V`.
 
 #### Scenario: Contacto nuevo
 
 - **WHEN** se abre el formulario de un contacto nuevo
 - **THEN** el prefijo aparece preseleccionado en `V` junto al campo de RIF/cédula
+
+#### Scenario: Empresa nueva
+
+- **WHEN** se crea un contacto con `is_company` verdadero sin indicar prefijo
+- **THEN** el prefijo queda en `J`
+
+#### Scenario: Contacto persona creado con el contexto de empresa
+
+- **WHEN** se crea un contacto con `is_company` falso, sin prefijo, desde una acción cuyo contexto trae `default_is_company`
+- **THEN** el prefijo queda en `V`
+
+### Requirement: Prefijo permitido según el tipo de contacto
+
+El prefijo del RIF NO DEBE (MUST NOT) pertenecer a otro tipo de contacto (tarea 87829). `_get_forbidden_prefix_vat` devuelve los prefijos prohibidos: una empresa no puede ser `V`, `E` ni `P`; una persona no puede ser `J`, `G` ni `C`; el partner de una compañía de la base (`res.company`) no tiene prohibidos, porque puede ser persona jurídica o firma personal. `allowed_prefix_vat` (JSON, no almacenado, dependiente de `is_company`) se deriva de las opciones del campo `prefix_vat` menos los prohibidos, en el orden de la selección. La restricción `_check_prefix_vat_by_contact_type` (`@api.constrains` sobre `prefix_vat`, `is_company` y `vat`) DEBE (MUST) rechazar con `ValidationError` el guardado, también por importación o API, de un contacto con RIF cuyo prefijo esté prohibido para su tipo; un contacto sin `vat` o sin prefijo no se valida. Un prefijo que no conoce este módulo, agregado por otro addon con `selection_add`, no se juzga: el addon que lo agrega DEBE (MUST) sobrescribir `_get_forbidden_prefix_vat` con `super()` para prohibirlo en los tipos de contacto donde no aplique. Al cambiar `is_company`, el `onchange` DEBE (MUST) pasar el prefijo al primero permitido si el actual deja de serlo. La regla se evalúa sobre el propio contacto: un contacto hijo de una empresa se valida como persona o empresa según su propio `is_company`, y no hereda el prefijo del padre.
+
+#### Scenario: Prefijo de empresa en una persona
+
+- **WHEN** se guarda un contacto persona con prefijo `J` y `vat`
+- **THEN** se lanza `ValidationError` indicando que el prefijo no es válido para ese contacto
+
+#### Scenario: Prefijo de persona en una empresa
+
+- **WHEN** se guarda un contacto con `is_company` verdadero, prefijo `V` y `vat`
+- **THEN** se lanza `ValidationError` indicando que el prefijo no es válido para ese contacto
+
+#### Scenario: Partner de la propia compañía
+
+- **WHEN** se guarda el partner de una compañía de la base con cualquiera de los seis prefijos
+- **THEN** el guardado se completa
+
+#### Scenario: Prefijo agregado por otro addon
+
+- **WHEN** otro addon agrega un prefijo con `selection_add` y no lo prohíbe en `_get_forbidden_prefix_vat`
+- **THEN** el prefijo aparece en `allowed_prefix_vat` y el guardado no se rechaza
+
+#### Scenario: Prefijo de otro addon prohibido para empresas
+
+- **WHEN** el addon que agrega el prefijo lo prohíbe para empresas con `super()` y se guarda una empresa con ese prefijo y `vat`
+- **THEN** se lanza `ValidationError` y el prefijo no aparece en `allowed_prefix_vat` de la empresa
+
+#### Scenario: Contacto sin número
+
+- **WHEN** se guarda un contacto sin `vat`, aunque su prefijo no corresponda
+- **THEN** no se valida el prefijo
+
+#### Scenario: Cambio de persona a empresa
+
+- **WHEN** en el formulario se marca como empresa un contacto con prefijo `V`
+- **THEN** el prefijo pasa a `J`
+
+### Requirement: Contacto hijo de una empresa
+
+Un contacto hijo de una empresa (`parent_id`) DEBE (MUST) seguir la sincronización comercial estándar de Odoo: el número `vat` se copia de la empresa al crear el hijo y se mantiene sincronizado en ambos sentidos, mientras que `prefix_vat`, `type_person_id`, `withholding_type_id` y `taxpayer_type` NO DEBEN (MUST NOT) sincronizarse ni heredarse; son datos propios del contacto. Este módulo no agrega `prefix_vat` a `_commercial_fields`.
+
+#### Scenario: Hijo de una empresa J
+
+- **WHEN** se crea un contacto persona hijo de una empresa con prefijo `J` y `vat` 507654321
+- **THEN** el hijo queda con prefijo `V` y el mismo `vat` 507654321
+
+#### Scenario: Cambio del número de la empresa
+
+- **WHEN** se cambia el `vat` de la empresa
+- **THEN** el `vat` del hijo se actualiza y su prefijo se mantiene
 
 ### Requirement: Autocompletado del nombre desde el CNE
 
@@ -65,17 +128,32 @@ El sistema DEBE (MUST) rechazar, vía `check_duplicate_vat`, la existencia de ot
 
 ### Requirement: Duplicidad de email en contactos
 
-El sistema DEBE (MUST) rechazar, vía `check_duplicate_email`, que se guarde un `res.partner` de tipo `contact` con un email que ya tenga **cualquier** otro partner (el dominio filtra por `email` e `id`, sin filtrar por `type`): en `create` cuando los valores traen `email` y el `type` es `contact` (o no viene), y en `write` cuando traen `email`, evaluando el `type` de cada registro y después del `super().write()`. Igual que en el RIF, los flags de compañía solo determinan si la búsqueda se restringe a `company_id` o es global y qué mensaje se muestra; nunca desactivan el control.
+El sistema DEBE (MUST) rechazar, vía `check_duplicate_email`, que se guarde un `res.partner` de tipo `contact` con un email que ya tenga **cualquier** otro partner (el dominio filtra por `email` e `id`, sin filtrar por `type`): en `create` cuando los valores traen `email` y el `type` es `contact` (o no viene), y en `write` cuando traen `email` **distinto del que ya tiene el registro**, evaluando el `type` de cada registro y después del `super().write()`. En `create`, además, una vez creado el lote se vuelve a validar cada contacto cuyo email se repite en otro contacto del mismo lote (las direcciones del lote no cuentan para esa repetición), porque el control previo solo ve los partners que ya existían. Igual que en el RIF, los flags de compañía solo determinan si la búsqueda se restringe a `company_id` o es global y qué mensaje se muestra; nunca desactivan el control.
 
 #### Scenario: Email repetido
 
 - **WHEN** se guarda un contacto de tipo `contact` con un email que ya tiene otro partner dentro del alcance configurado, aunque ese otro partner sea una dirección de entrega o una compañía
 - **THEN** se lanza `ValidationError`
 
+#### Scenario: Email repetido dentro del mismo lote
+
+- **WHEN** se crean en una sola llamada (por ejemplo una importación) dos contactos de tipo `contact` con el mismo email que no existía antes
+- **THEN** se lanza `ValidationError` y no se crea ninguno
+
+#### Scenario: Reescribir el mismo email
+
+- **WHEN** un `write` envía en `email` el mismo valor que ya tiene el contacto (un formulario, una importación o cualquier proceso que reenvía todos los campos), aunque otro partner ya comparta ese email por datos previos
+- **THEN** no se valida la duplicidad y el `write` se guarda
+
 #### Scenario: Dirección de entrega
 
-- **WHEN** se crea un registro con `type` distinto de `contact` (por ejemplo una dirección de entrega) con un email repetido
+- **WHEN** se escribe un registro con `type` distinto de `contact` (por ejemplo una dirección de entrega) cambiando el email a uno repetido
 - **THEN** la validación de email no se aplica a ese registro
+
+#### Known Limit: cambio de type a contact sin cambiar email
+
+- **WHEN** un `write` cambia el `type` de un registro a `contact` dejando un `email` igual al de otro partner (el `email` no viene en `vals` o viene igual)
+- **THEN** no se valida la duplicidad (`email_changed` queda vacío); comportamiento idéntico al upstream 19.0, documentado sin cambio de lógica
 
 ### Requirement: Los controles de create se omiten si falla la consulta al CNE
 
@@ -99,6 +177,11 @@ Cuando la **compañía activa del usuario** tiene `validate_partner_name_immutab
 
 - **WHEN** la compañía activa del usuario tiene `validate_partner_name_immutable` en `False`
 - **THEN** el nombre puede modificarse aunque existan transacciones, incluso si la compañía dueña del contacto sí tiene el control activo
+
+#### Scenario: Usuario con el grupo de edición
+
+- **WHEN** el usuario que guarda pertenece al grupo `l10n_ve_contact.group_edit_partner_name_immutable` (asignado por defecto a `base.user_root` y `base.user_admin`) y renombra un contacto con transacciones
+- **THEN** el nombre se guarda sin lanzar `ValidationError`; los usuarios sin el grupo siguen bloqueados
 
 ### Requirement: País por defecto Venezuela
 
@@ -153,3 +236,37 @@ La vista `res_partner_l10n_ve_form_contacts` DEBE (MUST) eliminar el `vat` de su
 
 - **WHEN** un usuario intenta guardar un contacto sin `vat` desde el formulario de contactos
 - **THEN** el formulario impide guardar hasta llenar el campo
+
+### Requirement: CI/RIF solo con dígitos al escribir
+
+El `vat` de los formularios de contacto DEBE (MUST) usar el widget `l10n_ve_vat`, que descarta al escribir o pegar todo carácter que no sea un dígito ASCII, con cualquier `prefix_vat`, y pide el teclado numérico. Si `partner_autocomplete` le pone `field_partner_autocomplete`, `res.partner._get_view` DEBE (MUST) devolverle `l10n_ve_vat`. El widget DEBE (MUST) estar en `web.assets_backend` y `point_of_sale._assets_pos`.
+
+#### Scenario: Letras tecleadas por error
+
+- **WHEN** un usuario teclea "12a3B4" en el CI/RIF del formulario de contacto
+- **THEN** el campo muestra "1234", las letras nunca aparecen y se guarda "1234"
+
+#### Scenario: CI/RIF pegado con prefijo y separadores
+
+- **WHEN** un usuario pega "V-12.345.678" en el CI/RIF
+- **THEN** el campo queda en "12345678"
+
+#### Scenario: Pasaporte
+
+- **WHEN** el prefijo es `P` y el usuario teclea "AB98765"
+- **THEN** el campo queda en "98765": la letra va en el prefijo
+
+#### Scenario: Una letra sola
+
+- **WHEN** el contacto tiene "1234" guardado y el usuario teclea una letra al final
+- **THEN** el campo sigue en "1234" y el formulario no queda con cambios sin guardar
+
+#### Scenario: partner_autocomplete instalado
+
+- **WHEN** `partner_autocomplete` está instalado y fuerza `field_partner_autocomplete` en el `vat` de los formularios de contacto
+- **THEN** el `vat` usa `l10n_ve_vat` y el `name` conserva el autocompletado
+
+#### Scenario: Contacto desde el PdV
+
+- **WHEN** el cajero crea o edita un cliente desde el PdV (formulario `l10n_ve_pos.view_partner_form_pos` en un diálogo) y teclea o pega letras en el CI/RIF
+- **THEN** el campo descarta las letras igual que en el backend

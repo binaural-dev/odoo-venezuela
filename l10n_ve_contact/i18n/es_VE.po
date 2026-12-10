@@ -58,6 +58,12 @@ msgid "A partner with the same email already exists."
 msgstr "Ya existe un usuario con el mismo correo electrónico."
 
 #. module: l10n_ve_contact
+#. odoo-javascript
+#: code:addons/l10n_ve_contact/static/src/fields/vat_field/vat_field.js:0
+msgid "CI/RIF (digits only)"
+msgstr "CI/RIF (solo dígitos)"
+
+#. module: l10n_ve_contact
 #: model_terms:ir.ui.view,arch_db:l10n_ve_contact.res_partner_l10n_ve_form_contacts
 msgid "CI/RIF: 12345678"
 msgstr ""
@@ -139,6 +145,12 @@ msgstr "Nombre"
 #: model:ir.model.fields,field_description:l10n_ve_contact.field_res_users__parish_id
 msgid "Parish"
 msgstr "Parroquia"
+
+#. module: l10n_ve_contact
+#: model:ir.model.fields,field_description:l10n_ve_contact.field_res_partner__allowed_prefix_vat
+#: model:ir.model.fields,field_description:l10n_ve_contact.field_res_users__allowed_prefix_vat
+msgid "Allowed Prefix VAT"
+msgstr "Tipos de documento permitidos"
 
 #. module: l10n_ve_contact
 #: model:ir.model.fields,field_description:l10n_ve_contact.field_res_partner__prefix_vat
@@ -287,3 +299,14 @@ msgid ""
 msgstr ""
 "<span class=\"o_text-muted\">Cuando está habilitado, se bloquean los cambios de nombre de los contactos "
 "si existen ventas, compras, facturas o asientos contables relacionados.</span>"
+
+#. module: l10n_ve_contact
+#: model:res.groups,name:l10n_ve_contact.group_edit_partner_name_immutable
+msgid "Edit contact name with transactions"
+msgstr "Editar el nombre de contactos con transacciones"
+
+#. module: l10n_ve_contact
+#. odoo-python
+#: code:addons/l10n_ve_contact/models/res_partner.py:0
+msgid "The prefix %(prefix)s is not valid for %(name)s."
+msgstr "El prefijo %(prefix)s no es válido para %(name)s."

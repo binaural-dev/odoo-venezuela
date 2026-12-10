@@ -9,14 +9,18 @@ Verifies the cruce automatico in ``pos_session.py``: ``_validate_cross_move``
 Spec: ``openspec/changes/l10n-ve-pos-cross-move-by-split-transactions/specs/pos-cross-account-move/spec.md``
 Spec (venta en efectivo entre transitorias, ticket 15219):
 ``openspec/changes/cruce-venta-efectivo-entre-transitorias/specs/l10n_ve_pos/spec.md``
+Spec (fecha del cruce en el dia del usuario, ticket 16145):
+``openspec/specs/l10n_ve_pos/spec.md``
 """
 
+from datetime import date
 from unittest.mock import patch
 
 from odoo import fields
 from odoo.addons.point_of_sale.models.pos_config import PosConfig as CorePosConfig
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
+from odoo.tools import SQL
 
 from .test_pos_session_accounting_common import TestPosSessionAccountingBase
 
@@ -26,6 +30,8 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # The cross moves are dated today.
+        cls._create_rate_of_day(40.0)
 
         # A distinct "real bank" account/journal, separate from the
         # payment methods' own transitory account (account_bank for bank
@@ -73,19 +79,12 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
             }
         )
 
-    def _configure_cross(self, method, *, cross_account_journal=True, cross_journal=True):
-        """Wire up a payment method for the cross move.
-
-        ``is_foreign_currency`` is the only switch that arms the flow (the
-        base fixture already sets it on all four methods), so this helper
-        only has to fill in the two journals. Passing either flag as False
-        leaves that journal empty, which is the "incomplete configuration"
-        case the flow must skip in silence.
-        """
-        vals = {}
-        vals["cross_account_journal"] = self.cross_account_journal.id if cross_account_journal else False
-        vals["cross_journal"] = self.real_bank_journal.id if cross_journal else False
-        method.write(vals)
+    def _configure_cross(self, method):
+        """Provide both journals for a foreign method to cross."""
+        method.write({
+            "cross_account_journal": self.cross_account_journal.id,
+            "cross_journal": self.real_bank_journal.id,
+        })
 
     def _cross_moves(self):
         return self.env["account.move"].search(
@@ -284,11 +283,13 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
         self.assertAlmostEqual(transitory_leg.foreign_debit, abs(payment.foreign_amount), places=2)
 
     def test_combine_net_negative_uses_outgoing_branch(self):
-        """Combine cuyo neto queda negativo produce UN asiento saliente.
+        """Combine con mas devoluciones que ventas: UN asiento con la pata de
+        entradas y la de salidas (tarea 86066).
 
-        La ruta combine legacy solo tenia rama entrante. Al netear los pagos
-        del metodo, un neto negativo (mas devoluciones que ventas) es
-        alcanzable y debe salir por la rama espejo.
+        La ruta combine legacy solo tenia rama entrante; despues un neto
+        negativo salia por la rama espejo con un solo par de lineas. Ahora el
+        asiento lleva una pata por direccion (venta 40 entrante, devolucion
+        100 saliente) y el neto que pasa a la cuenta real sigue siendo -60.
         """
         self._configure_cross(self.combined_bank_method)
         session = self._new_session().with_company(self.company)
@@ -310,15 +311,77 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
         session._validate_cross_move()
 
         moves = self._cross_moves()
-        self.assertEqual(len(moves), 1)
-        real_leg, transitory_leg = self._legs(
+        self.assertEqual(len(moves), 1, "un asiento por metodo y sesion")
+        real_legs, transitory_legs = self._legs(
             moves, self.combined_bank_method.outstanding_account_id
         )
-        self.assertAlmostEqual(real_leg.credit, 60.0, places=2, msg="|40 - 100|")
-        self.assertAlmostEqual(transitory_leg.debit, 60.0, places=2)
+        self.assertEqual(sorted(real_legs.mapped("balance")), [-100.0, 40.0])
+        self.assertEqual(sorted(transitory_legs.mapped("balance")), [-40.0, 100.0])
+        self.assertAlmostEqual(sum(real_legs.mapped("balance")), -60.0, places=2, msg="40 - 100")
+        self.assertAlmostEqual(sum(transitory_legs.mapped("balance")), 60.0, places=2)
+
+    def test_combine_opposite_sign_nets_cross_each_leg_on_its_own(self):
+        """Venta y devolucion a tasas distintas en la misma sesion (tarea
+        86066, hallazgo 6): venta de 40 a 50 (2.000 en la alterna) y
+        devolucion de 60 a 10 (-600): neto -20 en la moneda de la caja y
+        +1.400 en la alterna. Con un solo par de lineas, la linea del diario
+        real (en la alterna) quedaba con saldo y ``amount_currency`` de signos
+        opuestos y ``account_move_line_check_amount_currency_balance_sign``
+        rechazaba el cierre. Cada pata tiene signos coherentes."""
+        self._configure_cross(self.combined_bank_method)
+        session = self._new_session().with_company(self.company)
+        self._create_paid_order(
+            session, method=self.combined_bank_method, amount=40.0, tax_amount=0.0,
+            foreign_rate=50.0, name="OL/CROSS/OPP-SALE",
+        )
+        self._create_paid_order(
+            session, method=self.combined_bank_method, amount=-60.0, tax_amount=0.0,
+            foreign_rate=10.0, name="OL/CROSS/OPP-REFUND",
+        )
+
+        session._validate_cross_move()
+
+        move = self._cross_moves()
+        self.assertEqual(len(move), 1)
+        self.assertEqual(len(move.line_ids), 4)
+        for line in move.line_ids:
+            self.assertGreaterEqual(line.amount_currency * line.balance, 0.0)
+        real_legs, _transitory_legs = self._legs(
+            move, self.combined_bank_method.outstanding_account_id
+        )
+        self.assertEqual(real_legs.currency_id, self.foreign_currency)
+        self.assertAlmostEqual(sum(real_legs.mapped("balance")), -20.0, places=2)
+        self.assertAlmostEqual(sum(real_legs.mapped("amount_currency")), 1400.0, places=2)
+
+    def test_combine_zero_net_in_the_pos_currency_still_crosses_the_foreign_amount(self):
+        """Neto cero en la moneda de la caja con alterna de diferencia (venta
+        y devolucion de 40 a tasas distintas): antes no se creaba el cruce y
+        esa alterna nunca pasaba al diario real."""
+        self._configure_cross(self.combined_bank_method)
+        session = self._new_session().with_company(self.company)
+        self._create_paid_order(
+            session, method=self.combined_bank_method, amount=40.0, tax_amount=0.0,
+            foreign_rate=50.0, name="OL/CROSS/ZERO-SALE",
+        )
+        self._create_paid_order(
+            session, method=self.combined_bank_method, amount=-40.0, tax_amount=0.0,
+            foreign_rate=10.0, name="OL/CROSS/ZERO-REFUND",
+        )
+
+        session._validate_cross_move()
+
+        move = self._cross_moves()
+        self.assertEqual(len(move), 1)
+        real_legs, _transitory_legs = self._legs(
+            move, self.combined_bank_method.outstanding_account_id
+        )
+        self.assertAlmostEqual(sum(real_legs.mapped("balance")), 0.0, places=2)
+        self.assertAlmostEqual(sum(real_legs.mapped("amount_currency")), 1600.0, places=2)
 
     def test_combine_net_zero_creates_nothing(self):
-        """Combine cuyo neto es cero no crea asiento: no hay nada que cruzar."""
+        """Combine cuyo neto es cero, en la moneda de la caja y en la alterna
+        (venta y devolucion a la misma tasa), no crea asiento: no hay nada que
+        cruzar."""
         self._configure_cross(self.combined_bank_method)
         session = self._new_session().with_company(self.company)
         self._create_paid_order(
@@ -448,7 +511,11 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
         )
 
     def test_cash_sale_net_negative_mirrors_the_entry(self):
-        """Neto negativo en efectivo: el asiento entre transitorias se invierte."""
+        """Neto negativo en efectivo: el asiento entre transitorias se invierte.
+
+        Desde la tarea 86066 el asiento combinado lleva una pata de entradas
+        (venta 40) y otra de salidas (devolucion 100), cada una invertida por
+        ``use_suspense``; el neto que mueve cada cuenta es el mismo de antes."""
         self._configure_cross(self.combined_cash_method)
         suspense_origin, suspense_cross = self._configure_use_suspense_accounts(
             self.combined_cash_method
@@ -477,14 +544,18 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
             lambda l: l.account_id == suspense_origin
         )
         cross_leg = moves.line_ids.filtered(lambda l: l.account_id == suspense_cross)
-        self.assertAlmostEqual(origin_leg.credit, 60.0, places=2, msg="|40 - 100|")
-        self.assertAlmostEqual(cross_leg.debit, 60.0, places=2)
-        self.assertAlmostEqual(origin_leg.debit, 0.0, places=2)
-        self.assertAlmostEqual(cross_leg.credit, 0.0, places=2)
+        self.assertEqual(sorted(origin_leg.mapped("balance")), [-100.0, 40.0])
+        self.assertEqual(sorted(cross_leg.mapped("balance")), [-40.0, 100.0])
+        self.assertAlmostEqual(sum(origin_leg.mapped("balance")), -60.0, places=2, msg="40 - 100")
+        self.assertAlmostEqual(sum(cross_leg.mapped("balance")), 60.0, places=2)
         self.assertGreater(
-            origin_leg.foreign_credit, 0.0, "el alterno tambien se invierte"
+            sum(origin_leg.mapped("foreign_credit")) - sum(origin_leg.mapped("foreign_debit")),
+            0.0,
+            "el alterno tambien se invierte",
         )
-        self.assertGreater(cross_leg.foreign_debit, 0.0)
+        self.assertGreater(
+            sum(cross_leg.mapped("foreign_debit")) - sum(cross_leg.mapped("foreign_credit")), 0.0
+        )
         self.assertFalse(
             moves.line_ids.filtered(
                 lambda l: l.account_id in (self.account_cash, self.account_real_bank)
@@ -564,6 +635,10 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
         contable, y eso es lo buscado: delata la configuracion incompleta en
         vez de esconderla, igual que ya hace el cruce del cash in/out.
         Decision del ticket 15219.
+
+        Desde el ticket 15399 esa configuracion ya no se puede guardar
+        (``pos.payment.method._check_distinct_suspense_accounts``): la prueba
+        iguala las transitorias por SQL, como un metodo guardado antes.
         """
         self._configure_cross(self.split_cash_method)
         shared_suspense = self.env["account.account"].create(
@@ -574,8 +649,15 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
                 "company_ids": [(6, 0, [self.company.id])],
             }
         )
-        self.split_cash_method.journal_id.suspense_account_id = shared_suspense.id
-        self.real_bank_journal.suspense_account_id = shared_suspense.id
+        self.env.flush_all()
+        self.env.cr.execute(
+            "UPDATE account_journal SET suspense_account_id = %s WHERE id IN %s",
+            (
+                shared_suspense.id,
+                (self.split_cash_method.journal_id.id, self.real_bank_journal.id),
+            ),
+        )
+        self.env.invalidate_all()
         session = self._new_session().with_company(self.company)
         order = self._create_paid_order(
             session,
@@ -755,17 +837,19 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
         self.assertEqual(len(self._cross_moves()), 0)
 
     def test_no_cross_move_when_journal_missing(self):
-        """Falta un diario de cruce: no crea nada ni rompe."""
+        """Un método antiguo sin uno de sus diarios omite el cruce."""
         for missing in ("cross_account_journal", "cross_journal"):
             with self.subTest(missing=missing):
                 # Odoo bloquea escribir sobre un pos.payment.method mientras
                 # tenga una sesion abierta -- configurar ANTES de abrir la
                 # sesion de esta iteracion.
-                self._configure_cross(
-                    self.split_bank_method,
-                    cross_account_journal=(missing != "cross_account_journal"),
-                    cross_journal=(missing != "cross_journal"),
+                self._configure_cross(self.split_bank_method)
+                self.split_bank_method.flush_recordset([missing])
+                self.env.cr.execute(
+                    SQL("UPDATE pos_payment_method SET %s = NULL WHERE id = %s",
+                        SQL.identifier(missing), self.split_bank_method.id)
                 )
+                self.split_bank_method.invalidate_recordset([missing])
                 session = self._new_session().with_company(self.company)
                 self._create_paid_order(
                     session,
@@ -1044,10 +1128,12 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
     def _clear_cross_journal_payment_accounts(self, direction):
         """Vacia la cuenta de las lineas de pago de ``real_bank_journal``.
 
-        Se escribe sobre la linea y no sobre el diario: la restriccion de
-        ``l10n_ve_accountant`` (``_check_payment_method_line_accounts``) solo
-        mira los diarios de banco y solo cuando se escribe el diario; un
-        diario de efectivo del core ya nace con estas lineas sin cuenta.
+        Se escribe por SQL: ``l10n_ve_accountant``
+        (``_check_payment_account_id_required_for_bank``) ya no deja vaciarla
+        por el ORM en un diario de banco. El chequeo del cruce sigue cubriendo
+        las lineas que quedaron sin cuenta antes de esa restriccion o que se
+        crearon en ``install_mode``; esto simula esos datos. Un diario de
+        efectivo del core ya nace con estas lineas sin cuenta.
         """
         journal = self.real_bank_journal
         lines = (
@@ -1055,7 +1141,14 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
             if direction == "inbound"
             else journal.outbound_payment_method_line_ids
         )
-        lines.write({"payment_account_id": False})
+        self.env.flush_all()
+        self.env.cr.execute(
+            SQL(
+                "UPDATE account_payment_method_line SET payment_account_id = NULL WHERE id IN %s",
+                tuple(lines.ids),
+            )
+        )
+        lines.invalidate_recordset(["payment_account_id"])
 
     def test_open_check_requires_cross_journal_payment_accounts(self):
         """Abrir la sesion exige la cuenta de las lineas de pago del
@@ -1151,3 +1244,82 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
                 self.assertIn(self.real_bank_journal.name, str(error.exception))
                 savepoint.rollback()
         self.assertFalse(self._cross_moves())
+
+    # ------------------------------------------------------------------
+    # Fecha del cruce: el dia del usuario, no el dia UTC (ticket 16145)
+    # ------------------------------------------------------------------
+    # 2026-03-11 00:30 UTC == 2026-03-10 20:30 en Caracas (UTC-4): el servidor
+    # ya esta en el dia siguiente, que todavia no tiene tasa.
+    NIGHT_UTC = "2026-03-11 00:30:00"
+    CARACAS_DAY = date(2026, 3, 10)
+
+    def _night_session(self, method):
+        """Sesion de un cajero en Caracas con una venta en ``method`` y tasa
+        cargada solo para el dia local: el dia UTC no la tiene."""
+        self.env["res.currency.rate"].create(
+            {
+                "name": self.CARACAS_DAY,
+                "currency_id": self.foreign_currency.id,
+                "company_id": self.company.id,
+                "rate": 40.0,
+            }
+        )
+        self._configure_cross(method)
+        self._configure_use_suspense_accounts(method)
+        session = (
+            self._new_session()
+            .with_company(self.company)
+            .with_context(tz="America/Caracas")
+        )
+        self._create_paid_order(
+            session,
+            method=method,
+            amount=58.0,
+            tax_amount=8.0,
+            foreign_rate=36.5,
+            name="OL/CROSS/NIGHT",
+        )
+        return session
+
+    def test_combine_cross_move_closed_at_night_takes_the_user_day(self):
+        """Cierre a las 8:30 pm de Caracas: el cruce queda del dia local.
+
+        El metodo agrupado se fecha con ``stop_at``, que es un Datetime en
+        UTC. ``account.move.date`` es Date y lo truncaba con ``.date()`` al
+        dia UTC (el siguiente): ``l10n_ve_accountant`` pedia la tasa de ese
+        dia, que no existe, y el cierre se detenia con "No hay una tasa
+        asignada para USD al <manana>" (Nova, sesion AV. VICTORIA/00029).
+        """
+        session = self._night_session(self.combined_cash_method)
+        session.stop_at = self.NIGHT_UTC
+
+        session._validate_cross_move()
+
+        move = self._cross_moves()
+        self.assertEqual(len(move), 1)
+        self.assertEqual(
+            move.date,
+            self.CARACAS_DAY,
+            "el cruce del cierre va en el dia del cajero, no en el dia UTC",
+        )
+
+    def test_split_cross_move_paid_at_night_takes_the_user_day(self):
+        """Pago registrado a las 8:30 pm de Caracas en un metodo con
+        "Identificar cliente": su cruce, fechado con el ``create_date`` del
+        pago (UTC), tambien queda del dia local."""
+        session = self._night_session(self.split_cash_method)
+        payment = session.order_ids.payment_ids
+        self.env.cr.execute(
+            SQL(
+                "UPDATE pos_payment SET create_date = %s WHERE id = %s",
+                self.NIGHT_UTC,
+                payment.id,
+            )
+        )
+        payment.invalidate_recordset(["create_date"])
+
+        session._validate_cross_move()
+
+        move = self._cross_moves()
+        self.assertEqual(len(move), 1)
+        self.assertEqual(move.date, self.CARACAS_DAY)

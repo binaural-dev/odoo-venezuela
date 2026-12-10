@@ -1,20 +1,19 @@
 from datetime import timedelta
 from unittest.mock import patch
 
+from lxml import etree
+
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests import TransactionCase, tagged
 from odoo import fields
+from odoo.tools import date_utils
 import logging
 
 _logger = logging.getLogger(__name__)
 
 
-@tagged("post_install", "-at_install", "l10n_ve_foreign_exchange_diff")
-class TestForeignExchangeDiff(TransactionCase):
-    """Alternate-currency amounts injected into Odoo's native exchange
-    difference entry, and the standalone entry when only the alternate
-    currency differs. Covers amounts, signs, posted state, and the
-    reconciliation-break/reversal flow for both cases.
-    """
+class ForeignExchangeDiffMixin:
+    """setUp y helpers de tasas compartidos por los tests del diferencial alterno."""
 
     def setUp(self):
         super().setUp()
@@ -26,8 +25,16 @@ class TestForeignExchangeDiff(TransactionCase):
         self.today = fields.Date.today()
         # Distinct dates for booking vs. settlement -- `res.currency.rate`
         # has a real unique constraint of one rate per (currency, day).
-        self.booking_date = self.today - timedelta(days=5)
-        self.settlement_date = self.today
+        # Settlement installments go up to `settlement_date` + 6 days: keep them
+        # all in the past (a payment cannot be dated after today).
+        # Fechas fijas (no relativas a hoy): la diferencia cambiaria nativa se
+        # asienta el ultimo dia del mes del pago, asi que si las fechas dependen
+        # de la fecha de ejecucion los escenarios cambian segun el dia (pagos que
+        # cruzan de mes o caen justo en fin de mes). Los pagos parciales de los
+        # escenarios (+3 y +6 dias) quedan dentro de junio de 2026, sin tocar el
+        # ultimo dia del mes (30).
+        self.booking_date = fields.Date.to_date("2026-06-01")
+        self.settlement_date = fields.Date.to_date("2026-06-10")
 
         self.company.write({
             "currency_id": self.currency_vef.id,
@@ -137,13 +144,66 @@ class TestForeignExchangeDiff(TransactionCase):
         `inverse_company_rate` convention: `company_rate` = USD per VEF,
         `inverse_company_rate` = VEF per USD).
         """
+        vals = {
+            "company_rate": 1.0 / ves_per_usd,
+            "inverse_company_rate": ves_per_usd,
+        }
+        # Una tasa declarada por el test nunca es "automatica": si esa fecha ya
+        # habia sido rellenada por `_ensure_usd_rate` (p. ej. el ultimo dia del
+        # mes cuando un pago cae justo ese dia), `_ensure_usd_rate` no debe
+        # volver a pisarla con la tasa anterior.
+        self.__dict__.setdefault("_auto_rate_dates", set()).discard(date)
+        existing = self.Rate.search([
+            ("name", "=", date),
+            ("currency_id", "=", self.currency_usd.id),
+            ("company_id", "=", self.company.id),
+        ], limit=1)
+        if existing:
+            existing.write(vals)
+            return existing
         return self.Rate.create({
             "name": date,
             "currency_id": self.currency_usd.id,
             "company_id": self.company.id,
-            "company_rate": 1.0 / ves_per_usd,
-            "inverse_company_rate": ves_per_usd,
+            **vals,
         })
+
+    def _ensure_usd_rate(self, *dates):
+        """`compute_rate` solo usa la tasa de la fecha exacta y lanza error si
+        no existe. Para las fechas donde el escenario del test no declara una
+        tasa propia (p. ej. hoy, o el dia de un pago sin cambio de tasa), se
+        carga una copia de la ultima tasa anterior: es decir, "la tasa no
+        cambia ese dia".
+        """
+        auto_dates = self.__dict__.setdefault("_auto_rate_dates", set())
+        # Core dates its exchange entries with `journal.accounting_date`, which
+        # can land on the month end: that day needs a rate too (same as native).
+        month_ends = {fields.Date.end_of(d, "month") for d in dates}
+        for date in sorted(set(dates) | month_ends):
+            exists = self.Rate.search_count([
+                ("name", "=", date),
+                ("currency_id", "=", self.currency_usd.id),
+                ("company_id", "=", self.company.id),
+            ])
+            if exists and date not in auto_dates:
+                continue  # tasa declarada por el propio test
+            previous = self.Rate.search([
+                ("name", "<", date),
+                ("currency_id", "=", self.currency_usd.id),
+                ("company_id", "=", self.company.id),
+            ], order="name desc", limit=1)
+            if previous:
+                self._set_usd_rate(date, previous.inverse_company_rate)
+                auto_dates.add(date)
+
+
+@tagged("post_install", "-at_install", "l10n_ve_foreign_exchange_diff")
+class TestForeignExchangeDiff(ForeignExchangeDiffMixin, TransactionCase):
+    """Alternate-currency amounts injected into Odoo's native exchange
+    difference entry, and the standalone entry when only the alternate
+    currency differs. Covers amounts, signs, posted state, and the
+    reconciliation-break/reversal flow for both cases.
+    """
 
     def _create_invoice(self, amount=100.0, currency=None, booking_ves_per_usd=None):
         # Doesn't force `foreign_inverse_rate` manually: as long as the
@@ -175,6 +235,10 @@ class TestForeignExchangeDiff(TransactionCase):
         currency = currency or self.currency_vef
         journal = self.bank_journal_usd if currency == self.currency_usd else self.bank_journal
         amount = move.amount_total if amount is None else amount
+        # La diferencia cambiaria nativa se asienta el ultimo dia del mes del pago
+        # y tambien necesita la tasa de esa fecha exacta.
+        payment_date = date or self.settlement_date
+        self._ensure_usd_rate(payment_date, date_utils.end_of(payment_date, "month"), self.today)
         payment = self.env["account.payment"].with_company(self.company).create({
             "amount": amount,
             "date": date or self.settlement_date,
@@ -480,6 +544,7 @@ class TestForeignExchangeDiff(TransactionCase):
             "journal_id": self.bank_journal_usd.id,
             "payment_method_line_id": self.bank_journal_usd.inbound_payment_method_line_ids[:1].id,
         })
+        self._ensure_usd_rate(settlement_2)
         payment_2.action_post()
         payment_line_2 = payment_2.move_id.line_ids.filtered(lambda l: l.account_type == "asset_receivable")
         (receivable_line + payment_line_2).reconcile()
@@ -662,6 +727,7 @@ class TestForeignExchangeDiff(TransactionCase):
         """
         move = self._create_invoice(100.0, booking_ves_per_usd=40.0)
         self._set_usd_rate(self.settlement_date, 50.0)
+        self._ensure_usd_rate(self.settlement_date, self.today)
         payment = self.env["account.payment"].with_company(self.company).create({
             "amount": move.amount_total,
             "date": self.settlement_date,
@@ -695,6 +761,7 @@ class TestForeignExchangeDiff(TransactionCase):
         """
         move = self._create_invoice(100.0, booking_ves_per_usd=40.0)
         self._set_usd_rate(self.settlement_date, 50.0)
+        self._ensure_usd_rate(self.settlement_date, self.today)
         payment = self.env["account.payment"].with_company(self.company).create({
             "amount": move.amount_total,
             "date": self.settlement_date,
@@ -1069,6 +1136,12 @@ class TestForeignExchangeDiff(TransactionCase):
         self.assertTrue(partials, "The real payment reconciliation must still be there")
         self.assertFalse(any(p['partial_id'] is False for p in partials))
 
+    def test_get_all_reconciled_invoice_partials_unsaved_record_returns_core_result(self):
+        """An unsaved record (NewId, e.g. in a form) has no database id to
+        search by, so the override must return core's result untouched."""
+        move = self.env["account.move"].new({"move_type": "out_invoice"})
+        self.assertFalse(move._get_all_reconciled_invoice_partials())
+
     def test_get_all_reconciled_invoice_partials_excludes_reversed_standalone_entry(self):
         """Once the standalone entry is reversed, its synthetic row must
         disappear from the "Pagos" widget data -- fixed this session
@@ -1222,3 +1295,128 @@ class TestForeignExchangeDiff(TransactionCase):
             entry.reversal_move_ids,
             "The safety net must reverse the entry itself when core's own path did not",
         )
+
+    # ── Ticket: apuntes conciliados, borrador, default y wizard ──
+
+    def _standalone_entry(self, move):
+        entry = self.env["account.move"].search([
+            ("l10n_ve_exchange_foreign_source_move_id", "=", move.id),
+        ])
+        self.assertTrue(entry, "Setup sanity: the standalone entry must exist")
+        return entry
+
+    @staticmethod
+    def _closing_lines(entry):
+        return entry.line_ids.filtered(
+            lambda l: l.account_id.account_type in ('asset_receivable', 'liability_payable')
+        )
+
+    def test_open_reconcile_view_from_standalone_entry_lists_origin_chain(self):
+        move = self._create_invoice(100.0, booking_ves_per_usd=40.0)
+        self._set_usd_rate(self.settlement_date, 50.0)
+        _payment, receivable_line, payment_line = self._pay_invoice(move)
+        entry = self._standalone_entry(move)
+
+        ids = self._domain_ids(entry.open_reconcile_view())
+        self.assertTrue(set(self._closing_lines(entry).ids) <= ids)
+        self.assertTrue({receivable_line.id, payment_line.id} <= ids)
+
+    def test_open_reconcile_view_from_other_payment_includes_standalone_entry(self):
+        """Two partial payments of one invoice: each one's standalone entry
+        must be reachable from the other payment's Reconciled Items, not
+        only from the payment that originated it."""
+        move = self._create_invoice(100.0, booking_ves_per_usd=40.0)
+        self._set_usd_rate(self.settlement_date, 50.0)
+        half = move.amount_total / 2
+        payment_a, _r, _p = self._pay_invoice(move, amount=half)
+        payment_b, _r, _p = self._pay_invoice(move, amount=half)
+        entries = self.env["account.move"].search([
+            ("l10n_ve_exchange_foreign_source_move_id", "=", move.id),
+        ])
+        self.assertEqual(len(entries), 2, "Setup sanity: one standalone entry per partial payment")
+
+        ids_b = self._domain_ids(payment_b.move_id.open_reconcile_view())
+        for entry in entries:
+            self.assertTrue(
+                set(self._closing_lines(entry).ids) <= ids_b,
+                "Every standalone entry of the invoice must show in the other payment's view",
+            )
+
+    def test_standalone_entry_cannot_be_reset_to_draft(self):
+        move = self._create_invoice(100.0, booking_ves_per_usd=40.0)
+        self._set_usd_rate(self.settlement_date, 50.0)
+        self._pay_invoice(move)
+        entry = self._standalone_entry(move)
+        with self.assertRaises(UserError):
+            entry.button_draft()
+        self.assertEqual(entry.state, "posted")
+
+    def test_reversed_standalone_entry_cannot_be_reset_to_draft(self):
+        move = self._create_invoice(100.0, booking_ves_per_usd=40.0)
+        self._set_usd_rate(self.settlement_date, 50.0)
+        _payment, receivable_line, payment_line = self._pay_invoice(move)
+        entry = self._standalone_entry(move)
+        (receivable_line + payment_line).remove_move_reconcile()
+        reversal = entry.reversal_move_ids
+        self.assertTrue(reversal, "Setup sanity: the entry must be reversed")
+        with self.assertRaises(UserError):
+            reversal.button_draft()
+
+    def test_foreign_exchange_diff_enabled_by_default(self):
+        field = self.env["res.company"]._fields["l10n_ve_use_foreign_exchange_diff"]
+        self.assertTrue(field.default(self.env["res.company"]))
+
+    def test_new_company_without_chart_can_be_created_with_default(self):
+        company = self.env["res.company"].create({"name": "No Chart Company"})
+        self.assertTrue(company.l10n_ve_use_foreign_exchange_diff)
+
+    def test_constraint_still_requires_config_when_chart_exists(self):
+        self.company.chart_template = self.company.chart_template or "generic_coa"
+        self.company.l10n_ve_use_foreign_exchange_diff = False
+        self.company.currency_exchange_journal_id = False
+        with self.assertRaises(ValidationError):
+            self.company.l10n_ve_use_foreign_exchange_diff = True
+
+    def test_explicit_activation_without_chart_and_config_raises(self):
+        """Only the *default* is skipped on creation: explicitly enabling
+        the check without journal/accounts must fail, chart or not."""
+        with self.assertRaises(ValidationError):
+            self.env["res.company"].create({
+                "name": "No Chart Explicit Co",
+                "l10n_ve_use_foreign_exchange_diff": True,
+            })
+        company = self.env["res.company"].create({"name": "No Chart Default Co"})
+        company.l10n_ve_use_foreign_exchange_diff = False
+        with self.assertRaises(ValidationError):
+            company.l10n_ve_use_foreign_exchange_diff = True
+
+    def test_chart_load_disables_flag_when_chart_has_no_exchange_config(self):
+        """`account.chart.template._load` revalidates at the end: a chart
+        that leaves the exchange journal/accounts empty cannot keep the
+        flag on."""
+        company = self.env["res.company"].create({"name": "Chart Without Exchange Co"})
+        self.assertTrue(company.l10n_ve_use_foreign_exchange_diff)
+        template_model = self.env["account.chart.template"]
+        with patch(
+            "odoo.addons.account.models.chart_template.AccountChartTemplate._load",
+            return_value=None,
+        ):
+            template_model._load("generic_coa", company, False)
+        self.assertFalse(company.l10n_ve_use_foreign_exchange_diff)
+
+    def test_payment_wizard_indexed_check_visible_only_when_to_agreed(self):
+        view = self.env["account.payment.register"].get_view(view_type="form")
+        arch = etree.fromstring(view["arch"])
+        nodes = arch.xpath("//field[@name='indexed_default']")
+        self.assertTrue(nodes, "The indexed check must be in the wizard")
+        invisible = nodes[0].get("invisible") or ""
+        self.assertIn("indexaxion_payment_mode != 'to_agreed'", invisible)
+
+    def test_constraint_skipped_while_chart_template_loads(self):
+        """Loading a chart writes journal/accounts in separate steps: the
+        half-configured state in between must not raise."""
+        self.company.chart_template = self.company.chart_template or "generic_coa"
+        self.company.l10n_ve_use_foreign_exchange_diff = False
+        self.company.currency_exchange_journal_id = False
+        self.company.with_context(chart_template_load=True).l10n_ve_use_foreign_exchange_diff = True
+        self.assertTrue(self.company.l10n_ve_use_foreign_exchange_diff)

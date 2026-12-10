@@ -1,6 +1,8 @@
 from odoo import fields
 from odoo.tests import TransactionCase, tagged
 
+from .test_pos_session_accounting_common import mark_legacy_foreign_currency
+
 
 @tagged("post_install", "-at_install", "l10n_ve_pos", "slice_a")
 class TestPosDataLoading(TransactionCase):
@@ -79,7 +81,7 @@ class TestPosDataLoading(TransactionCase):
                 .id,
             }
         )
-        cls.payment_method.write({"is_foreign_currency": True})
+        mark_legacy_foreign_currency(cls.payment_method)
         cls.partner = cls.env["res.partner"].create(
             {
                 "name": "Test Partner VE",
@@ -149,6 +151,14 @@ class TestPosDataLoading(TransactionCase):
     def _load(self):
         """Helper: call the Odoo 19 entry point the same way the JS does."""
         return self.session.load_data([])
+
+    def test_pos_config_rate_does_not_raise_without_rate(self):
+        """Sin tasa del día, ``pos.config`` calcula su tasa sin lanzar error."""
+        self.env["res.currency.rate"].search(
+            [("currency_id", "=", self.foreign_currency.id)]
+        ).unlink()
+        self.config.invalidate_recordset(["foreign_rate", "foreign_inverse_rate"])
+        self.config._compute_rate()
 
     def test_load_data_has_no_ad_hoc_prefix_vats_extra_key(self):
         """A.1 / Spec: payload must not include ad-hoc top-level keys."""

@@ -95,8 +95,13 @@ patch(PosOrderline.prototype, {
     _get_raw_foreign_unit_price() {
       // Unrounded foreign unit price. Used internally by helpers that need
       // full precision before doing money-level rounding.
+      //
+      // Un precio NEGATIVO también se convierte, con su signo: las líneas
+      // [DISC] del descuento global de `pos_discount` (y cualquier otra línea
+      // de precio negativo) quedaban con foreign_price = 0 y la factura salía
+      // con el alterno sin descontar (ticket 16547).
       const baseUnitPrice = Number(this.price_unit || 0);
-      if (!Number.isFinite(baseUnitPrice) || baseUnitPrice <= 0) {
+      if (!Number.isFinite(baseUnitPrice) || baseUnitPrice === 0) {
         return 0;
       }
       if (this._is_order_in_foreign_currency()) {
@@ -165,11 +170,11 @@ patch(PosOrderline.prototype, {
     get_foreign_unit_price() {
       const dp = this._foreignUnitPriceDp();
       const stored = Number(this.foreign_price);
-      if (this.foreign_price != null && Number.isFinite(stored) && stored > 0) {
+      if (this.foreign_price != null && Number.isFinite(stored) && stored !== 0) {
         return parseFloat(round_di(stored, dp).toFixed(dp));
       }
       const baseUnitPrice = Number(this.price_unit || 0);
-      if (!Number.isFinite(baseUnitPrice) || baseUnitPrice <= 0) {
+      if (!Number.isFinite(baseUnitPrice) || baseUnitPrice === 0) {
         return 0;
       }
       const raw = this._get_raw_foreign_unit_price();
@@ -244,6 +249,17 @@ patch(PosOrderline.prototype, {
 
     get_foreign_price_without_tax_before_discount() {
       return this._conv(this.priceExclNoDiscount);
+    },
+
+    // Monto foráneo que se MUESTRA en la línea: el `displayPrice` del core
+    // (con o sin impuestos según iface_tax_included) convertido una sola vez.
+    // En la línea padre de un combo, displayPrice es la suma de sus líneas
+    // hijas: el padre no tiene precio propio (el core reparte el precio del
+    // combo entre las hijas), así que su get_foreign_price_* vale 0 (ticket
+    // 15725). Solo es para mostrar: los totales de la orden suman
+    // get_foreign_price_* de todas las líneas y contarían el combo dos veces.
+    get_foreign_display_price() {
+      return this._conv(this.displayPrice);
     },
 
     get_all_foreign_prices() {

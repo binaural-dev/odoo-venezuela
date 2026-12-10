@@ -22,7 +22,7 @@ El comprobante `account.retention` DEBE (MUST) tener un tipo de retención (`typ
 
 ### Requirement: Numeración automática de comprobantes
 
-En `create` el sistema DEBE (MUST) ejecutar `_set_sequence` sobre todo comprobante sin `number` —sin distinguir tipo ni flujo, por lo que también numera los comprobantes de cliente— asignando un correlativo con formato `AAAAMM` (año y mes de `date_accounting`) seguido del siguiente valor de la secuencia de la compañía activa: `retention.iva.control.number` con padding 8 para IVA (resultando 14 dígitos) y `retention.islr.control.number` con padding 5 para ISLR; el correlativo se guarda en `number` y `name`. Además, `action_post` vuelve a invocar `_set_sequence` solo para los comprobantes de proveedor (`in_invoice`, `in_refund`, `in_debit`). La secuencia se crea automáticamente si no existe, pero para municipal la búsqueda usa el código `retention.municipal.control.number` mientras la creación registra la secuencia con el código `retention.iva.control.number` y padding 5, por lo que la búsqueda nunca la reencuentra y cada numeración municipal crea una secuencia nueva que arranca de su primer valor.
+En `create` el sistema DEBE (MUST) ejecutar `_set_sequence` sobre todo comprobante sin `number` —sin distinguir tipo ni flujo, por lo que también numera los comprobantes de cliente— asignando un correlativo con formato `AAAAMM` (año y mes de `date_accounting`) seguido del siguiente valor de la secuencia de la compañía activa (o de su empresa matriz, según el requisito «Correlativo de retenciones compartido con la empresa matriz»): `retention.iva.control.number` con padding 8 para IVA (resultando 14 dígitos) y `retention.islr.control.number` con padding 5 para ISLR; el correlativo se guarda en `number` y `name`. Además, `action_post` vuelve a invocar `_set_sequence` solo para los comprobantes de proveedor (`in_invoice`, `in_refund`, `in_debit`). La secuencia se crea automáticamente si no existe, pero para municipal la búsqueda usa el código `retention.municipal.control.number` mientras la creación registra la secuencia con el código `retention.iva.control.number` y padding 5, por lo que la búsqueda nunca la reencuentra y cada numeración municipal crea una secuencia nueva que arranca de su primer valor.
 
 #### Scenario: Comprobante IVA de proveedor sin número
 
@@ -38,6 +38,30 @@ En `create` el sistema DEBE (MUST) ejecutar `_set_sequence` sobre todo comproban
 
 - **WHEN** se numeran dos comprobantes municipales en una compañía sin secuencia municipal previa
 - **THEN** cada uno crea una secuencia nueva registrada con el código de IVA y ambos reciben el mismo valor inicial de secuencia
+
+### Requirement: Correlativo de retenciones compartido con la empresa matriz
+
+`res.company` DEBE (MUST) exponer el booleano `use_parent_retention_sequence` (por defecto `False`), editable desde Ajustes > Localización Venezuela > «Payment Extension Settings» > «General Configuration» y visible solo cuando la compañía activa tiene `parent_id` (sucursal nativa de Odoo). `get_sequence_retention` DEBE (MUST) resolver la compañía dueña de la secuencia con `_get_retention_sequence_company`: devuelve la empresa matriz (`root_id`) únicamente si la compañía activa tiene `parent_id`, el booleano está activo y su RIF (`vat`) es no vacío e igual al de la matriz; en cualquier otro caso devuelve la compañía activa (comportamiento nativo: una secuencia propia por compañía). La búsqueda y la eventual creación de `retention.<tipo>.control.number` usan esa compañía, por lo que aplica por igual a IVA, ISLR y municipal; cuando la dueña es la matriz la secuencia se lee con `sudo()` para no depender de las compañías permitidas del usuario. La secuencia municipal por subsidiaria analítica de `binaural_subsidiary_payment_extension` conserva su prioridad y no se modifica.
+
+#### Scenario: Valor por defecto conserva la numeración propia
+
+- **WHEN** una sucursal con `use_parent_retention_sequence` en `False` emite un comprobante de retención
+- **THEN** el número sale de la secuencia de la propia sucursal, como antes del cambio
+
+#### Scenario: Sucursal que comparte el correlativo de la matriz
+
+- **WHEN** una sucursal con el booleano activo y el mismo RIF que la matriz emite comprobantes y la secuencia de la matriz va en 8786
+- **THEN** los comprobantes reciben 8786 y 8787 de la secuencia de la matriz y no se crea ninguna secuencia para la sucursal
+
+#### Scenario: RIF distinto al de la matriz
+
+- **WHEN** la sucursal tiene el booleano activo pero un RIF distinto al de la matriz
+- **THEN** usa su propia secuencia
+
+#### Scenario: Compañía sin empresa matriz
+
+- **WHEN** una compañía sin `parent_id` tiene el booleano activo
+- **THEN** el valor se ignora y usa su propia secuencia
 
 ### Requirement: Formato de 14 dígitos del número de comprobante IVA
 
@@ -88,7 +112,7 @@ Al cambiar el partner, `onchange_partner_id` DEBE (MUST) primero validar los dia
 
 ### Requirement: Cálculo de la retención IVA por grupo de impuestos
 
-El sistema DEBE (MUST) calcular cada línea de retención IVA por grupo de impuesto de la factura, recorriendo solo los grupos que tengan impuestos con monto mayor a cero en las líneas de la factura: `iva_amount` es el impuesto del grupo, `invoice_amount` su base imponible, `invoice_total` el total de la factura, `aliquot` la alícuota del primer impuesto del grupo, `related_percentage_tax_base` el porcentaje del tipo de retención y `retention_amount = |iva_amount × porcentaje / 100|`, con los equivalentes en moneda alterna calculados con el mismo porcentaje (sin valor absoluto). El porcentaje se toma del `withholding_type_id.value` del partner **de la factura** en `compute_retention_lines_data`, mientras que el onchange por línea (`_onchange_move_id`) prefiere el partner del comprobante y cae en el de la factura solo si el comprobante no tiene partner; si no hay tipo de retención el porcentaje usado es 0 y la línea queda en 0 sin error. El módulo instala los tipos de retención `75%` y `100%` como data. Una factura sin impuestos con monto mayor a cero DEBE (MUST) interrumpir el cálculo, aunque el mensaje de error se arma con `invoice_id.number` —campo inexistente en `account.move`— por lo que la interrupción se manifiesta como error de atributo y no como el `UserError` previsto; en el onchange de la línea el mismo caso solo devuelve un aviso "The invoice has no tax." sin bloquear. El error explícito por partner sin tipo de retención existe únicamente en la creación de retenciones IVA desde la factura (`_create_retention`).
+El sistema DEBE (MUST) calcular cada línea de retención IVA por grupo de impuesto de la factura, recorriendo solo los grupos que tengan impuestos con monto mayor a cero en las líneas de la factura: `iva_amount` es el impuesto del grupo, `invoice_amount` su base imponible, `invoice_total` el total de la factura, `aliquot` la alícuota del primer impuesto del grupo, `related_percentage_tax_base` el porcentaje del tipo de retención y `retention_amount = |iva_amount × porcentaje / 100|`, con los equivalentes en moneda alterna calculados con el mismo porcentaje (sin valor absoluto). El porcentaje se toma del `withholding_type_id.value` del partner fiscal de la factura (`_get_iva_withholding_partner`, ver el requisito de fuente fiscal) en `compute_retention_lines_data`, mientras que el onchange por línea (`_onchange_move_id`) prefiere el partner del comprobante y cae en el de la factura solo si el comprobante no tiene partner; si no hay tipo de retención el porcentaje usado es 0 y la línea queda en 0 sin error. El módulo instala los tipos de retención `75%` y `100%` como data. Una factura sin impuestos con monto mayor a cero DEBE (MUST) interrumpir el cálculo, aunque el mensaje de error se arma con `invoice_id.number` —campo inexistente en `account.move`— por lo que la interrupción se manifiesta como error de atributo y no como el `UserError` previsto; en el onchange de la línea el mismo caso solo devuelve un aviso "The invoice has no tax." sin bloquear. El error explícito por partner sin tipo de retención existe únicamente en la creación de retenciones IVA desde la factura (`_create_retention`).
 
 #### Scenario: Contribuyente especial al 75%
 
@@ -97,7 +121,7 @@ El sistema DEBE (MUST) calcular cada línea de retención IVA por grupo de impue
 
 #### Scenario: Partner sin tipo de retención al crear desde la factura
 
-- **WHEN** se genera la retención IVA desde una factura (`_create_retention`) cuyo partner no tiene `withholding_type_id`
+- **WHEN** se genera la retención IVA desde una factura (`_create_retention`) cuyo partner fiscal no tiene `withholding_type_id`
 - **THEN** se lanza un `UserError` indicando que el partner no tiene tipo de retención
 
 #### Scenario: Partner sin tipo de retención al cargar líneas
@@ -131,7 +155,7 @@ El respeto del flag `auto_fill_retention_amount_iva` DEBE (MUST) depender de la 
 
 ### Requirement: Parámetros ISLR según el tipo de persona del sujeto retenido
 
-Al asignar un concepto de pago a una línea ISLR, el sistema DEBE (MUST) tomar los parámetros (`pay_from`, `percentage_tax_base`, porcentaje y sustraendo de la tarifa) de la línea de concepto (`payment.concept.line`) cuyo `type_person_id` coincide con el tipo de persona del sujeto: el del partner del comprobante (o de la factura) en retenciones de proveedor, y el del partner de la propia compañía en retenciones de cliente (`out_invoice`). Emitir una retención ISLR DEBE (MUST) exigir que el sujeto tenga `type_person_id` y que las líneas tengan concepto de pago.
+Al asignar un concepto de pago a una línea ISLR, el sistema DEBE (MUST) tomar los parámetros (`pay_from`, `percentage_tax_base`, porcentaje y sustraendo de la tarifa) de la línea de concepto (`payment.concept.line`) cuyo `type_person_id` coincide con el tipo de persona del sujeto: el del partner del comprobante (o de la factura) en retenciones de proveedor, y el del partner de la propia compañía en retenciones de cliente (`out_invoice`). Si el contacto del comprobante es hijo de una empresa, se usa el tipo de persona de la empresa a la que pertenece (`_get_retention_partner`). Emitir una retención ISLR DEBE (MUST) exigir que el sujeto tenga `type_person_id` y que las líneas tengan concepto de pago.
 
 #### Scenario: Concepto con línea para el tipo de persona
 
@@ -226,12 +250,18 @@ El sistema DEBE (MUST) impedir guardar una tarifa con `accumulated_rate` activo 
 
 ### Requirement: Unicidad y vigencia de la unidad tributaria
 
-El modelo `tax.unit` (extendido con `available_date` obligatoria) DEBE (MUST): impedir dos unidades tributarias con la misma fecha de publicación; mantener activa (`status`) únicamente la de fecha de publicación más reciente, desactivando las demás automáticamente; impedir editar una unidad tributaria inactiva (salvo su propio `status`); y, al cambiar el valor o la vigencia, reasignar la UT y recalcular el sustraendo de las tarifas activas con `apply_subtracting`, dejando constancia en el chatter.
+El modelo `tax.unit` (extendido con `available_date` obligatoria) DEBE (MUST): impedir dos unidades tributarias con la misma fecha de publicación (fecha de gaceta), sin distinguir compañía, porque la unidad tributaria es global; mantener activa (`status`) únicamente la de fecha de publicación más reciente, desactivando las demás automáticamente; impedir editar una unidad tributaria inactiva (salvo su propio `status`); y, al cambiar el valor o la vigencia, reasignar la UT y recalcular el sustraendo de las tarifas activas con `apply_subtracting`, dejando constancia en el chatter.
 
 #### Scenario: Dos unidades con la misma fecha
 
 - **WHEN** se crea una unidad tributaria con la misma `available_date` que otra existente
 - **THEN** se lanza un error indicando que no puede haber dos unidades tributarias con la misma fecha
+
+#### Scenario: Misma fecha de gaceta desde otra compañía
+
+- **GIVEN** una unidad tributaria creada con la compañía A activa
+- **WHEN** se crea, con la compañía B activa, otra unidad tributaria con la misma `available_date`
+- **THEN** se lanza el mismo error de fecha duplicada
 
 #### Scenario: Nueva unidad más reciente
 
@@ -254,7 +284,7 @@ Una factura DEBE (MUST) considerarse elegible para retención ISLR (`is_isrl_ret
 
 ### Requirement: Validaciones para generar la retención ISLR desde la factura
 
-El método `validate_islr` DEBE (MUST) exigir que la factura esté publicada, que tenga al menos una línea cuyo producto tenga concepto de pago (aquí **sin** exigir que el producto sea de tipo servicio, a diferencia del cálculo de `is_isrl_retention_available`), que el sujeto (el partner de la compañía en facturas de cliente `out_invoice`, el proveedor en las demás) exista y tenga tipo de persona, y que la factura no tenga ya una retención ISLR emitida (considerando solo retenciones no canceladas); si existe una en borrador, se reutiliza y se abre en lugar de crear otra.
+El método `validate_islr` DEBE (MUST) exigir que la factura esté publicada, que tenga al menos una línea cuyo producto tenga concepto de pago (aquí **sin** exigir que el producto sea de tipo servicio, a diferencia del cálculo de `is_isrl_retention_available`), que el sujeto (el partner de la compañía en facturas de cliente `out_invoice`, el proveedor en las demás, o la empresa a la que pertenece si es un contacto hijo) exista y tenga tipo de persona, y que la factura no tenga ya una retención ISLR emitida (considerando solo retenciones no canceladas); si existe una en borrador, se reutiliza y se abre en lugar de crear otra.
 
 #### Scenario: Factura con retención ISLR ya emitida
 
@@ -448,6 +478,28 @@ El sistema DEBE (MUST) impedir pasar a borrador o cancelar un pago marcado con `
 - **WHEN** se intenta eliminar desde la factura la conciliación de un pago de retención
 - **THEN** se lanza un `UserError` indicando que debe cancelarse el comprobante
 
+### Requirement: Un pago real bloquea el borrador solo si la factura tiene retenciones
+
+`_check_retention_paid_lock`, compartida por `button_draft`, `button_cancel` y `action_recalculate_retentions` de las facturas de proveedor, DEBE (MUST) lanzar un `UserError` cuando la factura tiene un pago real conciliado (cualquiera que no sea `is_retention`) **y** al menos una retención emitida (`state == "emitted"`) o en resync (`draft` con `payment_ids`); las de borrador sin pagos y las canceladas no cuentan (`retention_islr_line_ids`, `retention_iva_line_ids` o `retention_municipal_line_ids`), porque en ese caso las retenciones tendrían que desmontarse y reconstruirse. En una factura sin retenciones emitidas ni en resync la guarda NO DEBE (MUST NOT) bloquear: un pago normal conciliado no impide restablecer a borrador, cancelar ni recalcular.
+
+#### Scenario: Pago real sobre una factura con retención
+
+- **GIVEN** una factura de proveedor con una retención emitida y un pago real conciliado
+- **WHEN** se intenta restablecerla a borrador, cancelarla o recalcular sus retenciones
+- **THEN** se lanza un `UserError` indicando que tiene un pago real aplicado
+
+#### Scenario: Pago real con la retención en resync
+
+- **GIVEN** una factura de proveedor cuya retención quedó en borrador con sus pagos (a medio resincronizar) y un pago real conciliado
+- **WHEN** se pulsa "Recalcular retenciones"
+- **THEN** se lanza un `UserError` indicando que tiene un pago real aplicado
+
+#### Scenario: Pago real sobre una factura sin retenciones
+
+- **GIVEN** una factura de proveedor confirmada, sin retenciones, con un pago normal conciliado
+- **WHEN** se restablece a borrador
+- **THEN** el cambio de estado se permite
+
 ### Requirement: Cancelación del comprobante revierte sus pagos
 
 `action_cancel` DEBE (MUST): desconciliar los apuntes conciliados de los pagos del comprobante, pasarlos a borrador y cancelarlos (con `bypass_retention_lock`), desmarcarlos como retención y desvincularlos, limpiar los números de comprobante en las facturas y dejar el comprobante en estado `cancel` sin pagos asociados.
@@ -468,7 +520,7 @@ En líneas municipales, al asignar la actividad económica el sistema DEBE (MUST
 
 ### Requirement: Catálogo de actividades económicas válido
 
-El modelo `economic.activity` DEBE (MUST) exigir alícuota mayor que cero y unicidad del código por municipio (constraints SQL `aliquot_mayor_cero` y `code_uniq`); el ramo económico (`economic.branch`) DEBE (MUST) tener nombre único.
+El modelo `economic.activity` DEBE (MUST) exigir alícuota mayor que cero y unicidad del código por municipio (`models.Constraint` `_aliquot_mayor_cero` y `_code_uniq`; en Odoo 19 `_sql_constraints` ya no se lee); el ramo económico (`economic.branch`) DEBE (MUST) tener nombre único.
 
 #### Scenario: Actividad duplicada en el municipio
 
@@ -477,7 +529,7 @@ El modelo `economic.activity` DEBE (MUST) exigir alícuota mayor que cero y unic
 
 ### Requirement: Código de concepto de pago único
 
-Cada línea de concepto de pago (`payment.concept.line`) DEBE (MUST) tener un código único a nivel de sistema (constraint SQL `unique_code` sobre `code`, campo obligatorio), y exige tipo de persona (limitado a los activos) y concepto de pago asociado (limitado a los de estado activo, con `ondelete="cascade"`). Un porcentaje de base imponible mayor a 100 no se rechaza con error: un aviso de onchange lo devuelve a 0.
+Cada línea de concepto de pago (`payment.concept.line`) DEBE (MUST) tener un código único a nivel de sistema (`models.Constraint` `_unique_code` sobre `code`, campo obligatorio), y exige tipo de persona (limitado a los activos) y concepto de pago asociado (limitado a los de estado activo, con `ondelete="cascade"`). Un porcentaje de base imponible mayor a 100 no se rechaza con error: un aviso de onchange lo devuelve a 0.
 
 #### Scenario: Código repetido
 
@@ -538,7 +590,7 @@ El wizard `batch.retentions.wizard` DEBE (MUST) separar las facturas seleccionad
 
 ### Requirement: Exportación TXT de retenciones IVA para el SENIAT
 
-El wizard `wizard.retention.iva` DEBE (MUST) validar antes de generar el TXT que exista rango de fechas, que la compañía tenga RIF (`vat`) y que existan comprobantes emitidos en el período con `type_retention = iva` y `type = in_invoice` de la compañía activa, filtrando por el campo `date` (fecha del comprobante) y no por la fecha contable; los comprobantes de proveedor cuyo tipo sea `in_refund` o `in_debit` quedan fuera tanto del conteo como del archivo. El archivo se entrega por el controlador `/web/binary/download_retention_iva_txt` con una fila por línea de retención, separada por tabuladores en orden fijo (RIF del agente tomado del partner de la compañía, período `AAAAMM`, fecha de factura, tipo de operación "C", tipo de documento, RIF del proveedor con `prefix_vat`, número de documento, número de control, monto total, base imponible, IVA retenido, documento afectado, número de comprobante, monto exento, alícuota y número de expediente "0"), usando los montos en moneda alterna cuando la moneda base de la compañía no es VEF.
+El wizard `wizard.retention.iva` DEBE (MUST) validar antes de generar el TXT que exista rango de fechas, que la compañía tenga RIF (`vat`) y que existan comprobantes emitidos en el período con `type_retention = iva` y `type` `in_invoice` o `in_refund` de la compañía activa, filtrando por el campo `date` (fecha del comprobante) y no por la fecha contable; los comprobantes de proveedor de tipo `in_debit` quedan fuera tanto del conteo como del archivo. El conteo del wizard y la búsqueda del controlador comparten un único dominio (`_get_retention_iva_domain`). El tipo de documento es `01` para facturas, `03` para notas de crédito (`in_refund`, con el documento afectado tomado de `reversed_entry_id`) y `02` para notas de débito, que se reconocen por el diario `is_debit` y cuyo comprobante es `in_invoice`; el documento afectado es `0` cuando no hay documento origen y el número de control sale vacío si el documento no lo tiene. El archivo se entrega por el controlador `/web/binary/download_retention_iva_txt` con una fila por línea de retención, separada por tabuladores en orden fijo (RIF del agente tomado del partner de la compañía, período `AAAAMM`, fecha de factura, tipo de operación "C", tipo de documento, RIF del proveedor con `prefix_vat`, número de documento, número de control, monto total, base imponible, IVA retenido, documento afectado, número de comprobante, monto exento, alícuota y número de expediente "0"), usando los montos en moneda alterna cuando la moneda base de la compañía no es VEF.
 
 #### Scenario: Período sin retenciones
 
@@ -548,7 +600,17 @@ El wizard `wizard.retention.iva` DEBE (MUST) validar antes de generar el TXT que
 #### Scenario: Período con solo retenciones sobre notas de crédito
 
 - **WHEN** en el período únicamente existen comprobantes IVA emitidos con `type = in_refund`
-- **THEN** el wizard los ignora y lanza el error de período sin retenciones
+- **THEN** el wizard no lanza el error de período sin retenciones y el archivo trae una fila por cada línea de esos comprobantes
+
+#### Scenario: Facturas y notas de crédito en el mismo período
+
+- **WHEN** en el período existen comprobantes IVA emitidos de una factura y de una nota de crédito de proveedor
+- **THEN** el TXT incluye ambos; la fila de la nota de crédito lleva tipo de documento `03`, el número de la factura revertida como documento afectado y base e IVA retenido en positivo
+
+#### Scenario: Nota de débito sin documento origen
+
+- **WHEN** el comprobante corresponde a una nota de débito (diario `is_debit`) sin `debit_origin_id`
+- **THEN** la fila lleva tipo de documento `02` y `0` como documento afectado
 
 #### Scenario: Compañía sin RIF
 
@@ -617,7 +679,7 @@ Las relaciones de `account.retention.line` DEBEN (MUST) declararse con `ondelete
 
 ### Requirement: Propagación de la condición de retención de la compañía al contacto
 
-Al escribir `condition_withholding_id` en `res.company`, el sistema DEBE (MUST) copiar ese valor al `withholding_type_id` del partner de la compañía, de modo que el porcentaje usado en las retenciones IVA de cliente (que se lee del partner) quede alineado con la configuración de la compañía.
+Al escribir `condition_withholding_id` en `res.company`, el sistema DEBE (MUST) copiar ese valor al `withholding_type_id` del partner de la compañía, de modo que el porcentaje usado en las retenciones IVA de cliente (que se lee del partner de la compañía) quede alineado con la configuración de la compañía. La copia ocurre solo en el `write` de la compañía: una compañía que nunca se editó queda sin tipo de retención y no puede generar retenciones IVA de cliente hasta configurarla.
 
 #### Scenario: Cambio de la condición de retención en ajustes
 
@@ -628,6 +690,119 @@ Al escribir `condition_withholding_id` en `res.company`, el sistema DEBE (MUST) 
 
 - **WHEN** se escribe la condición de retención en una compañía sin partner asociado
 - **THEN** la escritura se completa sin propagar el valor
+
+### Requirement: Tipo de persona permitido según el tipo de contacto
+
+El dominio de `type_person_id` en el formulario del contacto DEBE (MUST) ofrecer solo los tipos de persona activos que corresponden a `is_company`, calculados en `allowed_type_person_ids`: una persona (`is_company` falso) solo puede ser `PN Residente` o `PN No Residente`; una compañía solo puede ser alguno de los demás tipos, todos personas jurídicas (`PJ Domiciliada`, `PJ No Domiciliada`, `Instituciones Financieras No Domiciliadas`, `Otras PJ No Domiciliada` y `PJ Empresa Emisora De Radio Domiciliada`). Al cambiar `is_company`, el `onchange` DEBE (MUST) vaciar `type_person_id` si el tipo elegido deja de estar permitido.
+
+#### Scenario: Contacto de tipo persona
+
+- **WHEN** se abre el selector de tipo de persona de un contacto con `is_company` falso
+- **THEN** solo se ofrecen `PN Residente` y `PN No Residente`
+
+#### Scenario: Contacto de tipo compañía
+
+- **WHEN** se abre el selector de tipo de persona de un contacto con `is_company` verdadero
+- **THEN** se ofrecen los cinco tipos de persona jurídica y no los dos de persona natural
+
+#### Scenario: Cambio de persona a compañía
+
+- **WHEN** un contacto con tipo `PN Residente` cambia a compañía
+- **THEN** `type_person_id` queda vacío
+
+### Requirement: Tipo de contribuyente según el tipo de persona
+
+El campo `taxpayer_type` del contacto DEBE (MUST) ofrecer solo `ordinary` y `formal` cuando el tipo de persona es `PN Residente` (`allowed_taxpayer_types`, aplicado con el widget `filterable_selection`), y al elegir `PN Residente` con contribuyente `special` el `onchange` DEBE (MUST) pasarlo a `ordinary`. Para un tipo de persona no residente (`PN No Residente`, `PJ No Domiciliada`, `Instituciones Financieras No Domiciliadas` y `Otras PJ No Domiciliada`) el campo DEBE (MUST) ocultarse y quedar en `ordinary` al elegir el tipo, y una restricción (`_check_non_resident_taxpayer_type`) DEBE (MUST) rechazar el guardado de un no residente con contribuyente `special`, también por importación o API. El contacto de la propia compañía no se modifica por estas reglas.
+
+#### Scenario: PN Residente no ofrece contribuyente especial
+
+- **WHEN** el tipo de persona del contacto es `PN Residente`
+- **THEN** el selector de tipo de contribuyente ofrece solo `ordinary` y `formal`
+
+#### Scenario: Elegir PN Residente con contribuyente especial
+
+- **WHEN** un contacto con contribuyente `special` cambia su tipo de persona a `PN Residente`
+- **THEN** `taxpayer_type` pasa a `ordinary`
+
+#### Scenario: Tipo de persona no residente
+
+- **WHEN** se elige un tipo de persona no residente
+- **THEN** el campo de contribuyente se oculta y `taxpayer_type` queda en `ordinary`
+
+#### Scenario: No residente con contribuyente especial
+
+- **WHEN** se guarda un contacto no residente con `taxpayer_type` en `special`
+- **THEN** se lanza un `ValidationError` indicando que un contacto no residente no puede ser contribuyente especial
+
+### Requirement: Tipo de retención por defecto del contacto según la tabla de retención de IVA
+
+El método `_apply_default_withholding_type`, disparado por el `onchange` de `type_person_id` y de `taxpayer_type`, DEBE (MUST) fijar `withholding_type_id` según la tabla de retención de IVA validada por funcional en la tarea 86944: no se propone ningún valor mientras el contacto no tenga tipo de persona; con contribuyente `formal` queda vacío porque no cobra IVA; un tipo de persona no residente tiene siempre 100 %; `PN Residente` tiene 100 % por defecto; cualquier otro residente (`PJ Domiciliada` y `PJ Empresa Emisora De Radio Domiciliada`) tiene 75 % por defecto. Un valor ya elegido (75 % o 100 %) DEBE (MUST) conservarse al cambiar el tipo de persona o de contribuyente, salvo para un no residente o un contribuyente `formal`. El contacto de la propia compañía NO DEBE (MUST NOT) modificarse, porque su tipo de retención viene de la configuración de la compañía. La regla vive en el formulario: la creación por importación o API no ejecuta los `onchange`.
+
+En la vista, `withholding_type_id` DEBE (MUST) ocultarse únicamente con contribuyente `formal`, ser obligatorio para un contribuyente `special` residente y para `PN Residente` (siempre que no sea el contacto de la compañía, donde es de solo lectura) y opcional en el resto.
+
+#### Scenario: Contacto nuevo sin tipo de persona
+
+- **WHEN** se abre un contacto nuevo y todavía no se elige el tipo de persona
+- **THEN** `withholding_type_id` queda vacío
+
+#### Scenario: PJ Domiciliada con contribuyente ordinario o especial
+
+- **WHEN** un contacto con tipo `PJ Domiciliada` tiene contribuyente `ordinary` o `special` y el campo está vacío
+- **THEN** `withholding_type_id` toma el valor de 75 % y el campo es visible y editable a 100 %
+
+#### Scenario: Contribuyente formal
+
+- **WHEN** un contacto residente tiene contribuyente `formal`
+- **THEN** `withholding_type_id` queda vacío y el campo se oculta
+
+#### Scenario: PN Residente
+
+- **WHEN** un contacto de tipo `PN Residente` con contribuyente `ordinary` tiene el campo vacío
+- **THEN** `withholding_type_id` toma el valor de 100 % y el campo es obligatorio
+
+#### Scenario: Tipo de persona no residente
+
+- **WHEN** se elige un tipo de persona no residente
+- **THEN** `withholding_type_id` queda en 100 %, aunque tuviera otro valor, para que la retención de IVA de sus facturas pueda generarse
+
+#### Scenario: Valor elegido a mano
+
+- **WHEN** un contacto `PJ Domiciliada` con 100 % elegido a mano pasa de contribuyente `special` a `ordinary`
+- **THEN** `withholding_type_id` se conserva en 100 %
+
+#### Scenario: Del contribuyente formal al ordinario
+
+- **WHEN** un contacto `PJ Domiciliada` pasa de contribuyente `formal` a `ordinary`
+- **THEN** `withholding_type_id`, vacío, vuelve a tomar el valor por defecto de 75 %
+
+#### Scenario: Contacto de la propia compañía
+
+- **WHEN** se evalúa el contacto de la propia compañía
+- **THEN** `withholding_type_id` no se modifica y el campo es de solo lectura
+
+### Requirement: Fuente de la información fiscal de la retención según el flujo y el contacto
+
+La información fiscal que usa una retención DEBE (MUST) resolverse en tiempo de ejecución, sin copiar datos al contacto hijo ni agregar campos. Para la retención de IVA, `account.move._get_iva_withholding_partner(partner=None)` DEBE (MUST) devolver el partner de la compañía en facturas de venta (`out_invoice`, `out_refund`, `out_receipt`), porque el porcentaje lo define la condición de retención de la compañía (`condition_withholding_id`), y en facturas de compra el contacto de la factura (o `partner`, si se indica) resuelto con `res.partner._get_retention_partner()`. `_get_retention_partner()` DEBE (MUST) devolver el `commercial_partner_id` del contacto, o el propio contacto si no pertenece a una empresa. Este partner fiscal se usa en `_create_retention`, `compute_retention_lines_data`, el onchange de la línea de retención y el reporte de líneas de retención (`retention_line_report`, que une la compañía en ventas y el partner comercial en compras). Para el ISLR, el tipo de persona (`_get_islr_type_person_id`, `validate_islr`, `_validate_islr_retention_fields` y el TXT del wizard) se toma del contacto resuelto con `_get_retention_partner()` en compras, y de la compañía en `out_invoice`. Un contacto hijo NO DEBE (MUST NOT) recibir un error por no tener datos fiscales propios mientras su empresa los tenga. Las notas de crédito de cliente (`out_refund`) siguen hoy la rama del cliente en el ISLR; ese caso queda fuera de este requisito.
+
+#### Scenario: Compra a un contacto hijo de una empresa
+
+- **WHEN** se publica una factura de proveedor de un contacto hijo sin tipo de retención propio, cuya empresa tiene 75 %
+- **THEN** la retención de IVA se genera con 75 % y la factura se publica sin error
+
+#### Scenario: Venta a un cliente con retención de IVA
+
+- **WHEN** se genera la retención de IVA de una factura de venta
+- **THEN** el porcentaje sale del tipo de retención del partner de la compañía, aunque el cliente tenga otro valor en su ficha
+
+#### Scenario: Venta con la compañía sin condición de retención
+
+- **WHEN** se genera la retención de IVA de una factura de venta y el partner de la compañía no tiene `withholding_type_id`
+- **THEN** se lanza un `UserError` indicando que el partner no tiene tipo de retención
+
+#### Scenario: ISLR de un contacto hijo
+
+- **WHEN** se valida la retención ISLR de una factura de proveedor de un contacto hijo sin tipo de persona propio
+- **THEN** se usa el tipo de persona de su empresa para emparejar el concepto de pago y no se lanza error por tipo de persona
 
 ### Requirement: Los montos de una línea de retención de IVA de proveedor deben ser de solo lectura
 
@@ -646,3 +821,320 @@ Para retenciones de cliente (`out_invoice`, `out_refund`, `out_debit`) estos cam
 - **GIVEN** una retención de IVA con `type = 'out_invoice'`
 - **WHEN** se abre su formulario
 - **THEN** `invoice_total`, `invoice_amount`, `iva_amount` y `retention_amount` de cada línea SHALL seguir siendo editables (según el estado de la retención)
+
+### Requirement: Una factura no puede estar en dos comprobantes de retención del mismo tipo, partner y diferenciador al emitir
+
+Al ejecutar `action_post`, el sistema DEBE (MUST) llamar a `_check_duplicate_invoices_all_states` ANTES de las validaciones específicas de `_check_duplicate_retention_lines`. Si alguna factura del comprobante ya figura en otro comprobante en estado `draft` o `emitted` con el mismo `type_retention`, el mismo `partner_id` y el mismo diferenciador, DEBE (MUST) lanzar un `UserError` (mensaje en inglés con traducción al español en `i18n/es_VE.po`) indicando la factura, el otro comprobante y su estado. El diferenciador es: IVA, la alícuota (`aliquot`); ISLR, el concepto de pago (`payment_concept_id`); municipal, la actividad económica (`economic_activity_id`). Los comprobantes `cancel` y los de otro `type_retention` NO bloquean. El sistema NO cancela ni elimina automáticamente ningún borrador: dos borradores sobre la misma factura pueden coexistir hasta que se intente emitir alguno.
+
+La misma factura PUEDE (MAY) estar en varios comprobantes del mismo tipo y partner cuando el diferenciador es distinto (por ejemplo, ISLR de conceptos distintos o IVA de alícuotas distintas). El duplicado se detecta en la primera emisión, aun cuando el otro comprobante siga en borrador (caso de la factura consolidada en otro comprobante, ticket #15531). Comprobantes de distinto partner sobre la misma factura (facturación a cuenta de terceros, ta #65929) NO se bloquean entre sí por este control; entre ellos siguen aplicando las reglas de `_check_duplicate_retention_lines` (ISLR por base acumulada por concepto, IVA por alícuota, municipal por actividad). En particular, el IVA de terceros a la misma alícuota sigue bloqueado por `_check_iva_duplicate_lines` (preexistente, #1303) cuando el otro comprobante ya está emitido.
+
+Decisión de diseño (responsable de la vertical, por exigencia de la gerencia): el bloqueo aplica solo con misma factura, mismo tipo de retención, mismo partner y mismo diferenciador.
+
+En acciones automatizadas/cron (`automated_action`/`cron_id` en el contexto) el bloqueo deja una nota en el chatter del comprobante y `action_post` devuelve `False`, igual que el resto de las validaciones.
+
+#### Scenario: Factura consolidada en otro comprobante
+
+- **GIVEN** la factura B en la retención A (consolidada) y en su retención individual B en borrador, con el mismo diferenciador
+- **WHEN** se emite A, o luego B
+- **THEN** se lanza un `UserError` que nombra el otro comprobante y su estado
+
+#### Scenario: Misma factura con distinto diferenciador
+
+- **GIVEN** dos comprobantes del mismo tipo y partner sobre la misma factura, con alícuota (IVA), concepto (ISLR) o actividad (municipal) distintos
+- **WHEN** se emite cualquiera de ellos
+- **THEN** no se lanza el error de duplicidad
+
+#### Scenario: Diferenciador vacío no actúa como comodín
+
+- **GIVEN** dos comprobantes del mismo tipo y partner sobre la misma factura, donde el diferenciador de uno está vacío (sin concepto de pago o sin actividad económica) y el del otro tiene valor
+- **WHEN** se emite cualquiera de ellos
+- **THEN** no se lanza el error de duplicidad, en ningún sentido; el vacío se trata como un valor más y solo bloquea contra otro comprobante igualmente vacío
+
+#### Scenario: Línea de IVA con alícuota 0
+
+- **GIVEN** un comprobante de retención de IVA al que el usuario agrega una línea con "Agregar una línea"
+- **WHEN** la factura elegida no tiene IVA, o el usuario escribe alícuota 0 en la línea
+- **THEN** no se crea una línea con alícuota 0: si la factura no tiene IVA se limpia la factura y se avisa, y si el usuario escribe 0 la línea vuelve a la alícuota de la factura y se avisa. No existe retención de IVA con alícuota 0 (no hay IVA que retener) y una línea así escondería la factura de los chequeos de duplicidad
+
+#### Scenario: Aprobar una retención de IVA con una línea de alícuota 0
+- **GIVEN** una retención de IVA en borrador con una línea de alícuota 0 (creada por cualquier vía)
+- **WHEN** el usuario pulsa Aprobar (`action_post`)
+- **THEN** se muestra un error claro con las facturas afectadas y la retención no se emite; la línea no se ignora (no existe retención de IVA al 0%). En acciones automatizadas o cron se deja nota en el chatter y se devuelve `False`. ISLR y municipal no se ven afectados
+
+#### Scenario: Facturas ofrecidas por "Agregar una línea" en una retención de IVA
+- **GIVEN** una retención de IVA en borrador (nueva, reabierta, o creada al confirmar la factura)
+- **WHEN** se abre el formulario
+- **THEN** `available_invoice_ids` es un campo computado, no almacenado, que se recalcula al abrir: las facturas publicadas del cliente con IVA, saldo pendiente, sin comprobante de IVA y sin línea de retención de IVA en borrador o emitida de otra retención. Las facturas de las líneas de la propia retención siempre se incluyen (no se las quita la línea ni el número de comprobante que Odoo les asigna al crearla). En retenciones de terceros son las facturas de sus propias líneas. ISLR y municipal siguen usando `allowed_lines_move_ids`, y una retención ya emitida no ofrece facturas
+
+#### Scenario: Comprobantes de terceros distintos sobre la misma factura
+
+- **GIVEN** dos comprobantes del mismo tipo con partners distintos sobre la misma factura
+- **WHEN** se emite cualquiera de ellos
+- **THEN** no se lanza el error de duplicidad por factura (sí aplican las reglas por concepto/alícuota/actividad contra los ya emitidos)
+
+#### Scenario: Comprobante cancelado o de otro tipo
+
+- **WHEN** la otra retención con la misma factura está `cancel`, o es de otro `type_retention`
+- **THEN** no se lanza el error de duplicidad
+
+### Requirement: Los botones de retenciones de la factura abren las vistas de su tipo
+
+`account.move.action_view_retention` DEBE (MUST) abrir las retenciones de la factura según `retention_type` del contexto (`iva`, `islr` o `municipal`) con las vistas de ese tipo indicadas de forma explícita (formulario, y lista cuando hay más de una; ISLR no tiene lista propia). Con una sola retención abre su formulario; con varias, la lista filtrada por esas retenciones. Un `retention_type` ausente o desconocido, o una factura sin retenciones de ese tipo, no devuelve acción.
+
+#### Scenario: Retención ISLR única
+
+- **GIVEN** una factura con una retención ISLR
+- **WHEN** se pulsa el botón de retención ISLR
+- **THEN** se abre el formulario ISLR de esa retención, no el de otro tipo
+
+#### Scenario: Varias retenciones municipales
+
+- **GIVEN** una factura con dos retenciones municipales
+- **WHEN** se pulsa el botón de retención municipal
+- **THEN** se abre la lista municipal filtrada por esas dos retenciones y, al abrir una, el formulario municipal
+
+### Requirement: Retenciones de IVA en los libros fiscales según el alcance del libro
+
+El módulo DEBE (MUST) extender `wizard.accounting.reports` para que las retenciones de IVA emitidas (`account.retention` en estado `emitted`, tipo `iva`) se seleccionen para las compañías del alcance del libro (`report_company_ids`) y no solo para la compañía activa, de modo que el libro consolidado incluya las retenciones de la matriz y de sus sucursales del mismo RIF y que el total de retenciones del resumen se calcule sobre ese mismo conjunto.
+
+#### Scenario: Retención de una sucursal en el libro consolidado
+
+- **WHEN** se genera el libro de ventas con alcance consolidado y una sucursal tiene una retención de IVA emitida en el período
+- **THEN** la retención aparece en el libro y en el total de retenciones del resumen
+
+#### Scenario: Libro solo de la matriz
+
+- **WHEN** el alcance es `main` y la retención pertenece a una sucursal
+- **THEN** la retención no aparece en el libro
+
+### Requirement: Fechas por defecto de los wizards y respaldo de la línea de retención
+
+Las fechas por defecto de los wizards de retención IVA e ISLR DEBEN (MUST) evaluarse al abrir el wizard con `fields.Date.context_today`, no al importar el módulo (`date.today()` quedaba fijo hasta reiniciar el servidor). El respaldo de fecha de la línea de retención DEBE (MUST) usar `context_today`.
+
+#### Scenario: Wizard abierto un mes después de arrancar el servidor
+
+- **WHEN** se abre el wizard de retención IVA o ISLR
+- **THEN** el rango por defecto es el del mes actual del usuario
+
+### Requirement: Las diferencias de precisión entre monedas al cerrar una factura en moneda extranjera se registran en diferencial cambiario
+
+Cuando una retención (IVA, ISLR o Municipal; sobre facturas, notas de crédito o notas de débito, de cliente o de proveedor) recae sobre un documento en moneda extranjera, el sistema DEBE (MUST) comparar el monto retenido (moneda de la compañía) contra lo adeudado del documento llevando los montos a la moneda del documento con `_convert()` a la fecha del documento (la fecha de la tasa manda; si la tasa de esa fecha cambia, el proceso es regresar el documento a borrador y volver a fijar la fecha para que recalcule). Si esa diferencia, en cualquiera de los dos sentidos (excedente o faltante), es redondeo entre monedas (ver las dos reglas del siguiente requisito), el sistema DEBE (MUST) tratarla como redondeo entre monedas: aceptar la retención y declarar la diferencia exacta como línea de `write_off` en el MISMO asiento del pago de retención, de modo que el documento quede en cero y conciliado por completo en ambas monedas. Si no se cumple ninguna de las dos reglas, el sistema DEBE (MUST) tratarla como un monto real: un excedente se rechaza (`action_post`, `check_retention_amount`) y un faltante deja el saldo abierto sin writeoff. En un documento en moneda de la compañía la comparación SIGUE siendo estricta.
+
+La cuenta y el signo del writeoff dependen de la dirección del pago de retención (`inbound`: cliente, nota de crédito de proveedor y nota de débito de cliente; `outbound`: proveedor, nota de crédito de cliente y nota de débito de proveedor): en `inbound` el excedente es crédito a la cuenta de ganancia por diferencial cambiario y el faltante es débito a la de pérdida; en `outbound` el excedente es débito a pérdida y el faltante es crédito a ganancia. Si la cuenta que corresponde no está configurada en la compañía, el sistema DEBE (MUST) detener la emisión con un error que nombre esa cuenta, en vez de dejar un residual silencioso en la cuenta por cobrar/pagar.
+
+#### Scenario: Excedente por redondeo en factura de cliente en dólares
+
+- **GIVEN** una factura de cliente en moneda extranjera con adeudado de 45.600 VES
+- **WHEN** se emite una retención por 45.600,01 VES
+- **THEN** la retención se emite y el pago lleva una línea de writeoff de 0,01 VES (crédito a ganancia)
+- **AND** la factura queda en 0 VES / 0 USD, pagada y conciliada
+
+#### Scenario: Faltante por redondeo en factura de cliente en dólares
+
+- **GIVEN** la misma factura
+- **WHEN** se emite una retención por 45.599,99 VES
+- **THEN** el pago lleva una línea de writeoff de 0,01 VES (débito a pérdida)
+- **AND** la factura queda en 0 VES / 0 USD, pagada y conciliada, sin polvo en VES
+
+#### Scenario: Faltante real
+
+- **WHEN** la diferencia equivale a un centavo de la moneda del documento
+- **THEN** no se crea writeoff y la factura queda en estado parcial con ese saldo
+
+### Requirement: El monto de la retención de IVA y la tolerancia de redondeo entre monedas se calculan en un solo lugar
+
+El monto de la retención de IVA en moneda de compañía DEBE (MUST) calcularse únicamente con `account.retention.compute_iva_retention_amount(monto_impuesto, porcentaje)`: lo usan la carga de líneas (`compute_retention_lines_data`), la línea de retención (`_apply_iva_tax_group_values`) y los portales, que pasan su propio porcentaje. Un cambio en la regla de cálculo DEBE (MUST) propagarse a todos.
+
+La diferencia entre lo retenido y lo adeudado, en moneda de compañía, DEBE (MUST) tratarse como redondeo entre monedas únicamente por `account.move._retention_difference_within_currency_precision`, con `_convert()` a la fecha del documento y estas dos reglas (cualquiera de ellas):
+
+1. `abs(diff) <= _retention_amount_tolerance()`: el mayor paso de la moneda de compañía que, llevado a la moneda del documento, queda por debajo de medio centavo de esa moneda.
+2. La retención, llevada a la moneda del documento, cierra la deuda comercial (`amount_residual`) a la precisión de esa moneda Y `abs(diff) <= _retention_max_accepted_difference()` (menos de un centavo completo de la moneda del documento).
+
+Ambos límites son 0 en documentos en moneda de compañía (comparación estricta). El redondeo entre monedas SOLO aplica cuando la moneda de la compañía es el bolívar (VEF/VES, `is_venezuelan_bolivar()`); en otra moneda base la comparación es estricta y no se declara diferencia. Las cuentas de ganancia y pérdida por diferencial se toman de la compañía de la factura (`move.company_id`), no de la compañía activa. Los portales DEBEN (MUST) usar esos mismos métodos.
+
+Los valores alternos `foreign_*` de las líneas de retención son heredados: no se usan en cálculos. Cualquier cifra alterna de una retención que se muestre DEBE (MUST) ser referencial y salir de convertir el monto en moneda de compañía con `currency._convert()`.
+
+#### Scenario: Cambio en la regla de cálculo del monto
+
+- **WHEN** se modifica `compute_iva_retention_amount`
+- **THEN** las líneas cargadas por `compute_retention_lines_data` y por la línea de retención usan el nuevo cálculo
+
+#### Scenario: Diferencia dentro y fuera de la tolerancia
+
+- **WHEN** la retención difiere de lo adeudado por una cantidad menor o igual a `_retention_amount_tolerance()` en una factura en moneda extranjera
+- **THEN** la diferencia se trata como redondeo y se lleva a diferencial cambiario
+- **AND** una diferencia mayor (un paso más de la moneda de compañía) se trata como diferencia real salvo que se cumpla la regla 2
+
+#### Scenario: La regla 2 respeta su tope
+
+- **WHEN** la retención cierra la deuda comercial en la moneda del documento pero la diferencia supera `_retention_max_accepted_difference()`
+- **THEN** la diferencia se trata como monto real y no se lleva a diferencial cambiario
+
+### Requirement: Tasa editada tras crear la factura bloquea las reglas de redondeo
+
+Cuando `_retention_difference_within_currency_precision` tenga que evaluar una diferencia no nula sobre un documento en moneda extranjera, el sistema DEBE (MUST) comparar la tasa de la fecha del documento con `invoice_currency_rate` y lanzar `UserError` si difieren, tanto al crear/editar las líneas de la retención como al emitirla. Sin diferencia, o en moneda de compañía, no se revisa nada.
+
+#### Scenario: Tasa del día editada después de confirmar la factura
+- **GIVEN** una factura en USD confirmada con una tasa y la tasa de su fecha editada después
+- **WHEN** la retención tiene una diferencia contra el pendiente
+- **THEN** el sistema lanza `UserError` indicando que la tasa registrada difiere de la de la factura y que se corrija la factura o la tasa registrada
+
+### Requirement: El importe alterno del pago de una retención usa la fecha de tasa de su asiento
+
+El importe alterno (`foreign_amount`) de un pago de retención (`is_retention`) DEBE (MUST) calcularse con la misma fecha de tasa con la que se valoran las líneas de su asiento: la fecha de la factura retenida (`invoice_date`, o `date` si falta) cuando todas las líneas del pago pertenecen a una única factura, y no con `payment.date` (la fecha contable de la retención). Ambos lados DEBEN (MUST) compartir la misma regla (`account.payment._get_retention_foreign_rate_date`) para que no puedan diverger. Los pagos que no son retención conservan el cálculo por `payment.date`. La fecha contable del pago y de su asiento no cambia.
+
+#### Scenario: Tasa distinta entre la fecha de la factura y la fecha contable de la retención
+
+- **WHEN** se emite una retención (IVA, ISLR o municipal, de cliente o de proveedor; sobre factura, nota de crédito o nota de débito) en una fecha cuya tasa difiere de la tasa de la fecha de la factura retenida
+- **THEN** `foreign_amount` del pago es igual al monto alterno de cada línea del asiento, calculado con la tasa de la fecha de la factura
+- **AND** `payment.date` y la fecha del asiento siguen siendo la fecha contable de la retención
+
+#### Scenario: Pago que no es retención
+
+- **WHEN** el pago no es una retención (creado con el formulario del pago o con el asistente "Registrar pago")
+- **THEN** `foreign_amount` se calcula con `payment.date` como antes
+- **AND** coincide con el monto alterno de cada línea de su asiento
+
+### Requirement: Las sucursales heredan los datos fiscales del contacto de su compañía raíz
+
+El sistema DEBE (MUST) mantener iguales, en el contacto de cada sucursal y en el
+de su compañía raíz, los campos `type_person_id`, `withholding_type_id` y
+`taxpayer_type`:
+
+- Al escribir cualquiera de esos campos en el contacto de una compañía
+  raíz, el sistema DEBE (MUST) escribir en los contactos de todas sus sucursales
+  (descendientes, activas o archivadas) solo los campos que se escribieron,
+  con el mismo valor, incluido el vaciado explícito de un campo. Los
+  campos que no se escribieron NO DEBE (MUST NOT) tocarse en las sucursales.
+- Al crear una sucursal, el sistema DEBE (MUST) aplicar al contacto de esa
+  sucursal los campos que tienen valor en el contacto de la raíz, y NO DEBE (MUST NOT)
+  tocar los contactos de las demás sucursales.
+- El sistema DEBE (MUST) bloquear con `ValidationError` (vía `@api.constrains`)
+  cualquier escritura que deje en el contacto de una sucursal un valor
+  distinto al de su raíz, indicando que se edite en la compañía raíz. Un
+  campo vacío en la raíz NO DEBE (MUST NOT) compararse: la raíz no tiene valor que
+  imponer en él.
+
+#### Scenario: Cambiar el tipo de persona en la matriz lo propaga
+
+- **GIVEN** una compañía raíz con dos niveles de sucursales
+- **WHEN** se cambia `type_person_id` en el contacto de la raíz
+- **THEN** los contactos de las sucursales de ambos niveles tienen el mismo
+  `type_person_id`
+
+#### Scenario: Editar el tipo de persona de una sucursal está bloqueado
+
+- **GIVEN** una sucursal cuyo contacto tiene los valores de su raíz
+- **WHEN** se escribe un `type_person_id` distinto en el contacto de la
+  sucursal
+- **THEN** se lanza `ValidationError`
+- **AND** el cambio no se persiste
+
+#### Scenario: Una sucursal nueva nace con los valores de la raíz
+
+- **GIVEN** una compañía raíz con `type_person_id`, `withholding_type_id` y
+  `taxpayer_type` configurados
+- **WHEN** se crea una sucursal con esa raíz como padre
+- **THEN** el contacto de la sucursal tiene los tres valores de la raíz
+
+#### Scenario: Escribir un campo en la matriz no toca los demás en las sucursales
+
+- **GIVEN** una raíz con `type_person_id` vacío y sucursales que conservan
+  su propio `type_person_id`
+- **WHEN** se escribe `withholding_type_id` en el contacto de la raíz
+- **THEN** las sucursales tienen el nuevo `withholding_type_id`
+- **AND** conservan su `type_person_id`
+
+#### Scenario: Crear una sucursal no toca las existentes
+
+- **GIVEN** una raíz con `type_person_id` vacío y sucursales que conservan
+  su propio `type_person_id`
+- **WHEN** se crea una sucursal nueva con esa raíz como padre
+- **THEN** la sucursal nueva tiene los campos con valor en la raíz
+- **AND** las sucursales existentes conservan su `type_person_id`
+
+#### Scenario: Vaciar un campo en la matriz lo vacía en las sucursales
+
+- **GIVEN** una raíz con `withholding_type_id` configurado y sus sucursales
+- **WHEN** se vacía `withholding_type_id` en el contacto de la raíz
+- **THEN** los contactos de las sucursales quedan con `withholding_type_id`
+  vacío
+
+#### Scenario: La constraint no compara los campos vacíos en la raíz
+
+- **GIVEN** una raíz con `type_person_id` vacío y una sucursal que conserva
+  su propio `type_person_id`
+- **WHEN** se escribe en el contacto de la sucursal un `taxpayer_type` igual
+  al de la raíz
+- **THEN** la escritura se acepta
+
+### Requirement: La migración iguala las sucursales a su raíz
+
+La migración 19.0.2.2.14 DEBE (MUST) escribir en los contactos de las sucursales
+existentes los valores del contacto de su raíz, sobrescribiendo los que
+tuvieran, solo para los campos que tienen valor en la raíz. Un campo vacío
+en la raíz NO DEBE (MUST NOT) tocarse en ninguna sucursal, para no borrar valores
+configurados a mano. El sistema DEBE (MUST) registrar un `warning` por cada valor
+de sucursal que se sobrescriba con uno distinto y por cada sucursal que
+conserve un valor no vacío porque la raíz tiene ese campo vacío (con el
+campo, el valor y la raíz, indicando que debe configurarse la matriz).
+
+Con los campos vacíos en la raíz la sucursal queda distinta a su raíz a
+propósito. Ese valor se respeta en todo el módulo: ni la propagación de
+otros campos, ni la creación de otras sucursales, ni la constraint lo
+tocan, hasta que se configure el contacto de la matriz.
+
+#### Scenario: Raíz con valor y sucursal con otro valor
+
+- **GIVEN** una raíz con `type_person_id` configurado y una sucursal con
+  otro `type_person_id`
+- **WHEN** se ejecuta la migración
+- **THEN** la sucursal queda con el `type_person_id` de la raíz
+- **AND** se registra un `warning` con la sucursal y el campo
+
+#### Scenario: Raíz sin tipo de persona y sucursal con tipo de persona
+
+- **GIVEN** una raíz con `type_person_id` vacío y una sucursal con
+  `type_person_id` configurado
+- **WHEN** se ejecuta la migración
+- **THEN** la sucursal conserva su `type_person_id`
+- **AND** se registra un `warning` con la sucursal, el campo, el valor y la
+  raíz que debe configurarse
+- **AND** los demás campos con valor en la raíz sí se propagan a la sucursal
+
+### Requirement: La retención ISLR de cliente de una sucursal calcula con los datos de la raíz
+
+El sistema DEBE (MUST) calcular la línea de una retención ISLR de cliente con la
+sucursal como empresa activa igual que con la compañía raíz, porque el
+tipo de persona de la sucursal es el de su raíz.
+
+#### Scenario: Tipo de persona de la línea con la sucursal activa
+
+- **GIVEN** una raíz con `type_person_id` configurado y su sucursal
+- **WHEN** se evalúa `_get_islr_type_person_id()` de una línea ISLR de
+  cliente con la sucursal como `company_id`
+- **THEN** devuelve el `type_person_id` de la raíz
+
+#### Scenario: Retención automática al publicar la factura
+
+- **GIVEN** una raíz con los tres campos configurados y la sucursal como
+  empresa activa
+- **WHEN** se publica una factura de venta con un concepto de ISLR y se
+  genera la retención automática
+- **THEN** el total de la factura, el % de base, el % de tarifa y el monto
+  retenido son distintos de 0 e iguales a los que da la compañía raíz
+
+#### Scenario: Retención manual desde su vista
+
+- **GIVEN** una raíz con los tres campos configurados y la sucursal como
+  empresa activa
+- **WHEN** se crea la retención ISLR de cliente con `action_retention_islr_client`
+  y su vista
+- **THEN** el total de la factura, el % de base, el % de tarifa y el monto
+  retenido son distintos de 0 e iguales a los que da la compañía raíz
+
+#### Scenario: Sin datos propagados la retención queda en 0
+
+- **GIVEN** una sucursal sin `type_person_id` ni `withholding_type_id`
+- **WHEN** se generan las retenciones ISLR de cliente de los dos flujos
+- **THEN** el monto retenido queda en 0 (control del bug original)

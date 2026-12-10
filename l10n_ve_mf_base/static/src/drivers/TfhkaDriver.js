@@ -1,5 +1,6 @@
 /** @odoo-module */
 
+import { _t } from "@web/core/l10n/translation";
 import { SerialConnection } from "../core/SerialConnection";
 import { FiscalProtocol } from "../core/FiscalProtocol";
 
@@ -48,6 +49,19 @@ export class TfhkaDriver {
     // TFHKA van de 116 a 140 según la misma tabla.
     static MAX_PRODUCT_DESC_LEN = 127;
 
+    // Campo de S1 con el número del último documento de cada tipo.
+    static DOCUMENT_NUMBER_FIELDS = {
+        invoice: "lastInvoiceNumber",
+        credit_note: "lastNCNumber",
+        debit_note: "lastDebtNoteNumber",
+    };
+
+    static DOCUMENT_PRINTED_MESSAGES = {
+        invoice: "Factura impresa correctamente",
+        credit_note: "Nota de crédito impresa correctamente",
+        debit_note: "Nota de débito impresa correctamente",
+    };
+
     constructor() {
         this.connection = new SerialConnection();
         this.isConnected = false;
@@ -57,6 +71,8 @@ export class TfhkaDriver {
         // Promesa de conexión en curso (mutex): serializa a los múltiples
         // llamadores de connect() (montaje, listener USB, click, reclaim).
         this._connecting = null;
+        // Pagos y cierre del documento en curso (ver `_printWithOutcome`).
+        this._documentTrack = null;
     }
 
     _isWaitingState(sts1) {
@@ -217,9 +233,13 @@ export class TfhkaDriver {
      * @param {number} timeout - Timeout en ms
      * @param {boolean} checkStatus - Verificar status antes de enviar (default: true)
      * @param {boolean} skipFlush - Saltar flushBuffer (para comandos dentro de una transacción)
-     * @returns {Promise<Object>} - { success: boolean, data: string, error: string }
+     * @param {Object} [options]
+     * @param {boolean} [options.resendOnNoResponse=true] - When false, a
+     *   missing answer returns `{ noResponse: true }` instead of resending:
+     *   the printer may have executed the command and only its ACK was lost.
+     * @returns {Promise<Object>} - { success: boolean, data: string, error: string, noResponse?: boolean }
      */
-    async sendCommand(command, timeout = null, checkStatus = true, skipFlush = false) {
+    async sendCommand(command, timeout = null, checkStatus = true, skipFlush = false, { resendOnNoResponse = true } = {}) {
         if (!this.isConnected) {
             return { success: false, data: "", error: "Impresora no conectada" };
         }
@@ -288,6 +308,14 @@ export class TfhkaDriver {
 
                 const response = await this.connection.read(timeout);
                 if (!response) {
+                    if (!resendOnNoResponse) {
+                        return {
+                            success: false,
+                            data: "",
+                            error: "No se recibió respuesta de la impresora",
+                            noResponse: true,
+                        };
+                    }
                     throw new Error("No se recibió respuesta de la impresora");
                 }
 
@@ -329,6 +357,13 @@ export class TfhkaDriver {
     /**
      * Aborta una transacción fiscal que quedó abierta
      * Se usa para recuperar la impresora cuando un intento anterior falló a mitad
+     *
+     * The open document is cancelled with "7" first and "9" as fallback:
+     * TFHKA printers with serial prefix Z7C answer NAK to "9" with or without
+     * payments and only cancel with "7" (verified on hardware, ticket
+     * #15814), so trying "9" alone left the document open and the next sale
+     * blocked until the printer was restarted.
+     *
      * @returns {Promise<boolean>} - true si se abortó exitosamente
      */
     async abortTransaction() {
@@ -338,26 +373,25 @@ export class TfhkaDriver {
             if (this._isWaitingState(stsBefore)) {
                 return true;
             }
-            
+
             await this.connection.flushBuffer();
 
-            // Intentar cancelar el documento actual con "9" (Anular Documento)
-            const frame9 = FiscalProtocol.buildFrame("9");
-            await this.connection.write(frame9);
-            const response9 = await this.connection.read(3000);
-            
-            if (response9 && FiscalProtocol.isACK(response9)) {
-                await new Promise(resolve => setTimeout(resolve, 500));
-                return true;
+            for (const cancelCommand of ["7", "9"]) {
+                await this.connection.write(FiscalProtocol.buildFrame(cancelCommand));
+                const cancelResponse = await this.connection.read(3000);
+
+                if (cancelResponse && FiscalProtocol.isACK(cancelResponse)) {
+                    await new Promise(resolve => setTimeout(resolve, 500));
+                    return true;
+                }
+
+                const statusAfterCancel = await this.getStatus();
+                if (this._isWaitingState(statusAfterCancel?.raw?.sts1)) {
+                    return true;
+                }
             }
 
-            const statusAfter9 = await this.getStatus();
-            const stsAfter9 = statusAfter9?.raw?.sts1;
-            if (this._isWaitingState(stsAfter9)) {
-                return true;
-            }
-
-            // Si "9" no funcionó, intentar con "199" (Fin de Documento)
+            // Si "7" y "9" no funcionaron, intentar con "199" (Fin de Documento)
             console.warn("TfhkaDriver:: Comando 9 no respondió, intentando 199...");
             const frame199 = FiscalProtocol.buildFrame("199");
             await this.connection.write(frame199);
@@ -615,6 +649,17 @@ export class TfhkaDriver {
         return Number.isNaN(parsed) ? null : parsed;
     }
 
+    /**
+     * Como `_toCounter`, pero como texto: el "Subtotal de Ventas" de S1 trae
+     * 17 dígitos (céntimos), más de lo que un Number representa con exactitud.
+     * Se compara con BigInt (`_compareDocumentSnapshot`); como texto se puede
+     * serializar (JSON, localStorage, RPC).
+     */
+    _toDigitsCounter(value) {
+        const cleaned = String(value || "").replace(/[^0-9]/g, "");
+        return cleaned ? BigInt(cleaned).toString() : null;
+    }
+
     _parseS1Data(rawData) {
         if (!rawData) {
             return null;
@@ -637,6 +682,10 @@ export class TfhkaDriver {
         const shortFormat = fields.length <= 15;
         const parsed = {
             cashierNumber: fields[0] || "",
+            // Base acumulada de las facturas válidas del día (sin IVA). Las
+            // anuladas y las notas de crédito no la mueven (medido en una
+            // HKA80). Mismo campo en los dos formatos de S1 del manual.
+            salesSubtotal: this._toDigitsCounter(fields[1]),
             lastInvoiceNumber: null,
             lastDebtNoteNumber: null,
             lastNCNumber: null,
@@ -666,8 +715,16 @@ export class TfhkaDriver {
         return parsed;
     }
 
-    async _readS1Data() {
-        const response = await this.sendCommand("S1", 5000, false);
+    /**
+     * @param {Object} [options]
+     * @param {boolean} [options.resend=true] - Reenviar S1 si no hay respuesta
+     *   (comportamiento de siempre). La foto previa a un documento lo pide una
+     *   sola vez para no demorar la venta si la máquina no responde.
+     */
+    async _readS1Data({ resend = true } = {}) {
+        const response = await this.sendCommand("S1", 5000, false, false, {
+            resendOnNoResponse: resend,
+        });
         if (!response.success) {
             return { success: false, data: null, error: response.error || "No se pudo leer S1" };
         }
@@ -881,6 +938,55 @@ export class TfhkaDriver {
         }
 
         return { success: true, data, error: "" };
+    }
+
+    /**
+     * Parses the S2 answer (totals of the document in progress). Only the
+     * fields the driver relies on are returned: the base subtotal (first
+     * field, two implicit decimals) and the number of payments (sixth
+     * field). The article count (fourth field) is not used because TFHKA
+     * printers with serial prefix Z7C always report it as zero.
+     *
+     * @param {string} rawData - Frame data, starting with "S2"
+     * @returns {{base: number, paymentCount: number}|null}
+     */
+    _parseS2Data(rawData) {
+        const payload = String(rawData || "");
+        if (!payload.startsWith("S2")) {
+            return null;
+        }
+
+        const fields = payload
+            .slice(2)
+            .split("\n")
+            .map((value) => value.replace(/\r/g, "").trim())
+            .filter((value) => value.length > 0);
+        if (fields.length < 6) {
+            return null;
+        }
+
+        return {
+            base: this._decodeImplicit2Decimals(fields[0]),
+            paymentCount: parseInt(fields[5], 10) || 0,
+        };
+    }
+
+    /**
+     * Reads S2 for the document in progress. The query is idempotent, so it
+     * is repeated when the answer is not an S2 frame (e.g. a late ACK of the
+     * unanswered command arriving right before it).
+     *
+     * @returns {Promise<{base: number, paymentCount: number}|null>}
+     */
+    async _readS2Data() {
+        for (let attempt = 0; attempt < this.retryAttempts; attempt++) {
+            const response = await this.sendCommand("S2", 5000, false);
+            const parsed = response.success ? this._parseS2Data(response.data) : null;
+            if (parsed) {
+                return parsed;
+            }
+        }
+        return null;
     }
 
     _parseS4Data(rawData) {
@@ -1285,12 +1391,547 @@ export class TfhkaDriver {
     }
 
     /**
+     * Running state of the fiscal document in progress, built from the
+     * commands the printer acknowledged: base subtotal, number of partial
+     * payments, amount commands added since the last S2 reading, and whether
+     * an unanswered command had to be recovered.
+     *
+     * @returns {Object}
+     */
+    _newDocumentLedger() {
+        return { base: 0, payments: 0, unsyncedAmounts: 0, recovered: false };
+    }
+
+    /**
+     * Base subtotal change produced by an item (invoice, credit or debit
+     * note) or by an amount discount (`q-`), or null for any other command.
+     *
+     * @param {string} command
+     * @param {Object} config - Number format for the active flag 21
+     * @returns {number|null}
+     */
+    _commandBaseDelta(command, config) {
+        const priceDigits = config.max_amount_int + config.max_amount_decimal;
+        const qtyDigits = config.max_qty_int + config.max_qty_decimal;
+        const item = new RegExp(
+            `^(?:[ !"#]|[d\`]t?[0-3])(\\d{${priceDigits}})(\\d{${qtyDigits}})`
+        ).exec(command);
+        if (item) {
+            const price = Number(item[1]) / 10 ** config.max_amount_decimal;
+            const quantity = Number(item[2]) / 10 ** config.max_qty_decimal;
+            return Math.round(price * quantity * 100) / 100;
+        }
+
+        const discount = /^q-(\d+)$/.exec(command);
+        if (discount) {
+            return -Number(discount[1]) / 10 ** config.disc_decimal;
+        }
+        return null;
+    }
+
+    _isPartialPaymentCommand(command) {
+        return /^2\d{2}\d{10,}$/.test(command);
+    }
+
+    _addToLedger(ledger, baseDelta, isPayment) {
+        if (isPayment) {
+            ledger.payments += 1;
+            return;
+        }
+        ledger.base = Math.round((ledger.base + baseDelta) * 100) / 100;
+        ledger.unsyncedAmounts += 1;
+    }
+
+    /**
+     * The printer rounds every line to cents, so the base built by the
+     * driver may drift one cent per amount command not yet checked against
+     * S2.
+     */
+    _ledgerTolerance(ledger) {
+        return 0.01 * (ledger.unsyncedAmounts + 1) + 1e-9;
+    }
+
+    /**
+     * Tells from S2 whether an unanswered command was registered, and
+     * realigns `ledger` with the printer. Items and discounts are compared by
+     * base subtotal, payments by count. Returns null when S2 cannot be read
+     * or matches neither case.
+     *
+     * @param {Object} ledger
+     * @param {number|null} baseDelta - See `_commandBaseDelta`
+     * @param {boolean} isPayment
+     * @returns {Promise<boolean|null>}
+     */
+    async _wasCommandRegistered(ledger, baseDelta, isPayment) {
+        const totals = await this._readS2Data();
+        if (!totals) {
+            return null;
+        }
+
+        if (isPayment) {
+            if (![ledger.payments, ledger.payments + 1].includes(totals.paymentCount)) {
+                return null;
+            }
+            const registered = totals.paymentCount === ledger.payments + 1;
+            ledger.payments = totals.paymentCount;
+            return registered;
+        }
+
+        const tolerance = this._ledgerTolerance(ledger);
+        const matchesRegistered = Math.abs(totals.base - (ledger.base + baseDelta)) <= tolerance;
+        const matchesPending = Math.abs(totals.base - ledger.base) <= tolerance;
+        if (matchesRegistered === matchesPending) {
+            return null;
+        }
+        ledger.base = totals.base;
+        ledger.unsyncedAmounts = 0;
+        return matchesRegistered;
+    }
+
+    /**
+     * Sends a command of the fiscal document in progress and keeps `ledger`
+     * up to date.
+     *
+     * Items, amount discounts and partial payments are not idempotent: when
+     * the printer registers one but its ACK is lost, resending it blindly
+     * prints the line again and the document closes with a total Odoo does
+     * not know (ticket #15814). For those commands a missing answer is
+     * resolved by reading S2: the command is resent only if the printer did
+     * not register it, and the call fails, so the caller cancels the
+     * document, when S2 cannot tell. Any other command keeps the generic
+     * retry of `sendCommand`.
+     *
+     * @param {string} command
+     * @param {Object} ledger - See `_newDocumentLedger`
+     * @param {Object} config - Number format for the active flag 21
+     * @param {boolean} skipFlush - Forwarded to `sendCommand`
+     * @returns {Promise<Object>} - Same shape as `sendCommand`
+     */
+    async _sendDocumentCommand(command, ledger, config, skipFlush = true) {
+        const baseDelta = this._commandBaseDelta(command, config);
+        const isPayment = this._isPartialPaymentCommand(command);
+        // Para `_printWithOutcome`: desde el primer pago el documento queda
+        // comprometido, y el ACK del "199" es el cierre. Cuenta todo comando
+        // "2XX…" o "1XX" (pagos y cierre; ningún ítem, descuento, línea
+        // informativa ni "3" empieza así), y se marca antes de enviarlo.
+        const track = this._documentTrack;
+        if (track && /^[12]\d\d/.test(command)) {
+            track.paymentSent = true;
+        }
+        if (baseDelta === null && !isPayment) {
+            const result = await this.sendCommand(command, null, false, skipFlush);
+            if (track && command === "199" && result.success) {
+                track.closeAcked = true;
+            }
+            return result;
+        }
+
+        for (let attempt = 0; attempt < this.retryAttempts; attempt++) {
+            const result = await this.sendCommand(command, null, false, skipFlush || attempt > 0, {
+                resendOnNoResponse: false,
+            });
+            if (!result.noResponse) {
+                if (result.success) {
+                    this._addToLedger(ledger, baseDelta, isPayment);
+                }
+                return result;
+            }
+
+            ledger.recovered = true;
+            const registered = await this._wasCommandRegistered(ledger, baseDelta, isPayment);
+            if (registered === null) {
+                return {
+                    success: false,
+                    data: "",
+                    error: _t(
+                        "The fiscal printer did not confirm the command and it could not be verified whether it was registered."
+                    ),
+                };
+            }
+            if (registered) {
+                console.warn(`TfhkaDriver:: [${command}] got no answer but the printer registered it, not resending`);
+                return { success: true, data: "ACK", error: "" };
+            }
+            console.warn(`TfhkaDriver:: [${command}] got no answer and the printer did not register it, resending`);
+        }
+
+        return { success: false, data: "", error: "Máximo de reintentos alcanzado" };
+    }
+
+    /**
+     * After a recovered command, checks before the payments that the base
+     * subtotal of the printer matches the one built from the acknowledged
+     * commands, so a desynchronized document is cancelled instead of
+     * charged. Documents without recoveries skip the S2 reading, keeping the
+     * normal sale as fast as before.
+     *
+     * @param {Object} ledger
+     * @returns {Promise<Object>} - { success: boolean, error: string }
+     */
+    async _verifyRecoveredDocument(ledger) {
+        if (!ledger.recovered) {
+            return { success: true, error: "" };
+        }
+
+        const totals = await this._readS2Data();
+        if (totals && Math.abs(totals.base - ledger.base) <= this._ledgerTolerance(ledger)) {
+            return { success: true, error: "" };
+        }
+        return {
+            success: false,
+            error: _t(
+                "The fiscal printer subtotal (%s) does not match the document sent (%s).",
+                totals ? totals.base.toFixed(2) : "?",
+                ledger.base.toFixed(2)
+            ),
+        };
+    }
+
+    // ============================================================================
+    // RESULTADO VERIFICADO DEL DOCUMENTO FISCAL
+    // ============================================================================
+
+    /**
+     * Imprime una factura fiscal. Ver `_printWithOutcome`.
+     * @param {Object} orderData - Datos de la orden del POS
+     * @param {Object} flag21Config - Configuración de formato numérico según flag 21
+     * @returns {Promise<Object>}
+     */
+    async printInvoice(orderData, flag21Config = null) {
+        return this._printWithOutcome(
+            "invoice",
+            () => this._printInvoiceDocument(orderData, flag21Config),
+            (response) => ({
+                ...response,
+                global_discount_amount: Number(orderData?.global_discount_amount || 0),
+                global_discount_rate: Number(orderData?.global_discount_rate || 0),
+                global_clamped: Boolean(orderData?.global_clamped),
+            })
+        );
+    }
+
+    /**
+     * Imprime una nota de crédito fiscal. Ver `_printWithOutcome`.
+     * @param {Object} orderData - Datos de la orden
+     * @returns {Promise<Object>}
+     */
+    async printCreditNote(orderData) {
+        return this._printWithOutcome("credit_note", () => this._printCreditNoteDocument(orderData));
+    }
+
+    /**
+     * Imprime una nota de débito fiscal. Ver `_printWithOutcome`.
+     * @param {Object} orderData - Datos de la orden
+     * @returns {Promise<Object>}
+     */
+    async printDebitNote(orderData) {
+        return this._printWithOutcome("debit_note", () => this._printDebitNoteDocument(orderData));
+    }
+
+    /**
+     * Imprime un documento y, si la impresión reporta un error, averigua con
+     * la máquina qué quedó emitido. Medido en una HKA80 (tarea 85447):
+     *
+     * - Desde el primer pago el documento queda comprometido: S1 ya lo cuenta
+     *   y ni el "7" ni un reinicio lo anulan, la máquina lo termina válido.
+     * - Sin pagos, el "7" o un reinicio lo anulan: sale "FACTURA ANULADA" y
+     *   también se consume el número.
+     * - El "Subtotal de Ventas" de S1 solo sube con una factura válida.
+     *
+     * Antes de abrir el documento se toma una foto de S1. Si la impresión
+     * falla sin haber enviado ningún pago, el documento no se emitió (o sale
+     * anulado) y no se consulta nada más. Si ya se envió un pago, se compara
+     * la foto con S1 al terminar (`_documentOutcome`). Un resultado exitoso
+     * se devuelve tal cual. Si la máquina no está en reposo al empezar o S1
+     * no responde, no hay foto y el resultado es el de siempre.
+     *
+     * Con la máquina muda, la consulta agrega hasta ~10 s (10 lecturas de
+     * estado) a la falla antes de devolver `printed: null`.
+     *
+     * @param {string} docType - "invoice" | "credit_note" | "debit_note"
+     * @param {Function} print - Secuencia de impresión del documento
+     * @param {Function} [decorate] - Completa una respuesta exitosa recuperada
+     * @returns {Promise<Object>} El resultado de `print`, o:
+     *   - `{ success: true, printed: true, recovered: true, ... }`: el
+     *     documento quedó válido aunque la impresión reportó un error;
+     *   - `{ success: false, printed: false, ... }`: no se emitió o salió
+     *     anulado, se puede volver a imprimir;
+     *   - `{ success: false, printed: null, reason, verification, ... }`: no
+     *     se pudo saber. NO se debe volver a imprimir: hay que llamar a
+     *     `verifyDocument(verification)` antes de imprimir otro documento.
+     *     `reason`: "no_response" (la máquina no respondió el estado o S1:
+     *     se puede reintentar), "other_printer" (S1 es de otra máquina) o
+     *     "unattributable" (se emitió algo más, los contadores no cuadran o
+     *     S1 vino sin el contador del documento: solo se resuelve a mano) o
+     *     "document_open" (una NC o ND sigue abierta después del "7": se
+     *     reintenta como "no_response").
+     */
+    async _printWithOutcome(docType, print, decorate = (response) => response) {
+        const snapshot = this.isConnected ? await this._readDocumentSnapshot(docType) : null;
+        this._documentTrack = { paymentSent: false, closeAcked: false };
+        try {
+            const result = await print();
+            if (result.success || !snapshot) {
+                return result;
+            }
+            if (!this._documentTrack.paymentSent) {
+                // Sin pagos el documento no pudo quedar comprometido: no se
+                // abrió, o sale anulado (con el "7" de la secuencia, o al
+                // empezar la próxima impresión o al reiniciar la máquina).
+                return { ...result, printed: false };
+            }
+            const verification = { docType, before: snapshot, ...this._documentTrack };
+            console.warn("TfhkaDriver:: la impresión reportó un error, verificando con la máquina:", result.error);
+            const outcome = await this._documentOutcome(verification);
+            return this._outcomeResponse(outcome, verification, result, decorate);
+        } finally {
+            this._documentTrack = null;
+        }
+    }
+
+    /**
+     * Resuelve un documento que quedó sin confirmar (`printed: null`).
+     * Hay que llamarlo antes de imprimir cualquier otro documento en la
+     * máquina: compara S1 con la foto tomada antes de esa impresión. Si el
+     * documento sigue abierto, lo termina con "7".
+     *
+     * @param {Object} verification - El `verification` de esa respuesta
+     * @returns {Promise<Object>} Igual que `_printWithOutcome`
+     */
+    async verifyDocument(verification) {
+        if (
+            !verification?.before ||
+            typeof verification.paymentSent !== "boolean" ||
+            typeof verification.closeAcked !== "boolean" ||
+            !(verification.docType in TfhkaDriver.DOCUMENT_NUMBER_FIELDS)
+        ) {
+            // Datos dañados: sin `paymentSent` o `closeAcked` la comparación
+            // podría concluir "no impreso", y eso habilita reimprimir. Va a
+            // revisión manual.
+            return this._outcomeResponse({ printed: null, reason: "unattributable" }, verification || {}, {
+                success: false,
+                data: "",
+                error: "",
+            });
+        }
+        if (!this.isConnected) {
+            return {
+                success: false,
+                data: "",
+                error: "Impresora no conectada",
+                printed: null,
+                reason: "no_response",
+                verification,
+            };
+        }
+        // Se llama antes de cada impresión mientras haya algo por verificar:
+        // con la máquina muda no se espera tanto como justo después de una
+        // falla (ahí puede estar reiniciando), para no demorar cada venta.
+        const outcome = await this._documentOutcome(verification, { statusAttempts: 3 });
+        return this._outcomeResponse(outcome, verification, { success: false, data: "", error: "" });
+    }
+
+    /**
+     * Foto de los contadores de S1 antes de abrir un documento.
+     * @returns {Promise<Object|null>} null si la máquina no está en reposo o
+     *   S1 no responde (se lee una sola vez para no demorar la venta)
+     */
+    async _readDocumentSnapshot(docType) {
+        const status = await this.getStatus();
+        if (!status || !this._isWaitingState(status.raw?.sts1)) {
+            return null;
+        }
+        const s1 = await this._readS1Data({ resend: false });
+        if (!s1.success) {
+            return null;
+        }
+        const number = s1.data[TfhkaDriver.DOCUMENT_NUMBER_FIELDS[docType]];
+        if (!Number.isInteger(number)) {
+            return null;
+        }
+        return {
+            number,
+            salesSubtotal: s1.data.salesSubtotal ?? null,
+            dailyClosureCounter: s1.data.dailyClosureCounter,
+            serial: s1.data.registeredMachineNumber || "",
+        };
+    }
+
+    /**
+     * Lee el estado, reintentando solo mientras la máquina no responde (por
+     * ejemplo, mientras arranca). Cada consulta sin respuesta tarda ~1 s.
+     * @param {number} [attempts=10] - Consultas como máximo
+     * @returns {Promise<Object|null>}
+     */
+    async _readStatusWhenAvailable(attempts = 10) {
+        for (let attempt = 0; attempt < attempts; attempt++) {
+            const status = await this.getStatus();
+            if (status) {
+                return status;
+            }
+            await new Promise((resolve) => setTimeout(resolve, this.retryDelay));
+        }
+        return null;
+    }
+
+    /**
+     * Averigua con la máquina qué quedó emitido después de un documento que
+     * reportó un error. S1 se puede leer en cualquier estado y ya cuenta un
+     * documento comprometido aunque siga abierto, así que no hace falta
+     * esperar a que la máquina quede en reposo.
+     * @returns {Promise<Object>} `{ printed: true|false|null, reason?, s1 }`
+     */
+    async _documentOutcome(verification, { statusAttempts = 10 } = {}) {
+        let status = await this._readStatusWhenAvailable(statusAttempts);
+        if (!status) {
+            return { printed: null, reason: "no_response", s1: null };
+        }
+        // Después de un "7" la máquina sigue un momento en 0x61 mientras
+        // imprime: se le da tiempo antes de tratarlo como documento abierto,
+        // para no mandar otro "7" (o el "199" de respaldo) a mitad de eso.
+        for (let attempt = 0; attempt < 4 && this._isTransactionState(status.raw?.sts1); attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, this.retryDelay));
+            status = (await this.getStatus()) || status;
+        }
+        if (this._isTransactionState(status.raw?.sts1)) {
+            // Quedó abierto: "7" lo anula si no hubo pagos y lo termina como
+            // válido si los hubo. Lo que haya pasado se mide con S1.
+            const closed = await this.abortTransaction();
+            if (verification.docType !== "invoice") {
+                // Que S1 ya cuente el documento abierto está medido solo para
+                // facturas: con una NC o ND, "mismo número" no prueba que no
+                // se emitió, así que S1 solo se mira con la máquina en reposo.
+                // `abortTransaction` da true con el ACK del "7" (o del "9" o
+                // el "199"), y con pagos el "7" no anula el documento: sigue
+                // en la totalización (manual TFHKA, medios de pago). Se
+                // reintenta antes de la siguiente impresión, que tampoco
+                // podría salir con el documento abierto (el PdV lo trata
+                // como `no_response`).
+                const after = closed ? await this._statusAfterAbort() : status;
+                if (!after) {
+                    return { printed: null, reason: "no_response", s1: null };
+                }
+                if (!this._isWaitingState(after.raw?.sts1)) {
+                    return { printed: null, reason: "document_open", s1: null };
+                }
+            }
+        }
+        const s1 = await this._readS1Data();
+        if (!s1.success) {
+            return { printed: null, reason: "no_response", s1: null };
+        }
+        return { ...this._compareDocumentSnapshot(verification, s1.data), s1: s1.data };
+    }
+
+    /**
+     * Estado después del "7" de `_documentOutcome`, con el mismo margen que
+     * antes del "7" para que la máquina termine de imprimir el cierre.
+     * @returns {Promise<Object|null>} null si la máquina no respondió
+     */
+    async _statusAfterAbort() {
+        let status = await this.getStatus();
+        for (let attempt = 0; attempt < 4 && status && this._isTransactionState(status.raw?.sts1); attempt++) {
+            await new Promise((resolve) => setTimeout(resolve, this.retryDelay));
+            status = await this.getStatus();
+        }
+        return status;
+    }
+
+    /**
+     * Compara la foto previa con S1 actual. Ante una contradicción (por
+     * ejemplo, el "199" aceptado sin que avance el número) no concluye: un
+     * "no impreso" equivocado lleva a reimprimir.
+     * @returns {Object} `{ printed: true }` emitido y válido; `{ printed:
+     *   false }` no se emitió o salió anulado; `{ printed: null, reason }` no
+     *   se puede saber (ver `_printWithOutcome`)
+     */
+    _compareDocumentSnapshot({ docType, before, paymentSent, closeAcked }, s1) {
+        if (!paymentSent) {
+            // Sin ningún pago el documento no pudo quedar comprometido.
+            return { printed: false };
+        }
+        if (before.serial && s1.registeredMachineNumber && before.serial !== s1.registeredMachineNumber) {
+            // Otra máquina: sus contadores no dicen nada de este documento.
+            return { printed: null, reason: "other_printer" };
+        }
+        const numberAfter = s1[TfhkaDriver.DOCUMENT_NUMBER_FIELDS[docType]];
+        if (!Number.isInteger(numberAfter)) {
+            // S1 respondió, pero sin el contador del documento: esperar a que
+            // la máquina responda no lo arregla, así que va a revisión manual
+            // y no frena las impresiones siguientes.
+            return { printed: null, reason: "unattributable" };
+        }
+        if (numberAfter === before.number) {
+            return closeAcked ? { printed: null, reason: "unattributable" } : { printed: false };
+        }
+        if (numberAfter !== before.number + 1) {
+            // Se emitió algo más en la máquina: no se puede atribuir.
+            return { printed: null, reason: "unattributable" };
+        }
+        const sameDay = before.dailyClosureCounter === s1.dailyClosureCounter;
+        if (docType === "invoice" && sameDay && before.salesSubtotal != null && s1.salesSubtotal != null) {
+            const subtotalBefore = BigInt(before.salesSubtotal);
+            const subtotalAfter = BigInt(s1.salesSubtotal);
+            if (subtotalAfter > subtotalBefore) {
+                return { printed: true };
+            }
+            if (subtotalAfter === subtotalBefore && !closeAcked) {
+                return { printed: false };
+            }
+            return { printed: null, reason: "unattributable" };
+        }
+        return closeAcked ? { printed: true } : { printed: null, reason: "unattributable" };
+    }
+
+    _outcomeResponse(outcome, verification, result, decorate = (response) => response) {
+        if (outcome.printed === true) {
+            const docType = verification.docType;
+            const number = outcome.s1[TfhkaDriver.DOCUMENT_NUMBER_FIELDS[docType]];
+            console.warn("TfhkaDriver:: la máquina emitió el documento", number, "aunque se reportó:", result.error);
+            // El Z del documento es el que estaba en curso al abrirlo (la
+            // foto): si se verifica después de un cierre Z, el de S1 ya es otro.
+            const closures = verification.before?.dailyClosureCounter;
+            const s1 = Number.isInteger(closures) ? { ...outcome.s1, dailyClosureCounter: closures } : outcome.s1;
+            return decorate({
+                ...this._buildFiscalResponse(TfhkaDriver.DOCUMENT_PRINTED_MESSAGES[docType], number, s1),
+                printed: true,
+                recovered: true,
+                recovered_error: result.error,
+            });
+        }
+        if (outcome.printed === false) {
+            return { ...result, printed: false };
+        }
+        const reason = outcome.reason || "unattributable";
+        console.error("TfhkaDriver:: no se pudo confirmar si se emitió el documento", reason, verification);
+        // `_t` devuelve un texto diferido: se arma con parámetros, sin
+        // convertirlo aquí (no siempre hay traducciones cargadas).
+        const error = result.error
+            ? _t(
+                  "The fiscal printer did not confirm whether the document was printed. Do not print it again until it is verified. Detail: %(error)s",
+                  { error: result.error }
+              )
+            : _t(
+                  "The fiscal printer did not confirm whether the document was printed. Do not print it again until it is verified."
+              );
+        return {
+            success: false,
+            data: "",
+            error,
+            original_error: result.error,
+            printed: null,
+            reason,
+            verification,
+        };
+    }
+
+    /**
      * Imprime una factura fiscal (secuencia completa TFHKA)
      * @param {Object} orderData - Datos de la orden del POS
      * @param {Object} flag21Config - Configuración de formato numérico según flag 21
      * @returns {Promise<Object>} - { success: boolean, data: string, error: string }
      */
-    async printInvoice(orderData, flag21Config = null) {
+    async _printInvoiceDocument(orderData, flag21Config = null) {
         if (!this.isConnected) {
             return { success: false, data: "", error: "Impresora no conectada" };
         }
@@ -1381,13 +2022,21 @@ export class TfhkaDriver {
             console.log("TfhkaDriver::printInvoice - FASE 1: items:", orderData.lines?.length, "comandos:", phase1Commands.length);
 
             // Enviar FASE 1 a la impresora
+            const ledger = this._newDocumentLedger();
             for (let i = 0; i < phase1Commands.length; i++) {
-                const result = await this.sendCommand(phase1Commands[i], null, false, i > 0);
+                const result = await this._sendDocumentCommand(phase1Commands[i], ledger, config, i > 0);
                 if (!result.success) {
                     console.error("TfhkaDriver:: FASE 1 - comando falló:", phase1Commands[i], result.error);
                     await this.abortTransaction();
                     return { success: false, data: "", error: `Error en comando FASE 1 [${phase1Commands[i]}]: ${result.error}` };
                 }
+            }
+
+            const verification = await this._verifyRecoveredDocument(ledger);
+            if (!verification.success) {
+                console.error("TfhkaDriver:: printInvoice - document out of sync with the printer:", verification.error);
+                await this.abortTransaction();
+                return { success: false, data: "", error: verification.error };
             }
 
             // ================================================================
@@ -1418,7 +2067,7 @@ export class TfhkaDriver {
             let payment199Result = null;
             for (let i = 0; i < phase2Commands.length; i++) {
                 const cmd = phase2Commands[i];
-                const result = await this.sendCommand(cmd, null, false, true);
+                const result = await this._sendDocumentCommand(cmd, ledger, config);
 
                 if (cmd === "199") {
                     payment199Result = result;
@@ -1498,7 +2147,7 @@ export class TfhkaDriver {
      * @param {Object} orderData - Datos de la orden
      * @returns {Promise<Object>}
      */
-    async printCreditNote(orderData) {
+    async _printCreditNoteDocument(orderData) {
         if (!this.isConnected) {
             return { success: false, data: "", error: "Impresora no conectada" };
         }
@@ -1611,13 +2260,21 @@ export class TfhkaDriver {
             }
 
             // Enviar FASE 1
+            const ledger = this._newDocumentLedger();
             for (let i = 0; i < phase1Commands.length; i++) {
-                const result = await this.sendCommand(phase1Commands[i], null, false, i > 0);
+                const result = await this._sendDocumentCommand(phase1Commands[i], ledger, config, i > 0);
                 if (!result.success) {
                     console.error("TfhkaDriver:: NC FASE 1 - comando falló:", phase1Commands[i], result.error);
                     await this.abortTransaction();
                     return { success: false, data: "", error: `Error NC [${phase1Commands[i]}]: ${result.error}` };
                 }
+            }
+
+            const verification = await this._verifyRecoveredDocument(ledger);
+            if (!verification.success) {
+                console.error("TfhkaDriver:: printCreditNote - document out of sync with the printer:", verification.error);
+                await this.abortTransaction();
+                return { success: false, data: "", error: verification.error };
             }
 
             // ================================================================
@@ -1642,7 +2299,7 @@ export class TfhkaDriver {
 
             for (let i = 0; i < phase2Commands.length; i++) {
                 const cmd = phase2Commands[i];
-                const result = await this.sendCommand(cmd, null, false, true);
+                const result = await this._sendDocumentCommand(cmd, ledger, config);
                 const is1xx = cmd.length === 3 && cmd.startsWith("1");
                 if (!result.success) {
                     if (is1xx) {
@@ -1692,7 +2349,7 @@ export class TfhkaDriver {
      * @param {Object} orderData - Datos de la orden
      * @returns {Promise<Object>}
      */
-    async printDebitNote(orderData) {
+    async _printDebitNoteDocument(orderData) {
         if (!this.isConnected) {
             return { success: false, data: "", error: "Impresora no conectada" };
         }
@@ -1803,13 +2460,21 @@ export class TfhkaDriver {
                 phase1Commands.push(`q-${discount}`);
             }
 
+            const ledger = this._newDocumentLedger();
             for (let i = 0; i < phase1Commands.length; i++) {
-                const result = await this.sendCommand(phase1Commands[i], null, false, i > 0);
+                const result = await this._sendDocumentCommand(phase1Commands[i], ledger, config, i > 0);
                 if (!result.success) {
                     console.error("TfhkaDriver:: ND FASE 1 - comando falló:", phase1Commands[i], result.error);
                     await this.abortTransaction();
                     return { success: false, data: "", error: `Error ND [${phase1Commands[i]}]: ${result.error}` };
                 }
+            }
+
+            const verification = await this._verifyRecoveredDocument(ledger);
+            if (!verification.success) {
+                console.error("TfhkaDriver:: printDebitNote - document out of sync with the printer:", verification.error);
+                await this.abortTransaction();
+                return { success: false, data: "", error: verification.error };
             }
 
             // ================================================================
@@ -1834,7 +2499,7 @@ export class TfhkaDriver {
 
             for (let i = 0; i < phase2Commands.length; i++) {
                 const cmd = phase2Commands[i];
-                const result = await this.sendCommand(cmd, null, false, true);
+                const result = await this._sendDocumentCommand(cmd, ledger, config);
                 const is1xx = cmd.length === 3 && cmd.startsWith("1");
                 if (!result.success) {
                     if (is1xx) {

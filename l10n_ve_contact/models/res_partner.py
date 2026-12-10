@@ -1,5 +1,6 @@
 import logging
 import re
+from collections import Counter
 from odoo import models, fields, api, _
 from odoo.exceptions import MissingError, ValidationError
 from ...tools import binaural_cne_query
@@ -42,6 +43,24 @@ class ResPartner(models.Model):
         company_id = self.env.company.id
         return company_id
 
+    def _default_prefix_vat(self):
+        """Default of the form: a new company (default_is_company, e.g. from the
+        Customers action) is J. On save the default is fixed by
+        _add_missing_default_values from the record itself."""
+        return "J" if self.env.context.get("default_is_company") else "V"
+
+    @api.model
+    def _add_missing_default_values(self, values):
+        """The action context (default_is_company) also reaches the contacts
+        created from the form of a company, which are persons and have no prefix
+        field in their dialog. When no prefix is given, the default follows the
+        is_company of the record that is being created, not the context."""
+        prefix_given = "prefix_vat" in values
+        values = super()._add_missing_default_values(values)
+        if not prefix_given and "prefix_vat" in values:
+            values["prefix_vat"] = "J" if values.get("is_company") else "V"
+        return values
+
     prefix_vat = fields.Selection(
         [
             ("V", "V"),
@@ -52,14 +71,100 @@ class ResPartner(models.Model):
             ("C", "C"),
         ],
         string="Prefix VAT",
-        default="V",
+        default=_default_prefix_vat,
         help="Prefix of the VAT number",
         tracking=True,
     )
 
+    allowed_prefix_vat = fields.Json(
+        compute="_compute_allowed_prefix_vat",
+        string="Allowed Prefix VAT",
+    )
+
+    def _get_own_company_partner_ids(self):
+        """Ids of the partners in self that are the partner of a company of the
+        database. One query per recordset (NewId records use their origin)."""
+        origin_ids = [pid for pid in self._origin.ids if pid]
+        if not origin_ids:
+            return set()
+        companies = self.env["res.company"].sudo().search(
+            [("partner_id", "in", origin_ids)]
+        )
+        return set(companies.partner_id.ids)
+
+    def _is_own_company_partner(self):
+        """True if the partner is the one of a company of the database. Its
+        literal is free: a company can be a legal entity (J) or a sole
+        proprietorship of a person (V). Loops over a recordset pass the ids
+        already computed in the context to avoid one query per partner."""
+        self.ensure_one()
+        own_ids = self.env.context.get("own_company_partner_ids")
+        if own_ids is None:
+            own_ids = self._get_own_company_partner_ids()
+        return self._origin.id in own_ids
+
+    def _get_forbidden_prefix_vat(self):
+        """Prefixes that do not fit the contact type: a company is J (legal), G
+        (government) or C (communal); a person is V (Venezuelan), E (foreigner)
+        or P (passport). Any other prefix, e.g. one added by another addon with
+        selection_add, is not judged here.
+
+        Extension point and contract: an addon that adds a prefix with
+        selection_add owns the rule of where it does NOT apply. It overrides
+        this method with super() and adds the prefix to the returned set for
+        the contact types that must not use it (return a new collection, never
+        mutate the one received)."""
+        self.ensure_one()
+        if self._is_own_company_partner():
+            return set()
+        if self.is_company:
+            return {"V", "E", "P"}
+        return {"J", "G", "C"}
+
+    def _get_allowed_prefix_vat(self):
+        """Every prefix of the selection that is not forbidden for the type,
+        in the order of the selection."""
+        self.ensure_one()
+        forbidden = self._get_forbidden_prefix_vat()
+        values = self._fields["prefix_vat"].get_values(self.env)
+        return [value for value in values if value not in forbidden]
+
+    @api.depends("is_company")
+    def _compute_allowed_prefix_vat(self):
+        own_ids = self._get_own_company_partner_ids()
+        for partner in self.with_context(own_company_partner_ids=own_ids):
+            partner.allowed_prefix_vat = partner._get_allowed_prefix_vat()
+
+    @api.onchange("is_company")
+    def _onchange_is_company_prefix_vat(self):
+        for partner in self:
+            if partner.prefix_vat not in partner.allowed_prefix_vat:
+                partner.prefix_vat = partner.allowed_prefix_vat[0]
+
+    @api.constrains("prefix_vat", "is_company", "vat")
+    def _check_prefix_vat_by_contact_type(self):
+        """Task 87829: the literal of the RIF must not belong to another contact
+        type. A partner without number is not checked yet."""
+        to_check = self.filtered(lambda p: p.vat and p.prefix_vat)
+        own_ids = to_check._get_own_company_partner_ids()
+        for partner in to_check.with_context(own_company_partner_ids=own_ids):
+            if partner.prefix_vat in partner._get_forbidden_prefix_vat():
+                raise ValidationError(
+                    _(
+                        "The prefix %(prefix)s is not valid for %(name)s.",
+                        prefix=partner.prefix_vat,
+                        name=partner.display_name,
+                    )
+                )
+
     @api.constrains("name")
     def _check_name_immutable(self):
         if not self.env.company.validate_partner_name_immutable:
+            return
+
+        if self.env.user.has_group(
+            "l10n_ve_contact.group_edit_partner_name_immutable"
+        ):
             return
 
         model_checks = {
@@ -181,19 +286,56 @@ class ResPartner(models.Model):
                     vals.get("prefix_vat"), vals.get("vat"))
             if "email" in vals and vals.get("type", "contact") == "contact":
                 self.check_duplicate_email(vals.get("email"))
-        return super(ResPartner, self).create(vals_list)
+        partners = super(ResPartner, self).create(vals_list)
+        # The check above only sees partners already in the database, so two
+        # contacts of the same batch (an import) with the same email let each
+        # other in. Once created they can see each other. Only contacts are
+        # counted: an address of the batch sharing a contact's email doesn't
+        # trigger the check.
+        batch_emails = Counter(
+            partner.email for partner in partners
+            if partner.type == "contact" and partner.email
+        )
+        for partner in partners:
+            if partner.type == "contact" and batch_emails[partner.email] > 1:
+                partner.check_duplicate_email(partner.email)
+        return partners
 
     def write(self, vals):
+        # Only the contacts whose email really changes are checked: writing back
+        # the email a contact already has (e.g. a form, an import or any process
+        # that sends every field) must not fail because another partner shares it.
+        email_changed = self.browse()
+        if "email" in vals:
+            email_changed = self.filtered(lambda partner: partner.email != vals["email"])
         res = super().write(vals)
         if "prefix_vat" and "vat" in vals:
             for record in self:
                 record.check_duplicate_vat(
                     vals.get("prefix_vat"), vals.get("vat"))
         if "email" in vals:
-            for record in self:
+            for record in email_changed:
                 if record.type == "contact":
                     record.check_duplicate_email(vals.get("email"))
         return res
+
+    @api.model
+    def _get_view(self, view_id=None, view_type="form", **options):
+        """Keep the digits-only widget on the CI/RIF of the partner forms.
+
+        partner_autocomplete (auto_install) forces its IAP search widget on
+        every ``vat`` of a partner form, which drops ``l10n_ve_vat`` set in
+        views/res_partner.xml and lets letters in again, also in the PoS form
+        (there it falls back to the plain char field). Searching IAP by the
+        number without its prefix finds nothing, so the CI/RIF keeps ours.
+        This override wins because l10n_ve_contact loads after
+        partner_autocomplete (it is deeper in the dependency graph).
+        """
+        arch, view = super()._get_view(view_id, view_type, **options)
+        if view_type == "form":
+            for node in arch.xpath("//field[@name='vat'][@widget='field_partner_autocomplete']"):
+                node.set("widget", "l10n_ve_vat")
+        return arch, view
 
     def _check_vat(self):
         pattern = "^[0-9]*$"

@@ -4,6 +4,7 @@ from odoo.exceptions import UserError, ValidationError
 from odoo import Command, fields
 
 from .test_igtf_common_partner_special_VEF import IGTFTestCommon 
+from .form_helpers import set_payment_amount
 
 _logger = logging.getLogger(__name__)
 
@@ -100,7 +101,7 @@ class TestIGTFNEW(IGTFTestCommon):
         with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
             pay_form.journal_id = self.bank_journal_usd
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             pay_form.save()
 
         payment = pay_form.record
@@ -108,12 +109,12 @@ class TestIGTFNEW(IGTFTestCommon):
 
         payment = self.env['account.payment'].browse(action.get('res_id'))
        
-        self.assert_payment_values(payment, 600.00 , 18.0 ,'paid',self.acc_igtf_cli)
+        self.assert_payment_values(payment, 600.00 , 17.48 ,'paid',self.acc_igtf_cli)
 
         expected_lines = [
             {'account': self.account_bank_usd, 'amount_currency': 600.00},
-            {'account': self.acc_receivable, 'amount_currency': -582.00},
-            {'account': self.acc_igtf_cli, 'amount_currency': -18.00 },
+            {'account': self.acc_receivable, 'amount_currency': -582.52},
+            {'account': self.acc_igtf_cli, 'amount_currency': -17.48 },
         ]
         self._assert_move_lines_equal(payment.move_id, expected_lines)
 
@@ -129,7 +130,7 @@ class TestIGTFNEW(IGTFTestCommon):
             pay_form.journal_id = self.bank_journal_usd
             pay_form.payment_date =fields.Date.today()
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             pay_form.save()
 
         payment = pay_form.record
@@ -138,14 +139,14 @@ class TestIGTFNEW(IGTFTestCommon):
         payment = self.env['account.payment'].browse(action.get('res_id'))
       
         invoice = self.env['account.move'].browse(invoice.id)
-        self.assert_invoice_values(invoice, 600, 418.0, 'partial')
-        cross_move_advance = self.env['account.move'].search([], order='id desc', limit=1)
+        self.assert_invoice_values(invoice, 582.52, 417.48, 'partial')
+        cross_move_advance = self.env['account.move'].search([('l10n_ve_exchange_foreign_diff_entry', '=', False)], order='id desc', limit=1)
         
         
         expected_lines = [
             {'account': self.account_bank_usd, 'amount_currency': 600.00},
-            {'account': self.acc_receivable, 'amount_currency': -582.00},
-            {'account': self.acc_igtf_cli, 'amount_currency': -18.00 },
+            {'account': self.acc_receivable, 'amount_currency': -582.52},
+            {'account': self.acc_igtf_cli, 'amount_currency': -17.48 },
         ]
         self._assert_move_lines_equal(cross_move_advance, expected_lines)
 
@@ -163,7 +164,7 @@ class TestIGTFNEW(IGTFTestCommon):
             )) as pay_form:
             pay_form.partner_id = self.partner
             pay_form.journal_id = self.bank_journal_usd
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             
         payment =pay_form.save()
         payment.action_post()
@@ -175,13 +176,13 @@ class TestIGTFNEW(IGTFTestCommon):
         invoice = self.env['account.move'].browse(invoice.id)
         invoice.with_context({}).js_assign_outstanding_line(outstanding_line.id)
         invoice = self.env['account.move'].browse(invoice.id)
-        cross_move_advance = self.env['account.move'].search([], order='id desc', limit=1)
+        cross_move_advance = self.env['account.move'].search([('l10n_ve_exchange_foreign_diff_entry', '=', False)], order='id desc', limit=1)
         
         
         expected_lines = [
             {'account': self.advance_cust_acc, 'debit': 234176.64, 'credit': 0.0},
-            {'account': self.acc_receivable, 'debit': 0.0, 'credit': 227151.34},
-            {'account': self.acc_igtf_cli, 'debit': 0.0, 'credit': 7025.30 },
+            {'account': self.acc_receivable, 'debit': 0.0, 'credit': 227354.29},
+            {'account': self.acc_igtf_cli, 'debit': 0.0, 'credit': 6822.35 },
         ]
         self._assert_move_lines_equal(cross_move_advance, expected_lines)
 
@@ -199,7 +200,7 @@ class TestIGTFNEW(IGTFTestCommon):
             pay_form.payment_date = fields.Date.today()
 
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             pay_form.save()
 
         payment = pay_form.record
@@ -208,15 +209,15 @@ class TestIGTFNEW(IGTFTestCommon):
         payment = self.env['account.payment'].browse(action.get('res_id'))
         invoice = self.env['account.move'].browse(invoice.id)
         
-        cross_move_advance = self.env['account.move'].search([], order='id desc', limit=1)
+        cross_move_advance = self.env['account.move'].search([('l10n_ve_exchange_foreign_diff_entry', '=', False)], order='id desc', limit=1)
         
         expected_lines = [
             {'account': self.account_bank_eur, 'debit': 236415.00, 'credit': 0.0},
-            {'account': self.acc_receivable, 'debit': 0.0, 'credit': 229322.55 },
-            {'account': self.acc_igtf_cli, 'debit': 0.0, 'credit': 7092.45 },
+            {'account': self.acc_receivable, 'debit': 0.0, 'credit': 229530.6 },
+            {'account': self.acc_igtf_cli, 'debit': 0.0, 'credit': 6884.40 },
         ]
         self._assert_move_lines_equal(cross_move_advance, expected_lines)
-        self.assert_invoice_values(invoice, 605.74, 412.44, 'partial')
+        self.assert_invoice_values(invoice, 588.1, 411.9, 'partial')
 
     def test05_payment_from_invoice_with_igtf_journal(self):
 
@@ -231,7 +232,7 @@ class TestIGTFNEW(IGTFTestCommon):
             pay_form.payment_date = fields.Date.today()
 
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             pay_form.save()
 
         payment = pay_form.record
@@ -240,15 +241,15 @@ class TestIGTFNEW(IGTFTestCommon):
         payment = self.env['account.payment'].browse(action.get('res_id'))
         invoice = self.env['account.move'].browse(invoice.id)
         
-        cross_move_advance = self.env['account.move'].search([], order='id desc', limit=1)
+        cross_move_advance = self.env['account.move'].search([('l10n_ve_exchange_foreign_diff_entry', '=', False)], order='id desc', limit=1)
         
         expected_lines = [
             {'account': self.account_bank_usd, 'debit': 468353.28, 'credit': 0.0},
-            {'account': self.acc_receivable, 'debit': 0.0, 'credit': 454302.68 },
-            {'account': self.acc_igtf_cli, 'debit': 0.0, 'credit': 14050.60 },
+            {'account': self.acc_receivable, 'debit': 0.0, 'credit': 454712.49 },
+            {'account': self.acc_igtf_cli, 'debit': 0.0, 'credit': 13640.79 },
         ]
         self._assert_move_lines_equal(cross_move_advance, expected_lines)
-        self.assert_invoice_values(invoice, 990.53, 39.18, 'partial')
+        self.assert_invoice_values(invoice, 961.68, 38.32, 'partial')
 
     def test06_payment_from_invoice_with_igtf_journal(self):
 
@@ -263,7 +264,7 @@ class TestIGTFNEW(IGTFTestCommon):
             pay_form.payment_date = fields.Date.today()
 
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             pay_form.save()
 
         payment = pay_form.record
@@ -272,15 +273,15 @@ class TestIGTFNEW(IGTFTestCommon):
         payment = self.env['account.payment'].browse(action.get('res_id'))
         invoice = self.env['account.move'].browse(invoice.id)
         
-        cross_move_advance = self.env['account.move'].search([], order='id desc', limit=1)
+        cross_move_advance = self.env['account.move'].search([('l10n_ve_exchange_foreign_diff_entry', '=', False)], order='id desc', limit=1)
         
         expected_lines = [
             {'account': self.account_bank_eur, 'debit': 472830.00, 'credit': 0.0},
-            {'account': self.acc_receivable, 'debit': 0.0, 'credit': 458645.1 },
-            {'account': self.acc_igtf_cli, 'debit': 0.0, 'credit': 14184.90 },
+            {'account': self.acc_receivable, 'debit': 0.0, 'credit': 459056.46 },
+            {'account': self.acc_igtf_cli, 'debit': 0.0, 'credit': 13773.54 },
         ]
         self._assert_move_lines_equal(cross_move_advance, expected_lines)
-        self.assert_invoice_values(invoice, 472830.0, 41354.9, 'partial')
+        self.assert_invoice_values(invoice, 459056.46, 40943.54, 'partial')
 
     
     def test07_payment_from_invoice_with_igtf_journal(self):
@@ -296,7 +297,7 @@ class TestIGTFNEW(IGTFTestCommon):
             pay_form.payment_date = fields.Date.today()
 
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             pay_form.save()
 
         payment = pay_form.record
@@ -305,15 +306,15 @@ class TestIGTFNEW(IGTFTestCommon):
         payment = self.env['account.payment'].browse(action.get('res_id'))
         invoice = self.env['account.move'].browse(invoice.id)
         
-        cross_move_advance = self.env['account.move'].search([], order='id desc', limit=1)
+        cross_move_advance = self.env['account.move'].search([('l10n_ve_exchange_foreign_diff_entry', '=', False)], order='id desc', limit=1)
         
         expected_lines = [
             {'account': self.account_bank_usd, 'debit': 390294.40, 'credit': 0.0},
-            {'account': self.acc_receivable, 'debit': 0.0, 'credit': 378585.57 },
-            {'account': self.acc_igtf_cli, 'debit': 0.0, 'credit': 11708.83 },
+            {'account': self.acc_receivable, 'debit': 0.0, 'credit': 378925.12 },
+            {'account': self.acc_igtf_cli, 'debit': 0.0, 'credit': 11369.28 },
         ]
         self._assert_move_lines_equal(cross_move_advance, expected_lines)
-        self.assert_invoice_values(invoice, 390294.4, 121414.43, 'partial')
+        self.assert_invoice_values(invoice, 378925.12, 121074.88, 'partial')
 
     
     def test08_payment_from_invoice_with_igtf_journal_1(self):
@@ -329,7 +330,7 @@ class TestIGTFNEW(IGTFTestCommon):
             pay_form.payment_date = fields.Date.today()
 
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             pay_form.save()
 
         payment = pay_form.record
@@ -344,7 +345,7 @@ class TestIGTFNEW(IGTFTestCommon):
         advance = len(payment.advanced_move_ids)
         self.assertAlmostEqual(advance, 1, 2, "Debe existir asiento de residual")
         
-        residual_advance = self.env['account.move'].search([], order='id desc', limit=1)
+        residual_advance = self.env['account.move'].search([('l10n_ve_exchange_foreign_diff_entry', '=', False)], order='id desc', limit=1)
         outstanding_line = residual_advance.line_ids.filtered(
             lambda l: l.account_id == self.advance_cust_acc and l.credit > 0
         )
@@ -371,7 +372,7 @@ class TestIGTFNEW(IGTFTestCommon):
         invoice_2.with_context({}).js_assign_outstanding_line(outstanding_line.id)
 
        
-        cross_move_advance = self.env['account.move'].search([], order='id desc', limit=1)
+        cross_move_advance = self.env['account.move'].search([('l10n_ve_exchange_foreign_diff_entry', '=', False)], order='id desc', limit=1)
         
         expected_lines = [
             {'account': self.advance_cust_acc, 'amount_currency': 412.00},
@@ -396,7 +397,7 @@ class TestIGTFNEW(IGTFTestCommon):
             pay_form.payment_date = fields.Date.today()
 
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             pay_form.save()
 
         payment = pay_form.record
@@ -409,7 +410,7 @@ class TestIGTFNEW(IGTFTestCommon):
         advance = len(payment.advanced_move_ids)
         self.assertAlmostEqual(advance, 1, 2, "Debe existir asiento de residual")
         
-        residual_advance = self.env['account.move'].search([], order='id desc', limit=1)
+        residual_advance = self.env['account.move'].search([('l10n_ve_exchange_foreign_diff_entry', '=', False)], order='id desc', limit=1)
         outstanding_line = residual_advance.line_ids.filtered(
             lambda l: l.account_id == self.advance_cust_acc and l.credit > 0
         )
@@ -436,7 +437,7 @@ class TestIGTFNEW(IGTFTestCommon):
         invoice_2.with_context({}).js_assign_outstanding_line(outstanding_line.id)
 
        
-        cross_move_advance = self.env['account.move'].search([], order='id desc', limit=1)
+        cross_move_advance = self.env['account.move'].search([('l10n_ve_exchange_foreign_diff_entry', '=', False)], order='id desc', limit=1)
         
         expected_lines = [
             {'account': self.advance_cust_acc, 'amount_currency': 412.00},
@@ -474,7 +475,7 @@ class TestIGTFNEW(IGTFTestCommon):
             pay_form.payment_date = fields.Date.today()
 
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             pay_form.save()
 
         payment = pay_form.record
@@ -484,12 +485,12 @@ class TestIGTFNEW(IGTFTestCommon):
         
         payment = self.env['account.payment'].browse(action.get('res_id'))
 
-        self.assert_invoice_values(invoice, 1000.00, 530.0, 'partial')
+        self.assert_invoice_values(invoice, 970.87, 529.13, 'partial')
 
         expected_lines = [
             {'account': self.account_bank_eur, 'amount_currency': 1000.00},
-            {'account': self.acc_receivable, 'amount_currency': -970.00},
-            {'account': self.acc_igtf_cli, 'amount_currency': -30.00 },
+            {'account': self.acc_receivable, 'amount_currency': -970.87},
+            {'account': self.acc_igtf_cli, 'amount_currency': -29.13 },
         ]
         self._assert_move_lines_equal(payment.move_id, expected_lines)
 
@@ -499,7 +500,7 @@ class TestIGTFNEW(IGTFTestCommon):
             pay_form.payment_date = fields.Date.today()
 
             pay_form.save()
-            pay_form.amount = 200000.00
+            set_payment_amount(pay_form, 200000.00)
             pay_form.save()
 
         payment = pay_form.record
@@ -513,7 +514,7 @@ class TestIGTFNEW(IGTFTestCommon):
         ]
         self._assert_move_lines_equal(payment.move_id, expected_lines)
 
-        self.assert_invoice_values(invoice, 1000.00, 107.01, 'partial')
+        self.assert_invoice_values(invoice, 970.87, 106.14, 'partial')
 
 
     def test09_payment_from_invoice_with_igtf_journal_2(self):
@@ -529,7 +530,7 @@ class TestIGTFNEW(IGTFTestCommon):
             pay_form.payment_date = fields.Date.today()
 
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             pay_form.save()
 
         payment = pay_form.record
@@ -539,12 +540,12 @@ class TestIGTFNEW(IGTFTestCommon):
         
         payment = self.env['account.payment'].browse(action.get('res_id'))
 
-        self.assert_invoice_values(invoice, 1000.0, 530.0, 'partial')
+        self.assert_invoice_values(invoice, 970.87, 529.13, 'partial')
 
         expected_lines = [
             {'account': self.account_bank_eur, 'amount_currency': 1000.00},
-            {'account': self.acc_receivable, 'amount_currency': -970.00},
-            {'account': self.acc_igtf_cli, 'amount_currency': -30.00 },
+            {'account': self.acc_receivable, 'amount_currency': -970.87},
+            {'account': self.acc_igtf_cli, 'amount_currency': -29.13 },
         ]
         self._assert_move_lines_equal(payment.move_id, expected_lines)
 
@@ -554,7 +555,7 @@ class TestIGTFNEW(IGTFTestCommon):
             pay_form.payment_date = fields.Date.today()
 
             pay_form.save()
-            pay_form.amount = payment_amount2
+            set_payment_amount(pay_form, payment_amount2)
             pay_form.save()
 
         payment = pay_form.record
@@ -568,7 +569,7 @@ class TestIGTFNEW(IGTFTestCommon):
         ]
         self._assert_move_lines_equal(payment.move_id, expected_lines)
 
-        self.assert_invoice_values(invoice, 1000.00, 107.01, 'partial')
+        self.assert_invoice_values(invoice, 970.87, 106.14, 'partial')
        
 
     
@@ -585,7 +586,7 @@ class TestIGTFNEW(IGTFTestCommon):
             pay_form.payment_date = fields.Date.today()
 
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             pay_form.save()
 
         payment = pay_form.record
@@ -629,12 +630,12 @@ class TestIGTFNEW(IGTFTestCommon):
 
         expected_lines = [
             {'account': self.advance_cust_acc, 'amount_currency': 680.49},
-            {'account': self.acc_receivable, 'amount_currency': -660.08},
-            {'account': self.acc_igtf_cli, 'amount_currency': -20.41 },
+            {'account': self.acc_receivable, 'amount_currency': -660.67},
+            {'account': self.acc_igtf_cli, 'amount_currency': -19.82 },
         ]
         self._assert_move_lines_equal(cross_move[1], expected_lines)
 
-        self.assert_invoice_values(invoice2, 561.71,  255.14, 'partial')
+        self.assert_invoice_values(invoice2, 545.35,  254.65, 'partial')
 
         
 
@@ -652,7 +653,7 @@ class TestIGTFNEW(IGTFTestCommon):
             )) as pay_form:
             pay_form.partner_id = self.partner
             pay_form.journal_id = self.bank_journal_usd
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             
         payment =pay_form.save()
         payment.action_post()
@@ -664,13 +665,13 @@ class TestIGTFNEW(IGTFTestCommon):
         invoice = self.env['account.move'].browse(invoice.id)
         invoice.with_context({}).js_assign_outstanding_line(outstanding_line.id)
         invoice = self.env['account.move'].browse(invoice.id)
-        cross_move_advance = self.env['account.move'].search([], order='id desc', limit=1)
+        cross_move_advance = self.env['account.move'].search([('l10n_ve_exchange_foreign_diff_entry', '=', False)], order='id desc', limit=1)
         
         
         expected_lines = [
             {'account': self.advance_cust_acc, 'debit': 234176.64, 'credit': 0.0},
-            {'account': self.acc_receivable, 'debit': 0.0, 'credit': 227151.34},
-            {'account': self.acc_igtf_cli, 'debit': 0.0, 'credit': 7025.30 },
+            {'account': self.acc_receivable, 'debit': 0.0, 'credit': 227354.29},
+            {'account': self.acc_igtf_cli, 'debit': 0.0, 'credit': 6822.35 },
         ]
         self._assert_move_lines_equal(cross_move_advance, expected_lines)
         
@@ -715,7 +716,7 @@ class TestIGTFNEW(IGTFTestCommon):
             pay_form.journal_id = self.bank_journal_usd
             pay_form.payment_date = fields.Date.today()
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             pay_form.save()
 
         payment_register_wiz_2 = pay_form.record
@@ -727,7 +728,7 @@ class TestIGTFNEW(IGTFTestCommon):
         
         
         self.assertTrue(payment_move, "Debe haberse creado el asiento de pago asociado al payment.")
-        self.assertAlmostEqual(payment.igtf_amount, expected_igtf, 2, "El IGTF calculado debe ser $80.74.")
+        self.assertAlmostEqual(payment.igtf_amount, expected_igtf, 2, "El IGTF calculado debe ser $58.25.")
 
         expected_lines = [
             {
@@ -806,7 +807,7 @@ class TestIGTFNEW(IGTFTestCommon):
         
         invoice_amount = float(2691.20)
         payment_amount = float(2000.00)
-        expected_igtf = 60.00
+        expected_igtf = 58.25
         invoice = self._create_invoice_usd(invoice_amount)
         invoice.with_context(move_action_post_alert=True).action_post()
      
@@ -823,7 +824,7 @@ class TestIGTFNEW(IGTFTestCommon):
             pay_form.journal_id = self.bank_journal_usd
             pay_form.payment_date = fields.Date.today()
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
             pay_form.save()
 
         payment_register_wiz_2 = pay_form.record
@@ -835,7 +836,7 @@ class TestIGTFNEW(IGTFTestCommon):
         
         
         self.assertTrue(payment_move, "Debe haberse creado el asiento de pago asociado al payment.")
-        self.assertAlmostEqual(payment.igtf_amount, expected_igtf, 2, "El IGTF calculado debe ser $80.74.")
+        self.assertAlmostEqual(payment.igtf_amount, expected_igtf, 2, "El IGTF calculado debe ser $58.25.")
 
         expected_lines = [
             {
@@ -861,7 +862,7 @@ class TestIGTFNEW(IGTFTestCommon):
             f"La factura debe estar en estado 'partial' (parcialmente pagada), estado actual: {invoice.payment_state}"
         )
 
-        self.assertAlmostEqual(invoice.foreign_bi_igtf,2000.00, 2, "Bi_igtf DEbe ser 2000.00 usd")
+        self.assertAlmostEqual(invoice.foreign_bi_igtf,1941.75, 2, "Bi_igtf debe ser 1941.75 usd")
         
         outstanding_line = payment_move.line_ids.filtered(
             lambda l: l.account_id == self.acc_receivable and l.credit > 0
@@ -899,7 +900,7 @@ class TestIGTFNEW(IGTFTestCommon):
             f"La factura debe estar en estado 'partial' (parcialmente    pagada), estado actual: {invoice.payment_state}"
         )
 
-        self.assertAlmostEqual(invoice.foreign_bi_igtf,2000.00, 2, "Bi_igtf DEbe ser 2000.00 usd")
+        self.assertAlmostEqual(invoice.foreign_bi_igtf,1941.75, 2, "Bi_igtf debe ser 1941.75 usd")
 
     def test14_payment_from_invoice_with_igtf_journal_paiment_multi_invoice(self):
         

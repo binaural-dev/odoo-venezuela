@@ -33,7 +33,8 @@ class WizardAccountingReports(models.TransientModel):
         multiplier = -1 if move.move_type == "out_refund" else 1
         is_igtf = bool(move.alter_bi_igtf > 0)
         fields = super()._fields_sale_book_line(move, taxes)
-        igtf = (move.tax_totals["igtf"]["foreign_igtf_amount"]) if is_igtf else 0
+        # IGTF actually charged (attributed to the invoice according to what was applied), not the % of the base.
+        igtf = abs(move.alter_bi_igtf) if is_igtf else 0
         if fields:
             fields |= {"igtf": igtf * multiplier,}
         return fields
@@ -42,7 +43,8 @@ class WizardAccountingReports(models.TransientModel):
         multiplier = -1 if move.move_type == "in_refund" else 1
         is_igtf = bool(move.alter_bi_igtf > 0)
         fields = super()._fields_purchase_book_line(move, taxes)
-        igtf = (move.tax_totals["igtf"]["foreign_igtf_amount"]) if is_igtf else 0
+        # IGTF actually charged (attributed to the invoice according to what was applied), not the % of the base.
+        igtf = abs(move.alter_bi_igtf) if is_igtf else 0
         if fields:
             fields |= {"igtf": igtf * multiplier,}
         return fields
@@ -52,7 +54,7 @@ class WizardAccountingReports(models.TransientModel):
 
         igtf_fields = []
 
-        if not self.env.company.not_show_igtf_sale_order:
+        if not self.company_id.not_show_igtf_sale_order:
             igtf_fields.append(
                 {"name": "Igtf", "field": "igtf", "format": "number"},
             )
@@ -70,7 +72,7 @@ class WizardAccountingReports(models.TransientModel):
 
         igtf_fields = []
 
-        if not self.env.company.not_show_igtf_purchase_order:
+        if not self.company_id.not_show_igtf_purchase_order:
             igtf_fields.append(
                 {"name": "Igtf", "field": "igtf", "format": "number"},
             )
