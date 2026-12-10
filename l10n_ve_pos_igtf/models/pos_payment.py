@@ -13,8 +13,15 @@ class PosPayment(models.Model):
     include_igtf = fields.Boolean()
     igtf_amount = fields.Float()
     foreign_igtf_amount = fields.Float()
+    # IGTF del pago en la moneda de la COMPAÑÍA (Bs.), firmado como
+    # `igtf_amount`. Solo lo llena el PdV en cajas cuya moneda no es la de la
+    # compañía, donde el IGTF se calcula en Bs. igual que la máquina fiscal
+    # (tarea 88203). 0 = «no calculado en Bs.»: el asiento convierte
+    # `igtf_amount` con la tasa del pago, como siempre.
+    company_igtf_amount = fields.Float()
 
-    # NO declarar include_igtf / igtf_amount / foreign_igtf_amount en
+    # NO declarar include_igtf / igtf_amount / foreign_igtf_amount /
+    # company_igtf_amount en
     # _load_pos_data_fields: los volvería campos REACTIVOS y update_igtf() los
     # reescribe en cada recálculo, marcando los pagos `_dirty` y colgando el
     # POS en un bucle de render/sync. Los inyecta `PosOrder.serializeForORM`
@@ -64,12 +71,32 @@ class PosPayment(models.Model):
                 {"amount": payment.amount},
                 payment.payment_date,
             )
+            # El IGTF del pago (`igtf_amount`) viene en la moneda de la caja
+            # (la del pago, como `payment.amount`). Se convierte con la misma
+            # tasa que el pago: usar el monto de la caja tal cual en la columna
+            # de la compañía mezclaba monedas en cajas que no están en Bs.
             amount_igtf = float_round(
                 payment.igtf_amount,
                 precision_rounding=payment.currency_id.rounding,
             )
+            igtf_amounts = pos_session._update_amounts(
+                {"amount": 0, "amount_converted": 0},
+                {"amount": amount_igtf},
+                payment.payment_date,
+            )
+            # Caja en otra moneda con el IGTF ya calculado en Bs. (88203): la
+            # línea del IGTF lleva ese monto exacto y la CxC el resto, para que
+            # el asiento cuadre con lo que cobra la máquina fiscal. Redondear la
+            # conversión del IGTF de la caja daba hasta 1 Bs. de diferencia. Con
+            # 0 (órdenes viejas, caja en Bs.) se convierte como siempre.
+            if (
+                payment.include_igtf
+                and not payment.currency_id.is_zero(payment.company_igtf_amount)
+                and payment.currency_id != order.company_id.currency_id
+            ):
+                igtf_amounts["amount_converted"] = payment.company_igtf_amount
             if payment.include_igtf:
-                if not (amounts["amount"] - amount_igtf == 0):
+                if not order.currency_id.is_zero(amounts["amount"] - igtf_amounts["amount"]):
                     amount_without_igtf = float_round(
                         payment.foreign_amount - payment.foreign_igtf_amount,
                         precision_rounding=payment.currency_id.rounding,
@@ -89,13 +116,13 @@ class PosPayment(models.Model):
                             if amount_without_igtf > 0
                             else 0,
                         },
-                        amounts["amount"] - amount_igtf,
-                        amounts["amount_converted"] - amount_igtf,
+                        amounts["amount"] - igtf_amounts["amount"],
+                        amounts["amount_converted"] - igtf_amounts["amount_converted"],
                     )
 
                 credit_line_vals = pos_session._credit_amounts(
                     {
-                        "account_id": self.env.company.customer_account_igtf_id.id,
+                        "account_id": order.company_id.customer_account_igtf_id.id,
                         "partner_id": accounting_partner.id,
                         "move_id": payment_move.id,
                         "not_foreign_recalculate": True,
@@ -106,8 +133,8 @@ class PosPayment(models.Model):
                         if payment.foreign_igtf_amount > 0
                         else 0,
                     },
-                    amount_igtf,
-                    amount_igtf,
+                    igtf_amounts["amount"],
+                    igtf_amounts["amount_converted"],
                 )
             else:
                 credit_line_vals = pos_session._credit_amounts(

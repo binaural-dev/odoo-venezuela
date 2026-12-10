@@ -449,6 +449,20 @@ class TestPosTenderCurrency(TestPosSessionAccountingBase):
         self.assertAlmostEqual(rates[self.eur.id], self.eur_100_local / 100.0, places=9)
         self.assertEqual(self.env["pos.order"].get_refund_tender_rates([]), {})
 
+    def test_payments_origin_returns_the_collected_euros(self):
+        """«View Payments Origin» muestra lo cobrado en € y no solo el alterno:
+        el RPC del popup devuelve ``tender_amount`` y ``tender_currency_id`` del
+        pago, que usa su etiqueta. Con solo el alterno, el cajero tecleaba los $
+        como euros en el reembolso (tarea 88776)."""
+        session = self._new_session()
+        sale = self._paid_eur_sale(session, self.eur_100_local, 80.0, "OL/EUR/ORIGIN")
+
+        [values] = self.env["pos.order"].get_payments_order_refund(sale.ids)
+
+        self.assertEqual(values["amount"], self.eur_100_local)
+        self.assertEqual(values["tender_amount"], 80.0)
+        self.assertEqual(values["tender_currency_id"][0], self.eur.id)
+
     def _sync_payload(self, session, uuid, payments):
         local = self.eur_100_local + self.eur_50_local
         return {
