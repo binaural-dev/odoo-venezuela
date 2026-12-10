@@ -32,10 +32,16 @@ class TestImportDataBlockView(TransactionCase):
         names = self._children_names(self.left_group)
         separator_idx = names.index("import_data_separator")
         tax_base_idx = names.index("tax_base_for_international_purchase")
+        # Other modules may add their own import fields to the block, after these ones
         self.assertEqual(
-            names[separator_idx + 1 : tax_base_idx],
+            names[separator_idx + 1 : separator_idx + 1 + len(IMPORT_FIELDS)],
             list(IMPORT_FIELDS),
-            "The customs fields must sit between the block title and the tax base",
+            "The customs fields must open the block, right after its title",
+        )
+        self.assertGreater(
+            tax_base_idx,
+            separator_idx + len(IMPORT_FIELDS),
+            "The block must end before the tax base",
         )
 
     def test_customs_fields_left_the_right_column(self):
