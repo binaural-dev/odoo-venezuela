@@ -2405,6 +2405,58 @@ class AccountMove(models.Model):
             })
         return res
 
+    @api.depends('move_type', 'line_ids.amount_residual')
+    def _compute_payments_widget_reconciled_info(self):
+        """Shows the standalone alternate-currency exchange entries in the alternate currency.
+
+        Odoo 20 groups every exchange entry in ``exchange_info`` and sums it in the company
+        currency, where these entries are always zero: the invoice showed "0.00 Bs.F" instead of
+        the alternate-currency gain or loss. They move to their own ``l10n_ve_foreign_exchange_info``
+        block, which the ``payment`` widget renders next to the company-currency one.
+        """
+        super()._compute_payments_widget_reconciled_info()
+        for move in self:
+            widget = move.invoice_payments_widget
+            exchange_info = widget.get('exchange_info') if widget else None
+            if not exchange_info or not exchange_info.get('line_ids'):
+                continue
+            foreign_lines = self.env['account.move.line'].browse(set(exchange_info['line_ids'])).filtered(
+                lambda line: line.move_id.l10n_ve_exchange_foreign_source_move_id
+            )
+            if not foreign_lines:
+                continue
+            move.invoice_payments_widget = {
+                **widget,
+                'exchange_info': {
+                    **exchange_info,
+                    'line_ids': [
+                        line_id for line_id in exchange_info['line_ids'] if line_id not in foreign_lines.ids
+                    ],
+                },
+                'l10n_ve_foreign_exchange_info': move._get_foreign_exchange_widget_info(foreign_lines),
+            }
+
+    def _get_foreign_exchange_widget_info(self, foreign_lines):
+        """Alternate-currency exchange block of the payments widget for the closing lines of the
+        standalone entries. A positive amount is a profit, as in core's ``exchange_info``."""
+        currency = foreign_lines[:1].foreign_currency_id or self.company_id.foreign_currency_id
+        amount = currency.round(
+            sum(foreign_lines.mapped('foreign_debit')) - sum(foreign_lines.mapped('foreign_credit'))
+        )
+        comparison = currency.compare_amounts(amount, 0.0)
+        if comparison > 0:
+            label = _("Alternate Currency Exchange Profit")
+        elif comparison < 0:
+            label = _("Alternate Currency Exchange Loss")
+        else:
+            label = _("Alternate currency exchange difference")
+        return {
+            'line_ids': foreign_lines.ids,
+            'exchange_amount': amount,
+            'exchange_amount_formatted': formatLang(self.env, abs(amount), currency_obj=currency),
+            'label': label,
+        }
+
     def _reverse_moves(self, default_values_list=None, cancel=False):
         """EXTENDS core: core's reversal negates `balance`/`amount_currency`
         but knows nothing about `foreign_debit`/`foreign_credit` (this
