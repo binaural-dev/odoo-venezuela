@@ -1297,6 +1297,71 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
         self.assertTrue(st_line.is_reconciled)
         self.assertAlmostEqual(self._balance(suspense_real), 0.0, places=2)
 
+    def _legacy(self, move):
+        """El cruce como quedaba antes de la tarea 86801: sin sesión ni método."""
+        move.write({"pos_cross_session_id": False, "pos_cross_payment_method_id": False})
+        return move
+
+    def test_legacy_draft_crosses_split_into_sales_and_others(self):
+        """La migración 19.0.1.33.0 detecta los borradores de antes de la tarea:
+        la venta en efectivo va con las ventas y, con el signo de la 15219, se
+        marca; una salida va con los otros. Un borrador nuevo (con su sesión) no
+        es de antes y no aparece."""
+        method = self.combined_cash_method
+        self._configure_cross(method)
+        suspense_origin, _suspense_cross = self._configure_use_suspense_accounts(method)
+        self.company.pos_post_cross_moves = False
+        session = self._new_session().with_company(self.company)
+        self._create_paid_order(
+            session, method=method, amount=58.0, tax_amount=8.0, foreign_rate=36.5,
+            name="OL/CROSS/LEGACY",
+        )
+        session._validate_cross_move()
+        sale = self._cross_moves()
+        self.assertEqual(len(sale), 1)
+        cash_out = session._create_cross_move_for(
+            method,
+            amount=-25.0,
+            foreign_amount=-1000.0,
+            foreign_rate=40.0,
+            partner=self.env["res.partner"],
+            date=fields.Datetime.now(),
+            ref=f"{session.name} · Cash out · 25,00",
+            use_suspense=True,
+        )
+        Move = self.env["account.move"]
+        self.assertFalse(Move._l10n_ve_pos_legacy_draft_crosses(), "los nuevos no son de antes")
+
+        self._legacy(sale | cash_out)
+        found = Move._l10n_ve_pos_legacy_draft_crosses()[self.company]
+        self.assertEqual(found["sales"], sale)
+        self.assertEqual(found["other"], cash_out)
+        self.assertFalse(found["cash_15219"], "con el signo corregido no se marca")
+
+        # El signo de la 15219: la venta deja en el debe la transitoria del método.
+        self.env.flush_all()
+        self.env.cr.execute(
+            """UPDATE account_move_line
+                  SET debit = credit, credit = debit, balance = -balance,
+                      amount_currency = -amount_currency
+                WHERE move_id = %s""",
+            (sale.id,),
+        )
+        self.env.invalidate_all()
+        self.assertGreater(
+            sum(sale.line_ids.filtered(lambda l: l.account_id == suspense_origin).mapped("balance")),
+            0,
+        )
+        found = Move._l10n_ve_pos_legacy_draft_crosses()[self.company]
+        self.assertEqual(found["cash_15219"], sale)
+
+        with self.assertLogs("odoo.addons.l10n_ve_pos.models.account_move", "WARNING") as logs:
+            Move._l10n_ve_pos_log_legacy_draft_crosses()
+        self.assertIn(sale.ref, logs.output[0])
+        self.assertIn(cash_out.ref, logs.output[0])
+        self.assertEqual(sale.state, "draft", "solo los detecta")
+        self.assertEqual(cash_out.state, "draft")
+
     def test_cash_cross_statement_line_left_open_without_reconcilable_transitory(self):
         """Sin "Permitir conciliación" en la transitoria del diario real la línea
         de extracto se crea igual y queda para conciliarla a mano, sin error."""

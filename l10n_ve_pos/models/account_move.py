@@ -1,5 +1,9 @@
-from odoo import fields, models, _
+import logging
+
+from odoo import api, fields, models, _
 from odoo.exceptions import UserError
+
+_logger = logging.getLogger(__name__)
 
 
 class AccountMove(models.Model):
@@ -44,6 +48,110 @@ class AccountMove(models.Model):
             move.pos_cross_session_id.sudo()._create_cross_real_statement_lines(
                 move.pos_cross_payment_method_id, move
             )
+
+    @api.model
+    def _l10n_ve_pos_legacy_draft_crosses(self):
+        """Cruces del PdV que quedaron en borrador antes de la tarea 86801, por
+        compañía: ``{company: {"sales": moves, "cash_15219": moves, "other": moves}}``.
+
+        Antes de la tarea todos los cruces nacían en borrador, sin
+        ``pos_cross_session_id`` ni ``pos_cross_payment_method_id``: publicados
+        ahora no crean su línea en el diario real (``_post``). Los de venta en
+        efectivo traen además el signo de la 15219 (``pos.session
+        ._get_sales_cross_sign``): publicados, cargan dos veces la transitoria del
+        método. Se reconocen por el diario (``cross_account_journal`` de un
+        método) y por la referencia, que empieza por la sesión
+        (``pos.session._cross_move_ref``):
+
+        - ``sales``: la segunda parte es un pedido de la sesión o "Ventas".
+        - ``cash_15219``: de esas, las de un método de efectivo de la sesión que
+          dejan en el debe la transitoria de su diario, el signo de la 15219.
+        - ``other``: el resto (entradas, salidas, diferencias), para revisarlas.
+
+        Solo los detecta: no publica ni cancela nada.
+        """
+        journals = (
+            self.env["pos.payment.method"]
+            .sudo()
+            .with_context(active_test=False)
+            .search([("cross_account_journal", "!=", False)])
+            .cross_account_journal
+        )
+        moves = self.sudo().search(
+            [
+                ("journal_id", "in", journals.ids),
+                ("state", "=", "draft"),
+                ("pos_cross_session_id", "=", False),
+                ("ref", "like", " · "),
+            ],
+            order="company_id, date, id",
+        )
+        sessions = self.env["pos.session"].sudo().search(
+            [("name", "in", list({move.ref.split(" · ")[0] for move in moves}))]
+        )
+        session_by_name = {session.name: session for session in sessions}
+        result = {}
+        for move in moves:
+            parts = move.ref.split(" · ")
+            session = session_by_name.get(parts[0])
+            if not session or session.company_id != move.company_id:
+                continue
+            found = result.setdefault(
+                move.company_id,
+                {"sales": self.browse(), "cash_15219": self.browse(), "other": self.browse()},
+            )
+            lang = move.company_id.partner_id.lang or "en_US"
+            sales_labels = {"Sales", self.with_context(lang=lang).env._("Sales")}
+            if parts[1] not in sales_labels and parts[1] not in session.order_ids.mapped("name"):
+                found["other"] |= move
+                continue
+            found["sales"] |= move
+            cash_suspense = session.config_id.payment_method_ids.filtered(
+                lambda method: method.journal_id.type == "cash"
+            ).journal_id.suspense_account_id
+            for account in cash_suspense:
+                balance = sum(
+                    move.line_ids.filtered(lambda l: l.account_id == account).mapped("balance")
+                )
+                if move.company_id.currency_id.compare_amounts(balance, 0) > 0:
+                    found["cash_15219"] |= move
+                    break
+        return result
+
+    @api.model
+    def _l10n_ve_pos_log_legacy_draft_crosses(self):
+        """Deja en el log, por compañía, los cruces de
+        ``_l10n_ve_pos_legacy_draft_crosses`` y si la compañía publica ya sus
+        cruces nuevos (``pos_post_cross_moves``). Lo llama la migración
+        19.0.1.33.0."""
+        found = self._l10n_ve_pos_legacy_draft_crosses()
+        for company, moves in found.items():
+            _logger.warning(
+                "Compañía %s (id %s, publica los cruces nuevos: %s): %s cruces del PdV en "
+                "borrador de antes de la tarea 86801. Ventas (cancelarlas): %s. De esas, "
+                "en efectivo con el signo de la 15219: %s. Otros (entradas, salidas y "
+                "diferencias, revisarlos): %s.",
+                company.name,
+                company.id,
+                company.pos_post_cross_moves,
+                len(moves["sales"]) + len(moves["other"]),
+                self._l10n_ve_pos_describe_moves(moves["sales"]),
+                self._l10n_ve_pos_describe_moves(moves["cash_15219"]),
+                self._l10n_ve_pos_describe_moves(moves["other"]),
+            )
+        if not found:
+            _logger.info("No hay cruces del PdV en borrador de antes de la tarea 86801.")
+        return found
+
+    @api.model
+    def _l10n_ve_pos_describe_moves(self, moves):
+        """``N [id ref; ...]`` de los asientos ``moves``."""
+        if not moves:
+            return "0"
+        return "%s [%s]" % (
+            len(moves),
+            "; ".join(f"{move.id} {move.ref}" for move in moves),
+        )
 
     def button_draft(self):
         """
