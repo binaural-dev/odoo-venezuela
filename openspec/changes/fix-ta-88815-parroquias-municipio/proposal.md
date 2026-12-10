@@ -22,7 +22,9 @@ suyas.
 - Las parroquias se reubican en el mismo registro (mismo id externo): ninguna se borra ni se
   recrea, así que los contactos conservan su `parish_id`.
 - La pre-migración 19.0.1.3.1 corrige el `municipality` del contacto cuando todavía es el
-  municipio anterior de su parroquia reubicada.
+  municipio anterior de su parroquia reubicada, y su `state_id` cuando todavía es el estado de
+  ese municipio anterior (por ejemplo, Amazonas → Distrito Capital). La ciudad no se puede
+  deducir: los contactos con ciudad de otro estado solo se cuentan en el log.
 - Versión del módulo: 19.0.1.3.1.
 
 ## Fuera de alcance
@@ -35,4 +37,4 @@ El resto del estado Trujillo tiene parroquias corridas un municipio en la data (
 
 - Módulo: `l10n_ve_location` (data de parroquias, migración 19.0.1.3.1).
 - Datos: los contactos que usan las parroquias reubicadas siguen apuntándolas; solo cambia su
-  municipio si era el anterior. El estado (`state_id`) del contacto no se modifica.
+  municipio y su estado si eran los anteriores; las correcciones manuales se respetan.

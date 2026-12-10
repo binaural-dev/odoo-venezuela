@@ -29,19 +29,32 @@ usan no la pierdan.
 - **WHEN** un contacto usa una parroquia que la corrección cambió de municipio
 - **THEN** sigue apuntando a la misma parroquia
 
-### Requirement: Migración que alinea el municipio del contacto con su parroquia
+#### Scenario: Ubicación del contacto alineada al actualizar
+
+- **WHEN** se actualiza el módulo y un contacto con una parroquia reubicada todavía tiene el municipio anterior de esa parroquia y un estado de ese municipio
+- **THEN** su municipio y su estado pasan a los de la parroquia, sin cambios manuales; si su municipio o su estado fueron cambiados a mano a otro valor, se respetan
+
+### Requirement: Migración que alinea el municipio y el estado del contacto con su parroquia
 
 La pre-migración 19.0.1.3.1 de `l10n_ve_location` DEBE (MUST) poner en `res.partner.municipality`
 el municipio nuevo de la parroquia reubicada a los contactos cuyo municipio sea todavía el
-anterior de esa parroquia. NO DEBE (MUST NOT) modificar a los contactos con otro municipio ni su
-`state_id`, y DEBE (MUST) poder ejecutarse más de una vez sin cambiar el resultado.
+anterior de esa parroquia. A los contactos que quedan con ese municipio nuevo y cuyo `state_id`
+sea todavía un estado del municipio anterior, DEBE (MUST) ponerles el estado del municipio nuevo.
+NO DEBE (MUST NOT) modificar a los contactos con otro municipio ni con otro estado (correcciones
+manuales), NO DEBE (MUST NOT) cambiar la ciudad (solo cuenta en el log los contactos con ciudad
+de otro estado) y DEBE (MUST) poder ejecutarse más de una vez sin cambiar el resultado.
 
 #### Scenario: Contacto con el municipio anterior
 
-- **WHEN** se actualiza una base con un contacto de municipio Alto Orinoco y parroquia San Pedro (`res_country_parish_673`)
-- **THEN** el contacto queda con municipio Libertador y la misma parroquia
+- **WHEN** se actualiza una base con un contacto de municipio Alto Orinoco, estado Amazonas y parroquia San Pedro (`res_country_parish_673`)
+- **THEN** el contacto queda con municipio Libertador, estado Distrito Capital y la misma parroquia
 
-#### Scenario: Contacto con otro municipio
+#### Scenario: Contacto con otro municipio u otro estado
 
-- **WHEN** el municipio del contacto no es el anterior de su parroquia
-- **THEN** la migración no lo modifica
+- **WHEN** el municipio del contacto no es el anterior de su parroquia, o su estado no es uno del municipio anterior
+- **THEN** la migración no modifica ese campo
+
+#### Scenario: Ciudad de otro estado
+
+- **WHEN** un contacto alineado tiene una ciudad de otro estado
+- **THEN** la ciudad no cambia y la migración lo informa en el log para revisarlo

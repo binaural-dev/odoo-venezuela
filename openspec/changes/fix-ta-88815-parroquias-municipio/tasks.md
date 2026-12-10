@@ -7,7 +7,8 @@
 
 ## 2. Migración
 
-- [x] 2.1 Pre-migración que alinea el municipio del contacto con el de su parroquia reubicada
+- [x] 2.1 Pre-migración que alinea el municipio y el estado del contacto con los de su
+  parroquia reubicada, y cuenta en el log las ciudades de otro estado
   (`l10n_ve_location/migrations/19.0.1.3.1/pre-migration.py`)
 
 ## 3. Pruebas

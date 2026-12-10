@@ -109,10 +109,16 @@ class TestMigrationParroquias(TransactionCase):
         cls.alto_orinoco = cls.env.ref("l10n_ve_location.res_country_municipality_2")
         cls.trujillo = cls.env.ref("l10n_ve_location.res_country_municipality_289")
 
-    def _partner(self, parish, municipality):
-        return self.env["res.partner"].create(
-            {"name": f"P {parish.name}", "parish_id": parish.id, "municipality": municipality.id}
-        )
+    def _partner(self, parish, municipality, state=None, city=None):
+        values = {"name": f"P {parish.name}", "parish_id": parish.id, "municipality": municipality.id}
+        if state:
+            values.update(state_id=state.id, country_id=state.country_id.id)
+        if city:
+            values["city_id"] = city.id
+        return self.env["res.partner"].create(values)
+
+    def _state(self, number):
+        return self.env.ref(f"l10n_ve_location.res_country_state_{number}")
 
     def _run(self):
         self.env.flush_all()
@@ -153,7 +159,56 @@ class TestMigrationParroquias(TransactionCase):
 
     def test_migration_is_idempotent(self):
         parish = self.env.ref("l10n_ve_location.res_country_parish_675")
-        partner = self._partner(parish, self.alto_orinoco)
+        partner = self._partner(parish, self.alto_orinoco, self._state(2))
         self._run()
         self._run()
         self.assertEqual(partner.municipality, self.libertador)
+        self.assertEqual(partner.state_id, self._state(1))
+
+    def test_state_follows_parish_moved_to_libertador(self):
+        """Amazonas (old state of Alto Orinoco) -> Distrito Capital."""
+        parish = self.env.ref("l10n_ve_location.res_country_parish_673")
+        partner = self._partner(parish, self.alto_orinoco, self._state(2))
+        self._run()
+        self.assertEqual(partner.municipality, self.libertador)
+        self.assertEqual(partner.state_id, self._state(1))
+
+    def test_state_follows_parish_moved_out_of_caracas(self):
+        """Distrito Capital -> Trujillo for a Trujillo parish that was under Libertador."""
+        parish = self.env.ref("l10n_ve_location.res_country_parish_652")
+        partner = self._partner(parish, self.libertador, self._state(1))
+        self._run()
+        self.assertEqual(partner.municipality, self.trujillo)
+        self.assertEqual(partner.state_id, self._state(21))
+
+    def test_state_kept_when_municipality_was_changed_by_hand(self):
+        parish = self.env.ref("l10n_ve_location.res_country_parish_674")
+        partner = self._partner(parish, self.trujillo, self._state(21))
+        self._run()
+        self.assertEqual(partner.municipality, self.trujillo)
+        self.assertEqual(partner.state_id, self._state(21))
+
+    def test_state_kept_when_it_is_not_the_old_one(self):
+        parish = self.env.ref("l10n_ve_location.res_country_parish_673")
+        other_state = self._state(15)
+        partner = self._partner(parish, self.alto_orinoco, other_state)
+        self._run()
+        self.assertEqual(partner.municipality, self.libertador)
+        self.assertEqual(partner.state_id, other_state)
+
+    def test_city_from_other_state_is_reported_not_changed(self):
+        amazonas = self._state(2)
+        city = self.env["res.country.city"].create(
+            {"name": "Parish Fix Test City", "state_id": amazonas.id, "country_id": amazonas.country_id.id}
+        )
+        parish = self.env.ref("l10n_ve_location.res_country_parish_673")
+        partner = self._partner(parish, self.alto_orinoco, amazonas, city)
+        self.env.flush_all()
+        result = self.migration.align_partner_location(self.env.cr)
+        self.env.invalidate_all()
+        self.assertEqual(partner.state_id, self._state(1))
+        self.assertEqual(partner.city_id, city)
+        self.assertEqual(result["city_mismatch"], 1)
+        with self.assertLogs(self.migration._logger, level="WARNING"):
+            partner.write({"state_id": amazonas.id, "municipality": self.alto_orinoco.id})
+            self._run()
