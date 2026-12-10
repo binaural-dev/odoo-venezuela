@@ -33,6 +33,7 @@ class TestSaleOrderVat(TransactionCase):
         self.partner_with_prefix_vat = self.env["res.partner"].create({
             "name": "Partner Con Prefix VAT",
             "prefix_vat": "J",
+            "is_company": True,
             "vat": "123456789",
         })
 

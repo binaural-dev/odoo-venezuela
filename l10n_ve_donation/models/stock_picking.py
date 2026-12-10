@@ -1,3 +1,5 @@
+from ast import literal_eval
+
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 from odoo.tools.misc import format_datetime
@@ -28,6 +30,19 @@ class StockPicking(models.Model):
     def _compute_has_donation_income_accounts(self):
         for picking in self:
             picking.has_donation_income_accounts = bool(picking.company_id.donation_income_account_ids)
+
+    @api.depends("is_donation")
+    def _compute_picking_type_domain(self):
+        """The donation operation types are offered only to the pickings that
+        already are donations (the Donations menu and the card of the type
+        mark them). A regular picking does not offer them: it would not be
+        marked as a donation, and would skip its recipient, reason and
+        documents."""
+        super()._compute_picking_type_domain()
+        for picking in self.filtered(lambda p: not p.is_donation):
+            domain = literal_eval(picking.picking_type_domain or "[]")
+            domain.append(("is_donation_picking_type", "=", False))
+            picking.picking_type_domain = str(domain)
 
     @api.depends("sale_id.is_donation")
     def _compute_is_donation(self):

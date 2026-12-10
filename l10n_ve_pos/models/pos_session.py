@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from odoo import models, fields, api, _, Command
-from odoo.tools import float_is_zero, float_compare, format_date, formatLang
+from odoo.tools import SQL, float_is_zero, float_compare, format_date, formatLang
 from odoo.osv.expression import AND, OR
 from odoo.exceptions import UserError, ValidationError
 import logging
@@ -35,6 +35,28 @@ class PosSession(models.Model):
         help="Day of the rate the session works with: the day it was opened. "
         "Every order of the session uses the rate of that day, even after midnight.",
     )
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        # Ticket 16394: dos cajeros abriendo la misma caja a la vez creaban 2
+        # sesiones (open_ui, el asistente de pos_self_order o cualquier otro
+        # camino que cree la sesion). Odoo corre en REPEATABLE READ: este UPDATE
+        # real (no-op) de la fila de la caja hace que la segunda transaccion
+        # falle por serializacion cuando la primera confirma; la capa RPC la
+        # reintenta y en el reintento el que llama ya ve la sesion y entra a
+        # ella (si no la revisa, `_check_pos_config` la ve y lo frena en vez de
+        # dejar un duplicado silencioso). No usar FOR UPDATE:
+        # bloquear sin modificar la fila no la haria fallar y, con su snapshot
+        # viejo, crearia otra sesion. El fallo es esperado: no se registra ERROR.
+        config_ids = tuple(
+            {vals["config_id"] for vals in vals_list if vals.get("config_id") and not vals.get("rescue")}
+        )
+        if config_ids:
+            self.env.cr.execute(
+                SQL("UPDATE pos_config SET write_date = write_date WHERE id IN %s", config_ids),
+                log_exceptions=False,
+            )
+        return super().create(vals_list)
 
     @api.model
     def _load_pos_data_fields(self, config):

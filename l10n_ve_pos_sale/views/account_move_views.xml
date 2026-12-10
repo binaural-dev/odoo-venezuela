@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_move_form_pos_payments" model="ir.ui.view">
+        <field name="name">account.move.form.l10n_ve_pos_sale.pos_payments</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_move_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button class="oe_stat_button"
+                        name="action_view_pos_payments"
+                        type="object"
+                        icon="fa-bars"
+                        groups="point_of_sale.group_pos_user"
+                        invisible="pos_payment_count == 0 or move_type not in ('out_invoice', 'out_refund', 'out_receipt')">
+                    <field string="POS Payments" name="pos_payment_count" widget="statinfo"/>
+                </button>
+            </xpath>
+        </field>
+    </record>
+</odoo>

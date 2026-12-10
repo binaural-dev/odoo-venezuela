@@ -33,10 +33,12 @@ for any client coming from 17; the ones missing from its database are ignored.
 How to revert: not needed. If a view were listed here by mistake, loading the
 module creates it again from its data file.
 
+upgrade-util is imported only once there is something to do: with this module at
+19.0.1.1.3 the script runs on every database that updates it, born in 19 included, and
+those may not have upgrade-util.
+
 Task: https://binaural.odoo.com/odoo/action-1963/4199/action-345/82849
 """
-
-from odoo.upgrade import util
 
 MODULE = "l10n_ve_accountant"
 
@@ -48,4 +50,17 @@ ORPHAN_VIEWS = [
 
 
 def migrate(cr, version):
+    cr.execute(
+        """
+        SELECT 1
+          FROM ir_model_data
+         WHERE module = %s AND model = 'ir.ui.view' AND name IN %s
+         LIMIT 1
+        """,
+        [MODULE, tuple(ORPHAN_VIEWS)],
+    )
+    if not cr.rowcount:
+        return
+    from odoo.upgrade import util
+
     util.remove_views(cr, *(f"{MODULE}.{name}" for name in ORPHAN_VIEWS))

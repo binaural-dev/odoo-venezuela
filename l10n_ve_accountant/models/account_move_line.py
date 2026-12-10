@@ -239,16 +239,33 @@ class AccountMoveLine(models.Model):
         # fixed here. Force it to be recomputed from them.
         self.env.add_to_compute(self._fields["foreign_balance"], self)
 
-    def _get_non_invoice_foreign_value(self):
-        """Foreign value (signed) for non-invoice entries."""
+    def _get_foreign_sibling_values(self):
+        """Return (number of lines in the company currency, sum of the amount in the alternate
+        currency of the lines in that currency) of the entry of this line.
+
+        While `_compute_foreign_debit_credit` runs they are read once per entry
+        (`foreign_sibling_cache` in the context) and not once per line: reading the sibling
+        lines for every line is quadratic in the number of lines of the entry.
+        """
+        cache = self.env.context.get("foreign_sibling_cache")
+        key = self.move_id.id
+        if cache is not None and key in cache:
+            return cache[key]
         foreign_lines = self.move_id.line_ids.filtered(
             lambda l: l.currency_id == l.company_id.foreign_currency_id
         )
         currency_lines = self.move_id.line_ids.filtered(
             lambda l: l.currency_id == l.company_id.currency_id
         )
-        balance = sum(foreign_lines.mapped("amount_currency"))
-        if balance and len(currency_lines) == 1:
+        result = (len(currency_lines), sum(foreign_lines.mapped("amount_currency")))
+        if cache is not None:
+            cache[key] = result
+        return result
+
+    def _get_non_invoice_foreign_value(self):
+        """Foreign value (signed) for non-invoice entries."""
+        currency_lines_count, balance = self._get_foreign_sibling_values()
+        if balance and currency_lines_count == 1:
             return -balance
 
         return self.company_id.currency_id._convert(
@@ -333,9 +350,18 @@ class AccountMoveLine(models.Model):
         "foreign_credit_adjustment",
         "move_id.invoice_date",
         "move_id.date",
+        # `_get_non_invoice_foreign_value` looks at the sibling lines: when the
+        # others are in the alternate currency, the only line in the company
+        # currency takes their amount with the opposite sign. Without these
+        # dependencies, moving the counterpart to USD after the entry was created
+        # (e.g. when reconciling a bank statement line in Bs) left the bank line
+        # at the rate of the day and the entry unbalanced in the alternate
+        # currency (ticket #16410).
+        "move_id.line_ids.amount_currency",
+        "move_id.line_ids.currency_id",
     )
     def _compute_foreign_debit_credit(self):
-        for line in self:
+        for line in self.with_context(foreign_sibling_cache={}):
             if line._skip_foreign_compute():
                 continue
             value = line._get_foreign_value()
@@ -760,24 +786,41 @@ class AccountMoveLine(models.Model):
         self._queue_standalone_foreign_exchange_difference(rate_source, counterpart, alt_diff, exchange_date)
         return res
 
+    @api.model
+    def _l10n_ve_exchange_reference_date(self, lines):
+        """Reconciliation date: the latest of the line dates, using an invoice's
+        invoice date (`invoice_date_display`) rather than its accounting date. On a vendor
+        bill the accounting date can be today (core moves it to the open period or to the
+        sequence), and the exchange entry must carry the invoice's date."""
+        dates = []
+        for line in lines:
+            move = getattr(line, 'move_id', None)
+            invoice_date = move and move.is_invoice(include_receipts=True) and (move.invoice_date_display or move.invoice_date)
+            if invoice_date:
+                dates.append(invoice_date)
+            elif line.date:
+                dates.append(line.date)
+        return max(dates) if dates else False
+
     def _get_alt_exchange_date(self, debit_line, credit_line, exchange_values):
         """Date for the alternate-currency exchange difference entry.
 
-        Reuses core's own exchange-move date. If it built none, applies the
-        SAME rule core uses for its own entry (`journal.accounting_date`,
-        which keeps the exchange journal's sequence/lock dates coherent) over
-        `max(debit, credit)` -- never "today" (wrong rate for past partials)
-        and never the raw date, or this standalone entry would be dated
-        differently from the native one in the same reconciliation. Without
+        Reuses core's own exchange-move date. If it built none, uses the
+        reconciliation date (`max(debit, credit)`, with invoices at their
+        invoice date) -- never "today" (wrong rate for past partials) -- and
+        only when that date falls in a locked period applies the core rule
+        (`journal.accounting_date`), the same one the native entry follows. Without
         an exchange journal there is no rule to apply: the raw date is kept.
         Ver openspec: design-notes.md § _prepare_reconciliation_single_partial
         """
         exchange_date = (exchange_values.get('move_values') or {}).get('date')
         if exchange_date:
             return exchange_date
-        exchange_date = max(debit_line.date, credit_line.date)
+        exchange_date = self._l10n_ve_exchange_reference_date([debit_line, credit_line])
         exchange_journal = self._get_exchange_journal(debit_line.company_id)
         if not exchange_journal:
+            return exchange_date
+        if not debit_line.company_id._get_violated_lock_dates(exchange_date, True, exchange_journal):
             return exchange_date
         return exchange_journal.with_context(move_date=exchange_date).accounting_date
 
