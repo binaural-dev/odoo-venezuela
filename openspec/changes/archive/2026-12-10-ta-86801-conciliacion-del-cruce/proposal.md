@@ -29,6 +29,16 @@ staging posconsultoria).
   concilia (`account.move._post_pos_cross`). El cruce guarda su sesión y su
   método (`pos_cross_session_id`, `pos_cross_payment_method_id`) y la línea su
   cruce (`pos_cross_real_move_id`): publicarlo otra vez no la duplica.
+- Revisión de Roque (02/12): pasar el cruce a borrador o cancelarlo borra sus
+  líneas del diario real, que son consecuencia de publicarlo; al publicarlo de
+  nuevo se crean con el monto que tenga. Se borran en vez de bloquear la
+  cancelación porque contabilidad tiene que poder corregir un cruce, sobre todo
+  con la opción de dejarlos en borrador para revisarlos. Si la línea ya está en
+  un extracto validado, el core no deja borrarla y el cruce no se cancela.
+- Migración 19.0.1.33.0: deja en el log, por compañía, los cruces en borrador
+  de antes de la tarea (sin sesión ni método), separados en ventas (con las de
+  efectivo que traen el signo de la 15219) y otros. Solo los detecta; el
+  procedimiento para tratarlos va en la checklist de despliegue.
 
 ## Impact
 
@@ -36,6 +46,7 @@ staging posconsultoria).
   `account_bank_statement_line.py`, `res_company.py`, `res_config_settings.py`
 - `l10n_ve_pos/views/res_config_settings.xml`, `i18n/es_VE.po`
 - Campos nuevos: hay que actualizar el módulo.
+- `l10n_ve_pos/migrations/19.0.1.33.0/post-10-log_legacy_draft_crosses.py`
 - `l10n_ve_pos/tests/test_pos_session_cross_account_move.py`
 - Cuentas transitorias sin "Permitir conciliación": todo sigue como antes.
 - Con el módulo `accountant` (enterprise), la línea de extracto que crea un
