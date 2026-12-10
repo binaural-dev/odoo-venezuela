@@ -12,13 +12,13 @@ Spec (venta en efectivo entre transitorias, ticket 15219):
 Spec (fecha del cruce en el dia del usuario, ticket 16145):
 ``openspec/specs/l10n_ve_pos/spec.md``
 Spec (linea de extracto conciliada con su cruce, tarea 86801):
-``openspec/changes/ta-86801-conciliacion-del-cruce/specs/l10n_ve_pos/spec.md``
+``openspec/specs/l10n_ve_pos/spec.md``
 """
 
 from datetime import date
 from unittest.mock import patch
 
-from odoo import fields
+from odoo import Command, fields
 from odoo.addons.point_of_sale.models.pos_config import PosConfig as CorePosConfig
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
@@ -1214,6 +1214,88 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
         st_line = self._real_statement_lines()
         self.assertEqual(len(st_line), 1)
         self.assertTrue(st_line.is_reconciled)
+
+    def test_cancelling_the_cross_removes_its_statement_line(self):
+        """Cancelar un cruce publicado quita su línea del diario real: el dinero
+        no se movió y el diario real no lo muestra."""
+        move, suspense_real = self._draft_cash_cross_out()
+        move.action_post()
+        self.assertEqual(len(self._real_statement_lines()), 1)
+
+        move.button_cancel()
+
+        self.assertEqual(move.state, "cancel")
+        self.assertFalse(self._real_statement_lines())
+        self.assertFalse(move.pos_cross_real_statement_line_ids)
+        self.assertAlmostEqual(self._balance(suspense_real), 0.0, places=2)
+
+    def test_draft_cross_reposted_with_another_amount_has_one_line_with_it(self):
+        """Pasado a borrador, cambiado el monto y publicado otra vez: la línea
+        vieja no queda en el diario real; la nueva trae el monto nuevo y queda
+        conciliada."""
+        move, suspense_real = self._draft_cash_cross_out()
+        move.action_post()
+        old_line = self._real_statement_lines()
+        old_amount = old_line.amount
+
+        move.button_draft()
+        self.assertFalse(old_line.exists(), "en borrador el cruce no deja línea")
+        move.write(
+            {
+                "line_ids": [
+                    Command.update(
+                        line.id,
+                        {
+                            "amount_currency": line.amount_currency * 2,
+                            "balance": line.balance * 2,
+                            "foreign_debit": line.foreign_debit * 2,
+                            "foreign_credit": line.foreign_credit * 2,
+                        },
+                    )
+                    for line in move.line_ids
+                ]
+            }
+        )
+        move.action_post()
+
+        st_line = self._real_statement_lines()
+        self.assertEqual(len(st_line), 1)
+        self.assertAlmostEqual(st_line.amount, old_amount * 2, places=2)
+        self.assertTrue(st_line.is_reconciled)
+        self.assertAlmostEqual(self._balance(suspense_real), 0.0, places=2)
+
+    def test_cross_line_inside_a_bank_statement_blocks_the_draft(self):
+        """Si contabilidad ya metió la línea del diario real en un extracto
+        válido, el cruce no se cancela: el core no deja borrar la línea de un
+        extracto válido y todo se revierte."""
+        move, _suspense_real = self._draft_cash_cross_out()
+        move.action_post()
+        st_line = self._real_statement_lines()
+        self.env["account.bank.statement"].create(
+            {"name": "C Extracto 86801", "line_ids": [(6, 0, st_line.ids)]}
+        )
+
+        with self.assertRaises(UserError):
+            move.button_cancel()
+
+        self.assertEqual(move.state, "posted")
+        self.assertTrue(st_line.exists())
+
+    def test_posting_the_draft_cross_from_another_current_company(self):
+        """Contabilidad publica el borrador con otra compañía activa: la línea
+        se crea en el diario real de la compañía del cruce, conciliada."""
+        move, suspense_real = self._draft_cash_cross_out()
+        other_company = self.env["res.company"].create({"name": "C Otra compania 86801"})
+        self.env.user.company_ids |= other_company
+
+        move.with_company(other_company).action_post()
+
+        st_line = self._real_statement_lines()
+        self.assertEqual(len(st_line), 1)
+        self.assertEqual(st_line.company_id, self.company)
+        self.assertEqual(st_line.journal_id, self.real_bank_journal)
+        self.assertTrue(st_line.is_reconciled)
+        self.assertAlmostEqual(self._balance(suspense_real), 0.0, places=2)
 
     def test_cash_cross_statement_line_left_open_without_reconcilable_transitory(self):
         """Sin "Permitir conciliación" en la transitoria del diario real la línea

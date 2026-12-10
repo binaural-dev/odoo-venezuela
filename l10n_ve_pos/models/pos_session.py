@@ -1259,10 +1259,11 @@ class PosSession(models.Model):
         method's accounts: posting a draft later comes without the context
         the cross was created with (``CROSS_SALE_FROM_JOURNAL_ACCOUNT``).
 
-        Called each time the move is posted (``account.move._post_pos_cross``):
-        a move that already has its statement lines (posted, reset to draft
-        and posted again) gets none new; each of them still open is
-        reconciled against an open cross line it sums zero with.
+        Called each time the move is posted (``account.move._post_pos_cross``).
+        Resetting the move to draft or cancelling it deletes its statement
+        lines (``account.move._unlink_pos_cross_real_statement_lines``): posted
+        again, it gets new ones with the amounts it has then. A move that
+        still has them gets none new.
         """
         self.ensure_one()
         journal = payment_method.cross_journal
@@ -1272,10 +1273,6 @@ class PosSession(models.Model):
             return statement_lines
         cross_lines = move.line_ids.filtered(lambda l: l.account_id == suspense_account)
         if statement_lines:
-            for statement_line in statement_lines:
-                for cross_line in cross_lines.filtered(lambda l: not l.reconciled):
-                    if self._reconcile_statement_line_with_cross(statement_line, cross_line):
-                        break
             return statement_lines
         vals_list = [
             {

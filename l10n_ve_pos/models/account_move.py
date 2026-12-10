@@ -61,7 +61,29 @@ class AccountMove(models.Model):
                 raise UserError(
                     _("You cannot modify a journal entry linked to a POS session that is still opened")
                 )
-        return super().button_draft()
+        statement_lines = self.sudo().pos_cross_real_statement_line_ids
+        res = super().button_draft()
+        self._unlink_pos_cross_real_statement_lines(statement_lines)
+        return res
+
+    def _unlink_pos_cross_real_statement_lines(self, statement_lines):
+        """Borra las líneas de extracto que el cruce creó en el diario real al
+        publicarse (``_post_pos_cross``), cuando vuelve a borrador o se cancela
+        (``button_cancel`` pasa por ``button_draft``).
+
+        Esas líneas son la consecuencia de publicar el cruce: el dinero llega al
+        diario real porque el cruce está publicado. Si el cruce deja de estarlo,
+        se quitan, y al publicarlo de nuevo se crean con los montos que tenga
+        entonces. Si quedaran, el diario real mostraría dinero que no se movió
+        o un monto viejo. Borrar la línea deshace su conciliación con el cruce.
+        Con el registro de auditoría restrictivo de la compañía, el core cancela
+        su asiento en vez de borrarlo. Si contabilidad ya la metió en un extracto
+        válido, el core no deja borrarla y el cruce sigue publicado.
+
+        sudo: quien pasa el cruce a borrador es contabilidad, pero la línea la
+        pudo crear un cajero en el cierre (``_create_cross_move_for``).
+        """
+        statement_lines.sudo().exists().unlink()
 
 class AccountMoveLine(models.Model):
     _inherit = "account.move.line"
