@@ -240,11 +240,6 @@ msgstr ""
 "                            <span style=\"font-size: 9px;\">Nombre, Firma y Sello</span>"
 
 #. module: l10n_ve_donation
-#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_product_table
-msgid "<strong>Total at cost</strong>"
-msgstr "<strong>Total al costo</strong>"
-
-#. module: l10n_ve_donation
 #. odoo-python
 #: code:addons/l10n_ve_donation/models/account_move_line.py:0
 msgid "Account %s is of payable type, but is used in a sale operation."
@@ -1189,3 +1184,203 @@ msgstr "Campo técnico: la marca de donación se puso sola porque el asiento de 
 #: code:addons/l10n_ve_donation/models/account_move.py:0
 msgid "Only the Donation Manager can reverse or reset to draft a donation entry: %(entries)s."
 msgstr "Solo el Gestor de Donaciones puede revertir o restablecer a borrador un asiento de donación: %(entries)s."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid ""
+"%(product)s can be bought: its line cannot be marked «No Reliable Value», it"
+" would change its average cost."
+msgstr ""
+"%(product)s es un producto que se compra: su línea no se puede marcar "
+"«Sin valor fiable», cambiaría su costo promedio."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid ""
+"%(product)s already has a valued stock or a standard cost: its line cannot "
+"be marked «No Reliable Value», it would change the cost of the units it "
+"already has."
+msgstr ""
+"%(product)s ya tiene existencia valorada o costo estándar: su línea no se "
+"puede marcar «Sin valor fiable», cambiaría el costo de las unidades que ya "
+"tiene."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_move.py:0
+msgid "%(value)s declared for %(quantity)s %(unit)s"
+msgstr "%(value)s declarados por %(quantity)s %(unit)s"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields.selection,name:l10n_ve_donation.selection__stock_picking__donation_support_type__appraisal
+msgid "Appraisal"
+msgstr "Avalúo"
+
+#. module: l10n_ve_donation
+#: model:ir.model,name:l10n_ve_donation.model_res_partner
+msgid "Contact"
+msgstr "Contacto"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_stock_move__donation_price_unit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_product_table
+msgid "Declared Unit Value"
+msgstr "Valor unitario declarado"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,help:l10n_ve_donation.field_stock_picking__donation_support_type
+msgid ""
+"Document that backs the declared value of the goods of a donation reception."
+" The appraisal is for fixed assets of a significant value."
+msgstr ""
+"Documento que respalda el valor declarado de los bienes de una "
+"recepción de donación. El avalúo es para activos fijos de valor "
+"significativo."
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_product_table
+msgid "Donation Value"
+msgstr "Valor de la donación"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_product_table
+msgid "Donation value"
+msgstr "Valor de la donación"
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_move.py:0
+msgid "Donation without a reliable value: it enters only in units."
+msgstr "Donación sin valor fiable: ingresa solo en unidades."
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,help:l10n_ve_donation.field_stock_move__donation_no_reliable_value
+msgid ""
+"Exception of a donation reception: the line enters only in units, with no "
+"accounting value. It needs a justification and is not allowed for a product "
+"that is bought or that has a valued stock or a standard cost."
+msgstr ""
+"Excepción de una recepción de donación: la línea ingresa solo en "
+"unidades, sin valor contable. Requiere una justificación y no se "
+"permite para un producto que se compra ni para uno con existencia "
+"valorada o costo estándar."
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_stock_move__donation_no_reliable_value
+msgid "No Reliable Value"
+msgstr "Sin valor fiable"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_stock_move__donation_no_value_reason
+msgid "No Reliable Value Justification"
+msgstr "Justificación de «Sin valor fiable»"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_product_table
+msgid "No declared value"
+msgstr "Sin valor declarado"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields.selection,name:l10n_ve_donation.selection__stock_picking__donation_support_type__price_list
+msgid "Price list"
+msgstr "Lista de precios"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields.selection,name:l10n_ve_donation.selection__stock_picking__donation_support_type__invoice
+msgid "Purchase invoice of the donor"
+msgstr "Factura de compra del donante"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields.selection,name:l10n_ve_donation.selection__stock_picking__donation_support_type__quotation
+msgid "Quotation"
+msgstr "Cotización"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields.selection,name:l10n_ve_donation.selection__stock_picking__donation_support_type__act
+msgid "Signed donation act or letter"
+msgstr "Acta o carta de donación firmada"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_stock_picking__donation_support_attachment_ids
+msgid "Support Documents"
+msgstr "Documentos de soporte"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_stock_picking__donation_support_type
+msgid "Support Type"
+msgstr "Tipo de soporte"
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid ""
+"The company has no received donations accounts: the declared value, the "
+"support and the mark «No Reliable Value» only are for a company that "
+"receives donations. Set the accounts in the settings, or clear them."
+msgstr ""
+"La compañía no tiene cuentas de donaciones recibidas: el valor "
+"declarado, el soporte y la marca «Sin valor fiable» son solo para una "
+"compañía que recibe donaciones. Configure las cuentas en los ajustes, "
+"o límpielos."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid ""
+"The declared unit value of %(product)s must be greater than 0. If its value "
+"is not reliable, mark the line «No Reliable Value» and justify it."
+msgstr ""
+"El valor unitario declarado de %(product)s debe ser mayor que 0. Si su "
+"valor no es fiable, marque la línea «Sin valor fiable» y justifíquelo."
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,help:l10n_ve_donation.field_stock_picking__donation_support_attachment_ids
+msgid ""
+"The documents of the support of the declared value of a donation reception."
+msgstr ""
+"Los documentos de soporte del valor declarado de una recepción de "
+"donación."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid ""
+"The line of %(product)s has no reliable value: write the justification."
+msgstr ""
+"La línea de %(product)s no tiene valor fiable: escriba la "
+"justificación."
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_product_table
+msgid "Total at cost"
+msgstr "Total al costo"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,help:l10n_ve_donation.field_stock_move__donation_price_unit
+msgid ""
+"Value per unit, in the unit of measure of the line and in the currency of "
+"the company, that the donor documents for the goods of a donation reception."
+" The move is valued with it, and so are the journal entry and the average "
+"cost."
+msgstr ""
+"Valor por unidad, en la unidad de medida de la línea y en la moneda de "
+"la compañía, que el donante documenta para los bienes de una recepción "
+"de donación. Con él se valora el movimiento, y también el asiento "
+"contable y el costo promedio."
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,help:l10n_ve_donation.field_stock_move__donation_no_value_reason
+msgid "Why the goods have no reliable value."
+msgstr "Por qué los bienes no tienen un valor fiable."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid ""
+"You must set the support type and attach the support document of the "
+"declared value to validate a donation reception."
+msgstr ""
+"Debe indicar el tipo de soporte y adjuntar el documento de soporte del "
+"valor declarado para validar una recepción de donación."
