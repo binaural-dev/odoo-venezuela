@@ -1,8 +1,30 @@
-from odoo import models
+from odoo import _, api, fields, models
+from odoo.tools import float_compare
 
 
 class StockMove(models.Model):
     _inherit = "stock.move"
+
+    donation_price_unit = fields.Float(
+        string="Declared Unit Value",
+        digits="Product Price",
+        copy=True,
+        help="Value per unit, in the unit of measure of the line and in the currency of the "
+        "company, that the donor documents for the goods of a donation reception. The move "
+        "is valued with it, and so are the journal entry and the average cost.",
+    )
+    donation_no_reliable_value = fields.Boolean(
+        string="No Reliable Value",
+        copy=True,
+        help="Exception of a donation reception: the line enters only in units, with no "
+        "accounting value. It needs a justification and is not allowed for a product that "
+        "is bought or that has a valued stock or a standard cost.",
+    )
+    donation_no_value_reason = fields.Text(
+        string="No Reliable Value Justification",
+        copy=True,
+        help="Why the goods have no reliable value.",
+    )
 
     def _is_donation_move(self):
         """The valuation entry of the move is the one of a donation: the move
@@ -20,6 +42,98 @@ class StockMove(models.Model):
         return code == "outgoing" or (
             code == "incoming" and bool(self.company_id.donation_income_account_ids)
         )
+
+    def _is_donation_reception_value_move(self):
+        """The move is a donation reception whose value is the declared one:
+        the goods that enter by donation (not a return) of a company that
+        receives donations (`_is_donation_move`)."""
+        self.ensure_one()
+        return bool(
+            self._is_donation_move()
+            and self.picking_id.picking_type_code == "incoming"
+            and not self.origin_returned_move_id
+        )
+
+    def _has_donation_value_data(self):
+        """Whether the line carries a declared value or the no reliable value
+        mark (what is rejected if the company does not receive donations)."""
+        self.ensure_one()
+        return bool(self.donation_no_reliable_value or self._has_declared_donation_price())
+
+    def _has_declared_donation_price(self):
+        """The declared unit value is greater than 0 (with the precision of
+        the prices, not as a plain float)."""
+        self.ensure_one()
+        precision = self.env["decimal.precision"].precision_get("Product Price")
+        return float_compare(self.donation_price_unit, 0.0, precision_digits=precision) > 0
+
+    @api.onchange("product_id")
+    def _onchange_donation_product_id(self):
+        """The declared value is proposed with the cost of the product, to be
+        changed with the one of the document of the donor."""
+        for move in self:
+            picking_type = move.picking_type_id
+            if not (
+                move.product_id
+                and picking_type.is_donation_picking_type
+                and picking_type.code == "incoming"
+                and move.company_id.donation_income_account_ids
+                and not move.donation_price_unit
+            ):
+                continue
+            cost = move.product_id.with_company(move.company_id).standard_price
+            move.donation_price_unit = move.product_id.uom_id._compute_price(
+                cost, move.product_uom or move.product_id.uom_id
+            )
+
+    def _get_value_from_quotation(self, quantity, at_date=None):
+        """The value of the goods of a donation reception is the declared one,
+        in the place of the chain of the core where the price of a document
+        goes (the purchase order, for a purchase): after the manual value, the
+        vendor bills and the production, and before the returns and the cost of
+        the product. Then the value of the move, its journal entry, the average
+        cost and the layers of the lots all follow it, with no code by costing
+        method. A line without a reliable value is valued with 0."""
+        self.ensure_one()
+        if not self._is_donation_reception_value_move():
+            return super()._get_value_from_quotation(quantity, at_date)
+        if self.donation_no_reliable_value:
+            return {
+                "value": 0.0,
+                "quantity": quantity,
+                "description": _("Donation without a reliable value: it enters only in units."),
+            }
+        if not self._has_declared_donation_price():
+            return super()._get_value_from_quotation(quantity, at_date)
+        unit_price = self.product_uom._compute_price(self.donation_price_unit, self.product_id.uom_id)
+        value = self.company_id.currency_id.round(unit_price * quantity)
+        return {
+            "value": value,
+            "quantity": quantity,
+            "description": _(
+                "%(value)s declared for %(quantity)s %(unit)s",
+                value=self.company_id.currency_id.format(value),
+                quantity=quantity,
+                unit=self.product_id.uom_id.name,
+            ),
+        }
+
+    def _should_create_account_move(self):
+        """A line without a reliable value has no accounting value, so it has
+        no valuation entry (it would be one of zeros)."""
+        self.ensure_one()
+        if self._is_donation_reception_value_move() and self.donation_no_reliable_value:
+            return False
+        return super()._should_create_account_move()
+
+    def _prepare_merge_moves_distinct_fields(self):
+        """Two lines of the same product with a different declared value (or
+        mark) are not merged: the value of one would be lost."""
+        return super()._prepare_merge_moves_distinct_fields() + [
+            "donation_price_unit",
+            "donation_no_reliable_value",
+            "donation_no_value_reason",
+        ]
 
     def _get_account_move_line_vals(self):
         """Force the company partner on each line of the valuation entry of
