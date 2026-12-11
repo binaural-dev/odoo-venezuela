@@ -140,7 +140,9 @@ class TestMigrationPartialReconcileAmountCurrency(TransactionCase):
                 "account_id": data["other"].id, "tax_ids": [Command.clear()],
             })],
         })
-        invoice.action_post()
+        # Without this context key action_post only opens the confirmation wizard.
+        invoice.with_context(move_action_post_alert=True).action_post()
+        self.assertEqual(invoice.state, "posted")
         invoice_line = invoice.line_ids.filtered(lambda l: l.account_id == data["receivable"])
         self.assertTrue(invoice_line)
         payment_line = self._entry(self.company, False, amount=invoice.amount_total)
