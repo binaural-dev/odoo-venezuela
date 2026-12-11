@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_report_donation_summary" model="ir.actions.report">
+        <field name="name">Donations Summary of the Period</field>
+        <field name="model">l10n_ve_donation.report.wizard</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">l10n_ve_donation.donation_summary_template</field>
+        <field name="report_file">l10n_ve_donation.donation_summary_template</field>
+        <field name="print_report_name">"Donations Summary"</field>
+        <field name="paperformat_id" ref="l10n_ve_donation.paperformat_donation_certificate"/>
+    </record>
+
+    <template id="donation_summary_template" name="Donations Summary of the Period">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="web.basic_layout">
+                    <t t-set="totals" t-value="summary[o.id]['totals']" />
+                    <t t-set="contacts" t-value="summary[o.id]['contacts']" />
+                    <!-- Own styles and tables: in PDF the Bootstrap table and column classes are not applied. -->
+                    <style>
+                        .donation-summary { font-size: 12px; color: #2b2f33; }
+                        .donation-summary table { width: 100%; border-collapse: collapse; }
+                        .donation-summary .ds-head td { vertical-align: top; padding: 0 6px 0 0; }
+                        .donation-summary .ds-title { margin: 18px 0 4px 0; padding: 8px 0; text-align: center; background: #1f4e5f; color: #fff; font-size: 17px; font-weight: bold; letter-spacing: 1.5px; text-transform: uppercase; }
+                        .donation-summary .ds-period { text-align: center; margin: 6px 0 2px 0; font-size: 13px; }
+                        .donation-summary .ds-note { text-align: center; margin: 0 0 14px 0; font-size: 10.5px; color: #6b7280; }
+                        .donation-summary h5 { margin: 16px 0 6px 0; padding-bottom: 3px; border-bottom: 2px solid #1f4e5f; font-size: 13px; font-weight: bold; color: #1f4e5f; text-transform: uppercase; }
+                        .donation-summary .ds-table th { padding: 6px 8px; background: #1f4e5f; color: #fff; border: 1px solid #1f4e5f; text-align: center; font-size: 11.5px; }
+                        .donation-summary .ds-table th.ds-sub { background: #dbe8ec; color: #1f4e5f; border: 1px solid #b8cdd4; font-size: 10.5px; }
+                        .donation-summary .ds-table td { padding: 5px 8px; border: 1px solid #d5dde0; }
+                        .donation-summary .ds-table tbody tr:nth-child(even) td { background: #f4f8f9; }
+                        .donation-summary .ds-num { text-align: right; white-space: nowrap; }
+                        .donation-summary .ds-total td { background: #dbe8ec !important; border-top: 2px solid #1f4e5f; font-weight: bold; }
+                        .donation-summary .ds-foot { margin-top: 22px; padding-top: 4px; border-top: 1px solid #b8cdd4; font-size: 9.5px; color: #6b7280; }
+                    </style>
+                    <div class="donation-summary">
+                        <table class="ds-head">
+                            <tr>
+                                <td t-if="o.company_id.logo" style="width: 16%;">
+                                    <img t-att-src="image_data_uri(o.company_id.logo)" style="max-height: 60pt; max-width: 100%;" alt="Logo" />
+                                </td>
+                                <td>
+                                    <div style="font-size: 15px; font-weight: bold;" t-out="o.company_id.name" />
+                                    <div><span style="font-weight: bold;">Tax ID: </span><span t-out="o.company_id.partner_id._get_donation_vat()" /></div>
+                                    <div t-if="o.company_id.partner_id._get_donation_address()"><span style="font-weight: bold;">Fiscal Address: </span><span t-out="o.company_id.partner_id._get_donation_address()" /></div>
+                                    <div t-if="o.company_id.phone"><span style="font-weight: bold;">Phone: </span><span t-out="o.company_id.phone" /></div>
+                                </td>
+                            </tr>
+                        </table>
+
+                        <div class="ds-title">Donations Summary of the Period</div>
+                        <p class="ds-period">
+                            From <strong t-out="o.date_from" t-options="{'widget': 'date'}" />
+                            to <strong t-out="o.date_to" t-options="{'widget': 'date'}" />
+                        </p>
+                        <p class="ds-note">Current donations of the period; the reverted ones are not counted.</p>
+
+                        <h5>Totals by type and form</h5>
+                        <table class="ds-table">
+                            <thead>
+                                <tr>
+                                    <th rowspan="2" style="width: 22%;">Form</th>
+                                    <th colspan="2">Given</th>
+                                    <th colspan="2">Received</th>
+                                </tr>
+                                <tr>
+                                    <th class="ds-sub">Bs</th><th class="ds-sub">USD</th>
+                                    <th class="ds-sub">Bs</th><th class="ds-sub">USD</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <t t-foreach="forms" t-as="form">
+                                    <tr>
+                                        <td><t t-out="form[1]" /></td>
+                                        <t t-foreach="['outgoing', 'incoming']" t-as="type">
+                                            <t t-set="amounts" t-value="totals.get((type, form[0]), (0, 0))" />
+                                            <td class="ds-num"><span t-out="amounts[0]" t-options="{'widget': 'monetary', 'display_currency': currency_bs}" /></td>
+                                            <td class="ds-num"><span t-out="amounts[1]" t-options="{'widget': 'monetary', 'display_currency': currency_usd}" /></td>
+                                        </t>
+                                    </tr>
+                                </t>
+                                <tr class="ds-total">
+                                    <td>Total</td>
+                                    <t t-foreach="['outgoing', 'incoming']" t-as="type">
+                                        <td class="ds-num"><span t-out="sum(v[0] for k, v in totals.items() if k[0] == type)" t-options="{'widget': 'monetary', 'display_currency': currency_bs}" /></td>
+                                        <td class="ds-num"><span t-out="sum(v[1] for k, v in totals.items() if k[0] == type)" t-options="{'widget': 'monetary', 'display_currency': currency_usd}" /></td>
+                                    </t>
+                                </tr>
+                            </tbody>
+                        </table>
+
+                        <h5>Detail by contact</h5>
+                        <table class="ds-table">
+                            <thead>
+                                <tr>
+                                    <th rowspan="2" style="width: 26%;">Contact</th>
+                                    <th rowspan="2" style="width: 14%;">Tax ID</th>
+                                    <th colspan="2">Given</th>
+                                    <th colspan="2">Received</th>
+                                </tr>
+                                <tr>
+                                    <th class="ds-sub">Bs</th><th class="ds-sub">USD</th>
+                                    <th class="ds-sub">Bs</th><th class="ds-sub">USD</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="contacts.items()" t-as="contact">
+                                    <td><span t-if="contact[0]" t-out="contact[0].name" /><span t-else="">Without contact</span></td>
+                                    <td><span t-out="(contact[0] and contact[0]._get_donation_vat()) or ''" /></td>
+                                    <t t-foreach="['outgoing', 'incoming']" t-as="type">
+                                        <t t-set="amounts" t-value="contact[1].get(type, (0, 0))" />
+                                        <td class="ds-num"><span t-out="amounts[0]" t-options="{'widget': 'monetary', 'display_currency': currency_bs}" /></td>
+                                        <td class="ds-num"><span t-out="amounts[1]" t-options="{'widget': 'monetary', 'display_currency': currency_usd}" /></td>
+                                    </t>
+                                </tr>
+                            </tbody>
+                        </table>
+
+                        <p class="ds-foot">
+                            Printed on <span t-out="time.strftime('%d/%m/%Y')" /> by <span t-out="user.name" />.
+                            Amounts in USD are the equivalent at the rate of each operation.
+                        </p>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>
