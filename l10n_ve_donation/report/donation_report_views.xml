@@ -97,4 +97,16 @@
         groups="account.group_account_readonly,l10n_ve_donation.group_donation_manager"
         sequence="90"
     />
+
+    <!-- The Donation Manager has a privilege of its own: Odoo hides a menu whose parent
+         is hidden, so with no Accounting level it never reaches the one of Accounting.
+         The Donations transfers of Inventory are where it already works (stock user). -->
+    <menuitem
+        id="menu_donation_report_inventory"
+        name="Donations Report"
+        parent="stock.menu_stock_transfers"
+        action="action_donation_report"
+        groups="l10n_ve_donation.group_donation_manager"
+        sequence="24"
+    />
 </odoo>
