@@ -1197,6 +1197,18 @@ msgstr ""
 
 #. module: l10n_ve_donation
 #. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid ""
+"%(product)s already has a valued stock or a standard cost: its line cannot "
+"be marked «No Reliable Value», it would change the cost of the units it "
+"already has."
+msgstr ""
+"%(product)s ya tiene existencia valorada o costo estándar: su línea no se "
+"puede marcar «Sin valor fiable», cambiaría el costo de las unidades que ya "
+"tiene."
+
+#. module: l10n_ve_donation
+#. odoo-python
 #: code:addons/l10n_ve_donation/models/stock_move.py:0
 msgid "%(value)s declared for %(quantity)s %(unit)s"
 msgstr "%(value)s declarados por %(quantity)s %(unit)s"
@@ -1248,11 +1260,12 @@ msgstr "Donación sin valor fiable: ingresa solo en unidades."
 msgid ""
 "Exception of a donation reception: the line enters only in units, with no "
 "accounting value. It needs a justification and is not allowed for a product "
-"that is bought."
+"that is bought or that has a valued stock or a standard cost."
 msgstr ""
 "Excepción de una recepción de donación: la línea ingresa solo en "
 "unidades, sin valor contable. Requiere una justificación y no se "
-"permite para un producto que se compra."
+"permite para un producto que se compra ni para uno con existencia "
+"valorada o costo estándar."
 
 #. module: l10n_ve_donation
 #: model:ir.model.fields,field_description:l10n_ve_donation.field_stock_move__donation_no_reliable_value
