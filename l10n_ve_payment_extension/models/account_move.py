@@ -230,6 +230,13 @@ class AccountMoveRetention(models.Model):
         " taxable base times the contract advance percentage of the customer; it cannot"
         " exceed the taxable base.",
     )
+    # Last value proposed by _compute_advance_amortized_amount(): when the
+    # amount differs from it, the user edited it and it is not recalculated
+    # (same approach as technical_price_unit on sale order lines).
+    advance_amortized_proposed = fields.Monetary(
+        currency_field="company_currency_id",
+        copy=False,
+    )
     stamp_rate = fields.Float(
         string="Stamp Tax Rate (per thousand)",
         digits=(16, 2),
@@ -1155,6 +1162,20 @@ class AccountMoveRetention(models.Model):
             if retentions:
                 retentions.action_cancel()
 
+        for move in self.filtered(lambda m: m.move_type == "out_invoice"):
+            # Stamp tax / social responsibility vouchers of a public entity:
+            # the core cancel only unreconciles them, leaving the voucher
+            # emitted, its payment open against the receivable and the
+            # voucher number on the invoice. Same guard and order as for
+            # vendor bills (cancel while the invoice is still posted).
+            retentions = move._get_all_retentions().filtered(
+                lambda r: r.type_retention in PUBLIC_ENTITY_RETENTION_TYPES
+                and r.state != "cancel"
+            )
+            if retentions:
+                move._check_retention_paid_lock(retentions)
+                retentions.action_cancel()
+
         return super().button_cancel()
 
     def _draft_retentions_for_resync(self, retentions):
@@ -1223,7 +1244,7 @@ class AccountMoveRetention(models.Model):
             | self.retention_social_resp_line_ids
         ).mapped("retention_id")
 
-    def _check_retention_paid_lock(self):
+    def _check_retention_paid_lock(self, retentions=None):
         """
         Shared guard for button_draft(), button_cancel() and
         action_recalculate_retentions(): once an invoice that has retentions
@@ -1240,9 +1261,13 @@ class AccountMoveRetention(models.Model):
         payment_state in ("paid", "in_payment") here would also block the
         common case where the retention's own payment is the only thing
         reconciled against the invoice - that case is safe to resync.
+        `retentions` limits the check to those vouchers (default: all of the
+        invoice's).
         """
         self.ensure_one()
-        retentions = self._get_all_retentions().filtered(
+        if retentions is None:
+            retentions = self._get_all_retentions()
+        retentions = retentions.filtered(
             lambda r: r.state == "emitted" or (r.state == "draft" and r.payment_ids)
         )
         if not retentions:
@@ -1542,7 +1567,8 @@ class AccountMoveRetention(models.Model):
         """Taxable base times the contract advance percentage of the customer.
 
         Only proposed while the invoice is a draft: once posted the value
-        stays as it is (it can still be edited by hand)."""
+        stays as it is. A value edited by hand (different from the last
+        proposal) is kept when the lines change."""
         for move in self:
             if move.state == "posted":
                 move.advance_amortized_amount = move.advance_amortized_amount
@@ -1554,11 +1580,17 @@ class AccountMoveRetention(models.Model):
                 or not partner.contract_advance_percentage
             ):
                 move.advance_amortized_amount = 0.0
+                move.advance_amortized_proposed = 0.0
+                continue
+            currency = move.company_currency_id
+            if currency.compare_amounts(
+                move.advance_amortized_amount, move.advance_amortized_proposed
+            ):
                 continue
             base = move._get_public_entity_taxable_base()[0]
-            move.advance_amortized_amount = move.company_currency_id.round(
-                base * partner.contract_advance_percentage / 100
-            )
+            proposed = currency.round(base * partner.contract_advance_percentage / 100)
+            move.advance_amortized_amount = proposed
+            move.advance_amortized_proposed = proposed
 
     def _get_public_entity_taxable_base(self):
         """(company currency, foreign currency) taxable base: subtotal of the
@@ -1653,6 +1685,13 @@ class AccountMoveRetention(models.Model):
             foreign_currency.round(foreign_amount) if foreign_currency else foreign_amount
         )
         foreign_retention = foreign_amount * rate / divisor
+        retention_amount = currency.round(amount * rate / divisor)
+        if not currency.is_venezuelan_bolivar() and foreign_currency:
+            # The entity withholds in bolivars: the bolivar amount, rounded,
+            # is the one of its voucher, and the company currency amount is
+            # its counter-value at the invoice rate.
+            foreign_retention = foreign_currency.round(foreign_retention)
+            retention_amount = currency.round(foreign_retention * self.foreign_rate)
         return {
             "name": name,
             "move_id": self.id,
@@ -1664,7 +1703,7 @@ class AccountMoveRetention(models.Model):
             "foreign_invoice_amount": foreign_amount,
             "invoice_total": total,
             "foreign_invoice_total": foreign_total,
-            "retention_amount": currency.round(amount * rate / divisor),
+            "retention_amount": retention_amount,
             "foreign_retention_amount": (
                 foreign_currency.round(foreign_retention)
                 if foreign_currency
@@ -1688,13 +1727,17 @@ class AccountMoveRetention(models.Model):
             )
         lines_field = f"retention_{type_retention}_line_ids"
         if not self[lines_field]:
+            # The voucher is issued by the entity, also for an invoice to one
+            # of its contacts.
+            partner = self._get_public_entity_partner()
             retention = self.env["account.retention"].new({
                 "type_retention": type_retention,
                 "type": self.move_type,
-                "partner_id": self.partner_id.id,
+                "partner_id": partner.id,
             })
             retention._validate_retention_journals()
             vals = self._prepare_retention_vals(type_retention)
+            vals["partner_id"] = partner.id
             vals["retention_line_ids"] = [
                 Command.create(self._get_public_entity_retention_line_vals(type_retention))
             ]

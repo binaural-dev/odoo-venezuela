@@ -214,6 +214,7 @@
                     <field name="iva_voucher_number" readonly="1" invisible="not iva_voucher_number" force_save="1"/>
                     <field name="islr_voucher_number" readonly="1" invisible="not islr_voucher_number" force_save="1"/>
                     <field name="municipal_voucher_number" readonly="1" invisible="not municipal_voucher_number" force_save="1"/>
+                    <field name="advance_amortized_proposed" invisible="1"/>
                     <field name="advance_amortized_amount"
                         invisible="not applies_stamp_retention or stamp_base not in ('advance', 'base_minus_advance')"
                         readonly="state != 'draft'"/>

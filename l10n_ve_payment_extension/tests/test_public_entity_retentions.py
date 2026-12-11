@@ -79,13 +79,17 @@ class TestPublicEntityRetentions(RetentionTestCommon):
             "default_account_id": account.id,
         })
 
-    def _invoice(self, taxable_base, exempt=0.0, partner=None, post=True, move_type="out_invoice"):
+    def _invoice(
+        self, taxable_base, exempt=0.0, partner=None, post=True, move_type="out_invoice",
+        currency=None, journal=None,
+    ):
         with Form(self.env["account.move"].with_context(
-            default_move_type=move_type, default_journal_id=self.sale_journal.id,
+            default_move_type=move_type,
+            default_journal_id=(journal or self.sale_journal).id,
         )) as form:
             form.partner_id = partner or self.entity
             form.invoice_date = fields.Date.today()
-            form.currency_id = self.currency_vef
+            form.currency_id = currency or self.currency_vef
         invoice = form.save()
         # Header first and lines afterwards, like the other tests of the module.
         with Form(invoice) as form:
@@ -103,7 +107,7 @@ class TestPublicEntityRetentions(RetentionTestCommon):
             invoice.with_context(move_action_post_alert=True).action_post()
         return invoice
 
-    def _retention_form(self, type_retention, invoices, number="17995"):
+    def _retention_form(self, type_retention, invoices, number="OP-0001"):
         """Voucher created from its menu, adding the invoices as lines, as
         the user does."""
         action = self.env.ref(
@@ -236,8 +240,8 @@ class TestPublicEntityRetentions(RetentionTestCommon):
         (stamp | social_resp).action_post()
 
         self.assertEqual(stamp.state, "emitted")
-        self.assertEqual(invoice.stamp_voucher_number, "17995")
-        self.assertEqual(invoice.social_resp_voucher_number, "17995")
+        self.assertEqual(invoice.stamp_voucher_number, "OP-0001")
+        self.assertEqual(invoice.social_resp_voucher_number, "OP-0001")
         self.assertTrue(invoice.has_emited_stamp_retention)
         self.assertEqual(invoice.count_social_resp_retention, 1)
 
@@ -298,6 +302,29 @@ class TestPublicEntityRetentions(RetentionTestCommon):
         social_resp_vals = invoice._get_public_entity_retention_line_vals("social_resp")
         self.assertAlmostEqual(social_resp_vals["retention_amount"], 2000.0, places=2)
 
+    def test_10b_advance_edited_by_hand_survives_line_changes(self):
+        invoice = self._invoice(100000.0, post=False)
+        # Not edited: the proposal follows the taxable base.
+        self.assertAlmostEqual(invoice.advance_amortized_amount, 50000.0, places=2)
+        with Form(invoice) as form:
+            with form.invoice_line_ids.new() as line:
+                line.product_id = self.product_iva
+                line.quantity = 1
+                line.price_unit = 20000.0
+        self.assertAlmostEqual(invoice.advance_amortized_amount, 60000.0, places=2)
+
+        # Edited by hand: changing the lines keeps the user's value.
+        with Form(invoice) as form:
+            form.advance_amortized_amount = 10000.0
+        with Form(invoice) as form:
+            with form.invoice_line_ids.new() as line:
+                line.product_id = self.product_iva
+                line.quantity = 1
+                line.price_unit = 30000.0
+        self.assertAlmostEqual(invoice.advance_amortized_amount, 10000.0, places=2)
+        invoice.with_context(move_action_post_alert=True).action_post()
+        self.assertAlmostEqual(invoice.advance_amortized_amount, 10000.0, places=2)
+
     def test_11_editing_base_or_rate_recalculates_the_amount(self):
         invoice = self._invoice(100000.0)
         action = self.env.ref("l10n_ve_payment_extension.action_retention_social_resp_client").read()[0]
@@ -357,8 +384,68 @@ class TestPublicEntityRetentions(RetentionTestCommon):
         self.assertFalse(invoice.social_resp_voucher_number)
         self.assertAlmostEqual(invoice.amount_residual, residual, places=2)
         # The invoice can be retained again.
-        self._retention_form("social_resp", [invoice], number="17996").action_post()
-        self.assertEqual(invoice.social_resp_voucher_number, "17996")
+        self._retention_form("social_resp", [invoice], number="OP-0002").action_post()
+        self.assertEqual(invoice.social_resp_voucher_number, "OP-0002")
+
+    def test_14b_cancelling_the_invoice_cancels_its_vouchers(self):
+        invoice = self._invoice(100000.0)
+        stamp = self._retention_form("stamp", [invoice])
+        social_resp = self._retention_form("social_resp", [invoice])
+        (stamp | social_resp).action_post()
+        payments = stamp.payment_ids | social_resp.payment_ids
+
+        invoice.button_cancel()
+
+        self.assertEqual(invoice.state, "cancel")
+        self.assertEqual(stamp.state, "cancel")
+        self.assertEqual(social_resp.state, "cancel")
+        self.assertEqual(set(payments.mapped("state")), {"canceled"})
+        self.assertFalse(payments.move_id.line_ids.filtered("reconciled"))
+        self.assertFalse(invoice.stamp_voucher_number)
+        self.assertFalse(invoice.social_resp_voucher_number)
+
+    def test_14c_invoice_with_a_real_payment_cannot_be_cancelled(self):
+        invoice = self._invoice(100000.0)
+        stamp = self._retention_form("stamp", [invoice])
+        stamp.action_post()
+        self.env["account.payment.register"].with_context(
+            active_model="account.move", active_ids=invoice.ids
+        ).create({"journal_id": self.bank_journal_sub.id})._create_payments()
+
+        with self.assertRaises(UserError):
+            invoice.button_cancel()
+        self.assertEqual(invoice.state, "posted")
+        self.assertEqual(stamp.state, "emitted")
+        self.assertTrue(invoice.stamp_voucher_number)
+
+    def test_14d_invoices_to_contacts_of_the_entity(self):
+        office = self.env["res.partner"].create({
+            "name": "Dirección de Administración",
+            "type": "invoice",
+            "parent_id": self.entity.id,
+        })
+        entity_invoice = self._invoice(100000.0)
+        office_invoice = self._invoice(200000.0, partner=office)
+        self.assertTrue(office_invoice.applies_social_resp_retention)
+
+        # From the menu, in the name of the entity, with both invoices.
+        retention = self._retention_form("social_resp", [entity_invoice, office_invoice])
+        self.assertIn(office_invoice, retention.allowed_lines_move_ids)
+        retention.action_post()
+        self.assertEqual(retention.state, "emitted")
+        self.assertAlmostEqual(retention.total_retention_amount, 9000.0, places=2)
+        self.assertEqual(office_invoice.social_resp_voucher_number, "OP-0001")
+
+        # From the button of an invoice to the office: the voucher is the
+        # entity's.
+        action = office_invoice.with_context(
+            retention_type="stamp"
+        ).action_create_public_entity_retention()
+        stamp = self.env["account.retention"].browse(action["res_id"])
+        self.assertEqual(stamp.partner_id, self.entity)
+        stamp.number = "OP-0002"
+        stamp.action_post()
+        self.assertEqual(stamp.state, "emitted")
 
     def test_15_an_invoice_is_retained_once_per_type(self):
         invoice = self._invoice(100000.0)
@@ -367,7 +454,7 @@ class TestPublicEntityRetentions(RetentionTestCommon):
             "type_retention": "stamp",
             "type": "out_invoice",
             "partner_id": self.entity.id,
-            "number": "17997",
+            "number": "OP-0003",
             "retention_line_ids": [
                 Command.create(invoice._get_public_entity_retention_line_vals("stamp"))
             ],
@@ -381,7 +468,7 @@ class TestPublicEntityRetentions(RetentionTestCommon):
             "type_retention": "social_resp",
             "type": "out_invoice",
             "partner_id": self.entity.id,
-            "number": "17998",
+            "number": "OP-0004",
             "retention_line_ids": [
                 Command.create(invoice._get_public_entity_retention_line_vals("social_resp")),
                 Command.create(invoice._get_public_entity_retention_line_vals("social_resp")),
@@ -501,7 +588,7 @@ class TestPublicEntityRetentions(RetentionTestCommon):
         for line in iva.retention_line_ids:
             line.retention_amount = line.iva_amount
             line.foreign_retention_amount = line.foreign_iva_amount
-        iva.number = "20261100017995"
+        iva.number = "20260100000001"
         iva.action_post()
         self.assertAlmostEqual(iva.total_retention_amount, 5591803.96, places=2)
 
@@ -582,3 +669,159 @@ class TestPublicEntityRetentions(RetentionTestCommon):
         with self.assertRaisesRegex(UserError, "Bank"):
             stamp.action_post()
         self.assertEqual(stamp.state, "draft")
+
+
+    # ------------------------------------------------------------------
+    # Company in USD, bolivar as alternate currency
+    # ------------------------------------------------------------------
+
+    def _use_usd_company(self, rate=400.0):
+        """The company keeps its books in USD and the bolivar is the
+        alternate currency, at `rate` bolivars per dollar. The retention
+        journals take no fixed currency."""
+        today = fields.Date.today()
+        Rate = self.env["res.currency.rate"]
+        Rate.search([("currency_id", "in", (self.currency_usd | self.currency_vef).ids)]).unlink()
+        self.company.write({
+            "currency_id": self.currency_usd.id,
+            "foreign_currency_id": self.currency_vef.id,
+        })
+        Rate.create([
+            {
+                "currency_id": self.currency_usd.id,
+                "company_id": self.company.id,
+                "name": today,
+                "rate": 1.0,
+            },
+            {
+                "currency_id": self.currency_vef.id,
+                "company_id": self.company.id,
+                "name": today,
+                "rate": rate,
+                "company_rate": rate,
+                "inverse_company_rate": 1 / rate,
+            },
+        ])
+        (self.stamp_journal | self.social_resp_journal).currency_id = False
+
+    def test_23_usd_company_matches_the_bolivar_voucher(self):
+        """Invoice 1 of the payment order in a company in USD: the vouchers
+        match the bolivar amounts of the entity and the invoice closes with
+        the net it pays."""
+        self._use_usd_company()
+        invoice = self._invoice(34948774.76, 0.01)
+        stamp = self._retention_form("stamp", [invoice])
+        social_resp = self._retention_form("social_resp", [invoice], number="OP-0002")
+
+        stamp_line = stamp.retention_line_ids
+        self.assertAlmostEqual(stamp_line.foreign_invoice_amount, 17474387.38, places=2)
+        self.assertAlmostEqual(stamp_line.foreign_retention_amount, 17474.39, places=2)
+        self.assertAlmostEqual(stamp_line.retention_amount, 43.69, places=2)
+        self.assertAlmostEqual(
+            social_resp.retention_line_ids.foreign_retention_amount, 1048463.24, places=2
+        )
+
+        (stamp | social_resp).action_post()
+        for retention, amount in ((stamp, 17474.39), (social_resp, 1048463.24)):
+            payment = retention.payment_ids
+            self.assertEqual(payment.currency_id, self.currency_vef)
+            self.assertAlmostEqual(payment.amount, amount, places=2)
+            self.assertAlmostEqual(payment.retention_foreign_amount, amount, places=2)
+
+        # The invoice owes exactly the net the entity pays, in bolivars.
+        net = invoice.amount_total - 17474.39 - 1048463.24
+        self.assertAlmostEqual(invoice.amount_residual, net, places=2)
+        self.env["account.payment.register"].with_context(
+            active_model="account.move", active_ids=invoice.ids
+        ).create({
+            "journal_id": self.bank_journal_sub.id,
+            "amount": round(net, 2),
+        })._create_payments()
+        self.assertAlmostEqual(invoice.amount_residual, 0.0, places=2)
+        self.assertIn(invoice.payment_state, ("paid", "in_payment"))
+        open_lines = self.env["account.move.line"].search([
+            ("partner_id", "=", self.entity.id),
+            ("account_id", "=", self.acc_receivable.id),
+            ("parent_state", "=", "posted"),
+            ("amount_residual_currency", "!=", 0.0),
+        ])
+        self.assertFalse(open_lines, "Nothing is left open in the entity's receivable")
+
+        # Cancelling the voucher gives the bolivars back to the invoice.
+        stamp.action_cancel()
+        self.assertAlmostEqual(invoice.amount_residual, 17474.39, places=2)
+
+    def test_24_usd_company_editing_the_bolivar_base(self):
+        """In a company in USD the editable base is the bolivar one: changing
+        it recalculates the bolivar amount and its counter-value."""
+        self._use_usd_company()
+        invoice = self._invoice(100000.0)
+        action = self.env.ref(
+            "l10n_ve_payment_extension.action_retention_social_resp_client"
+        ).read()[0]
+        with Form(
+            self.env["account.retention"].with_context(safe_eval(action["context"])),
+            view=FORM_VIEW,
+        ) as form:
+            form.partner_id = self.entity
+            form.number = "OP-0001"
+            with form.retention_line_ids.new() as line:
+                line.move_id = invoice
+                self.assertAlmostEqual(line.foreign_retention_amount, 3000.0, places=2)
+                line.foreign_invoice_amount = 50000.0
+                self.assertAlmostEqual(line.foreign_retention_amount, 1500.0, places=2)
+        line = form.save().retention_line_ids
+        self.assertAlmostEqual(line.foreign_retention_amount, 1500.0, places=2)
+        self.assertAlmostEqual(line.retention_amount, 3.75, places=2)
+        self.assertAlmostEqual(line.invoice_amount, 125.0, places=2)
+
+    def test_25_advance_base_posted_and_reconciled(self):
+        """Stamp tax on the amortized advance: the voucher is posted and its
+        payment settles that part of the invoice."""
+        invoice = self._invoice(100000.0, post=False)
+        invoice.stamp_base = "advance"
+        invoice.with_context(move_action_post_alert=True).action_post()
+        residual = invoice.amount_residual
+
+        stamp = self._retention_form("stamp", [invoice])
+        line = stamp.retention_line_ids
+        self.assertAlmostEqual(line.advance_amount, 50000.0, places=2)
+        self.assertAlmostEqual(line.invoice_amount, 50000.0, places=2)
+        self.assertAlmostEqual(line.retention_amount, 50.0, places=2)
+
+        stamp.action_post()
+        self.assertEqual(stamp.state, "emitted")
+        receivable = stamp.payment_ids.move_id.line_ids.filtered(
+            lambda l: l.account_id == self.acc_receivable
+        )
+        self.assertTrue(receivable.reconciled)
+        self.assertAlmostEqual(invoice.amount_residual, residual - 50.0, places=2)
+
+    def test_26_usd_invoice_in_a_bolivar_company(self):
+        """Invoice in USD in a company in bolivars: the voucher is calculated
+        on the bolivar base and its payment settles its counter-value."""
+        journal = self.Journal.create({
+            "name": "Diario Venta Multimoneda",
+            "type": "sale",
+            "code": "SVMU",
+            "company_id": self.company.id,
+        })
+        invoice = self._invoice(1000.0, currency=self.currency_usd, journal=journal)
+        base_bs = invoice._get_public_entity_taxable_base()[0]
+        self.assertAlmostEqual(base_bs, 1000.0 * self.rate, places=2)
+        residual_bs = abs(invoice.amount_residual_signed)
+
+        social_resp = self._retention_form("social_resp", [invoice])
+        line = social_resp.retention_line_ids
+        expected_bs = round(base_bs * 3.0 / 100, 2)
+        self.assertAlmostEqual(line.retention_amount, expected_bs, places=2)
+        self.assertAlmostEqual(line.foreign_retention_amount, 30.0, places=2)
+
+        social_resp.action_post()
+        payment = social_resp.payment_ids
+        self.assertEqual(payment.currency_id, self.currency_vef)
+        self.assertAlmostEqual(payment.amount, expected_bs, places=2)
+        self.assertAlmostEqual(
+            abs(invoice.amount_residual_signed), residual_bs - expected_bs, places=2
+        )
+        self.assertAlmostEqual(invoice.amount_residual, 1160.0 - 30.0, places=2)

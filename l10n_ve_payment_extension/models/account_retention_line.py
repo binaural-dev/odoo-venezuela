@@ -178,19 +178,35 @@ class AccountRetentionLine(models.Model):
             vals.pop("move_id")
             line.update(vals)
 
-    @api.onchange("invoice_amount", "aliquot")
+    @api.onchange("invoice_amount", "foreign_invoice_amount", "aliquot")
     def _onchange_public_entity_amounts(self):
         """Recalculate the retained amount when the user edits the base or
-        the rate of a stamp tax or social responsibility line."""
+        the rate of a stamp tax or social responsibility line.
+
+        The bolivar amounts lead: in a company in bolivars they are the
+        company currency ones; in any other company the bolivar ones (the
+        foreign currency) are calculated first and the company currency ones
+        are their counter-value, so the voucher matches the entity's."""
         for line in self.filtered(lambda l: l.retention_id and l._is_public_entity_line()):
             divisor = line._public_entity_rate_divisor(line.retention_id.type_retention)
-            line.retention_amount = line.company_currency_id.round(
-                line.invoice_amount * line.aliquot / divisor
+            currency = line.company_currency_id
+            foreign_currency = line.foreign_currency_id
+            if currency.is_venezuelan_bolivar() or not foreign_currency:
+                line.retention_amount = currency.round(
+                    line.invoice_amount * line.aliquot / divisor
+                )
+                rate = line.move_id.foreign_inverse_rate
+                if rate:
+                    line.foreign_invoice_amount = line.invoice_amount * rate
+                    line.foreign_retention_amount = line.retention_amount * rate
+                continue
+            line.foreign_retention_amount = foreign_currency.round(
+                line.foreign_invoice_amount * line.aliquot / divisor
             )
-            rate = line.move_id.foreign_inverse_rate
+            rate = line.move_id.foreign_rate
             if rate:
-                line.foreign_invoice_amount = line.invoice_amount * rate
-                line.foreign_retention_amount = line.retention_amount * rate
+                line.invoice_amount = currency.round(line.foreign_invoice_amount * rate)
+                line.retention_amount = currency.round(line.foreign_retention_amount * rate)
 
     @api.depends('move_id', 'retention_id.type_retention')
     def _compute_allowed_payment_concept_ids(self):
@@ -867,8 +883,14 @@ class AccountRetentionLine(models.Model):
         case when the retention amount and the invoice amount are shown on the retention line,
         because the amounts of the retention lines are always shown in VEF.
         """
+        # Stamp tax and social responsibility lines: see
+        # _onchange_public_entity_amounts().
         for line in self.filtered(
-            lambda l: not l.retention_id or l.retention_id.type == "out_invoice"
+            lambda l: not l.retention_id
+            or (
+                l.retention_id.type == "out_invoice"
+                and l.retention_id.type_retention not in PUBLIC_ENTITY_RETENTION_TYPES
+            )
         ):
             if not line.retention_id or line.retention_id.type_retention in ("islr", "municipal"):
                 line.update(

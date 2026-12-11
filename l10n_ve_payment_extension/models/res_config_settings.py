@@ -25,16 +25,10 @@ class ResConfigSettings(models.TransientModel):
         related="company_id.municipal_customer_retention_journal_id", readonly=False
     )
 
-    stamp_supplier_retention_journal_id = fields.Many2one(
-        related="company_id.stamp_supplier_retention_journal_id", readonly=False
-    )
     stamp_customer_retention_journal_id = fields.Many2one(
         related="company_id.stamp_customer_retention_journal_id", readonly=False
     )
 
-    social_resp_supplier_retention_journal_id = fields.Many2one(
-        related="company_id.social_resp_supplier_retention_journal_id", readonly=False
-    )
     social_resp_customer_retention_journal_id = fields.Many2one(
         related="company_id.social_resp_customer_retention_journal_id", readonly=False
     )

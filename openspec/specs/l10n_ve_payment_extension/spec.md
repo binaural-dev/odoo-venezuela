@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Módulo de retenciones venezolanas (IVA, ISLR, municipales, y Timbre Fiscal 1x1000 y Compromiso de Responsabilidad Social que retienen los entes públicos): define el comprobante de retención (`account.retention`) y sus líneas (`account.retention.line`), los catálogos legales (conceptos de pago `payment.concept`, tarifas `fees.retention`, tramos acumulados `accumulated.fees`, tipos de persona `type.person`, tipos de retención `account.withholding.type`, actividades económicas `economic.activity` y unidad tributaria `tax.unit`), la generación y conciliación automática de pagos de retención, y los reportes legales (TXT IVA SENIAT, ARCV, XLSM ISLR, comprobantes PDF). Extiende `account.move`, `account.move.line`, `account.payment`, `account.payment.register`, `account.journal`, `res.partner`, `res.company`, `res.config.settings`, `product.template` y `product.category`. Depende de `account`, `l10n_ve_rate`, `l10n_ve_accountant`, `l10n_ve_invoice`, `l10n_ve_location`, `l10n_ve_contact`, `l10n_ve_tax_payer`, `product` y `stock`.
+Módulo de retenciones venezolanas (IVA, ISLR y municipales): define el comprobante de retención (`account.retention`) y sus líneas (`account.retention.line`), los catálogos legales (conceptos de pago `payment.concept`, tarifas `fees.retention`, tramos acumulados `accumulated.fees`, tipos de persona `type.person`, tipos de retención `account.withholding.type`, actividades económicas `economic.activity` y unidad tributaria `tax.unit`), la generación y conciliación automática de pagos de retención, y los reportes legales (TXT IVA SENIAT, ARCV, XLSM ISLR, comprobantes PDF). Extiende `account.move`, `account.move.line`, `account.payment`, `account.payment.register`, `account.journal`, `res.partner`, `res.company`, `res.config.settings`, `product.template` y `product.category`. Depende de `account`, `l10n_ve_rate`, `l10n_ve_accountant`, `l10n_ve_invoice`, `l10n_ve_location`, `l10n_ve_contact`, `l10n_ve_tax_payer`, `product` y `stock`.
 
 ## Requirements
 
@@ -1135,7 +1135,7 @@ tipo de persona de la sucursal es el de su raíz.
 
 ### Requirement: Configuración de las retenciones de entes públicos
 
-La compañía DEBE (MUST) tener diarios de retención de Timbre Fiscal 1x1000 y de Responsabilidad Social para clientes y para proveedores (`stamp_customer_retention_journal_id`, `stamp_supplier_retention_journal_id`, `social_resp_customer_retention_journal_id`, `social_resp_supplier_retention_journal_id`), editables en Ajustes como los de IVA, ISLR y municipal. Estos diarios DEBEN (MUST) ser de tipo banco y estar marcados como diario de retención de entes públicos (`is_public_entity_retention`, visible solo en diarios de tipo banco): los campos de diario de clientes de ambos tipos solo ofrecen esos diarios, y solo en ellos la cuenta del diario puede ser de gasto, porque lo retenido es un costo para la compañía. La cuenta que recibe el gasto es la del método de pago entrante del diario, que toma la cuenta del diario. Emitir una retención con un diario sin métodos de pago del sentido del pago (por ejemplo, uno de tipo varios) DEBE (MUST) lanzar un `UserError` que indique que el diario debe ser de tipo banco. La compañía DEBE (MUST) tener además los valores por defecto `stamp_default_rate` (tasa por mil, 1,00 por defecto), `stamp_default_base` (base del timbre: `base_minus_advance` por defecto, `advance`, `base` o `total`) y `social_resp_default_rate` (3,00 % por defecto). La tasa del timbre DEBE (MUST) ser mayor que 0 y como máximo 1 por mil, y el porcentaje de Responsabilidad Social DEBE (MUST) estar entre 1 % y 5 %. Emitir o crear desde la factura una retención de estos tipos sin el diario del lado correspondiente DEBE (MUST) lanzar un `UserError`.
+La compañía DEBE (MUST) tener diarios de retención de Timbre Fiscal 1x1000 y de Responsabilidad Social para clientes (`stamp_customer_retention_journal_id`, `social_resp_customer_retention_journal_id`), editables en Ajustes como los de IVA, ISLR y municipal. El lado proveedor (la compañía como ente que retiene) no existe todavía: no hay diarios de proveedor para estos tipos y el comprobante es siempre de clientes. Estos diarios DEBEN (MUST) ser de tipo banco y estar marcados como diario de retención de entes públicos (`is_public_entity_retention`, visible solo en diarios de tipo banco): los campos de diario de clientes de ambos tipos solo ofrecen esos diarios, y solo en ellos la cuenta del diario puede ser de gasto, porque lo retenido es un costo para la compañía. La cuenta que recibe el gasto es la del método de pago entrante del diario, que toma la cuenta del diario. Emitir una retención con un diario sin métodos de pago del sentido del pago (por ejemplo, uno de tipo varios) DEBE (MUST) lanzar un `UserError` que indique que el diario debe ser de tipo banco. La compañía DEBE (MUST) tener además los valores por defecto `stamp_default_rate` (tasa por mil, 1,00 por defecto), `stamp_default_base` (base del timbre: `base_minus_advance` por defecto, `advance`, `base` o `total`) y `social_resp_default_rate` (3,00 % por defecto). La tasa del timbre DEBE (MUST) ser mayor que 0 y como máximo 1 por mil, y el porcentaje de Responsabilidad Social DEBE (MUST) estar entre 1 % y 5 %. Emitir o crear desde la factura una retención de estos tipos sin su diario de clientes DEBE (MUST) lanzar un `UserError`.
 
 #### Scenario: Tasa fuera de rango en la compañía
 
@@ -1178,12 +1178,17 @@ El contacto DEBE (MUST) poder marcarse como ente público contratante (`is_publi
 
 ### Requirement: Valores de las retenciones de entes públicos en la factura
 
-Una factura de cliente (`out_invoice`) de un ente público DEBE (MUST) copiar del contacto comercial, al elegirlo, la tasa y la base del timbre y el porcentaje de Responsabilidad Social (`stamp_rate`, `stamp_base`, `social_resp_rate`), y DEBE (MUST) proponer mientras está en borrador el anticipo amortizado (`advance_amortized_amount`) como base imponible × porcentaje de anticipo del contrato, redondeado a la moneda. La base imponible es el subtotal de las líneas con un impuesto mayor que cero: el monto exento no forma parte de ella. Los cuatro valores DEBEN (MUST) poder editarse en la factura mientras está en borrador y NO DEBEN (MUST NOT) poder editarse una vez publicada; el anticipo amortizado solo DEBE (MUST) mostrarse cuando el timbre aplica y su base usa el anticipo (anticipo amortizado o base imponible menos anticipo); cambiar después el contacto NO DEBE (MUST NOT) cambiar las facturas ya hechas. En la factura una tasa en cero significa usar la del contacto (y si no, la de la compañía); una tasa distinta de cero DEBE (MUST) respetar los mismos límites, y el anticipo amortizado DEBE (MUST) estar entre 0 y la base imponible.
+Una factura de cliente (`out_invoice`) de un ente público DEBE (MUST) copiar del contacto comercial, al elegirlo, la tasa y la base del timbre y el porcentaje de Responsabilidad Social (`stamp_rate`, `stamp_base`, `social_resp_rate`), y DEBE (MUST) proponer mientras está en borrador el anticipo amortizado (`advance_amortized_amount`) como base imponible × porcentaje de anticipo del contrato, redondeado a la moneda. La base imponible es el subtotal de las líneas con un impuesto mayor que cero: el monto exento no forma parte de ella. Los cuatro valores DEBEN (MUST) poder editarse en la factura mientras está en borrador y NO DEBEN (MUST NOT) poder editarse una vez publicada; un anticipo amortizado editado a mano NO DEBE (MUST NOT) recalcularse al cambiar las líneas, y uno sin editar sigue a la base imponible; el anticipo amortizado solo DEBE (MUST) mostrarse cuando el timbre aplica y su base usa el anticipo (anticipo amortizado o base imponible menos anticipo); cambiar después el contacto NO DEBE (MUST NOT) cambiar las facturas ya hechas. En la factura una tasa en cero significa usar la del contacto (y si no, la de la compañía); una tasa distinta de cero DEBE (MUST) respetar los mismos límites, y el anticipo amortizado DEBE (MUST) estar entre 0 y la base imponible.
 
 #### Scenario: Factura con anticipo y monto exento
 
 - **WHEN** se factura a un ente con anticipo del 50 % una base imponible de 34.948.774,76 más 0,01 exento
 - **THEN** el anticipo amortizado propuesto es 17.474.387,38
+
+#### Scenario: Anticipo editado a mano
+
+- **WHEN** en una factura en borrador se cambia a mano el anticipo amortizado y después se agrega una línea
+- **THEN** el anticipo conserva el valor escrito, también al publicar la factura
 
 #### Scenario: Anticipo mayor que la base
 
@@ -1192,12 +1197,17 @@ Una factura de cliente (`out_invoice`) de un ente público DEBE (MUST) copiar de
 
 ### Requirement: Cálculo por factura de las retenciones de entes públicos
 
-Cada línea de retención de Timbre Fiscal o de Responsabilidad Social DEBE (MUST) calcularse por factura y redondearse a la moneda: el timbre como `round(base × tasa / 1000, 2)`, donde la base es, según `stamp_base`, la base imponible menos el anticipo amortizado, el anticipo amortizado, la base imponible o el total de la factura; la Responsabilidad Social como `round(base imponible × porcentaje / 100, 2)`. La línea DEBE (MUST) guardar además la base imponible (`taxable_base_amount`) y el anticipo (`advance_amount`) de la factura. Al elegir la factura en la línea los montos se cargan solos, y al editar la base o la tasa de la línea el monto retenido se recalcula.
+Cada línea de retención de Timbre Fiscal o de Responsabilidad Social DEBE (MUST) calcularse por factura y redondearse a la moneda: el timbre como `round(base × tasa / 1000, 2)`, donde la base es, según `stamp_base`, la base imponible menos el anticipo amortizado, el anticipo amortizado, la base imponible o el total de la factura; la Responsabilidad Social como `round(base imponible × porcentaje / 100, 2)`. La línea DEBE (MUST) guardar además la base imponible (`taxable_base_amount`) y el anticipo (`advance_amount`) de la factura. Al elegir la factura en la línea los montos se cargan solos, y al editar la base o la tasa de la línea el monto retenido se recalcula. El ente retiene en bolívares: en una compañía cuya moneda no es el bolívar, el monto en bolívares DEBE (MUST) calcularse primero sobre la base en bolívares y redondearse, y el monto en la moneda de la compañía DEBE (MUST) ser su contravalor a la tasa de la factura; la base editable de la línea es la de bolívares.
 
 #### Scenario: Orden de pago de un ente con cuatro facturas
 
 - **WHEN** un ente con anticipo del 50 %, tasa de 1 por mil y Responsabilidad Social del 3 % retiene en un mismo comprobante cuatro facturas con bases imponibles 34.948.774,76, 35.328.356,78, 38.400.356,45 y 94.324.959,86
 - **THEN** el timbre da 17.474,39, 17.664,18, 19.200,18 y 47.162,48 (101.501,23 en total) y la Responsabilidad Social 1.048.463,24, 1.059.850,70, 1.152.010,69 y 2.829.748,80 (6.090.073,43 en total)
+
+#### Scenario: Compañía en dólares
+
+- **WHEN** una compañía en USD, con el bolívar como moneda alterna y tasa de 400, emite el timbre de una factura en bolívares con base imponible 34.948.774,76 y anticipo del 50 %
+- **THEN** la línea retiene 17.474,39 Bs sobre una base de 17.474.387,38 Bs, y su contravalor es 43,69 USD
 
 #### Scenario: Factura sin anticipo
 
@@ -1206,7 +1216,7 @@ Cada línea de retención de Timbre Fiscal o de Responsabilidad Social DEBE (MUS
 
 ### Requirement: Emisión de las retenciones de entes públicos
 
-Una factura de cliente publicada a un ente que retiene el timbre o la Responsabilidad Social DEBE (MUST) ofrecer un botón por cada tipo que abre la retención en borrador de ese tipo, creándola con la línea de la factura si no existe, sin número: el número lo da el ente y el usuario lo escribe antes de emitir. La retención también puede crearse desde su menú en Clientes, agrupando varias facturas del mismo ente: el comprobante DEBE (MUST) ofrecer como cliente solo entes públicos que retienen ese tipo y como líneas solo facturas de cliente, no notas de crédito ni de débito. Al emitirlo DEBE (MUST) rechazar un cliente que no retiene ese tipo o un documento que no es factura, aunque el comprobante llegue por importación o por API. Al emitirla, el pago de cada factura DEBE (MUST) debitar la cuenta de gasto del diario del tipo y acreditar la cuenta por cobrar del cliente, conciliándose con la factura; la factura muestra la pestaña y el botón inteligente de cada tipo. Una factura NO DEBE (MUST NOT) estar dos veces en retenciones no canceladas del mismo tipo, ni repetirse dentro de una misma retención, y deja de ofrecerse para un nuevo comprobante de ese tipo una vez emitido. Cancelar la retención DEBE (MUST) revertir sus pagos y limpiar el número en la factura, que puede retenerse de nuevo. Estos tipos no tienen comprobante imprimible: el comprobante lo emite el ente.
+Una factura de cliente publicada a un ente que retiene el timbre o la Responsabilidad Social DEBE (MUST) ofrecer un botón por cada tipo que abre la retención en borrador de ese tipo, creándola con la línea de la factura si no existe, sin número: el número lo da el ente y el usuario lo escribe antes de emitir. La retención también puede crearse desde su menú en Clientes, agrupando varias facturas del mismo ente, incluidas las facturas a sus contactos (por ejemplo, su dirección de administración): el comprobante va siempre a nombre del ente, también cuando se crea desde la factura de uno de sus contactos, y el comprobante DEBE (MUST) ofrecer como cliente solo entes públicos que retienen ese tipo y como líneas solo facturas de cliente, no notas de crédito ni de débito. Al emitirlo DEBE (MUST) rechazar un cliente que no retiene ese tipo o un documento que no es factura, aunque el comprobante llegue por importación o por API. Al emitirla, el pago de cada factura DEBE (MUST) debitar la cuenta de gasto del diario del tipo y acreditar la cuenta por cobrar del cliente, conciliándose con la factura; la factura muestra la pestaña y el botón inteligente de cada tipo. Una factura NO DEBE (MUST NOT) estar dos veces en retenciones no canceladas del mismo tipo, ni repetirse dentro de una misma retención, y deja de ofrecerse para un nuevo comprobante de ese tipo una vez emitido. En una compañía cuya moneda no es el bolívar, el pago de estos tipos DEBE (MUST) hacerse en bolívares por el monto del comprobante, para que la factura se rebaje exactamente en lo que retuvo el ente. Cancelar la retención DEBE (MUST) revertir sus pagos y limpiar el número en la factura, que puede retenerse de nuevo. Cancelar la factura DEBE (MUST) cancelar antes sus retenciones de estos tipos, salvo que la factura tenga aplicado un pago que no sea de retención: en ese caso la cancelación DEBE (MUST) rechazarse con un `UserError`. Estos tipos no tienen comprobante imprimible: el comprobante lo emite el ente.
 
 #### Scenario: Retención emitida desde la factura
 
@@ -1222,6 +1232,26 @@ Una factura de cliente publicada a un ente que retiene el timbre o la Responsabi
 
 - **WHEN** a una factura de 40.540.578,73 (base imponible 34.948.774,76) se le emiten la retención de IVA al 100 % (5.591.803,96), el timbre (17.474,39) y la Responsabilidad Social (1.048.463,24), y se concilia el anticipo del contrato (17.474.387,38)
 - **THEN** el saldo es exactamente el neto pagado por el ente (16.408.449,76) y, al cobrarlo, la factura queda pagada sin diferencias
+
+#### Scenario: Factura a un contacto del ente
+
+- **WHEN** se arma desde el menú un comprobante de Responsabilidad Social del ente con una factura al ente y otra a su dirección de administración
+- **THEN** ambas facturas se ofrecen, el comprobante se emite y ambas quedan con `social_resp_voucher_number`
+
+#### Scenario: Compañía en dólares cobra el neto en bolívares
+
+- **WHEN** en una compañía en USD se emiten el timbre y la Responsabilidad Social de una factura en bolívares y se cobra el neto en bolívares
+- **THEN** los pagos de las retenciones son en bolívares por el monto de cada comprobante, la factura queda pagada y no queda saldo abierto en la cuenta por cobrar del ente
+
+#### Scenario: Cancelación de la factura
+
+- **WHEN** se cancela una factura con timbre y Responsabilidad Social emitidos y sin otros pagos
+- **THEN** ambos comprobantes quedan cancelados, sus pagos cancelados y sin conciliar, y la factura sin números de comprobante
+
+#### Scenario: Cancelación de una factura ya cobrada
+
+- **WHEN** se intenta cancelar una factura con timbre emitido y el neto ya cobrado
+- **THEN** se lanza un `UserError` y la factura y el comprobante quedan como estaban
 
 #### Scenario: Comprobante a quien no retiene ese tipo
 
@@ -1241,4 +1271,3 @@ El reporte de análisis de retenciones (`retention.line.report`) DEBE (MUST) inc
 
 - **WHEN** se filtra el reporte por el tipo Timbre Fiscal
 - **THEN** se ven las líneas de las retenciones de timbre con su tasa por mil y su monto retenido
-

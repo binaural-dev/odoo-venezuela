@@ -4233,18 +4233,6 @@ msgid "Journal for Customer Stamp Tax (1x1000) Retentions"
 msgstr "Diario para retenciones de Timbre Fiscal (1x1000) de clientes"
 
 #. module: l10n_ve_payment_extension
-#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_company__social_resp_supplier_retention_journal_id
-#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_config_settings__social_resp_supplier_retention_journal_id
-msgid "Journal for Supplier Social Responsibility Retentions"
-msgstr "Diario para retenciones de Responsabilidad Social de proveedores"
-
-#. module: l10n_ve_payment_extension
-#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_company__stamp_supplier_retention_journal_id
-#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_res_config_settings__stamp_supplier_retention_journal_id
-msgid "Journal for Supplier Stamp Tax (1x1000) Retentions"
-msgstr "Diario para retenciones de Timbre Fiscal (1x1000) de proveedores"
-
-#. module: l10n_ve_payment_extension
 #. odoo-python
 #: code:addons/l10n_ve_payment_extension/models/account_move.py:0
 msgid "Only posted customer invoices can have this retention."

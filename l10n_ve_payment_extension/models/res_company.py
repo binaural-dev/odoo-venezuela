@@ -41,20 +41,12 @@ class ResCompany(models.Model):
         string="Journal for Customer Municipal Retentions",
     )
 
-    stamp_supplier_retention_journal_id = fields.Many2one(
-        "account.journal",
-        string="Journal for Supplier Stamp Tax (1x1000) Retentions",
-    )
     stamp_customer_retention_journal_id = fields.Many2one(
         "account.journal",
         string="Journal for Customer Stamp Tax (1x1000) Retentions",
         domain="[('type', '=', 'bank'), ('is_public_entity_retention', '=', True)]",
     )
 
-    social_resp_supplier_retention_journal_id = fields.Many2one(
-        "account.journal",
-        string="Journal for Supplier Social Responsibility Retentions",
-    )
     social_resp_customer_retention_journal_id = fields.Many2one(
         "account.journal",
         string="Journal for Customer Social Responsibility Retentions",

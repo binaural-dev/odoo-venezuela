@@ -236,9 +236,15 @@ class AccountRetention(models.Model):
             elif retention.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
                 # Only invoices (the calculation uses their taxable base and
                 # advance), retained once per type: hide the ones that
-                # already have an emitted voucher of this type.
-                domain = [d for d in domain if d[0] != "move_type"]
+                # already have an emitted voucher of this type. Invoices to
+                # any contact of the entity (e.g. its administration office).
+                domain = [d for d in domain if d[0] not in ("move_type", "partner_id")]
                 domain += [
+                    (
+                        "commercial_partner_id",
+                        "=",
+                        retention.partner_id.commercial_partner_id.id,
+                    ),
                     ("move_type", "=", "out_invoice"),
                     (f"{retention.type_retention}_voucher_number", "=", False),
                 ]
@@ -1192,12 +1198,6 @@ class AccountRetention(models.Model):
     def get_sequence_municipal_retention(self):
         return self.get_sequence_retention("municipal")
 
-    def get_sequence_stamp_retention(self):
-        return self.get_sequence_retention("stamp")
-
-    def get_sequence_social_resp_retention(self):
-        return self.get_sequence_retention("social_resp")
-
     def clear_retention_number(self):
         for rec in self:
             if not rec.retention_line_ids:
@@ -1558,9 +1558,17 @@ class AccountRetention(models.Model):
     @api.constrains("partner_id", "retention_line_ids", "is_third_party_retention")
     def _check_lines_match_partner(self):
         for retention in self.filtered(lambda r: not r.is_third_party_retention):
-            mismatched = retention.retention_line_ids.filtered(
-                lambda l: l.move_id and l.move_id.partner_id != retention.partner_id
-            )
+            if retention.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+                # The entity withholds for the invoices of all its contacts.
+                mismatched = retention.retention_line_ids.filtered(
+                    lambda l: l.move_id
+                    and l.move_id.commercial_partner_id
+                    != retention.partner_id.commercial_partner_id
+                )
+            else:
+                mismatched = retention.retention_line_ids.filtered(
+                    lambda l: l.move_id and l.move_id.partner_id != retention.partner_id
+                )
             if mismatched:
                 raise ValidationError(
                     _(
@@ -1671,6 +1679,17 @@ class AccountRetention(models.Model):
 
                 created_payments.compute_retention_amount_from_retention_lines()
 
+    def _public_entity_payment_in_foreign_currency(self):
+        """Stamp tax and social responsibility vouchers of a company whose
+        currency is not the bolivar are paid in the foreign currency (the
+        bolivar), for the amount of the voucher."""
+        self.ensure_one()
+        return (
+            self.type_retention in PUBLIC_ENTITY_RETENTION_TYPES
+            and not self.company_currency_id.is_venezuelan_bolivar()
+            and bool(self.foreign_currency_id)
+        )
+
     def _prepare_retention_payment_vals(self, move, lines):
         """
         Prepares the base dictionary values for creating an account.payment.
@@ -1692,9 +1711,7 @@ class AccountRetention(models.Model):
             ("islr", "out_invoice"): self.env.company.islr_customer_retention_journal_id,
             ("municipal", "in_invoice"): self.env.company.municipal_supplier_retention_journal_id,
             ("municipal", "out_invoice"): self.env.company.municipal_customer_retention_journal_id,
-            ("stamp", "in_invoice"): self.env.company.stamp_supplier_retention_journal_id,
             ("stamp", "out_invoice"): self.env.company.stamp_customer_retention_journal_id,
-            ("social_resp", "in_invoice"): self.env.company.social_resp_supplier_retention_journal_id,
             ("social_resp", "out_invoice"): self.env.company.social_resp_customer_retention_journal_id,
         }
         move_type = self.type
@@ -1735,6 +1752,12 @@ class AccountRetention(models.Model):
 
         if not is_refund and has_subsidiary and self.env.company.subsidiary:
             res["account_analytic_id"] = move.account_analytic_id.id
+
+        if self._public_entity_payment_in_foreign_currency():
+            # The entity's voucher is in bolivars: paying it in bolivars
+            # settles exactly that amount of the invoice, without converting
+            # a rounded company currency amount back at the invoice rate.
+            res["currency_id"] = self.foreign_currency_id.id
 
         # Declare a currency-rounding difference as a write-off in the payment
         # itself (native `write_off_line_vals`), so reconciliation closes the invoice.

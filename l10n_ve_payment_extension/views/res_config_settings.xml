@@ -89,19 +89,11 @@
                                 <!-- Stamp Tax (1x1000) Retention Journals -->
                                 <separator string="Stamp Tax (1x1000) Retention Journals"/>
                                 <div class="row mt16">
-                                    <label for="stamp_supplier_retention_journal_id" string="Supplier Journal" class="col-lg-6 o_light_label"/>
-                                    <field name="stamp_supplier_retention_journal_id" class="col-lg-6"/>
-                                </div>
-                                <div class="row mt16">
                                     <label for="stamp_customer_retention_journal_id" string="Customer Journal" class="col-lg-6 o_light_label"/>
                                     <field name="stamp_customer_retention_journal_id" class="col-lg-6"/>
                                 </div>
                                 <!-- Social Responsibility Retention Journals -->
                                 <separator string="Social Responsibility Retention Journals"/>
-                                <div class="row mt16">
-                                    <label for="social_resp_supplier_retention_journal_id" string="Supplier Journal" class="col-lg-6 o_light_label"/>
-                                    <field name="social_resp_supplier_retention_journal_id" class="col-lg-6"/>
-                                </div>
                                 <div class="row mt16">
                                     <label for="social_resp_customer_retention_journal_id" string="Customer Journal" class="col-lg-6 o_light_label"/>
                                     <field name="social_resp_customer_retention_journal_id" class="col-lg-6"/>

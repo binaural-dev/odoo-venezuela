@@ -25,7 +25,7 @@
                                 <field name="foreign_currency_id" invisible="1"/>
                                 <field name="allowed_lines_move_ids" invisible="1"/>
                                 <field name="type_retention" readonly="1" force_save="1"/>
-                                <field name="type" force_save="1"/>
+                                <field name="type" readonly="1" force_save="1"/>
                                 <field name="partner_id"
                                     invisible="not type"
                                     readonly="state in ['emitted', 'cancel']"
