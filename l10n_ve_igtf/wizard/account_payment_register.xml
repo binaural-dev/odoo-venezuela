@@ -15,20 +15,44 @@
                 </xpath>
 
                 
+                <!-- Con IGTF el asistente muestra, en este orden: Importe (sin IGTF, editable),
+                     Monto IGTF y Total a pagar (el campo `amount`). Es solo la vista: los
+                     campos y sus cálculos son los mismos. -->
+                <xpath expr="//label[@for='amount']" position="before">
+                    <label for="amount_without_difference" string="Amount" invisible="not is_igtf" name="igtf_importe_label"/>
+                    <div name="igtf_importe_div" invisible="not is_igtf">
+                        <field name="amount_without_difference" readonly="not can_edit_wizard or can_group_payments or payment_difference_handling != 'open'" options="{'currency_field': 'currency_id'}" force_save="1"/>
+                    </div>
+                    <field name="igtf_to_show" string="IGTF to Declare" widget="monetary" readonly="1" options="{'currency_field': 'currency_id'}" force_save="1" invisible="not is_igtf"/>
+                </xpath>
+
+                <xpath expr="//label[@for='amount']" position="after">
+                    <label for="amount" string="Total to Pay" invisible="not is_igtf" name="igtf_total_label"/>
+                </xpath>
+
+                <!-- La diferencia se rotula según el sentido, en todos los pagos: falta por cobrar
+                     (cliente), falta por pagar (proveedor) o saldo a favor (se pagó de más). -->
+                <xpath expr="//label[@for='payment_difference']" position="attributes">
+                    <attribute name="invisible">1</attribute>
+                </xpath>
+                <xpath expr="//label[@for='payment_difference']" position="after">
+                    <label for="payment_difference" string="Difference to Collect" name="diff_collect_label"
+                           invisible="not show_payment_difference or payment_difference &lt; 0 or payment_type != 'inbound'"/>
+                    <label for="payment_difference" string="Difference to Pay" name="diff_pay_label"
+                           invisible="not show_payment_difference or payment_difference &lt; 0 or payment_type == 'inbound'"/>
+                    <label for="payment_difference" string="Credit Balance" name="diff_credit_label"
+                           invisible="not show_payment_difference or payment_difference &gt;= 0"/>
+                </xpath>
+
                 <xpath expr="//div[@name='amount_div']" position="after">
                     <field name="igtf_amount" invisible="1" force_save="1"/>
-
-                    <field name="igtf_to_show" widget="monetary" readonly="1" options="{'currency_field': 'currency_id'}" force_save="1" invisible="not is_igtf"/>
-                    
-                    <field name="amount_without_difference" readonly="1" options="{'currency_field': 'currency_id'}" force_save="1" invisible="not is_igtf"/>
                     <field name="last_computed_amount" invisible="1"/>
-                    
                 </xpath>
 
                 
 
                 <xpath expr="//label[@for='amount']" position="attributes">
-                    <attribute name="invisible"/> 
+                    <attribute name="invisible">is_igtf</attribute>
                     <attribute name="readonly">not can_edit_wizard or can_group_payments</attribute>
                 </xpath>
 
@@ -37,8 +61,9 @@
                     <attribute name="readonly">not can_edit_wizard or can_group_payments</attribute>
                 </xpath>
                 
+                <!-- Con IGTF el total a pagar (`amount`) queda bloqueado: se edita el Importe. -->
                 <xpath expr="//div[@name='amount_div']//field[@name='amount']" position="attributes">
-                    <attribute name="readonly">not can_edit_wizard or can_group_payments</attribute>
+                    <attribute name="readonly">not can_edit_wizard or can_group_payments or is_igtf</attribute>
                     <attribute name="force_save">1</attribute>
                 </xpath>
 
