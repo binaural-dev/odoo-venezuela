@@ -343,11 +343,26 @@ class AccountTax(models.Model):
             value=res.get('tax_amount', 0.0),
             currency_obj=ves_currency
         )
-        total_ves = (
-            abs(record.amount_total_signed)
-            if record._name == 'account.move'
-            else abs(res.get('total_amount', 0.0))
-        )
+        # No se lee `record.amount_total_signed`: es un campo almacenado que se
+        # calcula en `_compute_amount`, y en un borrador `_compute_amount` lee
+        # `tax_totals`. Si esos montos estaban pendientes de recalcular, leerlos
+        # desde aqui (dentro del calculo de `tax_totals`, que queda protegido)
+        # dispara `_compute_amount` en reentrada, que lee `tax_totals` vacio y
+        # deja `amount_residual` en 0 (el borrador pasa a "pagado"). El total
+        # asentado se obtiene directo de los balances de las lineas, que es lo
+        # mismo que `amount_total_signed` sin pasar por el calculo de montos.
+        if record._name == 'account.move':
+            total_ves = abs(sum(
+                record.line_ids.filtered(
+                    lambda line: line.display_type in (
+                        'product', 'tax', 'rounding',
+                        'non_deductible_tax', 'non_deductible_product',
+                        'non_deductible_product_total',
+                    )
+                ).mapped('balance')
+            ))
+        else:
+            total_ves = abs(res.get('total_amount', 0.0))
         res['formatted_total_amount_currency_ves'] = formatLang(
             env=self.env,
             value=total_ves,
