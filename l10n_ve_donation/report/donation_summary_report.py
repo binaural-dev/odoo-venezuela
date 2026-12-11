@@ -10,8 +10,8 @@ class ReportDonationSummary(models.AbstractModel):
         wizards = self.env["l10n_ve_donation.report.wizard"].browse(docids)
         return {"doc_ids": docids, "doc_model": wizards._name, "docs": wizards,
                 "summary": {wizard.id: self._summary(wizard) for wizard in wizards},
-                "forms": [("goods", self.env._("Goods")), ("money", self.env._("Money")),
-                          ("sale", self.env._("Donation Sale"))],
+                "forms": {"goods": self.env._("Goods"), "money": self.env._("Money"),
+                          "sale": self.env._("Donation Sale")}.items(),
                 "currency_bs": self.env.ref("base.VES"), "currency_usd": self.env.ref("base.USD")}
 
     def _summary(self, wizard):
