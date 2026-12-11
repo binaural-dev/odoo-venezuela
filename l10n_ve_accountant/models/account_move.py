@@ -23,7 +23,7 @@ class AccountMove(models.Model):
     invoice_date_display = fields.Date(string="Invoice Date", default=fields.Date.context_today, copy=True)
     is_purchase_international = fields.Boolean(related="journal_id.is_purchase_international")
 
-    @api.depends("suitable_journal_ids")
+    @api.depends()
     def _compute_show_journal(self):
         """El diario se muestra siempre.
 
