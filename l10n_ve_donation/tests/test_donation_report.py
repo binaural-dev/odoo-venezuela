@@ -360,19 +360,29 @@ class TestDonationReport(TestDonationReceptionCommon):
         self.assertFalse(menu.group_ids & plain.group_ids)
         self.assertTrue(menu.group_ids & manager.group_ids)
         self.assertTrue(menu.group_ids & accountant.group_ids)
-        # What each one really sees: Odoo hides a menu whose parent is hidden.
+        # What each one really reaches: `_visible_menu_ids` also lists a menu whose parent is
+        # hidden, but the menu tree is built from the roots, so it is only reached when the
+        # whole chain of parents is visible.
         stock_menu = self.env.ref("l10n_ve_donation.menu_donation_report_inventory")
         self.assertEqual(stock_menu.parent_id, self.env.ref("stock.menu_stock_transfers"))
         manager_stock = user(
             "report_manager_stock", self.env.ref("l10n_ve_donation.group_donation_manager"),
             self.env.ref("stock.group_stock_user"))
-        visible = lambda who: self.env["ir.ui.menu"].with_user(who)._visible_menu_ids()  # noqa: E731
-        self.assertIn(stock_menu.id, visible(manager_stock))
-        self.assertNotIn(menu.id, visible(manager_stock), "With no Accounting level, the Accounting menu is hidden.")
-        self.assertIn(menu.id, visible(accountant))
-        self.assertNotIn(stock_menu.id, visible(accountant))
-        self.assertNotIn(menu.id, visible(plain))
-        self.assertNotIn(stock_menu.id, visible(plain))
+
+        def reaches(who, target):
+            visible = self.env["ir.ui.menu"].with_user(who)._visible_menu_ids()
+            while target:
+                if target.id not in visible:
+                    return False
+                target = target.parent_id
+            return True
+
+        self.assertTrue(reaches(manager_stock, stock_menu))
+        self.assertFalse(reaches(manager_stock, menu), "With no Accounting level, the Accounting menu is out of reach.")
+        self.assertTrue(reaches(accountant, menu))
+        self.assertFalse(reaches(accountant, stock_menu))
+        self.assertFalse(reaches(plain, menu))
+        self.assertFalse(reaches(plain, stock_menu))
 
     # ---- REQ-DON-053: extension by source
 
