@@ -220,7 +220,7 @@ class TestDonationDeclaredValue(TestDonationReceptionCommon):
         picking = self._support(self._reception(product=self.product_fifo, quantity=10, price=100.0))
         self._validate(picking)
         self._assert_value(picking.move_ids.value, 1000.0)
-        delivery = self._create_donation_picking(quantity=4, product=self.product_fifo)
+        delivery = self._create_donation_picking(quantity=4, product=self.product_fifo, reason="FIFO delivery")
         delivery.action_confirm()
         delivery.action_assign()
         delivery.move_ids.write({"quantity": 4, "picked": True})
