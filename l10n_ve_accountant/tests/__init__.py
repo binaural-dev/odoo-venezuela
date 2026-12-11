@@ -39,3 +39,4 @@ from . import test_reversal_payment_term_balance
 from . import test_draft_residual_after_line_write
 from . import test_show_journal_always
 from . import test_import_invoice_currency_rate
+from . import test_entry_foreign_balance
