@@ -54,9 +54,62 @@ patch(ClosePosPopup.prototype, {
   },
 
   /**
-   * Imprime el Reporte Z y sincroniza el contador con Odoo.
-   * No cierra la sesión — solo se encarga de la parte fiscal.
-   * @returns {Promise<boolean>} true si el reporte se imprimió y sincronizó correctamente
+   * Lee S1 con reintentos. Justo después de un Reporte Z la impresora puede
+   * seguir ocupada terminando de imprimirlo: no contesta, o contesta todavía
+   * con el contador de Z anterior.
+   * Cada _readS1Data() ya reintenta por dentro (sendCommand), así que aquí
+   * se usan pocos intentos para no dejar el PdV esperando minutos.
+   * Debe llamarse dentro de un withConnection().
+   * @param {number} [minCounter] - si se indica, solo da la lectura por buena
+   *   cuando el contador de Z es mayor que este valor (el Z ya se registró
+   *   en la máquina); si nunca lo supera, devuelve la última lectura válida.
+   * @returns {Promise<{success: boolean, data: Object|null, error: string}>}
+   */
+  async _readS1WithRetry(fiscalPrinter, attempts = 1, delayMs = 2000, minCounter = null) {
+    let result = { success: false, data: null, error: "No se pudo leer S1" };
+    let lastValid = null;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      result = await fiscalPrinter._readS1Data();
+      const counter = result.data?.dailyClosureCounter;
+      if (result.success && result.data?.registeredMachineNumber && Number.isInteger(counter)) {
+        lastValid = result;
+        if (minCounter === null || counter > minCounter) {
+          return result;
+        }
+      }
+      if (attempt < attempts) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+    return lastValid || { success: false, data: null, error: result.error || "No se pudo leer S1" };
+  },
+
+  /**
+   * Registra en Odoo el Z que reporta S1 (facturas/pedidos y sesión).
+   */
+  async _syncReportZ(s1Data) {
+    const value = {
+      valid: true,
+      data: {
+        _registeredMachineNumber: s1Data.registeredMachineNumber,
+        _dailyClosureCounter: s1Data.dailyClosureCounter,
+      },
+    };
+    await this.orm.call("account.move", "report_z", [[], this.pos.config.serial_machine, value]);
+    await this.orm.call("pos.session", "set_report_z", [[this.pos.pos_session.id], value]);
+  },
+
+  /**
+   * Imprime el Reporte Z de la sesión y lo registra en Odoo. No cierra la
+   * sesión — solo se encarga de la parte fiscal.
+   *
+   * Garantiza un solo Z por sesión (ticket 16972):
+   * - Si la sesión ya tiene Z registrado, no imprime nada.
+   * - Antes de imprimir, guarda en la sesión el contador de Z de la máquina.
+   *   Si un intento anterior imprimió el Z pero no pudo registrarlo, el
+   *   contador ya avanzó: se registra ese Z y no se imprime otro.
+   * - Después de imprimir, reintenta S1 mientras la impresora termina.
+   * @returns {Promise<boolean>} true si el Z de la sesión quedó registrado
    */
   async _printFiscalReportZ() {
     const fiscalPrinter = this.getFiscalPrinter();
@@ -66,6 +119,43 @@ patch(ClosePosPopup.prototype, {
         body: _t("No hay una maquina fiscal configurada para esta caja."),
       });
       return false;
+    }
+
+    const sessionId = this.pos.pos_session.id;
+    this.state.isPrintingReport = true;
+    try {
+      const zState = await this.orm.call("pos.session", "mf_get_report_z_state", [[sessionId]]);
+      if (zState.report_z) {
+        // El Z ya quedó registrado en un intento anterior; solo falta cerrar.
+        return true;
+      }
+
+      const before = await fiscalPrinter.withConnection(() => this._readS1WithRetry(fiscalPrinter, 1));
+      if (!before.success) {
+        await this.popup.add(ErrorPopup, {
+          title: _t("No se pudo leer la maquina fiscal"),
+          body: _t(
+            "No se pudo leer el estado (S1) de la maquina fiscal. No se imprimio el Reporte Z. Revisa la conexion e intenta de nuevo."
+          ),
+        });
+        return false;
+      }
+      const counterBefore = before.data.dailyClosureCounter;
+
+      if (zState.requested && counterBefore > zState.counter_before) {
+        // El Z de esta sesión ya salió en un intento anterior: se registra
+        // ese y no se manda otro a la máquina.
+        await this._syncReportZ(before.data);
+        return true;
+      }
+    } catch (error) {
+      await this.popup.add(ErrorPopup, {
+        title: _t("Error al preparar el Reporte Z"),
+        body: _t(error.message || "Error interno"),
+      });
+      return false;
+    } finally {
+      this.state.isPrintingReport = false;
     }
 
     const { confirmed } = await this.popup.add(ConfirmPopup, {
@@ -78,49 +168,56 @@ patch(ClosePosPopup.prototype, {
 
     this.state.isPrintingReport = true;
     try {
-      // Una sola apertura de puerto cubre imprimir el Z y leer S1 justo
-      // después para confirmar el cierre — son dos pasos de una misma
-      // operación fiscal, no dos operaciones independientes.
-      const { zResult, s1Result } = await fiscalPrinter.withConnection(async () => {
-        const zResult = await fiscalPrinter.printReportZ();
-        if (!zResult.success) {
-          return { zResult, s1Result: null };
+      const outcome = await fiscalPrinter.withConnection(async () => {
+        // Contador justo antes de imprimir, guardado en la sesión antes de
+        // mandar el I0Z para poder reconocer este Z en un reintento.
+        const before = await this._readS1WithRetry(fiscalPrinter, 1);
+        if (!before.success) {
+          return { error: "read_before" };
         }
-        const s1Result = await fiscalPrinter._readS1Data();
-        return { zResult, s1Result };
+        const counterBefore = before.data.dailyClosureCounter;
+        await this.orm.call("pos.session", "mf_mark_report_z_requested", [[sessionId], counterBefore]);
+
+        const zResult = await fiscalPrinter.printReportZ();
+        if (!zResult.success && !zResult.noResponse) {
+          // La impresora rechazó el Z o no se llegó a enviar (sin papel,
+          // tapa abierta, memoria fiscal llena, ocupada...): no se imprimió.
+          // Se muestra su mensaje tal cual para que el cajero sepa qué hacer.
+          return { error: "printer_error", detail: zResult.error };
+        }
+        // El Z se aceptó (ACK) o se envió sin respuesta: el contador de S1
+        // dice si ya se emitió. Se espera a que suba.
+        const after = await this._readS1WithRetry(fiscalPrinter, 2, 2000, counterBefore);
+        if (after.success && after.data.dailyClosureCounter > counterBefore) {
+          return { s1Data: after.data };
+        }
+        return { error: "unconfirmed" };
       });
 
-      if (!zResult.success) {
-        await this.popup.add(ErrorPopup, {
-          title: _t("Error al imprimir Reporte Z"),
-          body: _t(zResult.error || "Error desconocido"),
-        });
-        return false;
+      if (outcome.s1Data) {
+        await this._syncReportZ(outcome.s1Data);
+        return true;
       }
 
-      const dailyClosureCounter = s1Result.data?.dailyClosureCounter;
-      if (!s1Result.success || !s1Result.data?.registeredMachineNumber || !Number.isInteger(dailyClosureCounter)) {
-        await this.popup.add(ErrorPopup, {
-          title: _t("Reporte Z impreso con advertencia"),
-          body: _t(
-            "El Reporte Z se imprimio, pero no se pudo leer el estado S1 para sincronizar Odoo. Verifica el libro de ventas manualmente."
+      const messages = {
+        read_before: [
+          _t("No se pudo leer la maquina fiscal"),
+          _t("No se pudo leer el estado (S1) de la maquina fiscal. No se imprimio el Reporte Z. Intenta de nuevo."),
+        ],
+        printer_error: [
+          _t("Error al imprimir Reporte Z"),
+          outcome.detail || _t("La maquina fiscal no imprimio el Reporte Z."),
+        ],
+        unconfirmed: [
+          _t("Reporte Z sin confirmar"),
+          _t(
+            "No se pudo confirmar con la maquina fiscal si el Reporte Z se imprimio. Revisa si salio el Z y vuelve a pulsar «Cerrar sesion e imprimir Z»: si el Z ya salio, se registrara sin imprimir otro; si no salio, se pedira confirmar para imprimirlo."
           ),
-        });
-        return false;
-      }
-
-      const value = {
-        valid: true,
-        data: {
-          _registeredMachineNumber: s1Result.data.registeredMachineNumber,
-          _dailyClosureCounter: dailyClosureCounter,
-        },
+        ],
       };
-
-      await this.orm.call("account.move", "report_z", [[], this.pos.config.serial_machine, value]);
-      await this.orm.call("pos.session", "set_report_z", [[this.pos.pos_session.id], value]);
-
-      return true;
+      const [title, body] = messages[outcome.error];
+      await this.popup.add(ErrorPopup, { title, body });
+      return false;
     } catch (error) {
       await this.popup.add(ErrorPopup, {
         title: _t("Error al imprimir Reporte Z"),
@@ -197,44 +294,4 @@ patch(ClosePosPopup.prototype, {
     await this.closeSession();
   },
 });
-    super.setup(...arguments)
-    this.orm = useService("orm")
-  },
-  generate_report_x() {
-    const fdm = this.pos.useFiscalMachine();
-    if (!fdm) return
-    new Promise(async (resolve, reject) => {
-      await fdm.action({
-        action: 'report_x',
-        data: {},
-      })
-    });
-  },
-  generate_report_z() {
-    const fdm = this.pos.useFiscalMachine();
-    if (!fdm) return
-    const promise = new Promise((resolve, reject) => {
-      const handler = (data) => {
-        fdm.removeListener();
-        if (data && data.value) {
-          resolve(data);
-        } else {
-          reject(data);
-        }
-      };
-      fdm.addListener(handler);
-      fdm.action({
-        action: 'report_z',
-        data: {},
-      }).catch(reject);
-    });
-    promise.then(async ({ value }) => {
-      await this.orm.call('account.move', 'report_z', [[], this.pos.config.serial_machine, value])
-      await this.orm.call('pos.session', 'set_report_z', [this.pos.pos_session.id, value],
-      )
-    }).catch((err) => {
-      console.error("Report Z failed:", err);
-    })
-  },
-})
 
