@@ -11,3 +11,4 @@ from . import test_foreign_balance_null
 from . import test_migration_null_foreign
 from . import test_vendor_bill_foreign_balance
 from . import test_migration_vendor_bill_foreign_amounts
+from . import test_migration_partial_reconcile_amount_currency
