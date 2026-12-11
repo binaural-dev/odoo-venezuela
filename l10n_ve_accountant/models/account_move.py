@@ -318,7 +318,15 @@ class AccountMove(models.Model):
                 view_id = self.env.ref(
                     "l10n_ve_accountant.view_account_move_form_l10n_ve_accountant"
                 ).id
-                doc = etree.XML(res["arch"])
+                arch = res.get("arch")
+                if isinstance(arch, bytes):
+                    arch = arch.decode()
+                elif arch is None:
+                    return res
+                elif not isinstance(arch, str):
+                    arch = etree.tostring(arch, encoding="unicode")
+
+                doc = etree.XML(arch)
                 page = doc.xpath("//page[@name='foreign_currency']")
                 if page:
                     page[0].set(
@@ -1129,9 +1137,9 @@ class AccountMove(models.Model):
                         fb = magnitude if tl.balance >= 0 else -magnitude
                         if not fc.is_zero(tl.foreign_balance - fb):
                             if fb >= 0:
-                                tl.write({'foreign_debit': fb, 'foreign_credit': 0.0})
+                                tl.write({'foreign_debit': fb, 'foreign_credit': 0.0, 'foreign_balance': fb})
                             else:
-                                tl.write({'foreign_debit': 0.0, 'foreign_credit': -fb})
+                                tl.write({'foreign_debit': 0.0, 'foreign_credit': -fb, 'foreign_balance': fb})
             finally:
                 guarded.discard(move.id)
 
@@ -1195,9 +1203,9 @@ class AccountMove(models.Model):
                 fb = fee(amount)
                 if not fc.is_zero(tl.foreign_balance - fb):
                     if fb >= 0:
-                        tl.write({'foreign_debit': fb, 'foreign_credit': 0.0})
+                        tl.write({'foreign_debit': fb, 'foreign_credit': 0.0, 'foreign_balance': fb})
                     else:
-                        tl.write({'foreign_debit': 0.0, 'foreign_credit': -fb})
+                        tl.write({'foreign_debit': 0.0, 'foreign_credit': -fb, 'foreign_balance': fb})
 
     def _distribute_foreign_pt_residual(self, moves):
         """Distributes foreign_debit/foreign_credit across payment term lines

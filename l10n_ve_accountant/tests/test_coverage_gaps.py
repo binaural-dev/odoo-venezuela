@@ -11,7 +11,7 @@ from odoo.exceptions import UserError, ValidationError
 _logger = logging.getLogger(__name__)
 
 
-@tagged("post_install", "-at_install", "l10n_ve_accountant_coverage")
+@tagged("post_install", "-at_install", "l10n_ve_accountant", "l10n_ve_accountant_coverage")
 class TestCoverageGaps(TransactionCase):
 
     def _set_correlative_if_required(self, form, value):
@@ -1125,6 +1125,59 @@ class TestCoverageGaps(TransactionCase):
         if rec_line:
             self.assertGreater(rec_line.foreign_debit, 0)
             self.assertEqual(rec_line.foreign_credit, 0.0)
+
+    def test_compute_foreign_debit_credit_does_not_depend_on_foreign_balance(self):
+        """Regression (ticket 14979): `_compute_foreign_debit_credit` must not
+        list `foreign_balance` in its `@api.depends`. `_compute_foreign_balance`
+        depends on `foreign_debit`/`foreign_credit`, which
+        `_compute_foreign_debit_credit` sets -- listing `foreign_balance` back
+        as one of ITS OWN dependencies closed a real A-depends-B/B-depends-A
+        cycle. The payment_term/tax branch of `_get_foreign_value` no longer
+        reads `self.foreign_balance` either (it returns `None`, leaving
+        `foreign_debit`/`foreign_credit` untouched): those lines are correctly
+        resolved by `_distribute_foreign_pt_residual` when the document posts,
+        not by this compute.
+        """
+        compute_name = self.env['account.move.line']._fields['foreign_debit'].compute
+        compute_method = getattr(self.env.registry['account.move.line'], compute_name)
+        self.assertNotIn(
+            'foreign_balance', compute_method._depends,
+            "_compute_foreign_debit_credit depending on foreign_balance recreates "
+            "the circular dependency with _compute_foreign_balance.",
+        )
+
+    def test_foreign_balance_invariant_after_price_changes_and_post(self):
+        """Invariante (NO es test de regresion del bug del ticket 14979):
+        `foreign_balance == foreign_debit - foreign_credit` en todas las
+        lineas tras dos cambios de `price_unit` y la publicacion.
+
+        Este invariante tambien se cumplia con el codigo anterior (la rama de
+        impuesto/termino de pago devolvia `self.foreign_balance`, que ya era
+        `foreign_debit - foreign_credit`) y los `write` de `price_unit` solo
+        recalculan la linea de producto, asi que NO detecta el bug. La
+        regresion se cubre con `test_compute_foreign_debit_credit_does_not_
+        depend_on_foreign_balance` (estructural): falla si `foreign_balance`
+        vuelve al `@api.depends` de `_compute_foreign_debit_credit`.
+        """
+        # Facturas solo en moneda de la compania (VEF, ver `_check_currency_id`);
+        # el foreign_* se calcula en USD, la moneda alterna del setUp.
+        invoice = self._create_invoice(self.currency_vef, 100.0)
+        product_line = invoice.line_ids.filtered(lambda l: l.display_type == 'product')
+        product_line.write({'price_unit': 150.0})
+        product_line.write({'price_unit': 200.0})
+        invoice.with_context(move_action_post_alert=True).action_post()
+
+        for line in invoice.line_ids:
+            self.assertAlmostEqual(
+                line.foreign_balance,
+                line.foreign_debit - line.foreign_credit,
+                places=2,
+                msg=(
+                    f"foreign_balance desincronizado en la linea {line.name!r} "
+                    f"(cuenta {line.account_id.code}): "
+                    f"{line.foreign_balance} != {line.foreign_debit} - {line.foreign_credit}"
+                ),
+            )
 
     # ═══════════════════════════════════════════════════════════════
     # account_move_line.py - _compute_foreign_subtotal: base VEF vs base
