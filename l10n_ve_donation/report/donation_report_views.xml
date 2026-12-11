@@ -62,13 +62,13 @@
                 <field name="account_id" />
                 <filter name="filter_date" date="date" default_period="month" />
                 <separator />
-                <filter name="outgoing" string="Given" domain="[('type', '=', 'outgoing')]" />
-                <filter name="incoming" string="Received" domain="[('type', '=', 'incoming')]" />
+                <filter name="outgoing" string="Given Donations" domain="[('type', '=', 'outgoing')]" />
+                <filter name="incoming" string="Received Donations" domain="[('type', '=', 'incoming')]" />
                 <separator />
                 <filter name="goods" string="Goods" domain="[('form', '=', 'goods')]" />
                 <filter name="money" string="Money" domain="[('form', '=', 'money')]" />
                 <separator />
-                <filter name="current" string="Current" domain="[('state', '=', 'valid')]" />
+                <filter name="current" string="Current Donations" domain="[('state', '=', 'valid')]" />
                 <group>
                     <filter name="group_type" string="Type" context="{'group_by': 'type'}" />
                     <filter name="group_form" string="Form" context="{'group_by': 'form'}" />
