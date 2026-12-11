@@ -20,6 +20,20 @@ El comprobante `account.retention` DEBE (MUST) tener un tipo de retención (`typ
 - **WHEN** se ejecuta `action_post` sobre un comprobante válido en borrador
 - **THEN** el comprobante pasa a estado `emitted`
 
+### Requirement: El comprobante de retención clasifica cada documento por sí mismo
+
+El comprobante de retención de IVA (`retention_voucher_template`) DEBE (MUST) llenar las columnas Factura, Nota de Débito, Nota de Crédito, Tipo de Transacción y Factura Afectada según el documento de cada línea: la ND (`account.move._is_debit_note()`, factura con `debit_origin_id`) va en Nota de Débito con `02-REG` y su origen como factura afectada; la NC (`out_refund`, `in_refund`) en Nota de Crédito con `03-REG` y su factura revertida; la factura en Factura con `01-REG`, también en un diario con `is_debit`. Una línea sin documento muestra «--». La columna TD del comprobante de ISLR DEBE rotular NC, ND o FA con el mismo criterio. El signo del pago de la retención no cambia: la ND de proveedor suma deuda como la factura. Origen: ticket #16372 de 19.
+
+#### Scenario: Retención con facturas, notas de débito y notas de crédito intercaladas
+
+- **WHEN** un comprobante de IVA de proveedor tiene facturas, ND nativas y una NC
+- **THEN** cada fila sale en su columna con su tipo de transacción y su documento afectado, y la base de la NC en negativo
+
+#### Scenario: ND de proveedor en el comprobante de ISLR
+
+- **WHEN** se imprime el comprobante de ISLR de una ND de proveedor del diario normal de compras
+- **THEN** la columna TD dice «ND»
+
 ### Requirement: Numeración automática de comprobantes
 
 En `create` el sistema DEBE (MUST) ejecutar `_set_sequence` sobre todo comprobante sin `number` —sin distinguir tipo ni flujo, por lo que también numera los comprobantes de cliente— asignando un correlativo con formato `AAAAMM` (año y mes de `date_accounting`) seguido del siguiente valor de la secuencia de la compañía activa (o de su empresa matriz, según el requisito «Correlativo de retenciones compartido con la empresa matriz»): `retention.iva.control.number` con padding 8 para IVA (resultando 14 dígitos) y `retention.islr.control.number` con padding 5 para ISLR; el correlativo se guarda en `number` y `name`. Además, `action_post` vuelve a invocar `_set_sequence` solo para los comprobantes de proveedor (`in_invoice`, `in_refund`, `in_debit`). La secuencia se crea automáticamente si no existe, pero para municipal la búsqueda usa el código `retention.municipal.control.number` mientras la creación registra la secuencia con el código `retention.iva.control.number` y padding 5, por lo que la búsqueda nunca la reencuentra y cada numeración municipal crea una secuencia nueva que arranca de su primer valor.
@@ -498,10 +512,41 @@ El sistema DEBE (MUST) impedir pasar a borrador o cancelar un pago marcado con `
 
 `action_cancel` DEBE (MUST): desconciliar los apuntes conciliados de los pagos del comprobante, pasarlos a borrador y cancelarlos (con `bypass_retention_lock`), desmarcarlos como retención y desvincularlos, limpiar los números de comprobante en las facturas y dejar el comprobante en estado `cancel` sin pagos asociados.
 
+Además, al cancelar un comprobante IVA o ISLR, el sistema DEBE (MUST) desmarcar en sus facturas el check de generación del mismo tipo (`generate_iva_retention` o `generate_islr_retention`), salvo en las facturas que sigan teniendo otro comprobante de ese tipo sin cancelar. Así, si la factura vuelve a borrador y se publica de nuevo, no crea una retención que nadie pidió. Los comprobantes municipales no tienen check en la factura. Cambia frente a 19, donde el check queda marcado.
+
 #### Scenario: Cancelar comprobante emitido con pagos conciliados
 
 - **WHEN** se cancela un comprobante emitido cuyos pagos están conciliados con facturas
 - **THEN** los pagos quedan cancelados y desvinculados, las facturas pierden el número de comprobante y el comprobante queda en `cancel`
+
+#### Scenario: Cancelar el único comprobante IVA de la factura
+
+- **WHEN** se cancela el comprobante IVA de una factura que se publicó con `generate_iva_retention`
+- **THEN** la factura queda con `generate_iva_retention` desmarcado
+
+#### Scenario: Cancelar un comprobante ISLR
+
+- **WHEN** se cancela el comprobante ISLR de una factura que se publicó con `generate_islr_retention`
+- **THEN** la factura queda con `generate_islr_retention` desmarcado
+
+#### Scenario: Otro comprobante del mismo tipo sigue vigente
+
+- **WHEN** se cancela un comprobante IVA y la factura tiene otro comprobante IVA sin cancelar
+- **THEN** la factura conserva `generate_iva_retention` marcado
+
+### Requirement: Aviso de retenciones de IVA por aprobar
+
+El formulario de la factura DEBE (MUST) mostrar el aviso «Advertencia: Tiene retenciones de IVA por aprobar» cuando la factura tiene al menos un comprobante IVA sin cancelar (`count_iva_retention > 0`) y ninguno emitido (`has_emited_iva_retention` falso), con la misma regla que el aviso de ISLR por aprobar. Cambia frente a 19, que solo avisa de las de ISLR.
+
+#### Scenario: Retención de IVA de cliente en borrador
+
+- **WHEN** se publica una factura de cliente con `generate_iva_retention` y su comprobante IVA queda en borrador
+- **THEN** la factura cuenta un comprobante IVA, ninguno emitido, y el aviso se muestra
+
+#### Scenario: Retención de IVA aprobada
+
+- **WHEN** el comprobante IVA de la factura se emite
+- **THEN** el aviso deja de mostrarse
 
 ### Requirement: Cálculo de la retención municipal por actividad económica
 
@@ -584,7 +629,7 @@ El wizard `batch.retentions.wizard` DEBE (MUST) separar las facturas seleccionad
 
 ### Requirement: Exportación TXT de retenciones IVA para el SENIAT
 
-El wizard `wizard.retention.iva` DEBE (MUST) validar antes de generar el TXT que exista rango de fechas, que la compañía tenga RIF (`vat`) y que existan comprobantes emitidos en el período con `type_retention = iva` y `type` `in_invoice` o `in_refund` de la compañía activa, filtrando por el campo `date` (fecha del comprobante) y no por la fecha contable; los comprobantes de proveedor de tipo `in_debit` quedan fuera tanto del conteo como del archivo. El conteo del wizard y la búsqueda del controlador comparten un único dominio (`_get_retention_iva_domain`). El tipo de documento es `01` para facturas, `03` para notas de crédito (`in_refund`, con el documento afectado tomado de `reversed_entry_id`) y `02` para notas de débito, que se reconocen por el diario `is_debit` y cuyo comprobante es `in_invoice`; el documento afectado es `0` cuando no hay documento origen y el número de control sale vacío si el documento no lo tiene. El archivo se entrega por el controlador `/web/binary/download_retention_iva_txt` con una fila por línea de retención, separada por tabuladores en orden fijo (RIF del agente tomado del partner de la compañía, período `AAAAMM`, fecha de factura, tipo de operación "C", tipo de documento, RIF del proveedor con `prefix_vat`, número de documento, número de control, monto total, base imponible, IVA retenido, documento afectado, número de comprobante, monto exento, alícuota y número de expediente "0"), usando los montos en moneda alterna cuando la moneda base de la compañía no es VEF.
+El wizard `wizard.retention.iva` DEBE (MUST) validar antes de generar el TXT que exista rango de fechas, que la compañía tenga RIF (`vat`) y que existan comprobantes emitidos en el período con `type_retention = iva` y `type` `in_invoice` o `in_refund` de la compañía activa, filtrando por el campo `date` (fecha del comprobante) y no por la fecha contable; los comprobantes de proveedor de tipo `in_debit` quedan fuera tanto del conteo como del archivo. El conteo del wizard y la búsqueda del controlador comparten un único dominio (`_get_retention_iva_domain`). El tipo de documento es `01` para facturas, `03` para notas de crédito (`in_refund`, con el documento afectado tomado de `reversed_entry_id`) y `02` para notas de débito, que se reconocen por el documento (`account.move._is_debit_note()`: factura con `debit_origin_id`, en cualquier diario) y cuyo comprobante es `in_invoice`, con su origen como documento afectado; una factura sin origen de un diario con `is_debit` sale `01`; el documento afectado es `0` cuando no hay documento origen y el número de control sale vacío si el documento no lo tiene. El archivo se entrega por el controlador `/web/binary/download_retention_iva_txt` con una fila por línea de retención, separada por tabuladores en orden fijo (RIF del agente tomado del partner de la compañía, período `AAAAMM`, fecha de factura, tipo de operación "C", tipo de documento, RIF del proveedor con `prefix_vat`, número de documento, número de control, monto total, base imponible, IVA retenido, documento afectado, número de comprobante, monto exento, alícuota y número de expediente "0"), usando los montos en moneda alterna cuando la moneda base de la compañía no es VEF.
 
 #### Scenario: Período sin retenciones
 
@@ -601,10 +646,15 @@ El wizard `wizard.retention.iva` DEBE (MUST) validar antes de generar el TXT que
 - **WHEN** en el período existen comprobantes IVA emitidos de una factura y de una nota de crédito de proveedor
 - **THEN** el TXT incluye ambos; la fila de la nota de crédito lleva tipo de documento `03`, el número de la factura revertida como documento afectado y base e IVA retenido en positivo
 
-#### Scenario: Nota de débito sin documento origen
+#### Scenario: Nota de débito nativa de proveedor
 
-- **WHEN** el comprobante corresponde a una nota de débito (diario `is_debit`) sin `debit_origin_id`
-- **THEN** la fila lleva tipo de documento `02` y `0` como documento afectado
+- **WHEN** el comprobante corresponde a una ND creada con el asistente `account.debit.note` en el diario normal de compras
+- **THEN** la fila lleva tipo de documento `02`, la factura de origen como documento afectado y la fecha propia de la ND
+
+#### Scenario: Factura en un diario marcado «Es débito»
+
+- **WHEN** el comprobante corresponde a una factura sin `debit_origin_id` de un diario con `is_debit`
+- **THEN** la fila lleva tipo de documento `01` y `0` como documento afectado
 
 #### Scenario: Compañía sin RIF
 

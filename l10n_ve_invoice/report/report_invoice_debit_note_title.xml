@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="report_invoice_document_debit_note_title" inherit_id="account.report_invoice_document">
+        <xpath expr="//t[@name='vendor_bill_title']" position="attributes">
+            <attribute name="t-if">not o._is_debit_note()</attribute>
+        </xpath>
+        <xpath expr="//t[@name='vendor_bill_title']" position="after">
+            <t name="vendor_debit_note_title" t-if="o._is_debit_note()">Vendor Debit Note</t>
+        </xpath>
+    </template>
+</odoo>

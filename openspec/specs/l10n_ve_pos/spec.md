@@ -110,10 +110,17 @@ Una línea de reembolso DEBE (MUST) convertir a moneda alterna usando `foreign_c
 
 Un pago del reembolso en la moneda alterna de la compañía DEBE (MUST) valorarse con la tasa exacta con que se registraron los pagos de la venta original en esa moneda (`get_refund_foreign_rate`). Esa tasa congelada solo existe para la moneda alterna: un pago del reembolso en otra moneda (euros) se valora con la tasa de esa moneda que tiene cargada la caja.
 
+El monto en la moneda alterna que Odoo 20 muestra en el botón de esa moneda de cada método de pago, y el restante en la moneda del primer pago, DEBEN (MUST) salir del mismo motor que los totales alternos (`convertAmountToCurrency` → `_convertOrderAmount`): la tasa de la caja en una venta y la de la venta original en un reembolso. El core los convierte con la tasa de `res.currency`, que es la del día (tarea 88750).
+
 #### Scenario: Reembolso con tasa distinta a la del día
 
 - **WHEN** se reembolsa una orden vendida con una tasa anterior a la vigente
 - **THEN** los montos alternos del reembolso se calculan con la tasa de la venta original y no con la tasa actual de la caja
+
+#### Scenario: Botón en dólares de un reembolso
+
+- **WHEN** se reembolsa una venta de 41.412 Bs hecha a 925,5 y la caja tiene la tasa del día en 932,5454
+- **THEN** el botón en dólares del método de pago muestra $ -44,75 (la tasa de la venta), igual que el total alterno de la pantalla, y no $ -44,41
 
 #### Scenario: Reembolso en dólares de una venta cobrada en dólares
 
@@ -795,7 +802,7 @@ El PdV DEBE (MUST) mostrar como «Tasa BCV», en el resumen de la orden y en la 
 
 ### Requirement: Recibo y pantallas con totales en moneda alterna
 
-El recibo DEBE (MUST) llevar lo que la localización le agrega en 19, tanto el que imprime el PdV como el que arma el servidor (reimpresión desde el backend, kiosco): en cada línea la letra de alícuota (G)/(E) y el monto en moneda alterna junto al local; un renglón «TOTAL» en moneda alterna debajo del total, sin el desglose de impuestos; la dirección del cliente y su RIF sin etiqueta. Un pago en una moneda distinta de la de la caja DEBE (MUST) imprimirse con el método y la moneda pagada y el monto en la moneda de la caja («Efectivo Bs. (USD)  36.106,20 Bs.F»); los pagos en la moneda de la caja se imprimen como en el núcleo. El vuelto DEBE (MUST) imprimirse en la moneda de la caja, en su renglón, y NO DEBE (MUST NOT) aparecer además como una línea de pago negativa. En 19, con un efectivo por moneda, el pago salía como «Efectivo $  36.106,20».
+El recibo DEBE (MUST) llevar lo que la localización le agrega en 19, tanto el que imprime el PdV como el que arma el servidor (reimpresión desde el backend, kiosco): en cada línea la letra de alícuota (G)/(E) y el monto en moneda alterna junto al local; un renglón «TOTAL» en moneda alterna debajo del total, sin el desglose de impuestos; la dirección del cliente y su RIF sin etiqueta. Un pago en una moneda distinta de la de la caja DEBE (MUST) imprimirse con el método y la moneda pagada y el monto en la moneda de la caja («Efectivo Bs. (USD)  36.106,20 Bs.F»); los pagos en la moneda de la caja se imprimen como en el núcleo. El vuelto DEBE (MUST) imprimirse en la moneda de la caja, en su renglón, y NO DEBE (MUST NOT) aparecer además como una línea de pago negativa. Desde el 2026-11-30 el núcleo de 20 también saca el vuelto de los pagos y lo imprime formateado, pero en la moneda del primer pago: el renglón sigue mostrando el de la localización. En 19, con un efectivo por moneda, el pago salía como «Efectivo $  36.106,20».
 
 La pantalla de pago muestra el total alterno adeudado debajo del total, y la pantalla final del pago («Pago exitoso», la nativa de 20) muestra debajo del monto cobrado el total en moneda alterna, salvo que ese monto ya esté en la moneda alterna. Esa pantalla muestra el monto en la moneda del primer pago (núcleo); en 19 mostraba bolívares y alterno.
 

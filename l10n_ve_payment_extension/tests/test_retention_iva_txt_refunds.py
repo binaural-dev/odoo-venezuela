@@ -228,13 +228,15 @@ class TestRetentionIvaTxtRefunds(RetentionTestCommon):
         self.assertEqual(row[11], bill.name)
 
     # ------------------------------------------------------------------
-    # Duda 2: documento afectado de una ND sin origen
+    # Duda 2: documento sin origen en un diario de ND
     # ------------------------------------------------------------------
-    def test_08_debit_note_without_origin_affected_doc_is_zero(self):
-        debit = self._user_creates_bill(200.0, journal=self._debit_journal())
-        ret = self._user_approves_retention(debit)
+    def test_08_bill_without_origin_in_debit_journal_is_an_invoice(self):
+        """A bill without ``debit_origin_id`` in a journal marked «Es
+        débito» is an invoice (C-175, C-177): type 01 and affected document 0."""
+        bill = self._user_creates_bill(200.0, journal=self._debit_journal())
+        ret = self._user_approves_retention(bill)
         data = self.IvaWizard._retention_iva(ret)
-        self.assertEqual(data[0]["Tipo de documento"], "02")
+        self.assertEqual(data[0]["Tipo de documento"], "01")
         self.assertEqual(data[0]["Número del documento afectado"], "0")
         row = self._download()[0]
         self.assertEqual(row[11], "0")

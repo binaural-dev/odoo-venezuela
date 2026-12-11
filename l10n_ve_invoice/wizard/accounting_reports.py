@@ -864,16 +864,9 @@ class WizardAccountingReportsBinauralInvoice(models.TransientModel):
         return _fn.strftime("%d/%m/%Y")
 
     def _is_debit_note(self, move):
-        """A debit note is an invoice issued against another document
-        (``debit_origin_id``), whatever journal it is in.
-
-        The flag «Es débito» of the journal does not tell the document: the
-        exchange difference needs a sales journal marked as debit, and the
-        debit notes issued with the «Debit Note» button stay in the journal
-        of their invoice. Every debit note of the localization (button, IGTF,
-        exchange difference) is created through ``debit_origin_id``.
-        """
-        return move.move_type in ("out_invoice", "in_invoice") and bool(move.debit_origin_id)
+        """Whether ``move`` is a debit note, by the document itself
+        (``account.move._is_debit_note``)."""
+        return move._is_debit_note()
 
     def _determinate_type_for_move(self, move):
         """FAC, NC or ND of each document, from the document itself: a credit

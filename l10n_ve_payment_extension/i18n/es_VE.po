@@ -3472,6 +3472,11 @@ msgstr "Advertencia: Tiene retenciones del ISLR por aprobar"
 
 #. module: l10n_ve_payment_extension
 #: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.account_move_form_l10n_ve_payment_extension
+msgid "Warning: You have IVA retentions to approve"
+msgstr "Advertencia: Tiene retenciones de IVA por aprobar"
+
+#. module: l10n_ve_payment_extension
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.account_move_form_l10n_ve_payment_extension
 msgid ""
 "Warning: this invoice's withholding retentions no longer match its current "
 "data. Use the \"Recalculate Retentions\" button to bring them up to date."

@@ -440,6 +440,25 @@ El campo `next_installment_date` DEBE (MUST) calcularse como el menor `date_matu
 - **WHEN** una factura tiene líneas de término de pago con vencimientos pasados y futuros
 - **THEN** `next_installment_date` es el primer vencimiento igual o posterior a hoy
 
+### Requirement: La nota de débito se identifica por el documento
+
+`account.move._is_debit_note()` DEBE (MUST) devolver verdadero solo para una factura (`out_invoice`, `in_invoice`) con `debit_origin_id`, sin importar el diario, y falso para cualquier otro documento, incluidas las notas de crédito y las facturas sin origen de un diario con `is_debit`. Todas las ND de la localización nacen con `debit_origin_id`: el botón «Nota de débito», las de IGTF (`l10n_ve_igtf_note_debit`) y las de diferencial cambiario (`l10n_ve_exchange_difference`). El indicador «Es débito» del diario no identifica el documento: el diferencial cambiario exige un diario de ventas marcado y la ND nativa nace en el diario de su factura. Los libros (`wizard.accounting.reports._is_debit_note`), la forma libre, el título del PDF estándar y los comprobantes y el TXT de retenciones (`l10n_ve_payment_extension`) DEBEN decidir «es ND» con este método. El campo almacenado `is_debit_journal` no cambia: lo siguen usando las vistas y la impresión fiscal. Origen: ticket #16372 de 19, con la regla de 20 de C-175.
+
+#### Scenario: Forma libre de una factura en un diario marcado «Es débito»
+
+- **WHEN** se imprime la forma libre de una factura de cliente sin `debit_origin_id` de un diario con `is_debit`
+- **THEN** el título es «FACTURA» y el encabezado muestra el número de factura, sin datos de factura afectada
+
+#### Scenario: Forma libre de una nota de débito
+
+- **WHEN** se imprime la forma libre de una ND con `debit_origin_id`, en cualquier diario
+- **THEN** el título es «NOTA DE DÉBITO» y el encabezado muestra la factura afectada, su número de control, su fecha y su total
+
+#### Scenario: Título del PDF estándar de una ND de proveedor
+
+- **WHEN** se imprime el PDF estándar (`account.report_invoice_document`) de una ND de proveedor
+- **THEN** el título es «Vendor Debit Note» («Nota de débito de proveedor» en es_VE); la factura de proveedor normal conserva el título del núcleo con su traducción
+
 ### Requirement: Control de copias de la forma libre
 
 `print_invoice_free_form` DEBE (MUST) incrementar `free_form_copy_number` en cada impresión y devolver la descarga del adjunto principal cuando ya existe, generando el reporte QWeb solo la primera vez; el adjunto principal del documento solo puede establecerse cuando `free_form_copy_number` es al menos 1 y aún no existe (`_message_set_main_attachment_id`), y el envío por correo (`action_invoice_sent`) también incrementa el contador.
@@ -493,12 +512,17 @@ Si un documento seleccionado para el libro no tiene `invoice_date_display`, la g
 
 ### Requirement: Clasificación de documentos y tipo de transacción en los libros
 
-Cada línea del libro DEBE (MUST) clasificar el documento como FAC (facturas), NC (notas de crédito) o ND (notas de débito), tratando como ND cualquier documento cuyo diario tenga `is_debit` —el tipo se fuerza a `in_debit` en ambos libros, también en el de ventas—, llenar la columna de número correspondiente al tipo, referenciar la factura afectada (`debit_origin_id` cuando el diario es `is_debit`, `reversed_entry_id` en el resto) y asignar el tipo de transacción solo a documentos publicados (`01-REG` facturas, `02-REG` facturas de diario de débito y notas de débito, `03-REG` notas de crédito) o `03-ANU` cuando el documento está anulado.
+Cada línea del libro DEBE (MUST) clasificar el documento como FAC (facturas), NC (notas de crédito) o ND (notas de débito) por el documento mismo y no por el diario: NC es una reversión (`out_refund`, `in_refund`), ND una factura con `debit_origin_id` (`account.move._is_debit_note`, ver «La nota de débito se identifica por el documento») y FAC lo demás, en ambos libros. La línea DEBE llenar la columna de número correspondiente al tipo, referenciar la factura afectada (`debit_origin_id` de la ND, `reversed_entry_id` de la NC, «--» en la factura) y asignar el tipo de transacción solo a documentos publicados (`01-REG` facturas, `02-REG` notas de débito, `03-REG` notas de crédito) o `03-ANU` cuando el documento está anulado.
 
-#### Scenario: Nota de débito por diario
+#### Scenario: Nota de débito nativa en el diario de su factura
 
-- **WHEN** una factura publicada pertenece a un diario con `is_debit`
+- **WHEN** una ND creada con el asistente `account.debit.note` está publicada en el diario normal de su factura
 - **THEN** la línea del libro la clasifica como ND con transacción `02-REG` y referencia la factura de origen
+
+#### Scenario: Factura en un diario marcado «Es débito»
+
+- **WHEN** una factura publicada sin `debit_origin_id` pertenece a un diario con `is_debit`
+- **THEN** la línea del libro la clasifica como FAC con transacción `01-REG` y factura afectada «--»
 
 #### Scenario: Documento anulado
 

@@ -144,6 +144,10 @@
                          invisible="(count_islr_retention > 0 and has_emited_islr_retention) or count_islr_retention == 0">
                         Warning: You have ISLR retentions to aproved
                     </div>
+                    <div class="alert alert-warning" role="alert" name="iva_retention_to_approve_warning"
+                         invisible="count_iva_retention == 0 or has_emited_iva_retention">
+                        Warning: You have IVA retentions to approve
+                    </div>
                     <div class="alert alert-warning" role="alert"
                          invisible="not retention_resync_pending or state != 'posted'">
                         Warning: this invoice's withholding retentions no longer match its current data. Use the "Recalculate Retentions" button to bring them up to date.
