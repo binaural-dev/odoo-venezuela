@@ -9,7 +9,7 @@ BATCH_SIZE = 1000
 
 def _stale_lines_domain(company):
     """Reconciled lines of the company, outside locked periods, whose stored foreign
-    residual is not zero (or is NULL). Same period rule as the other data migrations:
+    residual is not zero. Same period rule as the other data migrations:
     only moves strictly after `tax_lock_date` / `fiscalyear_lock_date` are touched."""
     domain = [
         ('company_id', '=', company.id),
@@ -54,3 +54,24 @@ def migrate(cr, version):
                 env.add_to_compute(field, lines)
             env.flush_all()
             env.invalidate_all()
+
+        # NULL residuals: the ORM reads NULL as 0.0, sees no change against the
+        # compute result (0.0 for a reconciled line) and skips the write, so they
+        # are set to 0.0 directly -- the exact value the compute gives them.
+        query = """UPDATE account_move_line
+                      SET foreign_amount_residual = 0.0,
+                          foreign_amount_residual_currency = 0.0
+                    WHERE company_id = %s
+                      AND parent_state = 'posted'
+                      AND reconciled
+                      AND (foreign_amount_residual IS NULL
+                           OR foreign_amount_residual_currency IS NULL)"""
+        params = [company.id]
+        for lock_date in (company.tax_lock_date, company.fiscalyear_lock_date):
+            if lock_date:
+                query += " AND date > %s"
+                params.append(lock_date)
+        cr.execute(query, params)
+        _logger.info("NULL foreign_amount_residual of reconciled lines for %s: %s zeroed",
+                     company.name, cr.rowcount)
+        env.invalidate_all()
