@@ -42,3 +42,4 @@ from . import test_draft_residual_igtf
 from . import test_revalorize_alter_config
 from . import test_revalorize_alter_advance_wizard
 from . import test_advance_widget_payment_origin
+from . import test_advance_account_per_company
