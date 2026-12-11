@@ -478,7 +478,7 @@ Entran las donaciones hechas o publicadas: entregas y recepciones de mercancía 
 - **Entonces** la entrega sale una vez (como mercancía) y el extracto una vez (como dinero recibido)
 
 ### Requirement: REQ-DON-047 · Una fila por línea y columnas
-En mercancía hay una fila por producto; en dinero, en extracto y en venta de donación, una por documento. Las columnas son: Fecha, Tipo (Otorgada o Recibida), Forma (Mercancía, Dinero o Venta de donación), Documento, Contacto, RIF, Motivo o referencia, Producto, Cantidad (en la UdM del producto, con la UdM como columna), Monto en Bs, Tasa, Monto en USD, Cuenta contable, Con asiento (sí/no) y Estado. La fecha de la mercancía es la de validación en hora local, no en UTC.
+En mercancía hay una fila por producto; en dinero, en extracto y en venta de donación, una por documento; en la venta de donación el Documento es el de la factura y el de su nota de crédito (la que mueve el Libro mayor), separados por coma. Las columnas son: Fecha, Tipo (Otorgada o Recibida), Forma (Mercancía, Dinero o Venta de donación), Documento, Contacto, RIF, Motivo o referencia, Producto, Cantidad (en la UdM del producto, con la UdM como columna), Monto en Bs, Tasa, Monto en USD, Cuenta contable, Con asiento (sí/no) y Estado. La fecha de la mercancía es la de validación en hora local, no en UTC.
 
 #### Scenario: Traslado validado de noche
 - **Dado** un traslado validado a las 21:00 de Caracas del último día del mes
