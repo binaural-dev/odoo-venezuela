@@ -283,7 +283,7 @@ class DonationReport(models.Model):
             "date": "m.date",
             "type": "'outgoing'",
             "form": "'sale'",
-            "document": "i.name",
+            "document": "i.name || ', ' || m.name",
             "partner_id": "m.partner_id",
             "vat": self._vat("m.partner_id"),
             "reason": "i.ref",
