@@ -60,7 +60,30 @@ class LoanCommon(TransactionCase):
         cls.journal = cls.env["account.journal"].create(
             {"name": "Préstamos bancarios", "code": "LOAN", "type": "general", "company_id": company.id}
         )
+        cls._create_exchange_and_pending_accounts()
         cls._seed_rates()
+
+    @classmethod
+    def _create_exchange_and_pending_accounts(cls):
+        """Lo que trae un plan de cuentas instalado: diario y cuentas de diferencia de cambio, y
+        la cuenta de pagos pendientes (se asigna a cada diario de banco al crearlo en las pruebas)."""
+        Account = cls.env["account.account"]
+        cls.pending_payments = Account.create(
+            {"code": "1.1.09.001", "name": "Pagos pendientes", "account_type": "asset_current", "reconcile": True}
+        )
+        cls.company.write(
+            {
+                "currency_exchange_journal_id": cls.env["account.journal"]
+                .create({"name": "Diferencia de cambio", "code": "EXCH", "type": "general", "company_id": cls.company.id})
+                .id,
+                "income_currency_exchange_account_id": Account.create(
+                    {"code": "7.2.01.001", "name": "Ganancia cambiaria", "account_type": "income_other"}
+                ).id,
+                "expense_currency_exchange_account_id": Account.create(
+                    {"code": "7.1.01.001", "name": "Pérdida cambiaria", "account_type": "expense"}
+                ).id,
+            }
+        )
 
     @classmethod
     def _create_accounts(cls):

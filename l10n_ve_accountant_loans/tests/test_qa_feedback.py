@@ -150,7 +150,7 @@ class TestQaFeedback(LoanCommon):
 
     # ------------------------------- pago de cuotas (observación 2 y casos 19 y 21)
     def _bank_journal(self, account, code):
-        return self.env["account.journal"].create(
+        journal = self.env["account.journal"].create(
             {
                 "name": f"Banco {code}",
                 "code": code,
@@ -159,6 +159,9 @@ class TestQaFeedback(LoanCommon):
                 "default_account_id": account.id,
             }
         )
+        # los pagos salientes pasan por la cuenta de pagos pendientes antes del extracto
+        journal.outbound_payment_method_line_ids.payment_account_id = self.pending_payments
+        return journal
 
     def test_payment_entries_for_every_installment_and_assignment_in_the_bank_journal(self):
         for label, amount, currency, alternate, bank in (
@@ -195,7 +198,9 @@ class TestQaFeedback(LoanCommon):
                     rate = loan._get_table_rate(move.date, exact=True)
                     self.assertAlmostEqual(line.rate, rate, 4)
                     due = move.line_ids.filtered(lambda l: l.account_id == self.short_term)
-                    paid = move.line_ids.filtered(lambda l: l.account_id == bank)
+                    # el pago sale a la cuenta de pagos pendientes; el extracto la concilia después
+                    paid = move.line_ids.filtered(lambda l: l.account_id == self.pending_payments)
+                    self.assertTrue(paid, "el pago debe acreditar la cuenta de pagos pendientes")
                     if foreign:
                         self.assertAlmostEqual(due.debit, round(line.payment * rate, 2), 2)
                         self.assertAlmostEqual(due.amount_currency, line.payment, 2)
@@ -240,20 +245,6 @@ class TestQaFeedback(LoanCommon):
         plazo; al conciliar un pago hecho a otra tasa, Odoo crea el asiento de diferencia de
         cambio estándar. El módulo no genera ningún diferencial propio."""
         self.short_term.reconcile = True
-        Account = self.env["account.account"]
-        self.company.write(
-            {
-                "currency_exchange_journal_id": self.env["account.journal"]
-                .create({"name": "Diferencia de cambio", "code": "EXCH", "type": "general", "company_id": self.company.id})
-                .id,
-                "income_currency_exchange_account_id": Account.create(
-                    {"code": "7.2.01.001", "name": "Ganancia cambiaria", "account_type": "income_other"}
-                ).id,
-                "expense_currency_exchange_account_id": Account.create(
-                    {"code": "7.1.01.001", "name": "Pérdida cambiaria", "account_type": "expense"}
-                ).id,
-            }
-        )
         loan, _wizard = self._full_flow(
             10000, 12, 12, term_unit="months", currency=self.usd, loan_values={"name": "dif nativo"}
         )
@@ -275,3 +266,32 @@ class TestQaFeedback(LoanCommon):
         self.assertAlmostEqual(sum(exchange.line_ids.mapped("debit")), expected, 1)
         self.assertEqual(self.env["account.move"].search_count([("company_id", "=", self.company.id)]), before + 1)
         self.assertFalse(self._moves(loan, "exchange"))
+
+    def test_publishing_an_installment_reconciles_its_payment_against_the_debt(self):
+        """Publicar la cuota amortiza la deuda: el pago queda conciliado con el interés de la
+        cuota y con la asignación, y Odoo crea el diferencial realizado. Luego el extracto
+        bancario concilia contra la cuenta de pagos pendientes."""
+        journal = self._bank_journal(self.bank_usd, "PGR")
+        loan, _wizard = self._full_flow(
+            10000, 12, 12, term_unit="months", currency=self.usd, mode="bcv",
+            loan_values={"name": "amortiza", "payment_journal_id": journal},
+        )
+        self.assertTrue(self.short_term.reconcile)
+        payment = self._moves(loan, "payment", "posted")[0]
+        pay_line = payment.line_ids.filtered(lambda l: l.account_id == self.short_term)
+        self.assertTrue(pay_line.reconciled, "el pago debe quedar conciliado contra la deuda")
+        interest = self._moves(loan, "interest", "posted")[0].line_ids.filtered(lambda l: l.account_id == self.short_term)
+        self.assertTrue(interest.reconciled, "el interés de la cuota se paga primero")
+        assign = self._moves(loan, "assign")[0].line_ids.filtered(lambda l: l.account_id == self.short_term)
+        # la asignación queda parcialmente abierta por el principal aún no pagado
+        self.assertFalse(assign.reconciled)
+        self.assertAlmostEqual(-assign.amount_residual_currency, loan.amount_borrowed - loan.line_ids.sorted("date")[0].principal, 2)
+        # diferencial realizado: principal pagado × (tasa del pago − tasa de la asignación)
+        exchange = self.env["account.move"].search([("journal_id", "=", self.company.currency_exchange_journal_id.id)])
+        line = loan.line_ids.sorted("date")[0]
+        expected = round(line.principal * (line.rate - loan.disbursement_rate), 2)
+        self.assertAlmostEqual(sum(exchange.line_ids.mapped("debit")), abs(expected), 1)
+        self.assertFalse(self._moves(loan, "exchange"))
+        # el pago queda esperando el extracto en la cuenta de pagos pendientes
+        pending = payment.line_ids.filtered(lambda l: l.account_id == self.pending_payments)
+        self.assertFalse(pending.reconciled)

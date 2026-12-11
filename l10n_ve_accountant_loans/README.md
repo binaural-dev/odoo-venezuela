@@ -52,11 +52,15 @@ alterna es solo referencial (`foreign_debit`/`foreign_credit` de los apuntes, en
 "Saltarse hasta" incluye la fecha indicada: las cuotas con esa fecha o anteriores no generan asientos.
 
 Con **Diario de pago** (diario de banco) en Ajustes, la asignación y un asiento de **pago de cada
-cuota** (Dr CP por principal + interés / Cr banco, a la tasa BCV del día de la cuota) se crean en ese
-diario, usando su cuenta de banco si no hay cuenta de desembolso. Ese asiento es el marcador de la
+cuota** (Dr CP por principal + interés / Cr cuenta de pagos pendientes del diario, o su banco si no
+tiene, a la tasa BCV del día de la cuota) se crean en ese diario. Ese asiento es el marcador de la
 cuota (`is_loan_payment_move`): el balance pendiente baja y el préstamo se cierra cuando todos están
-publicados. Sin diario de pago, el pago se registra desde el extracto o el diario del banco contra la
-cuenta del préstamo y el marcador es el asiento de intereses.
+publicados. Al publicar la cuota, el pago **se concilia contra la deuda** (primero el interés de la
+cuota y luego la asignación y reclasificaciones, de la más antigua): Odoo genera solo el
+diferencial cambiario realizado. Después, el extracto bancario se concilia con la cuenta de pagos
+pendientes (una diferencia de tasa entre la cuota y el movimiento real también la registra Odoo). La
+cuenta de corto plazo pasa a ser conciliable. Sin diario de pago, el pago se registra desde el
+extracto o el diario del banco contra la cuenta del préstamo y el marcador es el asiento de intereses.
 
 ### Qué genera el estándar
 

@@ -25,6 +25,11 @@ class AccountMove(models.Model):
         for move in loan_moves.filtered(lambda m: m.state == "posted" and m.loan_entry_type in ("interest", "payment")):
             # La tasa proyectada del plan se reemplaza por la real de la cuota.
             move.generating_loan_line_id.rate = move.loan_installment_rate
+        # Con diario de pago, publicar la cuota amortiza la deuda (concilia el pago contra ella).
+        for line in posted.filtered(
+            lambda m: m.loan_entry_type in ("interest", "payment") and m.loan_id.payment_journal_id
+        ).generating_loan_line_id:
+            line.loan_id._reconcile_installment(line)
         return posted
 
     def _loan_refresh_before_post(self):
