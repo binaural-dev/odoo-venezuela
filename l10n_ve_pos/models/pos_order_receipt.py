@@ -33,10 +33,11 @@ class PosOrderReceipt(models.AbstractModel):
         paid, ``Efectivo Bs. (USD)``, and the amount in the currency of the
         register (one method per currency in 19). The others print as in core.
         The payment that records the change is not a line: the change row
-        shows it."""
-        payments = super()._order_receipt_generate_payment_data()
+        shows it. Each payment is matched by id, as the core may already leave
+        that payment out."""
         lines = []
-        for line, data in zip(self.payment_ids, payments):
+        for data in super()._order_receipt_generate_payment_data():
+            line = self.env["pos.payment"].browse(data["id"])
             if line.is_change:
                 continue
             if line.is_foreign_currency:

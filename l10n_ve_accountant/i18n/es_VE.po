@@ -1929,9 +1929,22 @@ msgstr ""
 
 #. module: l10n_ve_accountant
 #. odoo-python
+#: code:addons/l10n_ve_accountant/models/account_move.py:0
 #: code:addons/l10n_ve_accountant/models/account_move_line.py:0
 msgid "Alternate currency exchange difference"
 msgstr "Diferencial cambiario en moneda alterna"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/account_move.py:0
+msgid "Alternate Currency Exchange Loss"
+msgstr "Pérdida por tipo de cambio en moneda alterna"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/account_move.py:0
+msgid "Alternate Currency Exchange Profit"
+msgstr "Ganancia por tipo de cambio en moneda alterna"
 
 #. module: l10n_ve_accountant
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_res_config_settings_l10n_ve_accountant

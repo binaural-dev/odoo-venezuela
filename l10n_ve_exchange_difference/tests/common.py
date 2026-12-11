@@ -67,6 +67,36 @@ class ExchangeNoteCommon(TransactionCase):
                     "name": "2026-08-01",
                     "company_rate": 1 / cls.rate_payment_date,
                 }),
+                # The rate is looked up ONLY for the exact date (`compute_rate` no longer uses the
+                # nearest or the previous one): today (default date of invoices and payments
+                # when the test sets no other) and 2006-01-01 (test entries with a very
+                # old date) need their own rate.
+                Command.create({
+                    "name": fields.Date.today(),
+                    "company_rate": 1 / cls.rate_payment_date,
+                }),
+                Command.create({
+                    "name": "2006-01-01",
+                    "company_rate": 1 / cls.rate_invoice_date,
+                }),
+                Command.create({
+                    "name": "2006-08-01",
+                    "company_rate": 1 / cls.rate_payment_date,
+                }),
+                Command.create({
+                    "name": "2006-08-31",
+                    "company_rate": 1 / cls.rate_payment_date,
+                }),
+                # dates used by specific tests: a credit note of 15/01 and the
+                # second installment (30 days) of an invoice of 01/01
+                Command.create({
+                    "name": "2026-01-15",
+                    "company_rate": 1 / cls.rate_invoice_date,
+                }),
+                Command.create({
+                    "name": "2026-01-31",
+                    "company_rate": 1 / cls.rate_invoice_date,
+                }),
             ],
         })
         # La localización pide la tasa de la fecha exacta: hoy (el formulario arranca
