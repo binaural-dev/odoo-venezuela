@@ -298,11 +298,12 @@ class TestDonationReport(TestDonationReceptionCommon):
         invoice = self._donation_invoice()
         credit_note = self.env["account.move"].search([("reversed_entry_id", "=", invoice.id)])
         self.assertEqual(credit_note.state, "posted")
-        rows = self._rows([("form", "=", "sale"), ("document", "in", [invoice.name, credit_note.name])])
+        document = f"{invoice.name}, {credit_note.name}"
+        rows = self._rows([("form", "=", "sale"), ("document", "=", document)])
         self.assertEqual(len(rows), 1)
         self.assertEqual((rows.type, rows.state), ("outgoing", "valid"))
         self.assertEqual(rows.partner_id, self.foundation)
-        self.assertEqual(rows.document, invoice.name)
+        self.assertEqual(rows.document, document, "The invoice and its credit note.")
         # 100 USD at the rate of the day, the base without the tax.
         self.assertAlmostEqual(rows.amount_bs, 92854.54, places=2)
         self.assertEqual(rows.account_id, self.account_expense)
