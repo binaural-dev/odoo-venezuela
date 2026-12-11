@@ -61,7 +61,7 @@ class AccountPaymentAndIgtf(models.Model):
     # El nombre se conserva (migraciones, otros módulos y clientes); solo cambia la etiqueta.
     # Marcado = conserva el monto alterno histórico; desmarcado = tasa de la fecha mayor.
     keep_alter_value_vef = fields.Boolean(
-        'Ajuste de Conversión de moneda alterna', default=_get_default_keep_alter)
+        'Conservar monto alterno histórico', default=_get_default_keep_alter)
 
     @api.model_create_multi
     def create(self, vals_list):

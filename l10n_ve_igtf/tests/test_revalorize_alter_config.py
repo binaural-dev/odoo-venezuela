@@ -102,7 +102,7 @@ class TestRevalorizeAlterConfig(CurrencyFixtureCommon):
         self.assertIn("keep_alter_value_vef", arch)
         self.assertNotIn("revalorize_alter_vef", self.env["account.payment"]._fields)
         self.assertEqual(self.env["account.payment"]._fields["keep_alter_value_vef"].string,
-                         "Ajuste de Conversión de moneda alterna")
+                         "Conservar monto alterno histórico")
 
     def _test_advance_checked_readonly(self, payment_type):
         self.company.revalorize_alter_mode = "active"

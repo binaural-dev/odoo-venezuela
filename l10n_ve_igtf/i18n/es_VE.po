@@ -931,12 +931,16 @@ msgid "To record the IGTF rounding difference you must set both the customer and
 msgstr "Para registrar la diferencia por redondeo del IGTF debe indicar la cuenta de clientes y la de proveedores."
 
 #. module: l10n_ve_igtf
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_payment__keep_alter_value_vef
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_payment__revalorize_alter_mode
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_company__revalorize_alter_mode
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_config_settings__revalorize_alter_mode
 msgid "Ajuste de Conversión de moneda alterna"
 msgstr "Ajuste de Conversión de moneda alterna"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_payment__keep_alter_value_vef
+msgid "Conservar monto alterno histórico"
+msgstr "Conservar monto alterno histórico"
 
 #. module: l10n_ve_igtf
 #: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__res_company__revalorize_alter_mode__active

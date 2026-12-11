@@ -52,9 +52,11 @@ class ResCompany(models.Model):
         copy=False,
         help="Define cómo se valora en la moneda alterna un anticipo en Bs al aplicarlo en una factura en otra moneda. "
              "Los Bs del anticipo no cambian: lo que cambia es su equivalente en la moneda alterna.\n"
-             "- Activo: siempre histórico (el monto alterno del día del anticipo).\n"
-             "- Desactivado: siempre a la tasa de la fecha mayor entre la factura y el anticipo.\n"
-             "- Mixto: nace histórico y el usuario puede cambiarlo al aplicar el anticipo.",
+             "- Activo: siempre histórico (el monto alterno del día del anticipo, sin ajustar nada).\n"
+             "- Desactivado: siempre a la tasa de la fecha mayor entre la factura y el anticipo (Ajuste de "
+             "Conversión).\n"
+             "- Mixto: nace histórico (según el check «Conservar monto alterno histórico» del pago) y el usuario "
+             "puede cambiarlo al aplicar el anticipo.",
     )
 
     not_show_igtf_sale_order = fields.Boolean(default=False)

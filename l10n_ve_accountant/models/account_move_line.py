@@ -1145,14 +1145,20 @@ class AccountMoveLine(models.Model):
             existing_ids |= set(chain.ids)
             related_moves |= origin_moves | chain.move_id
 
-        # Matched on either linked move; only the "closing" line (same
-        # account type as the receivable/payable settled) belongs here.
+        # Matched on either linked move; only the "closing" line (the one on
+        # the settled account: receivable/payable or the advance account of a
+        # crossed advance, never the gain/loss counterpart) belongs here.
         # Ver openspec: design-notes.md § open_reconcile_view (Reconciled Items)
+        companies = related_moves.company_id
+        exchange_accounts = (
+            companies.income_currency_exchange_account_id
+            | companies.expense_currency_exchange_account_id
+        )
         extra_lines = self.env['account.move.line'].search([
             '|',
             ('move_id.l10n_ve_exchange_foreign_source_move_id', 'in', related_moves.ids),
             ('move_id.l10n_ve_exchange_foreign_payment_move_id', 'in', related_moves.ids),
-            ('account_id.account_type', 'in', ('asset_receivable', 'liability_payable')),
+            ('account_id', 'not in', exchange_accounts.ids),
             ('parent_state', '=', 'posted'),
             # A reversed entry stays `posted` by design -- exclude it, the
             # settlement it was tracking is gone.
