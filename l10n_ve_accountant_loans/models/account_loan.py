@@ -106,9 +106,11 @@ class AccountLoan(models.Model):
         domain="[('type', '=', 'bank')]",
         check_company=True,
         help="Bank journal of the loan. When set, the allocation entry and one payment entry per "
-        "installment (short term against the bank) are created in this journal, using its bank "
-        "account when there is no disbursement account. When empty, the payments are recorded "
-        "from the bank statement.",
+        "installment are created in this journal. The payment (short term against the pending "
+        "payments account of the journal, or its bank account if it has none) is reconciled "
+        "against the debt when published, so Odoo records the realized exchange difference; the "
+        "bank statement then reconciles with the pending payments account. When empty, the "
+        "payments are recorded from the bank statement.",
     )
 
     # ------------------------------------------------------------------
@@ -335,6 +337,51 @@ class AccountLoan(models.Model):
         self.ensure_one()
         return self.disbursement_account_id or self.payment_journal_id.default_account_id
 
+    def _get_pending_payment_account(self):
+        """Cuenta de pagos pendientes del método de pago saliente del diario de pago: el pago de
+        la cuota sale a ella y el extracto bancario la concilia después. Si el diario no la
+        tiene, queda la cuenta del banco."""
+        self.ensure_one()
+        journal = self.payment_journal_id
+        method = journal.outbound_payment_method_line_ids.filtered("payment_account_id")[:1]
+        return method.payment_account_id or self._get_bank_account()
+
+    def _reconcile_installment(self, line):
+        """Amortiza la deuda con el pago de la cuota: concilia el corto plazo del pago primero
+        con el interés de la misma cuota y luego con el resto de lo adeudado (asignación y
+        reclasificaciones, de la más antigua). Odoo genera solo el diferencial cambiario realizado."""
+        self.ensure_one()
+        moves = line.generated_move_ids.filtered(lambda m: m.loan_entry_type in ("interest", "payment"))
+        if any(m.state != "posted" for m in moves):
+            return
+        short = self.short_term_account_id
+
+        def due_lines(entry_types):
+            return moves.filtered(lambda m: m.loan_entry_type in entry_types).line_ids.filtered(
+                lambda l: l.account_id == short and not l.reconciled
+            )
+
+        payment = due_lines(("payment",))
+        if not payment:
+            return
+        interest = due_lines(("interest",))
+        if interest:
+            (payment | interest).reconcile()
+        if payment.reconciled:
+            return
+        rest = self.env["account.move.line"].search(
+            [
+                ("account_id", "=", short.id),
+                ("parent_state", "=", "posted"),
+                ("reconciled", "=", False),
+                ("credit", ">", 0),
+                ("move_id", "in", self.line_ids.generated_move_ids.ids),
+            ],
+            order="date, id",
+        )
+        if rest:
+            (payment | rest).reconcile()
+
     def _check_multicurrency_requirements(self):
         """Las mismas validaciones del estándar, más las propias de la moneda."""
         self.ensure_one()
@@ -402,6 +449,9 @@ class AccountLoan(models.Model):
             if index + SHORT_TERM_INSTALLMENTS < len(lines):
                 values.append(self._prepare_reclassification_move_values(line, line.rate or self.disbursement_rate))
 
+        if self.payment_journal_id and not self.short_term_account_id.reconcile:
+            # El pago de cada cuota se concilia contra la deuda: la cuenta debe permitirlo.
+            self.short_term_account_id.reconcile = True
         # En proceso antes de publicar: así el estándar lo cierra solo cuando todo está publicado.
         self.state = "running"
         moves = self.env["account.move"].create(values)
@@ -510,7 +560,7 @@ class AccountLoan(models.Model):
         name = _("%(loan)s - Payment %(date)s", loan=self.name, date=line.date.strftime("%m/%Y"))
         line_values = [
             self._prepare_move_line_values(self.short_term_account_id, balance, line.payment, foreign, True, name),
-            self._prepare_move_line_values(self._get_bank_account(), balance, line.payment, foreign, False, name),
+            self._prepare_move_line_values(self._get_pending_payment_account(), balance, line.payment, foreign, False, name),
         ]
         return self._prepare_move_values("payment", line, line.date, rate, name, line_values)
 

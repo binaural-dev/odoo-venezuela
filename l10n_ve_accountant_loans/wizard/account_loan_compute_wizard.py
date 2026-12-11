@@ -274,7 +274,7 @@ class AccountLoanComputeWizard(models.TransientModel):
             ]
             if with_alt:
                 cells += [
-                    formatLang(self.env, row["rate"], digits=4),
+                    formatLang(self.env, row["rate"], digits=self.env["decimal.precision"].precision_get("Tasa")),
                     alternate.format(row["principal_alt"]),
                     alternate.format(row["interest_alt"]),
                     alternate.format(row["payment_alt"]),
