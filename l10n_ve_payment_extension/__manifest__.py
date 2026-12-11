@@ -7,7 +7,7 @@
     "author": "binaural-dev",
     "website": "https://binauraldev.com/",
     "category": "Accountant/Accountant",
-    "version": "19.0.2.2.14",
+    "version": "19.0.2.3.0",
     "depends": [
         "base",
         "account",
@@ -49,6 +49,8 @@
         "views/account_retention_iva.xml",
         "views/account_retention_islr.xml",
         "views/account_retention_municipal.xml",
+        "views/account_retention_public_entity.xml",
+        "views/account_journal.xml",
         "views/account_payment.xml",
         "views/res_partner.xml",
         "views/account_move.xml",

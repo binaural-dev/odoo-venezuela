@@ -17,6 +17,8 @@ class AccountPayment(models.Model):
             ("iva", "IVA"),
             ("islr", "ISLR"),
             ("municipal", "Municipal"),
+            ("stamp", "Stamp Tax 1x1000"),
+            ("social_resp", "Social Responsibility"),
         ],
         copy=False,
     )
@@ -112,6 +114,8 @@ class AccountPayment(models.Model):
             "iva": "RIV",
             "islr": "RIS",
             "municipal": "RM",
+            "stamp": "RTF",
+            "social_resp": "RRS",
         }
         for payment in self.filtered("is_retention").with_context(
             skip_account_move_synchronization=True
@@ -151,6 +155,11 @@ class AccountPayment(models.Model):
         Compute the amount from the retention lines.
         """
         for payment in self:
+            retention = payment.retention_id or payment.retention_line_ids.retention_id[:1]
+            if retention and retention._public_entity_payment_in_foreign_currency():
+                payment.amount = sum(
+                    payment.retention_line_ids.mapped("foreign_retention_amount"))
+                continue
             payment.amount = sum(
                 payment.retention_line_ids.mapped("retention_amount"))
 
