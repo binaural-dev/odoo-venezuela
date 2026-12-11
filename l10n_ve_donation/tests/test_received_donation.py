@@ -597,6 +597,7 @@ class TestReceivedDonationPicking(TestDonationCommon):
         })
 
     def _validate(self, picking):
+        self._document_donation_reception(picking)
         picking.action_confirm()
         picking.action_assign()
         for move in picking.move_ids:
@@ -791,7 +792,9 @@ class TestReceivedDonationPicking(TestDonationCommon):
         self.assertIn("Av. Principal 1", html)
         self.assertIn("the following goods", html)
         # The total of the shared table is shown once; the equivalent apart.
-        self.assertEqual(html.count("Total at cost"), 1)
+        # With a declared value, its label replaces the one of the cost.
+        self.assertEqual(html.count("Donation value"), 1)
+        self.assertNotIn("Total at cost", html)
         self.assertIn("Equivalent value", html)
         self.assertIn("In the city of", html)
         self.assertIn(self.product_storable.name, html)
