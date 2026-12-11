@@ -1496,6 +1496,7 @@ msgstr "Venta de donación"
 
 #. module: l10n_ve_donation
 #: model:ir.model,name:l10n_ve_donation.model_l10n_ve_donation_report
+#: model:ir.ui.menu,name:l10n_ve_donation.menu_donation_report_inventory
 msgid "Donations Report"
 msgstr "Reporte de donaciones"
 
