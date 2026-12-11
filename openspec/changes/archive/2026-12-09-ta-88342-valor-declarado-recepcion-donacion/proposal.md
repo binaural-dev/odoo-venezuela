@@ -18,7 +18,7 @@ Decisiones que se dejan abiertas para el revisor del PR (el desarrollador pidió
 
 - **Costo estándar.** Hoy el valor del movimiento es el declarado también con costo estándar, como en una compra del core. El revisor contable recomienda que el movimiento valga el estándar y que el declarado quede en su campo, con una línea de diferencia (Libro de Inventario y cierre de valoración); el revisor de inventario recomienda lo implementado.
 - **Reverso, paso a borrador y «Ajustar valoración»** de las recepciones valoradas, incluso para el Gestor de Donaciones: no se bloquean, la tarea no lo pide.
-- **Ampliar los bloqueos de «Sin valor fiable»** más allá de `purchase_ok` (costo estándar, costo promedio con existencia costeada, entrada valorada sobre existencia sin valor).
+- **Ampliar los bloqueos de «Sin valor fiable»**: resuelto en la revisión del PR (existencia valorada y costo estándar, REQ-DON-043).
 - **Si el soporte se exige cuando todas las líneas son «Sin valor fiable»:** hoy sí.
 
 Otros límites:

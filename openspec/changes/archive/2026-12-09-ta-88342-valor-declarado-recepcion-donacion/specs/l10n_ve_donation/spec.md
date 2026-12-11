@@ -42,7 +42,7 @@ Una recepción de donación con productos almacenables de una compañía con cue
 - **Entonces** se valida sin error
 
 ### Requirement: REQ-DON-043 · Línea sin valor fiable
-Una línea de una recepción de donación PUEDE (MAY) marcarse «Sin valor fiable» (`donation_no_reliable_value`) con una justificación obligatoria (`donation_no_value_reason`): sus unidades entran al inventario con valor 0 y NO DEBEN (MUST NOT) generar asiento de valoración. La marca NO DEBE (MUST NOT) permitirse en un producto que se compra (`purchase_ok`), porque cambiaría su costo promedio. En una recepción con líneas valoradas y líneas sin valor fiable, el asiento solo lleva las líneas valoradas.
+Una línea de una recepción de donación PUEDE (MAY) marcarse «Sin valor fiable» (`donation_no_reliable_value`) con una justificación obligatoria (`donation_no_value_reason`): sus unidades entran al inventario con valor 0 y NO DEBEN (MUST NOT) generar asiento de valoración. La marca NO DEBE (MUST NOT) permitirse en un producto que se compra (`purchase_ok`), ni en uno que ya tiene costo y, o bien se costea con costo estándar, o bien tiene existencia (`standard_price` distinto de 0 y `cost_method = standard` o `qty_available` mayor que 0 en la compañía), porque las unidades sin valor diluirían el costo promedio o aparecerían valoradas al costo estándar sin asiento. En una recepción con líneas valoradas y líneas sin valor fiable, el asiento solo lleva las líneas valoradas.
 
 #### Scenario: Unidades sin valor
 - **Dado** una línea de 5 unidades «Sin valor fiable» con justificación, de un producto que no se compra
@@ -58,6 +58,21 @@ Una línea de una recepción de donación PUEDE (MAY) marcarse «Sin valor fiabl
 - **Dado** una línea «Sin valor fiable» de un producto con «Puede comprarse»
 - **Cuando** se intenta validar
 - **Entonces** se rechaza con el aviso de que cambiaría su costo promedio
+
+#### Scenario: Producto con existencia valorada
+- **Dado** un producto que no se compra, con costo promedio 100 y 10 unidades en existencia, y una línea «Sin valor fiable» de 10 unidades
+- **Cuando** se intenta validar
+- **Entonces** se rechaza con el aviso de que ya tiene existencia valorada o costo estándar, y el costo sigue en 100
+
+#### Scenario: Producto con costo estándar
+- **Dado** un producto con costo estándar 100 y una línea «Sin valor fiable» de 5 unidades
+- **Cuando** se intenta validar
+- **Entonces** se rechaza con el mismo aviso, aunque no haya existencia
+
+#### Scenario: Producto sin costo ni existencia
+- **Dado** un producto que no se compra, sin costo y sin existencia
+- **Cuando** se valida una línea «Sin valor fiable»
+- **Entonces** las unidades entran con valor 0 y sin asiento
 
 #### Scenario: Recepción mixta
 - **Dado** una recepción con una línea valorada en 30.000 y otra «Sin valor fiable»
