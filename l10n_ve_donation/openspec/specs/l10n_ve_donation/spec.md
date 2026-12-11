@@ -462,7 +462,12 @@ La versión 17 del módulo escribía el dominio `[('is_donation', '=', False)]` 
 - **Entonces** el dominio se conserva
 
 ### Requirement: REQ-DON-045 · Menú, acceso y compañía del reporte
-El reporte de donaciones DEBE (MUST) estar en Contabilidad › Reportes › «Donaciones» y verlo solo el grupo de Contabilidad y el Gestor de Donaciones (`group_donation_manager`). Es de solo lectura y muestra únicamente la compañía activa: la compañía de cada fila es la del documento (`company_id`) y una regla de registro la limita.
+El reporte de donaciones DEBE (MUST) estar en Contabilidad › Reportes › «Donaciones» y verlo solo el grupo de Contabilidad y el Gestor de Donaciones (`group_donation_manager`). Como el Gestor tiene un privilegio propio, independiente de Contabilidad, y Odoo oculta un menú cuyo padre no se ve, el reporte DEBE (MUST) estar también en Inventario › Operaciones › Transferencias, junto a «Donaciones», como «Reporte de donaciones», para el Gestor de Donaciones con acceso a Inventario. Es de solo lectura y muestra únicamente la compañía activa: la compañía de cada fila es la del documento (`company_id`) y una regla de registro la limita.
+
+#### Scenario: Gestor de Donaciones sin Contabilidad
+- **Dado** un usuario interno con Gestor de Donaciones y Usuario de Inventario, sin ningún nivel de Contabilidad
+- **Cuando** busca el menú
+- **Entonces** ve Inventario › Operaciones › Transferencias › «Reporte de donaciones» y no ve el de Contabilidad
 
 #### Scenario: Usuario sin permisos
 - **Dado** un usuario sin Contabilidad ni Gestor de Donaciones
