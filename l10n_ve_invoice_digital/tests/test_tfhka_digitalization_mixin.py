@@ -1,4 +1,5 @@
 import json
+from contextlib import contextmanager
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -6,9 +7,13 @@ from odoo import _, fields
 from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 
+from odoo.addons.l10n_ve_invoice_digital.models.account_move import TFHKA_QUEUE_LOCK_KEY
+
 GENERATE_DIGITAL_PATCH = "odoo.addons.l10n_ve_invoice_digital.models.account_move.AccountMove.generate_document_digital"
 RECOVER_STUCK_PATCH = "odoo.addons.l10n_ve_invoice_digital.models.account_move.AccountMove._tfhka_recover_stuck_processing"
 BATCH_SIZE_PATCH = "odoo.addons.l10n_ve_invoice_digital.models.account_move.TFHKA_QUEUE_BATCH_SIZE"
+IMMEDIATE_BATCH_SIZE_PATCH = "odoo.addons.l10n_ve_invoice_digital.models.account_move.TFHKA_IMMEDIATE_BATCH_SIZE"
+PROCESS_QUEUE_NOW_PATCH = "odoo.addons.l10n_ve_invoice_digital.models.account_move.AccountMove._tfhka_process_queue_now"
 
 
 @tagged("post_install", "-at_install", "l10n_ve_invoice_digital", "tfhka_digitalization_mixin")
@@ -95,6 +100,238 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
         # Untouched: enqueue must not clobber an attempt already in flight.
         self.assertEqual(inv.tfhka_digitalization_state, "processing")
         self.assertEqual(inv.tfhka_digitalization_error, "sentinel")
+
+    # ------------------------------------------------------------------
+    # _tfhka_trigger_queue_cron (ticket 16682: no esperar al próximo ciclo)
+    # ------------------------------------------------------------------
+
+    def _queue_cron(self):
+        return self.env.ref("l10n_ve_invoice_digital.ir_cron_tfhka_digitalization_queue")
+
+    def _queue_cron_trigger_count(self):
+        return self.env["ir.cron.trigger"].sudo().search_count([("cron_id", "=", self._queue_cron().id)])
+
+    def test_enqueue_triggers_queue_cron_immediately(self):
+        inv = self._create_invoice()
+        before = self._queue_cron_trigger_count()
+
+        inv._tfhka_enqueue_digitalization()
+
+        self.assertEqual(inv.tfhka_digitalization_state, "queued")
+        self.assertEqual(self._queue_cron_trigger_count(), before + 1)
+
+    def test_enqueue_triggers_once_for_several_documents(self):
+        invoices = self._create_invoice() | self._create_invoice()
+        before = self._queue_cron_trigger_count()
+
+        invoices._tfhka_enqueue_digitalization()
+
+        self.assertEqual(set(invoices.mapped("tfhka_digitalization_state")), {"queued"})
+        self.assertEqual(self._queue_cron_trigger_count(), before + 1)
+
+    def test_enqueue_does_not_trigger_when_nothing_was_queued(self):
+        inv = self._create_invoice()
+        inv.write({"tfhka_digitalization_state": "processing"})
+        before = self._queue_cron_trigger_count()
+
+        inv._tfhka_enqueue_digitalization()
+
+        self.assertEqual(self._queue_cron_trigger_count(), before)
+
+    def test_enqueue_does_not_trigger_archived_cron(self):
+        # Base neutralizada (copia de producción restaurada): el cron queda
+        # archivado y no debe despertarse por un encolado.
+        self._queue_cron().sudo().active = False
+        inv = self._create_invoice()
+        before = self._queue_cron_trigger_count()
+
+        inv._tfhka_enqueue_digitalization()
+
+        self.assertEqual(inv.tfhka_digitalization_state, "queued")
+        self.assertEqual(self._queue_cron_trigger_count(), before)
+
+    def test_retry_action_triggers_queue_cron(self):
+        inv = self._create_invoice()
+        inv.write({"tfhka_digitalization_state": "error", "tfhka_digitalization_error": "x"})
+        before = self._queue_cron_trigger_count()
+
+        inv.action_tfhka_retry_digitalization()
+
+        self.assertEqual(inv.tfhka_digitalization_state, "queued")
+        self.assertEqual(self._queue_cron_trigger_count(), before + 1)
+
+    def test_retry_action_ignores_records_not_in_error_without_triggering(self):
+        inv = self._create_invoice()
+        before = self._queue_cron_trigger_count()
+
+        inv.action_tfhka_retry_digitalization()
+
+        self.assertEqual(self._queue_cron_trigger_count(), before)
+
+    # ------------------------------------------------------------------
+    # Digitalización inmediata tras el commit del posteo (ticket 16682):
+    # en Odoo.sh el cron de 1 min corre en la práctica cada 4-8 min, así que
+    # la cola se procesa en la misma petición y el cron queda de respaldo.
+    # ------------------------------------------------------------------
+
+    def _immediate_callbacks(self):
+        return [
+            func for func in self.env.cr.postcommit._funcs
+            if getattr(func, "__name__", "") == "_tfhka_run_immediate_processing"
+        ]
+
+    @contextmanager
+    def _lock_from_another_connection(self, company):
+        """Holds the company's queue lock from a separate connection, as a
+        concurrent cron or request would. Unlocks explicitly: closing an
+        Odoo cursor returns its connection to the pool, it doesn't close
+        it, so a session lock would otherwise outlive the test."""
+        with self.registry.cursor() as other_cr:
+            other_cr.execute(
+                "SELECT pg_try_advisory_lock(%s, %s)", (TFHKA_QUEUE_LOCK_KEY, company.id)
+            )
+            self.assertTrue(other_cr.fetchone()[0])
+            try:
+                yield
+            finally:
+                other_cr.execute(
+                    "SELECT pg_advisory_unlock(%s, %s)", (TFHKA_QUEUE_LOCK_KEY, company.id)
+                )
+
+    def _lock_is_free(self, company):
+        with self.registry.cursor() as other_cr:
+            other_cr.execute(
+                "SELECT pg_try_advisory_lock(%s, %s)", (TFHKA_QUEUE_LOCK_KEY, company.id)
+            )
+            acquired = other_cr.fetchone()[0]
+            if acquired:
+                other_cr.execute(
+                    "SELECT pg_advisory_unlock(%s, %s)", (TFHKA_QUEUE_LOCK_KEY, company.id)
+                )
+            return acquired
+
+    def test_enqueue_schedules_immediate_processing_after_commit(self):
+        inv = self._create_invoice()
+
+        inv._tfhka_enqueue_digitalization()
+
+        self.assertEqual(len(self._immediate_callbacks()), 1)
+        self.assertEqual(
+            self.env.cr.postcommit.data.get("tfhka_immediate_company_ids"), {self.company.id}
+        )
+        # Nada se envía antes del commit: el documento sigue en cola.
+        self.assertEqual(inv.tfhka_digitalization_state, "queued")
+
+    def test_enqueue_registers_a_single_callback_per_transaction(self):
+        self._create_invoice()._tfhka_enqueue_digitalization()
+        self._create_invoice()._tfhka_enqueue_digitalization()
+
+        self.assertEqual(len(self._immediate_callbacks()), 1)
+
+    def test_enqueue_does_not_schedule_when_nothing_was_queued(self):
+        inv = self._create_invoice()
+        inv.write({"tfhka_digitalization_state": "processing"})
+
+        inv._tfhka_enqueue_digitalization()
+
+        self.assertFalse(self._immediate_callbacks())
+
+    def test_enqueue_does_not_schedule_with_archived_cron(self):
+        # Base neutralizada: ni trigger ni envío inmediato a TFHKA.
+        self._queue_cron().sudo().active = False
+        inv = self._create_invoice()
+
+        inv._tfhka_enqueue_digitalization()
+
+        self.assertFalse(self._immediate_callbacks())
+
+    def test_retry_action_schedules_immediate_processing(self):
+        inv = self._create_invoice()
+        inv.write({"tfhka_digitalization_state": "error", "tfhka_digitalization_error": "x"})
+
+        inv.action_tfhka_retry_digitalization()
+
+        self.assertEqual(len(self._immediate_callbacks()), 1)
+
+    def test_process_queue_now_digitalizes_queued_documents(self):
+        inv1 = self._create_invoice()
+        inv1._tfhka_enqueue_digitalization()
+        inv2 = self._create_invoice()
+        inv2._tfhka_enqueue_digitalization()
+
+        with patch(GENERATE_DIGITAL_PATCH, lambda self: self.write({"is_digitalized": True})):
+            self.env["account.move"]._tfhka_process_queue_now({self.company.id})
+
+        self.assertEqual(inv1.tfhka_digitalization_state, "success")
+        self.assertEqual(inv2.tfhka_digitalization_state, "success")
+        self.assertTrue(self._lock_is_free(self.company), "The queue lock must be released.")
+
+    def test_process_queue_now_caps_documents_and_leaves_rest_to_cron(self):
+        inv1 = self._create_invoice()
+        inv1._tfhka_enqueue_digitalization()
+        inv2 = self._create_invoice()
+        inv2._tfhka_enqueue_digitalization()
+
+        with patch(IMMEDIATE_BATCH_SIZE_PATCH, 1), \
+             patch(GENERATE_DIGITAL_PATCH, lambda self: self.write({"is_digitalized": True})):
+            self.env["account.move"]._tfhka_process_queue_now({self.company.id})
+
+        self.assertEqual(inv1.tfhka_digitalization_state, "success")
+        self.assertEqual(inv2.tfhka_digitalization_state, "queued")
+
+    def test_process_queue_now_skips_company_locked_elsewhere(self):
+        inv = self._create_invoice()
+        inv._tfhka_enqueue_digitalization()
+        with self._lock_from_another_connection(self.company), \
+             patch(GENERATE_DIGITAL_PATCH) as generate:
+            self.env["account.move"]._tfhka_process_queue_now({self.company.id})
+        generate.assert_not_called()
+
+        self.assertEqual(inv.tfhka_digitalization_state, "queued")
+
+    def test_cron_skips_company_locked_elsewhere(self):
+        # El cron nunca procesa la misma compañía a la vez que una petición:
+        # enviaría dos veces el mismo documento (duplicado fiscal).
+        inv = self._create_invoice()
+        inv._tfhka_enqueue_digitalization()
+        with self._lock_from_another_connection(self.company), \
+             patch(GENERATE_DIGITAL_PATCH) as generate:
+            self.env["account.move"]._tfhka_cron_process_queue()
+        generate.assert_not_called()
+
+        self.assertEqual(inv.tfhka_digitalization_state, "queued")
+
+    def test_cron_releases_lock_after_processing(self):
+        inv = self._create_invoice()
+        inv._tfhka_enqueue_digitalization()
+
+        with patch(GENERATE_DIGITAL_PATCH, lambda self: self.write({"is_digitalized": True})):
+            self.env["account.move"]._tfhka_cron_process_queue()
+
+        self.assertEqual(inv.tfhka_digitalization_state, "success")
+        self.assertTrue(self._lock_is_free(self.company))
+
+    def test_locked_processing_releases_lock_after_unexpected_exception(self):
+        inv = self._create_invoice()
+        inv._tfhka_enqueue_digitalization()
+
+        with patch(RECOVER_STUCK_PATCH, side_effect=RuntimeError("infra")):
+            processed = self.env["account.move"]._tfhka_process_company_queue_locked(self.company)
+
+        self.assertEqual(processed, 0)
+        self.assertEqual(inv.tfhka_digitalization_state, "queued")
+        self.assertTrue(self._lock_is_free(self.company))
+
+    def test_immediate_processing_callback_never_raises(self):
+        # Si el envío inmediato falla, el posteo ya está confirmado: el
+        # usuario no debe ver un error y el documento queda para el cron.
+        self.env.cr.postcommit.data["tfhka_immediate_company_ids"] = {self.company.id}
+
+        with patch(PROCESS_QUEUE_NOW_PATCH, side_effect=RuntimeError("boom")), \
+             self.assertLogs("odoo.addons.l10n_ve_invoice_digital.models.account_move", level="ERROR"):
+            self.env["account.move"]._tfhka_run_immediate_processing()
+
+        self.assertNotIn("tfhka_immediate_company_ids", self.env.cr.postcommit.data)
 
     # ------------------------------------------------------------------
     # _tfhka_process_digitalization

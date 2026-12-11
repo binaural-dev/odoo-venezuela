@@ -3,7 +3,7 @@ import logging
 import re
 from datetime import timedelta
 
-from odoo import models, api, fields, tools, _
+from odoo import SUPERUSER_ID, models, api, fields, tools, _
 from odoo.exceptions import UserError, ValidationError
 
 from ..services.tfhka_client import TFHKA_ENDPOINTS
@@ -13,6 +13,18 @@ _logger = logging.getLogger(__name__)
 # Safety cap so one cron run can't try to drain an unbounded backlog in a
 # single transaction (risking hitting limit_time_cron on a long queue).
 TFHKA_QUEUE_BATCH_SIZE = 200
+
+# Cap of documents digitalized right after the posting commit, inside the
+# user's own HTTP request (see _tfhka_schedule_immediate_processing). Each
+# document is ~2-3 s at TFHKA, so this keeps a batch posting well under the
+# HTTP worker's time limit; anything beyond it stays queued for the cron.
+TFHKA_IMMEDIATE_BATCH_SIZE = 10
+
+# First key of the PostgreSQL advisory lock (pg_try_advisory_lock(key, company
+# id)) that serializes queue processing per company between the cron and the
+# immediate processing after posting. Arbitrary constant ("tfhk" in ASCII);
+# it only has to be unique among the advisory locks used in the database.
+TFHKA_QUEUE_LOCK_KEY = 0x7466686B
 
 # Safety margin absorbing clock drift between the Odoo app server (which
 # stamps tfhka_last_attempt_at via fields.Datetime.now()) and the database
@@ -39,12 +51,15 @@ class AccountMove(models.Model):
     # HTTP a TFHKA inline desde move.action.post.alert.wizard.action_confirm(),
     # sin buena respuesta ante una llamada lenta/fallida más que bloquear al
     # usuario) por una cola: postear una factura solo la encola (una simple
-    # escritura de campo); un cron avanza la cola un documento a la vez,
-    # esperando cada respuesta antes de pasar al siguiente.
+    # escritura de campo); la cola avanza un documento a la vez, esperando
+    # cada respuesta antes de pasar al siguiente. Desde el ticket 16682 la
+    # cola se procesa justo después del commit del posteo, en la misma
+    # petición (ver _tfhka_wake_queue), y el cron queda como respaldo; ambos
+    # pasan por el mismo bloqueo por compañía.
     #
-    # Invariante que mantiene el cron, por compañía (ver
-    # _tfhka_cron_process_queue/_tfhka_process_queue_for_company): nunca hay
-    # más de un documento de una misma compañía en 'processing' ni más de
+    # Invariante que mantiene la cola, por compañía (ver
+    # _tfhka_process_company_queue_locked y _tfhka_process_queue_for_company):
+    # nunca hay más de un documento de una misma compañía en 'processing' ni más de
     # uno en 'error' a la vez. Un documento en 'error' detiene la cola de
     # esa compañía (no la de las demás) hasta que un humano lo resuelve
     # (botón 'Retry Digitalization') -- la cola nunca salta un fallo sin
@@ -337,9 +352,10 @@ class AccountMove(models.Model):
 
     def action_tfhka_generate_digital(self):
         """Manual 'Generate Digital ...' button: enqueue only -- the actual
-        TFHKA call always happens through the queue/cron, never inline in
-        this request. In "digitalization with payment" mode this button is
-        the ONLY entry point to the queue (see
+        TFHKA call always happens through the queue, never inside this
+        method or this transaction (it runs after the commit, see
+        _tfhka_wake_queue). In "digitalization with payment" mode this
+        button is the ONLY entry point to the queue (see
         _tfhka_is_eligible_for_digitalization, always False in that mode),
         so it's the only place that can stop an unpaid, out-of-order, or
         undeterminable-type invoice before it reaches 'queued'. All
@@ -578,7 +594,12 @@ class AccountMove(models.Model):
     def _tfhka_enqueue_digitalization(self):
         """Enqueue: call this instead of generate_document_digital() directly.
         Never calls TFHKA -- just a field write, so it can't roll back the
-        caller's transaction (e.g. the posting of the invoice itself)."""
+        caller's transaction (e.g. the posting of the invoice itself).
+
+        Then wakes the queue (see _tfhka_wake_queue): the document is
+        digitalized right after the posting commits, in the same request,
+        with the cron only as a fallback."""
+        queued = self.browse()
         for record in self:
             if record.tfhka_digitalization_state in ("queued", "processing"):
                 continue
@@ -587,6 +608,150 @@ class AccountMove(models.Model):
                 "tfhka_queued_at": fields.Datetime.now(),
                 "tfhka_digitalization_error": False,
             })
+            queued |= record
+        queued._tfhka_wake_queue()
+
+    def _tfhka_get_active_queue_cron(self):
+        """The digitalization queue cron, or an empty recordset if it is
+        missing or archived. An archived cron means the queue is switched
+        off on purpose -- typically a neutralized copy of production (see
+        data/neutralize.sql) -- so nothing may wake it or bypass it."""
+        cron = self.env.ref(
+            "l10n_ve_invoice_digital.ir_cron_tfhka_digitalization_queue",
+            raise_if_not_found=False,
+        )
+        if cron and cron.sudo().active:
+            return cron.sudo()
+        return self.env["ir.cron"]
+
+    def _tfhka_wake_queue(self):
+        """Gets the queue moving for these documents' companies once the
+        current transaction commits, instead of leaving them to the cron's
+        next run (ticket 16682).
+
+        On Odoo.sh the 1-minute queue cron actually runs every 4-8 minutes,
+        each time in a freshly spawned process after any other due job, and
+        no cron worker listens for ``ir.cron._trigger()`` notifications: a
+        posted invoice waited minutes for a ~2 s TFHKA round trip. So:
+
+        - the queue is processed right after the posting commits, in this
+          same request (see _tfhka_schedule_immediate_processing): the user
+          gets the document back digitalized, as before the queue existed;
+        - the cron is still triggered, as the fallback for whatever the
+          immediate processing doesn't finish (documents beyond
+          TFHKA_IMMEDIATE_BATCH_SIZE, a company being processed elsewhere,
+          a crash) -- on servers with a listening cron worker it also runs
+          right away.
+
+        Both go through the same per-company lock and processing as the
+        cron (see _tfhka_process_company_queue_locked), so ordering, the
+        halt-on-error guard and the "one document in 'processing' per
+        company" invariant are unchanged. Does nothing when the queue cron
+        is archived (e.g. a neutralized database)."""
+        if not self:
+            return
+        cron = self._tfhka_get_active_queue_cron()
+        if not cron:
+            return
+        cron._trigger()
+        self._tfhka_schedule_immediate_processing()
+
+    def _tfhka_schedule_immediate_processing(self):
+        """Registers a post-commit callback that processes the queue of
+        these documents' companies right after the current transaction
+        commits. Several calls in one transaction share a single callback
+        (company ids are aggregated in ``postcommit.data``).
+
+        Post-commit, never before: the documents must already be committed
+        as 'queued' -- if the posting rolls back, the callback is discarded
+        with it. In an HTTP request Odoo runs post-commit callbacks before
+        sending the response, so the user's request waits for TFHKA (~2-3 s
+        per document), like the synchronous digitalization did before the
+        queue. Test cursors ignore post-commit callbacks."""
+        postcommit = self.env.cr.postcommit
+        company_ids = postcommit.data.setdefault("tfhka_immediate_company_ids", set())
+        if not company_ids:
+            postcommit.add(self._tfhka_run_immediate_processing)
+        company_ids.update(self.company_id.ids)
+
+    def _tfhka_run_immediate_processing(self):
+        """Post-commit callback (see _tfhka_schedule_immediate_processing).
+        The original transaction is already committed, so it works on its
+        own cursor, as the superuser like the cron does. It never raises:
+        an exception here would turn a successful posting into an error for
+        the user, and whatever it doesn't digitalize stays queued for the
+        cron."""
+        company_ids = self.env.cr.postcommit.data.pop("tfhka_immediate_company_ids", set())
+        if not company_ids:
+            return
+        try:
+            with self.env.registry.cursor() as cr:
+                env = api.Environment(cr, SUPERUSER_ID, {})
+                env["account.move"]._tfhka_process_queue_now(company_ids)
+        except Exception:
+            _logger.exception(
+                "TFHKA immediate digitalization failed for companies %s; "
+                "the queue cron will process the pending documents.",
+                sorted(company_ids),
+            )
+
+    @api.model
+    def _tfhka_process_queue_now(self, company_ids):
+        """Processes the queue of the given companies right away, up to
+        TFHKA_IMMEDIATE_BATCH_SIZE documents each. A company whose queue is
+        already being processed (by the cron or by another request) is
+        skipped: that process will reach these documents, or the cron
+        will."""
+        for company in self.env["res.company"].browse(sorted(company_ids)).exists():
+            self._tfhka_process_company_queue_locked(company, limit=TFHKA_IMMEDIATE_BATCH_SIZE)
+
+    @api.model
+    def _tfhka_try_lock_company_queue(self, company):
+        """Session-level advisory lock on this company's queue, so the cron
+        and the immediate processing after posting never process the same
+        company at once (it could send a document twice, a fiscal
+        duplicate). Session-level, not transaction-level: processing
+        commits after every document, which would release a transaction
+        lock halfway. Must be released with _tfhka_unlock_company_queue; if
+        the process dies, PostgreSQL releases it with the connection."""
+        self.env.cr.execute(
+            "SELECT pg_try_advisory_lock(%s, %s)", (TFHKA_QUEUE_LOCK_KEY, company.id)
+        )
+        return self.env.cr.fetchone()[0]
+
+    @api.model
+    def _tfhka_unlock_company_queue(self, company):
+        self.env.cr.execute(
+            "SELECT pg_advisory_unlock(%s, %s)", (TFHKA_QUEUE_LOCK_KEY, company.id)
+        )
+
+    @api.model
+    def _tfhka_process_company_queue_locked(self, company, limit=TFHKA_QUEUE_BATCH_SIZE):
+        """_tfhka_process_queue_for_company under the company's queue lock.
+        Returns the number of documents attempted -- 0 when the lock is held
+        by someone else, who is already processing this company's queue.
+
+        An exception (anything not already turned into a per-document
+        'error' by _tfhka_process_digitalization, e.g. a transient DB error)
+        is logged and swallowed, after a rollback that clears PostgreSQL's
+        aborted-transaction state so the lock can still be released."""
+        if not self._tfhka_try_lock_company_queue(company):
+            _logger.info(
+                "TFHKA queue of company %s (id=%s) is already being processed; skipped.",
+                company.name, company.id,
+            )
+            return 0
+        try:
+            return self._tfhka_process_queue_for_company(company, limit=limit)
+        except Exception as error:
+            self._tfhka_rollback()
+            _logger.error(
+                "TFHKA queue processing failed for company %s (id=%s): %s",
+                company.name, company.id, error,
+            )
+            return 0
+        finally:
+            self._tfhka_unlock_company_queue(company)
 
     def _tfhka_process_digitalization(self):
         """Digitalize this single document. Returns True/False (success/failure).
@@ -783,27 +948,26 @@ class AccountMove(models.Model):
         on its own:
         - An exception from one company (anything not already turned into
           a per-document 'error' by _tfhka_process_digitalization, e.g. a
-          transient DB error) must not abort the whole tick -- caught here,
-          with a rollback to clear Postgres' aborted-transaction state
-          before moving on to the next company.
+          transient DB error) must not abort the whole tick -- caught in
+          _tfhka_process_company_queue_locked, with a rollback to clear
+          Postgres' aborted-transaction state before moving on to the next
+          company.
         - TFHKA_QUEUE_BATCH_SIZE is a single budget shared across every
           company this tick, not a per-company allowance -- otherwise a
           tick's total work (and HTTP calls) scales with the number of
           companies, reintroducing the long-running-tick risk the constant
           exists to prevent.
+
+        Since ticket 16682 the queue is normally processed right after
+        posting (see _tfhka_wake_queue); the cron is the fallback. Each
+        company is processed under the same lock, so a company whose queue
+        a request is processing right now is skipped this tick.
         """
         remaining = TFHKA_QUEUE_BATCH_SIZE
         for company in self.env["res.company"].search([]):
             if remaining <= 0:
                 break
-            try:
-                remaining -= self._tfhka_process_queue_for_company(company, limit=remaining)
-            except Exception as error:
-                self._tfhka_rollback()
-                _logger.error(
-                    "TFHKA queue processing failed for company %s (id=%s): %s",
-                    company.name, company.id, error,
-                )
+            remaining -= self._tfhka_process_company_queue_locked(company, limit=remaining)
 
     def _tfhka_process_queue_for_company(self, company, limit=TFHKA_QUEUE_BATCH_SIZE):
         """Queue lock, scoped to a single company: if there is already a
@@ -847,9 +1011,9 @@ class AccountMove(models.Model):
 
     def action_tfhka_retry_digitalization(self):
         """Button shown when state is 'error' (see the views). Only
-        re-queues the document -- the cron (never this request) is what
-        actually digitalizes it. Silently ignores any record not currently
-        in 'error'.
+        re-queues the document -- the queue (after this transaction commits,
+        see _tfhka_wake_queue) is what actually digitalizes it. Silently
+        ignores any record not currently in 'error'.
 
         Deliberately does not go through _tfhka_enqueue_digitalization():
         that resets tfhka_queued_at to now, which would send the document
@@ -886,6 +1050,10 @@ class AccountMove(models.Model):
                     log_entry.id,
                 ),
             )
+        # Either path clears this company's 'error' lock: wake the queue so
+        # the re-queued document (and anything queued behind it) is
+        # processed right away instead of on the next scheduled run.
+        eligible._tfhka_wake_queue()
 
     @api.depends('state', 'debit_origin_id', 'reversed_entry_id', 'is_digitalized')
     def _compute_invisible_check(self):
