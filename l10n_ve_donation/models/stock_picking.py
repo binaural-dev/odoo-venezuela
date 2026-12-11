@@ -312,7 +312,8 @@ class StockPicking(models.Model):
         it is): the support (its type and a document) and, in each line, a
         declared unit value greater than 0 or, as the exception, the mark «No
         Reliable Value» with its justification, which is not allowed for a
-        product that is bought (it would change its average cost).
+        product that is bought, nor for one with a valued stock or a standard
+        cost (it would change the cost of the units it already has).
         Extension point: other modules append their own checks with `super()`."""
         self.ensure_one()
         errors = []
@@ -335,6 +336,19 @@ class StockPicking(models.Model):
                     errors.append(_(
                         "%(product)s can be bought: its line cannot be marked «No Reliable Value», "
                         "it would change its average cost.",
+                        product=product,
+                    ))
+                # The units without value would dilute the average cost of the stock
+                # (or show up valued at the standard cost, with no entry).
+                valued = move.product_id.with_company(self.company_id)
+                if not valued.currency_id.is_zero(valued.standard_price) and (
+                    valued.cost_method == "standard"
+                    or valued.uom_id.compare(valued.qty_available, 0) > 0
+                ):
+                    errors.append(_(
+                        "%(product)s already has a valued stock or a standard cost: its line "
+                        "cannot be marked «No Reliable Value», it would change the cost of the "
+                        "units it already has.",
                         product=product,
                     ))
             elif not move._has_declared_donation_price():

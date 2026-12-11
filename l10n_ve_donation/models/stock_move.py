@@ -18,7 +18,7 @@ class StockMove(models.Model):
         copy=True,
         help="Exception of a donation reception: the line enters only in units, with no "
         "accounting value. It needs a justification and is not allowed for a product that "
-        "is bought.",
+        "is bought or that has a valued stock or a standard cost.",
     )
     donation_no_value_reason = fields.Text(
         string="No Reliable Value Justification",
