@@ -129,12 +129,14 @@ class TestMigrationPartialReconcileAmountCurrency(TransactionCase):
     def test_invoice_becomes_paid(self):
         data = self.data[self.company]
         self.partner.with_company(self.company).property_account_receivable_id = data["receivable"]
+        product = self.env["product.product"].create({"name": "Mig69 product", "type": "service"})
         invoice = self.env["account.move"].with_company(self.company).create({
             "move_type": "out_invoice", "partner_id": self.partner.id,
             "company_id": self.company.id, "currency_id": self.vef.id,
             "invoice_date": fields.Date.today(), "date": fields.Date.today(),
             "invoice_line_ids": [Command.create({
-                "name": "Mig69 line", "quantity": 1.0, "price_unit": 100.0,
+                "name": "Mig69 line", "product_id": product.id,
+                "quantity": 1.0, "price_unit": 100.0,
                 "account_id": data["other"].id, "tax_ids": [Command.clear()],
             })],
         })
