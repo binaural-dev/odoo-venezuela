@@ -5,9 +5,34 @@ class PosSession(models.Model):
 
     serial_machine = fields.Char(related="config_id.serial_machine")
     report_z = fields.Char()
+    # Marca de "Reporte Z pedido a la máquina fiscal" y el contador de Z que
+    # tenía la máquina justo antes de pedirlo. Si el cierre se corta después
+    # de imprimir (ej. S1 no responde), el siguiente intento ve que el
+    # contador avanzó y registra ese Z en vez de imprimir otro (ticket 16972).
+    mf_z_requested = fields.Boolean(copy=False, readonly=True)
+    mf_z_counter_before = fields.Integer(copy=False, readonly=True)
 
     def set_report_z(self, values):
-        self.write({"report_z": int(values["data"]["_dailyClosureCounter"]) + 1})
+        self.write({
+            "report_z": int(values["data"]["_dailyClosureCounter"]) + 1,
+            "mf_z_requested": False,
+        })
+
+    def mf_get_report_z_state(self):
+        self.ensure_one()
+        return {
+            "report_z": self.report_z or False,
+            "requested": self.mf_z_requested,
+            "counter_before": self.mf_z_counter_before,
+        }
+
+    def mf_mark_report_z_requested(self, counter_before):
+        self.ensure_one()
+        self.write({
+            "mf_z_requested": True,
+            "mf_z_counter_before": int(counter_before),
+        })
+        return True
 
     def _loader_params_pos_payment_method(self):
         res = super()._loader_params_pos_payment_method()

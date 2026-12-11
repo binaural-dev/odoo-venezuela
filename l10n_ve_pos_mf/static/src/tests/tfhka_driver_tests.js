@@ -7,6 +7,7 @@ import { TfhkaDriver } from "@l10n_ve_mf_base/drivers/TfhkaDriver";
 import { roundPrecision as round_pr } from "@web/core/utils/numbers";
 import { composeDiscountPercent, computeLineDiscountAmount } from "@l10n_ve_mf_base/core/DiscountMath";
 import { MockSerialConnection } from "./MockSerialConnection";
+import { patchWithCleanup } from "@web/../tests/helpers/utils";
 
 function buildS1Payload({
     lastInvoiceNumber = 0,
@@ -318,6 +319,52 @@ QUnit.test("Impresión de Reporte Z (comando 'I0Z')", async (assert) => {
     
     assert.ok(result.success, "Reporte Z impreso exitosamente");
     assert.ok(driver.connection.wasCommandSent("I0Z"), "Comando 'I0Z' enviado");
+});
+
+QUnit.test("Reporte Z sin respuesta no se reenvía (ticket 16972)", async (assert) => {
+    const driver = new TfhkaDriver();
+    driver.connection = new MockSerialConnection();
+    driver.retryDelay = 10;
+
+    await driver.connection.requestPort();
+    driver.isConnected = true;
+
+    // La impresora recibe el I0Z pero no contesta (está imprimiendo el Z).
+    driver.connection.setNextResponse(null);
+    const errors = [];
+    patchWithCleanup(console, { error: (...args) => errors.push(args[0]) });
+
+    const result = await driver.sendCommand("I0Z", 10, false);
+
+    assert.notOk(result.success, "Sin respuesta, el Z no se da por confirmado");
+    assert.ok(result.noResponse, "Se marca como sin respuesta para verificar con S1");
+    const zCommands = driver.connection
+        .getSentCommands()
+        .filter((cmd) => cmd.text.includes("I0Z"));
+    assert.strictEqual(zCommands.length, 1, "El I0Z se envió una sola vez");
+    assert.strictEqual(errors.length, 1, "Se registró el error de lectura una vez");
+});
+
+QUnit.test("Reporte X sin respuesta sí se reintenta", async (assert) => {
+    const driver = new TfhkaDriver();
+    driver.connection = new MockSerialConnection();
+    driver.retryDelay = 10;
+
+    await driver.connection.requestPort();
+    driver.isConnected = true;
+
+    driver.connection.setResponseSequence([null, "ACK"]);
+    const errors = [];
+    patchWithCleanup(console, { error: (...args) => errors.push(args[0]) });
+
+    const result = await driver.sendCommand("I0X", 10, false);
+
+    assert.ok(result.success, "El X se reintenta y sale al segundo intento");
+    const xCommands = driver.connection
+        .getSentCommands()
+        .filter((cmd) => cmd.text.includes("I0X"));
+    assert.strictEqual(xCommands.length, 2, "El I0X se envió dos veces");
+    assert.strictEqual(errors.length, 1, "Se registró el error del primer intento");
 });
 
 QUnit.test("Impresión de factura con impuestos y métodos de pago", async (assert) => {
