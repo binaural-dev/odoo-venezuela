@@ -2,7 +2,7 @@ import re
 from datetime import date
 
 from odoo.tests import Form, freeze_time, tagged
-from odoo.tools.misc import format_date
+from odoo.tools.misc import format_date, formatLang
 
 from .common import TODAY, START, LoanCommon
 
@@ -193,11 +193,11 @@ class TestWizardPlan(LoanCommon):
         self.assertIn("10,000.00", preview)
         self.assertIn("10,571.97", preview)
         self.assertIn("Rate", preview)
-        # todas las cuotas (no solo 5 + 5), con la tasa a 4 decimales y en formato local
+        # todas las cuotas (no solo 5 + 5), con la tasa a 6 decimales (la precisión "Tasa") y en formato local
         self.assertNotIn("...", preview)
         self.assertEqual(len(re.findall(r"(?m)^\d\d/\d\d/\d{4}", preview)), 12)
-        self.assertIn("1,004.8243", preview)
-        self.assertNotIn("1,004.824259", preview)
+        precision = self.env["decimal.precision"].precision_get("Tasa")
+        self.assertIn(formatLang(self.env, 1004.8243, digits=precision), preview)
         lengths = {len(l) for l in preview.splitlines()}
         self.assertEqual(len(lengths), 1)  # columnas alineadas, ninguna línea más corta
         self.assertLessEqual(max(lengths), 150)
