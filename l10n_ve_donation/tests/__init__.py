@@ -7,6 +7,7 @@ from . import test_donation_credit_note_regression
 from . import test_donation_declared_value
 from . import test_donation_expense_accounts
 from . import test_donation_form_steps
+from . import test_donation_report
 from . import test_donation_security_views
 from . import test_donation_visibility
 from . import test_migration_scrap_action
