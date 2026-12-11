@@ -27,6 +27,16 @@
                         <field name="mf_flag_21"/>
                     </div>
                 </div>
+                <div class="col-12 col-lg-6 o_setting_box" id="l10n_ve_account_mf_mf_unpaid_balance">
+                    <div class="o_setting_left_pane"/>
+                    <div class="o_setting_right_pane">
+                        <label for="mf_unpaid_balance" class="col-lg-6 o_light_label"/>
+                        <div class="text-muted">
+                            La máquina solo cierra el documento si los pagos cubren el total
+                        </div>
+                        <field name="mf_unpaid_balance"/>
+                    </div>
+                </div>
             </xpath>
         </field>
     </record>
