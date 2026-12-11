@@ -235,6 +235,24 @@ class TestDonationReceptionCommon(TestDonationCommon):
             "property_account_expense_categ_id": cls.account_expense.id,
         })
         cls.product_average = cls._new_product("Average Product", cls.categ_average, purchase_ok=False)
+        costing = {
+            "property_valuation": "real_time",
+            "property_stock_valuation_account_id": cls.account_stock.id,
+            "property_stock_journal": cls.journal_general.id,
+            "property_account_income_categ_id": cls.account_income.id,
+            "property_account_expense_categ_id": cls.account_expense.id,
+        }
+        cls.categ_fifo = cls.env["product.category"].create(
+            {"name": "Donation FIFO Category", "property_cost_method": "fifo", **costing})
+        cls.categ_standard = cls.env["product.category"].create(
+            {"name": "Donation Standard Category", "property_cost_method": "standard", **costing})
+        cls.product_fifo = cls._new_product("FIFO Product", cls.categ_fifo, purchase_ok=False)
+        cls.product_standard = cls._new_product("Standard Product", cls.categ_standard, cost=100.0, purchase_ok=False)
+        cls.product_lot = cls.env["product.product"].create({
+            "name": "Lot Valuated Product", "type": "consu", "is_storable": True,
+            "tracking": "lot", "lot_valuated": True, "purchase_ok": False,
+            "categ_id": cls.categ_average.id,
+        })
 
     @classmethod
     def _new_product(cls, name, categ, cost=0.0, purchase_ok=True):

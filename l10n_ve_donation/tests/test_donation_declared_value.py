@@ -212,3 +212,86 @@ class TestDonationDeclaredValue(TestDonationReceptionCommon):
         text = self._document_text("l10n_ve_donation.action_donation_receipt_stock_picking", picking)
         self.assertIn("Unit Cost", text)
         self.assertNotIn("Declared Unit Value", text)
+
+    # ---- the value follows the costing method (REQ-DON-041) and the exception is protected (REQ-DON-043)
+
+    def test_21_fifo_the_declared_value_is_the_layer_a_later_delivery_consumes(self):
+        """10 u declared at 100 enter with 1.000; a delivery of 4 u leaves at the declared value."""
+        picking = self._support(self._reception(product=self.product_fifo, quantity=10, price=100.0))
+        self._validate(picking)
+        self._assert_value(picking.move_ids.value, 1000.0)
+        delivery = self._create_donation_picking(quantity=4, product=self.product_fifo)
+        delivery.action_confirm()
+        delivery.action_assign()
+        delivery.move_ids.write({"quantity": 4, "picked": True})
+        delivery.button_validate()
+        self.assertEqual(delivery.state, "done")
+        self._assert_value(abs(delivery.move_ids.value), 400.0)
+
+    def test_22_standard_cost_the_move_and_the_entry_are_the_declared_value(self):
+        """Cost 100 and 10 u declared at 80: the move and the entry are 800; the cost does not change."""
+        picking = self._support(self._reception(product=self.product_standard, quantity=10, price=80.0))
+        self._validate(picking)
+        self._assert_value(picking.move_ids.value, 800.0)
+        self._assert_value(sum(self._entry(picking).line_ids.mapped("debit")), 800.0)
+        self.assertEqual(self.product_standard.standard_price, 100.0)
+
+    def test_23_each_lot_takes_the_declared_unit_value_of_its_line(self):
+        picking = self._reception(
+            product=self.product_lot, quantity=4, price=3000.0, extra_lines=[(self.product_lot, 6, 2000.0)])
+        self._support(picking)
+        picking.action_confirm()
+        picking.action_assign()
+        self.assertEqual(len(picking.move_ids), 2)
+        for move, lot_name in zip(picking.move_ids.sorted("donation_price_unit", reverse=True), ("LOT-A", "LOT-B")):
+            move.move_line_ids.unlink()
+            self.env["stock.move.line"].create({
+                "move_id": move.id, "picking_id": picking.id, "product_id": move.product_id.id,
+                "quantity": move.product_uom_qty, "lot_name": lot_name,
+                "location_id": move.location_id.id, "location_dest_id": move.location_dest_id.id,
+            })
+            move.picked = True
+        picking.button_validate()
+        self.assertEqual(picking.state, "done")
+        lots = self.env["stock.lot"].search([("product_id", "=", self.product_lot.id)])
+        self.assertEqual(sorted(lots.mapped("name")), ["LOT-A", "LOT-B"])
+        self._assert_value(lots.filtered(lambda lot: lot.name == "LOT-A").standard_price, 3000.0)
+        self._assert_value(lots.filtered(lambda lot: lot.name == "LOT-B").standard_price, 2000.0)
+
+    def test_24_a_donation_reception_is_not_returned_to_the_donor(self):
+        """Donations are not returned, so there is no return value to reverse."""
+        picking = self._support(self._reception(quantity=10, price=3000.0))
+        self._validate(picking)
+        wizard = self.env["stock.return.picking"].with_context(
+            active_id=picking.id, active_ids=picking.ids, active_model="stock.picking").create({})
+        with self.assertRaisesRegex(UserError, "cannot be returned"):
+            wizard.action_create_returns()
+
+    def test_25_without_a_reliable_value_a_product_with_a_cost_and_no_stock_enters_at_zero(self):
+        """Average cost with nothing in stock: there is no cost to dilute."""
+        costed = self._new_product("Costed Product", self.categ_average, cost=500.0, purchase_ok=False)
+        picking = self._support(self._reception(
+            product=costed, quantity=5, no_reliable=True, reason="Donated without any document"))
+        self._validate(picking)
+        self.assertEqual(picking.state, "done")
+        self.assertEqual(picking.move_ids.value, 0.0)
+        self.assertFalse(picking.move_ids.account_move_id)
+
+    def test_26_without_a_reliable_value_is_blocked_for_a_product_with_a_valued_stock(self):
+        """10 u at 100 in stock: 10 u without value would leave the cost in 50."""
+        valued = self._new_product("Valued Product", self.categ_average, cost=100.0, purchase_ok=False)
+        self._stock_in(valued, 10)
+        self.assertEqual(valued.standard_price, 100.0)
+        picking = self._support(self._reception(
+            product=valued, quantity=10, no_reliable=True, reason="Donated without any document"))
+        with self.assertRaisesRegex(UserError, "valued stock or a standard cost"):
+            self._validate(picking)
+        self.assertEqual(valued.standard_price, 100.0)
+
+    def test_27_without_a_reliable_value_is_blocked_for_a_standard_cost(self):
+        """Standard cost 100: 5 u without value would show up valued at 500, with no entry."""
+        picking = self._support(self._reception(
+            product=self.product_standard, quantity=5, no_reliable=True, reason="No document"))
+        with self.assertRaisesRegex(UserError, "valued stock or a standard cost"):
+            self._validate(picking)
+
