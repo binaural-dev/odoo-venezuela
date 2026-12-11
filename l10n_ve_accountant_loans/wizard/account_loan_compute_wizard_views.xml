@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_account_loan_compute_wizard_multicurrency" model="ir.ui.view">
+        <field name="name">account.loan.compute.wizard.form.multicurrency</field>
+        <field name="model">account.loan.compute.wizard</field>
+        <field name="inherit_id" ref="account_loans.view_account_loan_compute_wizard"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='loan_amount']" position="before">
+                <field name="loan_currency_id" options="{'no_create': True}"/>
+                <field name="alternate_currency_id" options="{'no_create': True}"/>
+            </xpath>
+            <xpath expr="//div[field[@name='loan_term']]" position="replace">
+                <div>
+                    <field name="loan_term" class="oe_inline"/>
+                    <field name="term_unit" class="oe_inline"/>
+                </div>
+            </xpath>
+            <xpath expr="//field[@name='compounding_method']" position="after">
+                <field name="disbursement_rate"/>
+                <field name="installment_rate_mode"/>
+            </xpath>
+            <xpath expr="//pre" position="attributes">
+                <attribute name="style">font-size: 11px; overflow-x: auto;</attribute>
+            </xpath>
+        </field>
+    </record>
+</odoo>
