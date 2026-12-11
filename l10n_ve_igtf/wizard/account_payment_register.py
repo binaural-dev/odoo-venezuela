@@ -574,11 +574,9 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
             account.move: Move object
         """
         
-        advance_account_id = (
-            payment.partner_id.default_advance_customer_account_id.id
-            if payment.partner_type == "customer"
-            else payment.partner_id.default_advance_supplier_account_id.id
-        )
+        advance_account_id = payment.partner_id._get_advance_account(
+            payment.partner_type == "customer", payment.company_id
+        ).id
 
         partner_account_id = (
             payment.partner_id.property_account_receivable_id.id
