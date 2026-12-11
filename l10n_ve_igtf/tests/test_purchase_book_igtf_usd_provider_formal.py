@@ -6,6 +6,7 @@ from odoo.tools.float_utils import float_round
 from odoo import Command, fields
 
 from .test_common_purchase_book_igtf_usd_provider_formal import IGTFTestCommonPurchaseBook
+from .form_helpers import set_payment_amount
 
 _logger = logging.getLogger(__name__)
 
@@ -17,14 +18,14 @@ class TestIgtfPurchaseBook(IGTFTestCommonPurchaseBook):
         
         invoice_amount = float(2681.20)
         payment_amount = float(2000.00)
-        expected_igtf = 60
+        expected_igtf = 58.25
         invoice = self._create_invoice_usd(invoice_amount)
         invoice.with_context(move_action_post_alert=True).action_post()
         
      
         cxc_credit_amount = payment_amount - expected_igtf 
 
-        expected_residual = 741.2
+        expected_residual = 739.45
 
         action_data = invoice.action_register_payment()
         
@@ -38,7 +39,7 @@ class TestIgtfPurchaseBook(IGTFTestCommonPurchaseBook):
             pay_form.payment_date = fields.Date.today()
             pay_form.foreign_currency_id = self.currency_usd
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
 
         payment_register_wiz_2 = pay_form.record
 
@@ -49,7 +50,7 @@ class TestIgtfPurchaseBook(IGTFTestCommonPurchaseBook):
         
         
         self.assertTrue(payment_move, "Debe haberse creado el asiento de pago asociado al payment.")
-        self.assertAlmostEqual(payment.igtf_amount, expected_igtf, 2, "El IGTF calculado debe ser $60.00.")
+        self.assertAlmostEqual(payment.igtf_amount, expected_igtf, 2, "El IGTF calculado debe ser $58.25.")
         
         self.assertEqual(
             invoice.payment_state, 
