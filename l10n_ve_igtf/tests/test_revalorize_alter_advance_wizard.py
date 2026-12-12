@@ -1,7 +1,9 @@
 import re
 
 from odoo import Command, fields
+from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
+from odoo.tools import format_date
 
 from odoo.addons.l10n_ve_accountant.tests.common_rates import set_rate
 
@@ -96,6 +98,9 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
             with Form(wizard) as form:
                 if choice:
                     form.choice = choice
+                if form.exchange_needed:
+                    # TA-88008: el diferencial cambiario se confirma antes de aplicar.
+                    form.exchange_acknowledged = True
             wizard.action_apply()
         else:  # sin el contexto de creación de la factura (default_move_type), como en el cliente web
             self.env["account.move"].browse(invoice.id).js_assign_outstanding_line(content["id"])
@@ -437,6 +442,180 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         self.assertEqual(len(native), 2)
         self.assertTrue(all(abs(l.foreign_balance - l.balance / R_INV) < 0.011 for l in native.line_ids),
                         "El diferencial nativo lleva su alterno a la tasa aplicada")
+
+    # --- TA-88008: vista previa del diferencial cambiario en el wizard ---------------------------
+    def _real_exchange(self, invoice, payment):
+        """Diferencial nativo y alterno que se creó de verdad (asientos del diario EXCHW de la cadena)."""
+        diffs = self._chain_moves(invoice, [payment]).filtered(lambda m: m.journal_id.code == "EXCHW")
+        accounts = self.company.income_currency_exchange_account_id | self.company.expense_currency_exchange_account_id
+        lines = diffs.line_ids.filtered(lambda l: l.account_id in accounts)
+        native = sum(lines.mapped("credit")) - sum(lines.mapped("debit"))
+        foreign = sum(lines.mapped("foreign_credit")) - sum(lines.mapped("foreign_debit"))
+        return native, foreign, diffs
+
+    def test_88008_01_preview_revalorized_alternate_matches_real(self):
+        """Mixto, Ajuste de Conversión: la vista previa muestra el diferencial ALTERNO de 0,43 y es el mismo que se
+        crea al aplicar."""
+        payment = self._advance("mixed", revalorize=True)
+        invoice = self._invoice_bs()
+        wizard = self._open_wizard(invoice, payment)
+        self.assertEqual(wizard.choice, "revalorized")
+        self.assertTrue(wizard.exchange_needed)
+        self.assertFalse(wizard.preview_error)
+        self.assertAlmostEqual(abs(wizard.exchange_foreign), 0.43, 2)
+        self.assertAlmostEqual(wizard.exchange_native, 0.0, 2)
+        preview = (wizard.exchange_native, wizard.exchange_foreign, wizard.exchange_date)
+        self._apply(invoice, payment, "revalorized")
+        native, foreign, diffs = self._real_exchange(invoice, payment)
+        self.assertAlmostEqual(native, preview[0], 2)
+        self.assertAlmostEqual(foreign, preview[1], 2)
+        self.assertEqual(diffs.date, preview[2])
+
+    def test_88008_02_preview_historic_native_matches_real(self):
+        """Mixto, Histórico: la vista previa muestra el diferencial NATIVO (~398,98 Bs) y es el mismo que se crea."""
+        payment = self._advance("mixed", revalorize=False)
+        invoice = self._invoice_bs()
+        wizard = self._open_wizard(invoice, payment)
+        self.assertEqual(wizard.choice, "historic")
+        self.assertTrue(wizard.exchange_needed)
+        self.assertAlmostEqual(abs(wizard.exchange_native), 398.98, delta=1.0)
+        preview = (wizard.exchange_native, wizard.exchange_foreign)
+        self._apply(invoice, payment, "historic")
+        native, foreign, _diffs = self._real_exchange(invoice, payment)
+        self.assertAlmostEqual(native, preview[0], 2)
+        self.assertAlmostEqual(foreign, preview[1], 2)
+
+    def test_88008_03_mixed_preview_per_option(self):
+        """Mixto: cada opción tiene su vista previa, sin recalcular al cambiar de opción."""
+        payment = self._advance("mixed", revalorize=False)
+        invoice = self._invoice_bs()
+        wizard = self._open_wizard(invoice, payment)
+        self.assertAlmostEqual(abs(wizard.preview_foreign_revalorized), 0.43, 2)
+        self.assertAlmostEqual(abs(wizard.preview_native_historic), 398.98, delta=1.0)
+        with Form(wizard) as form:
+            form.choice = "revalorized"
+            self.assertAlmostEqual(abs(form.exchange_foreign), 0.43, 2)
+            form.choice = "historic"
+            self.assertAlmostEqual(abs(form.exchange_native), 398.98, delta=1.0)
+            form.exchange_acknowledged = True
+
+    def test_88008_04_preview_saves_nothing(self):
+        """Abrir el wizard no deja asientos, parciales, números de secuencia ni colas en el cursor, y no borra
+        los precommit que la transacción ya tenía."""
+        payment = self._advance("mixed", revalorize=True)
+        invoice = self._invoice_bs()
+        marker = lambda: None  # noqa: E731
+        self.env.cr.precommit.add(marker)
+        self.addCleanup(lambda: self.env.cr.precommit._funcs.remove(marker)
+                        if marker in self.env.cr.precommit._funcs else None)
+        moves = self.env["account.move"].search_count([])
+        partials = self.env["account.partial.reconcile"].search_count([])
+        self._open_wizard(invoice, payment)
+        self.assertEqual(self.env["account.move"].search_count([]), moves)
+        self.assertEqual(self.env["account.partial.reconcile"].search_count([]), partials)
+        self.assertFalse(self.env["account.move"].search_count([("name", "=like", "PREVIEW/%")]))
+        self.assertFalse(self._advance_line(payment).reconciled)
+        self.assertAlmostEqual(invoice.amount_residual, 21.64, 2)
+        self.assertIn(marker, self.env.cr.precommit._funcs)
+        self.assertIsNone(getattr(self.env.cr, "_l10n_ve_exchange_preview", None))
+        self.assertFalse(getattr(self.env.cr, "_l10n_ve_foreign_exchange_pending", None))
+
+    def test_88008_05_apply_requires_acknowledgement(self):
+        """Con diferencial, «Aplicar» no hace nada sin la casilla."""
+        payment = self._advance("mixed", revalorize=True)
+        invoice = self._invoice_bs()
+        wizard = self._open_wizard(invoice, payment)
+        self.assertFalse(wizard.exchange_acknowledged)
+        with self.assertRaises(UserError):
+            wizard.action_apply()
+        self.assertFalse(self._advance_line(payment).reconciled)
+
+    def test_88008_06_guard_when_real_differs_from_preview(self):
+        """Mientras el wizard está abierto, otro usuario aplica parte del mismo anticipo a otra factura: al aplicar,
+        el diferencial real ya no es el mostrado y no se guarda nada."""
+        payment = self._advance("mixed", revalorize=True)
+        invoice = self._invoice_bs()
+        wizard = self._open_wizard(invoice, payment)
+        with Form(wizard) as form:
+            form.exchange_acknowledged = True
+
+        other = self._invoice_bs(price=5.0)
+        other_wizard = self._open_wizard(other, payment)
+        with Form(other_wizard) as form:
+            form.exchange_acknowledged = True
+        other_wizard.action_apply()
+        self.assertTrue(self._advance_line(payment).matched_debit_ids | self._advance_line(payment).matched_credit_ids)
+
+        with self.assertRaises(UserError):
+            wizard.action_apply()
+        self.assertAlmostEqual(invoice.amount_residual, 21.64, 2)
+
+    def test_88008_07_preview_does_not_consume_sequence(self):
+        """La vista previa no pide número: el cruce real toma el primero del diario."""
+        payment = self._advance("mixed", revalorize=True)
+        invoice = self._invoice_bs()
+        cross = self._apply(invoice, payment)
+        self.assertFalse(cross.name.startswith("PREVIEW"))
+        self.assertEqual(cross.sequence_number, 1)
+
+    def _add_reviewed(self, invoice, payment):
+        """«Agregar» en Activo o Desactivado (sin wizard de anticipos): el widget llama a
+        `l10n_ve_assign_outstanding_reviewed`, que con diferencial no guarda nada y devuelve la revisión."""
+        content = self._widget_line(invoice, payment)
+        self.assertFalse(content["revalorize_wizard"], "Fuera de Mixto el anticipo se aplica directo")
+        moves = self.env["account.move"].search_count([])
+        result = self.env["account.move"].browse(invoice.id).l10n_ve_assign_outstanding_reviewed(content["id"])
+        self.assertEqual(result.get("res_model"), "l10n_ve.exchange.review.wizard")
+        self.assertEqual(self.env["account.move"].search_count([]), moves, "La revisión no deja asientos")
+        self.assertAlmostEqual(invoice.amount_residual, 21.64, 2)
+        review = self.env[result["res_model"]].browse(result["res_id"])
+        with Form(review) as form:
+            shown = (form.native, form.foreign)
+            form.acknowledged = True
+        self.assertEqual(review.action_apply().get("type"), "ir.actions.act_window_close")
+        return shown
+
+    def test_88008_08_add_active_reviewed(self):
+        """Activo (histórico): «Agregar» muestra el diferencial y el que se crea es el mostrado."""
+        payment = self._advance("active")
+        invoice = self._invoice_bs()
+        shown = self._add_reviewed(invoice, payment)
+        native, foreign, _diffs = self._real_exchange(invoice, payment)
+        self.assertTrue(native or foreign, "Hay diferencial que avisar")
+        self.assertAlmostEqual(native, shown[0], 2)
+        self.assertAlmostEqual(foreign, shown[1], 2)
+
+    def test_88008_09_add_inactive_reviewed(self):
+        """Desactivado (tasa mayor): «Agregar» muestra el diferencial y el que se crea es el mostrado."""
+        payment = self._advance("inactive")
+        invoice = self._invoice_bs()
+        shown = self._add_reviewed(invoice, payment)
+        native, foreign, _diffs = self._real_exchange(invoice, payment)
+        self.assertTrue(native or foreign, "Hay diferencial que avisar")
+        self.assertAlmostEqual(native, shown[0], 2)
+        self.assertAlmostEqual(foreign, shown[1], 2)
+
+    def test_88008_10_mixed_locked_period_moves_entries(self):
+        """Mixto con el período de la factura bloqueado DESPUÉS de publicarla: el wizard avisa a qué fecha
+        mueve Odoo los asientos del cruce, y los asientos quedan en esa fecha."""
+        today = fields.Date.context_today(self.env.user)
+        set_rate(self.env, self.usd, today, self.company, R_NEXT)
+        payment = self._advance("mixed", revalorize=False)
+        invoice = self._invoice_bs()
+        self.company.sudo().fiscalyear_lock_date = fields.Date.to_date(D_INV)
+        wizard = self._open_wizard(invoice, payment)
+        self.assertTrue(wizard.exchange_date_message, "Avisa la fecha que se mueve")
+        self.assertIn(format_date(self.env, fields.Date.to_date(D_INV)), wizard.exchange_date_message)
+        shown_date = wizard.exchange_date
+        last = self.env["account.move"].search([], order="id desc", limit=1).id
+        self._apply(invoice, payment, "historic")
+        new = self.env["account.move"].search([("id", ">", last)])
+        self.assertTrue(new)
+        self.assertTrue(all(m.date > fields.Date.to_date(D_INV) for m in new), "Ningún asiento en el período bloqueado")
+        for move in new:
+            self.assertTrue(
+                move.date == shown_date or format_date(self.env, move.date) in wizard.exchange_date_message,
+                "La fecha de %s (%s) se mostró" % (move.journal_id.code, move.date))
 
     # --- H. Impresión de la factura (casos 38-40) -------------------------------------------------
     def _printed(self, invoice):

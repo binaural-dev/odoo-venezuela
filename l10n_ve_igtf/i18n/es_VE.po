@@ -113,27 +113,6 @@ msgstr "Una cuenta marcada para anticipos debe ser de tipo 'Activos Corrientes'"
 " o 'Pasivos Corrientes'."
 
 #. module: l10n_ve_igtf
-#. odoo-python
-#: code:addons/l10n_ve_igtf/models/account_move.py:0
-msgid "Anticipos"
-msgstr ""
-
-#. module: l10n_ve_igtf
-#: model:ir.model.fields,help:l10n_ve_igtf.field_account_payment__advanced_move_ids
-msgid "Anticipos (account.move) aplicados a este pago."
-msgstr ""
-
-#. module: l10n_ve_igtf
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_payment__advanced_move_ids
-msgid "Asientos de Anticipo"
-msgstr ""
-
-#. module: l10n_ve_igtf
-#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.move_action_cancel_advance_payment_wizard
-msgid "Asientos de Cruce"
-msgstr ""
-
-#. module: l10n_ve_igtf
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_payment_register__available_journal_ids
 msgid "Available Journal"
 msgstr "Diario disponible"
@@ -176,16 +155,6 @@ msgstr "Contacto"
 #: model:ir.model,website_form_label:l10n_ve_igtf.model_res_partner
 msgid "Create a Customer"
 msgstr "Crear un cliente"
-
-#. module: l10n_ve_igtf
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_move_action_cancel_advance_payment_wizard__create_uid
-msgid "Created by"
-msgstr ""
-
-#. module: l10n_ve_igtf
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_move_action_cancel_advance_payment_wizard__create_date
-msgid "Created on"
-msgstr ""
 
 #. module: l10n_ve_igtf
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_company__customer_account_igtf_id
@@ -232,11 +201,6 @@ msgid "Display Name"
 msgstr "Nombre en pantalla"
 
 #. module: l10n_ve_igtf
-#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.move_action_cancel_advance_payment_wizard
-msgid "Factura"
-msgstr ""
-
-#. module: l10n_ve_igtf
 #. odoo-python
 #: code:addons/l10n_ve_igtf/models/account_payment.py:0
 msgid ""
@@ -255,30 +219,6 @@ msgid ""
 msgstr ""
 "Para anticipos a proveedores, la cuenta debe ser de tipo 'Activos Corrientes' y estar"
 " marcada como una 'Cuenta de Anticipo'."
-
-#. module: l10n_ve_igtf
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_account__id
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_journal__id
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_move__id
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_move_line__id
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_payment__id
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_payment_register__id
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_tax__id
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_move_action_cancel_advance_payment_wizard__id
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_company__id
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_config_settings__id
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_partner__id
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_wizard_accounting_reports__id
-msgid "ID"
-msgstr ""
-
-#. module: l10n_ve_igtf
-#. odoo-javascript
-#: code:addons/l10n_ve_igtf/static/src/components/tax_totals.xml:0
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_payment_register__is_igtf
-#: model:ir.model.fields,help:l10n_ve_igtf.field_account_payment_register__is_igtf
-msgid "IGTF"
-msgstr ""
 
 #. module: l10n_ve_igtf
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_payment__igtf_amount
@@ -403,16 +343,6 @@ msgid "Last Computed Amount"
 msgstr "Ultimo monto computado del Igtf"
 
 #. module: l10n_ve_igtf
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_move_action_cancel_advance_payment_wizard__write_uid
-msgid "Last Updated by"
-msgstr ""
-
-#. module: l10n_ve_igtf
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_move_action_cancel_advance_payment_wizard__write_date
-msgid "Last Updated on"
-msgstr ""
-
-#. module: l10n_ve_igtf
 #. odoo-python
 #: code:addons/l10n_ve_igtf/models/account_move.py:0
 msgid "Less Payment"
@@ -488,11 +418,6 @@ msgid "Outstanding debits"
 msgstr "Débitos pendientes"
 
 #. module: l10n_ve_igtf
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_move_action_cancel_advance_payment_wizard__partial_id
-msgid "Partial"
-msgstr ""
-
-#. module: l10n_ve_igtf
 #: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.res_config_settings_l10n_ve_igtf
 msgid "Passive and reconcilable accounting account"
 msgstr "Cuenta contable de pasivo y conciliable"
@@ -501,11 +426,6 @@ msgstr "Cuenta contable de pasivo y conciliable"
 #: model:ir.model,name:l10n_ve_igtf.model_account_payment_register
 msgid "Pay"
 msgstr "Pagar"
-
-#. module: l10n_ve_igtf
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_move_action_cancel_advance_payment_wizard__payment_id
-msgid "Payment"
-msgstr ""
 
 #. module: l10n_ve_igtf
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_move_line__payment_id_advance
@@ -650,11 +570,6 @@ msgid ""
 msgstr ""
 "Desconciliar o Cancelar este Pago/Asiento contable cancelará los asientos de"
 " contrapartida (o movimientos cruzados) relacionados con el pago."
-
-#. module: l10n_ve_igtf
-#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.move_action_cancel_advance_payment_wizard
-msgid "Validation"
-msgstr ""
 
 #. module: l10n_ve_igtf
 #. odoo-python
@@ -1077,3 +992,168 @@ msgstr ""
 #: code:addons/l10n_ve_igtf/models/account_move.py:0
 msgid "Apply advance · %s"
 msgstr "Aplicar anticipo · %s"
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/wizard/revalorize_advance_wizard.py:0
+msgid ""
+"%(message)s It is not the one shown when this window opened. Nothing was "
+"saved: close this window and apply the advance again to review it."
+msgstr "%(message)s No es el que se mostró al abrir esta ventana. No se guardó nada: cierre la ventana y vuelva a aplicar el anticipo para revisarlo."
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.revalorize_advance_wizard_form
+msgid ""
+"A positive amount is a gain and a negative one a loss. The amount is calculated with the same\n"
+"                        reconciliation that will be applied, without saving anything."
+msgstr "Un monto positivo es ganancia y uno negativo, pérdida. El monto se calcula con la misma conciliación que se aplicará, sin guardar nada."
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/wizard/revalorize_advance_wizard.py:0
+msgid ""
+"Confirm that you understand that an exchange difference will be recorded "
+"before applying."
+msgstr "Confirme que entiende que se registrará un diferencial cambiario antes de aplicar."
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/wizard/revalorize_advance_wizard.py:0
+msgid "Debit/credit note"
+msgstr "Nota de débito/crédito"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__exchange_document
+msgid "Document"
+msgstr "Documento"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__exchange_date
+msgid "Entry date"
+msgstr "Fecha del asiento"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__exchange_message
+msgid "Exchange Message"
+msgstr "Mensaje del diferencial"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__exchange_needed
+msgid "Exchange Needed"
+msgstr "Hay diferencial"
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.revalorize_advance_wizard_form
+msgid "Exchange difference"
+msgstr "Diferencial cambiario"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__exchange_foreign
+msgid "Exchange difference (alternate currency)"
+msgstr "Diferencial cambiario (moneda alterna)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__exchange_native
+msgid "Exchange difference (company currency)"
+msgstr "Diferencial cambiario (moneda de la compañía)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__exchange_acknowledged
+msgid "I understand that an exchange difference will be recorded"
+msgstr "Entiendo que se registrará un diferencial cambiario"
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/wizard/revalorize_advance_wizard.py:0
+msgid "Journal entry"
+msgstr "Asiento contable"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__preview_foreign_revalorized
+msgid "Preview: alternate difference (conversion adjustment)"
+msgstr "Vista previa: diferencial alterno (ajuste de conversión)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__preview_foreign_historic
+msgid "Preview: alternate difference (historic)"
+msgstr "Vista previa: diferencial alterno (histórico)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__preview_date_revalorized
+msgid "Preview: date (conversion adjustment)"
+msgstr "Vista previa: fecha (ajuste de conversión)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__preview_date_historic
+msgid "Preview: date (historic)"
+msgstr "Vista previa: fecha (histórico)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__preview_error
+msgid "Preview: error"
+msgstr "Vista previa: error"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__preview_journal_id
+msgid "Preview: journal"
+msgstr "Vista previa: diario"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__preview_native_revalorized
+msgid "Preview: native difference (conversion adjustment)"
+msgstr "Vista previa: diferencial nativo (ajuste de conversión)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__preview_native_historic
+msgid "Preview: native difference (historic)"
+msgstr "Vista previa: diferencial nativo (histórico)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__preview_note_revalorized
+msgid "Preview: note (conversion adjustment)"
+msgstr "Vista previa: nota (ajuste de conversión)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__preview_note_historic
+msgid "Preview: note (historic)"
+msgstr "Vista previa: nota (histórico)"
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/wizard/revalorize_advance_wizard.py:0
+msgid "This application records no exchange difference."
+msgstr "Esta aplicación no registra diferencial cambiario."
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/wizard/revalorize_advance_wizard.py:0
+msgid "This application will record an exchange difference: %s."
+msgstr "Esta aplicación registrará un diferencial cambiario: %s."
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/wizard/revalorize_advance_wizard.py:0
+msgid ""
+"Confirm that you have reviewed the exchange difference and the posting dates"
+" before applying."
+msgstr "Confirme que revisó el diferencial cambiario y las fechas de publicación antes de aplicar."
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__exchange_acknowledged
+msgid "I have reviewed the exchange difference and the posting dates"
+msgstr "Revisé el diferencial cambiario y las fechas de publicación"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__exchange_date_message
+msgid "Moved posting dates"
+msgstr "Fechas de publicación movidas"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__preview_shifts_revalorized
+msgid "Preview: moved dates (conversion adjustment)"
+msgstr "Vista previa: fechas movidas (ajuste de conversión)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__preview_shifts_historic
+msgid "Preview: moved dates (historic)"
+msgstr "Vista previa: fechas movidas (histórico)"
