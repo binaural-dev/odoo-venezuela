@@ -268,12 +268,29 @@ class AccountMoveLine(models.Model):
         if balance and currency_lines_count == 1:
             return -balance
 
-        return self.company_id.currency_id._convert(
+        foreign_currency = self.company_id.foreign_currency_id
+        if not foreign_currency:
+            # Company without an alternate currency: `_convert` falls back to the company
+            # currency, as before; there is no alternate rounding to balance.
+            return self.company_id.currency_id._convert(
+                self.debit - self.credit,
+                foreign_currency,
+                self.company_id,
+                self._get_foreign_rate_date(),
+            )
+        exact = self.company_id.currency_id._convert(
             self.debit - self.credit,
-            self.company_id.foreign_currency_id,
+            foreign_currency,
             self.company_id,
             self._get_foreign_rate_date(),
+            round=False,
         )
+        converted = self.env.context.get("foreign_rate_converted_lines")
+        if converted is not None:
+            # `_balance_foreign_rounding` needs the unrounded value of every line that is
+            # priced at the rate, to hand out the rounding remainder of the entry.
+            converted.setdefault(self.move_id.id, []).append((self, exact))
+        return foreign_currency.round(exact)
 
     def _get_foreign_value(self):
         """Return the foreign value (signed) for this line, or None."""
@@ -359,14 +376,89 @@ class AccountMoveLine(models.Model):
         # currency (ticket #16410).
         "move_id.line_ids.amount_currency",
         "move_id.line_ids.currency_id",
+        # the rounding remainder of the entry is shared among its lines priced at the rate
+        # (`_balance_foreign_rounding`): when one of them changes, all of them are recomputed.
+        # Also when a line enters or leaves that group (manual adjustment, skip flag): removing
+        # the adjustment of one line recomputed that line alone, it took its own rounding back
+        # and the entry was a cent off again.
+        "move_id.line_ids.debit",
+        "move_id.line_ids.credit",
+        "move_id.line_ids.foreign_debit_adjustment",
+        "move_id.line_ids.foreign_credit_adjustment",
+        "move_id.line_ids.not_foreign_recalculate",
+        # which lines may absorb the remainder depends on their account
+        # (`_can_absorb_foreign_rounding`).
+        "move_id.line_ids.account_id",
     )
     def _compute_foreign_debit_credit(self):
-        for line in self.with_context(foreign_sibling_cache={}):
+        converted = {}
+        for line in self.with_context(foreign_sibling_cache={}, foreign_rate_converted_lines=converted):
             if line._skip_foreign_compute():
                 continue
             value = line._get_foreign_value()
             if value is not None:
                 line._set_foreign(value)
+        self._balance_foreign_rounding(converted)
+
+    def _can_absorb_foreign_rounding(self):
+        """Whether this line may take the rounding remainder of its entry.
+
+        Bank and cash lines and lines on reconcilable accounts (receivable, payable, outstanding
+        receipts/payments) keep their own conversion: their alternate amount is matched against
+        the invoice or the bank statement, and a cent moved there comes back as an exchange
+        difference entry. The remainder goes to the other lines (write-off, expense, income).
+        """
+        self.ensure_one()
+        account = self.account_id
+        return bool(account) and not account.reconcile and account.account_type != "asset_cash"
+
+    @api.model
+    def _balance_foreign_rounding(self, converted):
+        """Make the lines priced at the rate of an entry add up to the rounding of their exact total.
+
+        On entries that are not invoices (payments, journal entries) each line converts its
+        company-currency amount to the alternate currency and rounds it on its own, so the sum of
+        the rounded lines can differ from the rounded sum by a few currency units: the entry
+        balances in the company currency and not in the alternate one (ticket #16410, group D).
+
+        `converted` maps move id -> [(line, exact value)] of the lines this computation priced at
+        the rate. The difference between the sum of their rounded values and the rounding of their
+        exact total is handed out one currency unit at a time among the lines that may absorb it
+        (`_can_absorb_foreign_rounding`: never bank, cash or reconcilable lines), starting with the
+        ones whose rounding lost the most (largest remainder). Without such a line the entry is
+        left as it was.
+
+        It only looks at those lines: nothing is read from the other lines of the entry (fixed
+        amounts, lines already in the alternate currency, entries of the exchange journal), so it
+        does not depend on their state, nothing is guessed about whether a difference against
+        them is rounding or a real rate difference, and the result is the same however the lines
+        are batched or recomputed. It works with the rounding of any alternate currency.
+        """
+        for items in converted.values():
+            currency = items[0][0].company_id.foreign_currency_id
+            if not currency:
+                continue
+            unit = currency.rounding
+            rounded = [currency.round(exact) for _line, exact in items]
+            steps = round((currency.round(sum(exact for _line, exact in items)) - sum(rounded)) / unit)
+            if not steps:
+                continue
+            candidates = [i for i, (line, _exact) in enumerate(items) if line._can_absorb_foreign_rounding()]
+            if not candidates:
+                continue
+            # remainder of each line, in units: positive = its rounding went down
+            order = sorted(
+                candidates,
+                key=lambda i: ((items[i][1] - rounded[i]) / unit, abs(items[i][1]), items[i][0].id),
+                reverse=steps > 0,
+            )
+            moved = dict.fromkeys(order, 0)
+            for step in range(abs(steps)):
+                moved[order[step % len(order)]] += 1 if steps > 0 else -1
+            for index, units in moved.items():
+                if units:
+                    line, _exact = items[index]
+                    line._set_foreign(currency.round(rounded[index] + units * unit))
 
     @api.depends("foreign_credit", "foreign_debit")
     def _compute_foreign_balance(self):
