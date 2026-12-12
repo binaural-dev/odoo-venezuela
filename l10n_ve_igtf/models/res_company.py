@@ -39,7 +39,24 @@ class ResCompany(models.Model):
         help="Account used for advance payments to suppliers",copy=False
     )
 
-    revalorize_payments_vef = fields.Boolean(copy=False, default = False
+    revalorize_payments_vef = fields.Boolean(
+        copy=False, default=False,
+        help="Obsoleto (ticket 88205): lo reemplaza revalorize_alter_mode. Se conserva solo para migrar.",
+    )
+
+    revalorize_alter_mode = fields.Selection(
+        [("active", "Activo"), ("inactive", "Desactivado"), ("mixed", "Mixto")],
+        string="Ajuste de Conversión de moneda alterna",
+        default="inactive",
+        required=True,
+        copy=False,
+        help="Define cómo se valora en la moneda alterna un anticipo en Bs al aplicarlo en una factura en otra moneda. "
+             "Los Bs del anticipo no cambian: lo que cambia es su equivalente en la moneda alterna.\n"
+             "- Activo: siempre histórico (el monto alterno del día del anticipo, sin ajustar nada).\n"
+             "- Desactivado: siempre a la tasa de la fecha mayor entre la factura y el anticipo (Ajuste de "
+             "Conversión).\n"
+             "- Mixto: nace histórico (según el check «Conservar monto alterno histórico» del pago) y el usuario "
+             "puede cambiarlo al aplicar el anticipo.",
     )
 
     not_show_igtf_sale_order = fields.Boolean(default=False)

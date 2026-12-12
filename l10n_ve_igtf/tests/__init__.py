@@ -39,3 +39,7 @@ from . import test_igtf_unreconcile_reapply
 from . import test_igtf_advance_bs_invoice
 from . import test_draft_residual_igtf
 from . import test_advance_widget_payment_origin
+
+from . import test_revalorize_alter_config
+from . import test_revalorize_alter_advance_wizard
+from . import test_revalorize_alter_matrix

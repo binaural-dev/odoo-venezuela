@@ -2700,12 +2700,54 @@ class AccountMove(models.Model):
     # `_compute_payments_widget_reconciled_info` variant calls (core's,
     # and `l10n_ve_igtf`'s from-scratch reimplementation that never calls
     # `super()`) -- the only honest hook to surface the standalone entry.
+    def _l10n_ve_alt_diff_closing_line(self):
+        """The "closing" line of an alt-diff entry: the one on the settled
+        account (receivable/payable, or the advance account when the entry
+        comes from crossing an advance), i.e. not the gain/loss counterpart."""
+        self.ensure_one()
+        company = self.company_id
+        exchange_accounts = (
+            company.income_currency_exchange_account_id
+            | company.expense_currency_exchange_account_id
+        )
+        return self.line_ids.filtered(lambda l: l.account_id not in exchange_accounts)[:1]
+
+    @api.depends('move_type', 'line_ids.amount_residual')
+    def _compute_payments_widget_reconciled_info(self):
+        """EXTENDS core: core gives every `is_exchange` row the COMPANY
+        currency, but the standalone alt-diff row carries an amount in the
+        ALTERNATE currency (its Bs are zero): it would read "0,43 Bs.F" for
+        0.43 USD. Those rows get their own currency and amount text back."""
+        super()._compute_payments_widget_reconciled_info()
+        for move in self:
+            widget = move.invoice_payments_widget
+            if not widget or not widget.get('content'):
+                continue
+            entries = self.env['account.move'].browse(
+                [v['move_id'] for v in widget['content'] if v.get('move_id')]
+            ).filtered('l10n_ve_exchange_foreign_source_move_id')
+            if not entries:
+                continue
+            by_id = {e.id: e for e in entries}
+            content = []
+            for vals in widget['content']:
+                entry = by_id.get(vals.get('move_id'))
+                if entry and vals.get('is_exchange') and entry.foreign_currency_id:
+                    vals = dict(
+                        vals,
+                        currency_id=entry.foreign_currency_id.id,
+                        amount_company_currency=formatLang(
+                            self.env, abs(vals['amount']), currency_obj=entry.foreign_currency_id),
+                    )
+                content.append(vals)
+            move.invoice_payments_widget = {**widget, 'content': content}
+
     def _get_all_reconciled_invoice_partials(self):
         """Adds the standalone alt-diff entry as a synthetic partial (it
         never reconciles by design, so core's own SQL never finds it).
-        `is_exchange=True` hides the dead "Unreconcile" button; accepted
-        cost is the row's currency getting hardcoded to VEF downstream
-        (see openspec for the full trade-off and the combined-case gap).
+        `is_exchange=True` hides the dead "Unreconcile" button. Core would
+        render the row in the company currency; `_compute_payments_widget_
+        reconciled_info` above restores the alternate currency on it.
         """
         self.ensure_one()
         res = super()._get_all_reconciled_invoice_partials()
@@ -2719,8 +2761,19 @@ class AccountMove(models.Model):
         # `account_move_see_all` rules grant any Billing/Accountant user
         # blanket read access to every journal entry in that same company
         # -- there is no narrower ACL this would be bypassing.
+        # Also the entries whose SETTLING document is one of the moves that
+        # settled this invoice (advance cross, payment...) and whose source is
+        # another ENTRY (the advance payment): that is the alt difference born
+        # when an advance is crossed against this invoice (ticket 88205).
+        settling_moves = self.env['account.move'].browse(
+            [p['aml'].move_id.id for p in res if p.get('aml')]
+        )
         standalone_entries = self.env['account.move'].search([
+            '|',
             ('l10n_ve_exchange_foreign_source_move_id', '=', origin_id),
+            '&',
+            ('l10n_ve_exchange_foreign_payment_move_id', 'in', settling_moves.ids),
+            ('l10n_ve_exchange_foreign_source_move_id.move_type', '=', 'entry'),
             ('state', '=', 'posted'),
             # A reversed entry stays `posted` by design (see
             # `account_partial_reconcile.py`, "reversed, not cancelled")
@@ -2729,9 +2782,7 @@ class AccountMove(models.Model):
             ('reversal_move_ids', '=', False),
         ])
         for entry in standalone_entries:
-            closing_line = entry.line_ids.filtered(
-                lambda l: l.account_id.account_type in ('asset_receivable', 'liability_payable')
-            )[:1]
+            closing_line = entry._l10n_ve_alt_diff_closing_line()
             if not closing_line:
                 continue
             alt_amount = abs(closing_line.foreign_debit - closing_line.foreign_credit)

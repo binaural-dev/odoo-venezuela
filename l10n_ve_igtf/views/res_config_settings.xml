@@ -14,8 +14,8 @@
                         <field name="advance_supplier_account_id" />
                     </setting>
 
-                    <setting help="Revalorice all payments in Bsf">
-                        <field name="revalorize_payments_vef" />
+                    <setting help="Active: advances in Bs are applied at the historic alternate amount. Disabled: at the rate of the later date between invoice and advance. Mixed: the user chooses when applying the advance. The Bs of the advance never change.">
+                        <field name="revalorize_alter_mode" />
                     </setting>
                 </block>
 

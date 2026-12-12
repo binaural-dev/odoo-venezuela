@@ -72,11 +72,12 @@ reversión propio.
   reversión.
 - **Regla de exclusión (el hallazgo que motivó esta ronda de pruebas)**:
   cuando la propia factura está denominada EN la moneda alterna (ej. factura
-  en USD), su exposición en USD ya es fija y exacta desde el origen — no
-  puede haber diferencial alterno, sin importar cuánto diferencial nativo en
-  VEF se genere ni en qué moneda se pague. El cálculo lo detecta comparando
-  la moneda de la línea que fija la tasa (el lado factura del partial)
-  contra `company.foreign_currency_id`, y retorna `0` si coinciden.
+  en USD), su exposición en USD ya es fija y exacta desde el origen: el
+  asiento nativo NO lleva el monto alterno del tramo (el delta de VEF por la
+  diferencia de tasas sería ficticio). Sí se registra el NETO real de ambas
+  líneas (alterno consumido de la factura + del pago): cero si ambos son
+  exactos; si el pago trae su propio alterno distinto, va en el nativo (si
+  core lo crea) o en un standalone, para que las cuentas alternas cuadren.
 
 ## Non-goals
 

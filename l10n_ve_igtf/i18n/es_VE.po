@@ -148,6 +148,7 @@ msgstr "Base imponible del IGTF"
 
 #. module: l10n_ve_igtf
 #: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.move_action_cancel_advance_payment_wizard
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.revalorize_advance_wizard_form
 msgid "Cancel"
 msgstr "cancelar"
 
@@ -724,11 +725,6 @@ msgstr ""
 msgid "Revalorize Payments Vef"
 msgstr "Activar revalorización por defecto."
 
-#. module: l10n_ve_igtf
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_payment__keep_alter_value_vef
-msgid "Keep Amount in alter value"
-msgstr "Activar revalorización"
-
 
 #. module: l10n_ve_igtf
 #: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.view_form_move_inherited_binaural_advance_payment
@@ -935,6 +931,126 @@ msgid "To record the IGTF rounding difference you must set both the customer and
 msgstr "Para registrar la diferencia por redondeo del IGTF debe indicar la cuenta de clientes y la de proveedores."
 
 #. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_payment__revalorize_alter_mode
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_company__revalorize_alter_mode
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_config_settings__revalorize_alter_mode
+msgid "Ajuste de Conversión de moneda alterna"
+msgstr "Ajuste de Conversión de moneda alterna"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_payment__keep_alter_value_vef
+msgid "Conservar monto alterno histórico"
+msgstr "Conservar monto alterno histórico"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__res_company__revalorize_alter_mode__active
+msgid "Activo"
+msgstr "Activo"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__res_company__revalorize_alter_mode__inactive
+msgid "Desactivado"
+msgstr "Desactivado"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__res_company__revalorize_alter_mode__mixed
+msgid "Mixto"
+msgstr "Mixto"
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.res_config_settings_l10n_ve_igtf
+msgid "Active: advances in Bs are applied at the historic alternate amount. Disabled: at the rate of the later date between invoice and advance. Mixed: the user chooses when applying the advance. The Bs of the advance never change."
+msgstr "Activo: los anticipos en Bs se aplican con el monto alterno histórico. Desactivado: a la tasa de la fecha mayor entre factura y anticipo. Mixto: el usuario elige al aplicar el anticipo. Los Bs del anticipo no cambian."
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__amount_bs
+msgid "Advance amount (fixed)"
+msgstr "Monto del anticipo (fijo)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__historic_date
+msgid "Historic rate date"
+msgstr "Fecha de la tasa histórica"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__historic_rate
+msgid "Historic rate"
+msgstr "Tasa histórica"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__invoice_date
+msgid "Applied rate date"
+msgstr "Fecha de tasa aplicada"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__invoice_rate
+msgid "Applied rate"
+msgstr "Tasa aplicada"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__amount_historic
+msgid "Historic amount"
+msgstr "Monto histórico"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__amount_revalorized
+msgid "Conversion adjustment amount"
+msgstr "Monto con Ajuste de Conversión"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__pending_after_historic
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__pending_after_revalorized
+msgid "Pending after applying"
+msgstr "Por pagar después de aplicar"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__invoice_residual
+msgid "Invoice balance"
+msgstr "Saldo de la factura"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__invoice_residual_bs
+msgid "Invoice balance (Bs)"
+msgstr "Saldo de la factura (Bs)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__choice
+msgid "Amount to apply"
+msgstr "Monto a aplicar"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__l10n_ve_revalorize_advance_wizard__choice__revalorized
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.revalorize_advance_wizard_form
+msgid "Conversion adjustment"
+msgstr "Ajuste de Conversión"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__l10n_ve_revalorize_advance_wizard__choice__historic
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.revalorize_advance_wizard_form
+msgid "Historic"
+msgstr "Histórico"
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.revalorize_advance_wizard_form
+msgid "Apply advance"
+msgstr "Aplicar anticipo"
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.revalorize_advance_wizard_form
+msgid "Apply"
+msgstr "Aplicar"
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.revalorize_advance_wizard_form
+msgid "The Bs of the advance at the rate of the later date between the invoice rate date and the advance date."
+msgstr "Los Bs del anticipo a la tasa de la fecha mayor entre la fecha de tasa de la factura y la del anticipo."
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.revalorize_advance_wizard_form
+msgid "The Bs of the advance and their alternate amount on the advance date."
+msgstr "Los Bs del anticipo y su monto alterno de la fecha del anticipo."
+
+#. module: l10n_ve_igtf
 #. odoo-python
 #: code:addons/l10n_ve_igtf/models/account_move.py:0
 msgid "Foreign currency advance rounding difference"
@@ -955,3 +1071,9 @@ msgid ""
 msgstr ""
 "Las cuentas de la diferencia por redondeo del IGTF deben ser de Ingresos, "
 "Otros ingresos, Gastos o Costos directos. %(account)s no lo es."
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/models/account_move.py:0
+msgid "Apply advance · %s"
+msgstr "Aplicar anticipo · %s"
