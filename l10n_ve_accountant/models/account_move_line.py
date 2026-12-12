@@ -268,6 +268,21 @@ class AccountMoveLine(models.Model):
         if balance and currency_lines_count == 1:
             return -balance
 
+        converted = self.env.context.get("foreign_converted_lines")
+        if converted is not None:
+            # Unrounded value, so `_balance_foreign_rounding` can hand the
+            # rounding remainder of the entry to one of its lines.
+            converted.setdefault(self.move_id.id, []).append((
+                self,
+                self.company_id.currency_id._convert(
+                    self.debit - self.credit,
+                    self.company_id.foreign_currency_id,
+                    self.company_id,
+                    self._get_foreign_rate_date(),
+                    round=False,
+                ),
+            ))
+
         return self.company_id.currency_id._convert(
             self.debit - self.credit,
             self.company_id.foreign_currency_id,
@@ -361,12 +376,55 @@ class AccountMoveLine(models.Model):
         "move_id.line_ids.currency_id",
     )
     def _compute_foreign_debit_credit(self):
-        for line in self.with_context(foreign_sibling_cache={}):
+        converted = {}
+        for line in self.with_context(foreign_sibling_cache={}, foreign_converted_lines=converted):
             if line._skip_foreign_compute():
                 continue
             value = line._get_foreign_value()
             if value is not None:
                 line._set_foreign(value)
+        self._balance_foreign_rounding(converted)
+
+    @api.model
+    def _balance_foreign_rounding(self, converted):
+        """Make each entry balance in the alternate currency, moving the rounding
+        remainder to its largest converted line.
+
+        On entries that are not invoices (payments, journal entries) every line converts
+        its own company-currency amount at the rate and rounds it on its own, so the
+        rounded amounts can add up one or more cents off: the entry balances in Bs but
+        not in the alternate currency (ticket #16410, group D; MAXCAM portal ticket
+        #662). Same largest-line rule as `_round_analytic_distribution_line`.
+
+        `converted` maps move id -> [(line, unrounded value)] for the lines converted at
+        the rate in this computation; only those lines are touched. The other lines of
+        the entry (manual adjustments, lines in the alternate currency, skipped lines)
+        keep their value and the converted lines balance against them, as long as they
+        are off the exact conversion by rounding only. When they are further off they
+        come from another rate: that difference is real and is left alone, and the
+        converted lines only balance among themselves.
+        """
+        for items in converted.values():
+            first_line = items[0][0]
+            currency = first_line.company_id.foreign_currency_id
+            if not currency:
+                continue
+            converted_lines = self.browse().union(*(line for line, _raw in items))
+            others = first_line.move_id.line_ids.filtered(lambda l: l not in converted_lines)
+            raw_total = sum(raw for _line, raw in items)
+            rounded_total = sum(currency.round(raw) for _line, raw in items)
+            others_total = sum(others.mapped("foreign_debit")) - sum(others.mapped("foreign_credit"))
+            # Each rounded line is at most half a unit off its exact value.
+            rounding_slack = currency.rounding / 2 * len(others) + currency.rounding * 1e-6
+            if others and abs(others_total + raw_total) <= rounding_slack:
+                target = -others_total
+            else:
+                target = raw_total
+            remainder = currency.round(target - rounded_total)
+            if currency.is_zero(remainder):
+                continue
+            line, raw = max(items, key=lambda item: abs(item[1]))
+            line._set_foreign(currency.round(raw) + remainder)
 
     @api.depends("foreign_credit", "foreign_debit")
     def _compute_foreign_balance(self):
