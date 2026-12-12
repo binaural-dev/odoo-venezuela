@@ -73,7 +73,7 @@ class TestRevalorizeAlterConfig(CurrencyFixtureCommon):
     def test_05_migration_maps_old_check(self):
         """Check anterior marcado (conservaba el monto alterno histórico) -> Activo; desmarcado -> Desactivado.
         El pago conserva su check."""
-        path = os.path.join(os.path.dirname(__file__), "..", "migrations", "19.0.1.2.41", "post-migration.py")
+        path = os.path.join(os.path.dirname(__file__), "..", "migrations", "19.0.1.2.42", "post-migration.py")
         spec = importlib.util.spec_from_file_location("post_migration_88205", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)

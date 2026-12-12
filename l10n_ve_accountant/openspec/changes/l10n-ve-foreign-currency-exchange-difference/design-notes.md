@@ -194,9 +194,18 @@ verdad.
 
 Se busca por `l10n_ve_exchange_foreign_source_move_id` O
 `l10n_ve_exchange_foreign_payment_move_id` (el asiento standalone registra
-ambos independientemente), filtrando solo la línea de "cierre" (mismo
-`account_type` que la cuenta cobrar/pagar liquidada) — la otra línea
-(contrapartida de ganancia/pérdida) no pertenece a esta vista. Se excluyen
+ambos independientemente), filtrando solo la línea de "cierre" — la otra línea (contrapartida de
+ganancia/pérdida) no pertenece a esta vista.
+
+> Actualización (ticket 88205, anticipos en Bs contra facturas en otra
+> moneda): al cruzar un anticipo, la línea de cierre del asiento standalone
+> está en la CUENTA DE ANTICIPOS (pasivo/activo corriente), no en
+> cobrar/pagar. Por eso la línea de cierre ya no se reconoce por
+> `account_type` sino por exclusión: la que NO está en las cuentas de
+> ganancia/pérdida por diferencial de la compañía
+> (`income_currency_exchange_account_id` / `expense_currency_exchange_account_id`).
+> Con el filtro anterior el diferencial alterno del cruce nunca aparecía en
+> los apuntes conciliados. Se excluyen
 asientos con `reversal_move_ids` (una reversión queda `posted`, "reversado,
 no cancelado" — debe dejar de aparecer en el momento en que se revierte, ya
 que la liquidación que rastreaba ya no existe).
@@ -254,11 +263,21 @@ SQL propio del core jamás lo encuentra.
 
 `is_exchange=True` es deliberado: oculta el botón "Desconciliar" (que de
 otro modo quedaría muerto — no hay un partial real detrás de esta fila para
-desconciliar) en el popover. El costo aceptado es que el renderer
-duplicado/no-modificable de ese popover fija el `currency_id` de esa fila a
-la moneda de COMPAÑÍA en vez de respetar la moneda alterna que este método
-sí provee — un detalle visual, no afecta el monto ni el asiento contable
-real.
+desconciliar) en el popover. El core fija el `currency_id` de toda fila
+`is_exchange` a la moneda de COMPAÑÍA, así que esta fila (cuyos Bs son 0 y
+cuyo monto está en la moneda alterna) se leería "0,43 Bs.F" en vez de
+"$ 0,43".
+
+> Actualización (ticket 88205): ese costo ya no se acepta. Un override de
+> `_compute_payments_widget_reconciled_info` en `account.move` corre después
+> del cálculo y, a las filas `is_exchange` cuyo asiento es un diferencial
+> alterno (`l10n_ve_exchange_foreign_source_move_id`), les devuelve
+> `currency_id` y `amount_company_currency` en la moneda alterna del asiento.
+> Además `_get_all_reconciled_invoice_partials` busca el asiento standalone
+> también por los asientos que liquidan la factura (el cruce de anticipo es el
+> `payment_move_id` del asiento, no la factura), y toma como línea de cierre
+> la que no está en las cuentas de ganancia/pérdida (ver
+> `_l10n_ve_alt_diff_closing_line`), igual que `open_reconcile_view`.
 
 Se filtra por `reversal_move_ids = False` por la misma razón que en
 `open_reconcile_view`: un asiento reversado sigue `posted`, pero la
@@ -346,3 +365,11 @@ Este es el mismo patrón del caso reportado en producción
 (`foreign_debit == 15.37`, `foreign_credit == 15.14`, dando `0.22` en vez de
 `0.23`). Cubierto por
 `test_full_settlement_with_non_clean_rates_matches_real_reported_amounts_exactly`.
+
+> Actualización (ticket 88205): el parche JS de arriba solo conoce la línea de
+> cierre en cobrar/pagar (`account_id.account_type in (asset_receivable,
+> liability_payable)`). El diferencial alterno de un cruce de anticipo cierra
+> en la cuenta de anticipos, así que el JS no lo corregía; la moneda de esa
+> fila la restablece ahora el override Python de
+> `_compute_payments_widget_reconciled_info` (ver § _get_all_reconciled_invoice_partials).
+> Ambos arreglos conviven: producen la misma moneda y el mismo monto.

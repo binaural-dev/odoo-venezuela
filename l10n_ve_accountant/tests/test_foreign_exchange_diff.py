@@ -1180,7 +1180,9 @@ class TestForeignExchangeDiff(ForeignExchangeDiffMixin, TransactionCase):
 
     def test_payments_widget_standalone_case_shows_amount_and_hides_unreconcile(self):
         """End-to-end via the real `invoice_payments_widget`: the row shows
-        the real 0.5 amount, no real partial, currency hardcoded to VEF.
+        the real 0.5 amount, no real partial, in the ALTERNATE currency
+        (core hardcodes the company currency on `is_exchange` rows; the
+        override of `_compute_payments_widget_reconciled_info` restores it).
         Ver openspec: design-notes.md § _get_all_reconciled_invoice_partials
         """
         move = self._create_invoice(100.0, booking_ves_per_usd=40.0)
@@ -1195,7 +1197,8 @@ class TestForeignExchangeDiff(ForeignExchangeDiffMixin, TransactionCase):
         rows = [r for r in widget['content'] if r.get('move_id') == entry.id]
         self.assertEqual(len(rows), 1)
         row = rows[0]
-        self.assertEqual(row['currency_id'], self.currency_vef.id)
+        self.assertEqual(row['currency_id'], entry.foreign_currency_id.id)
+        self.assertNotEqual(row['currency_id'], self.currency_vef.id)
         self.assertAlmostEqual(row['amount'], 0.5, places=6)
         self.assertFalse(row['partial_id'])
 
