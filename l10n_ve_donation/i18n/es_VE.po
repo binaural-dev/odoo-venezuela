@@ -356,6 +356,9 @@ msgstr "Descripción"
 #: model:ir.model.fields,field_description:l10n_ve_donation.field_stock_picking_type__display_name
 #: model:ir.model.fields,field_description:l10n_ve_donation.field_stock_return_picking__display_name
 #: model:ir.model.fields,field_description:l10n_ve_donation.field_stock_warehouse__display_name
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__display_name
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report_wizard__display_name
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_report_l10n_ve_donation_donation_summary_template__display_name
 msgid "Display Name"
 msgstr "Mostrar nombre"
 
@@ -409,6 +412,12 @@ msgstr "El tipo de operación de donación debe ser de entrada o de salida"
 #: model:ir.actions.act_window,name:l10n_ve_donation.action_stock_picking_donation
 #: model:ir.ui.menu,name:l10n_ve_donation.menu_stock_picking_donation
 #: model:res.groups.privilege,name:l10n_ve_donation.res_groups_privilege_donation
+#: model:ir.actions.act_window,name:l10n_ve_donation.action_donation_report
+#: model:ir.ui.menu,name:l10n_ve_donation.menu_donation_report
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_graph
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_list
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_pivot
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
 msgid "Donations"
 msgstr "Donaciones"
 
@@ -617,6 +626,8 @@ msgstr "Imprimir Recibo de Donación"
 
 #. module: l10n_ve_donation
 #: model:ir.model,name:l10n_ve_donation.model_product_template
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__product_id
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
 msgid "Product"
 msgstr "Producto"
 
@@ -1115,6 +1126,7 @@ msgstr "Cuenta de gasto de donaciones en especie"
 
 #. module: l10n_ve_donation
 #: model:ir.model.fields,help:l10n_ve_donation.field_res_company__donation_account_id
+#: model:ir.model.fields,help:l10n_ve_donation.field_res_config_settings__donation_account_id
 msgid "Default expense account of the donations in kind: it is proposed as the valuation account of the Inventory Loss locations of the donation warehouse and it is the one of the credit note of a donation sale. When there are donation expense accounts, it must be one of them."
 msgstr "Cuenta de gasto por defecto de las donaciones en especie: se propone como cuenta de valoración de las ubicaciones de Pérdida de inventario del almacén de donación y es la de la nota de crédito de una venta de donación. Cuando hay cuentas de gasto de donaciones, debe ser una de ellas."
 
@@ -1126,6 +1138,7 @@ msgstr "Cuentas de gasto de donaciones"
 
 #. module: l10n_ve_donation
 #: model:ir.model.fields,help:l10n_ve_donation.field_res_company__donation_expense_account_ids
+#: model:ir.model.fields,help:l10n_ve_donation.field_res_config_settings__donation_expense_account_ids
 msgid "Expense accounts that a donation given can use, in money and in kind (e.g. deductible and not deductible). A donation entry in money must have a line on one of them, and the destination location of a donation delivery must have one of them as valuation account. Without accounts there is no restriction."
 msgstr "Cuentas de gasto que puede usar una donación otorgada, en dinero y en especie (p. ej. deducibles y no deducibles). El asiento de una donación en dinero debe tener una línea en una de ellas, y la ubicación de destino de una entrega de donación debe tener una de ellas como cuenta de valoración. Sin cuentas no hay restricción."
 
@@ -1171,11 +1184,13 @@ msgstr "Cuentas de gasto que puede usar una donación otorgada, en dinero y en e
 
 #. module: l10n_ve_donation
 #: model:ir.model.fields,field_description:l10n_ve_donation.field_account_move__donation_marked_from_statement
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_account_bank_statement_line__donation_marked_from_statement
 msgid "Donation Marked From Statement"
 msgstr "Donación marcada por el extracto"
 
 #. module: l10n_ve_donation
 #: model:ir.model.fields,help:l10n_ve_donation.field_account_move__donation_marked_from_statement
+#: model:ir.model.fields,help:l10n_ve_donation.field_account_bank_statement_line__donation_marked_from_statement
 msgid "Technical field: the donation mark was set automatically because the entry of a bank statement line was reconciled against a received donations account. Only those marks are removed again when the entry stops being a donation received."
 msgstr "Campo técnico: la marca de donación se puso sola porque el asiento de una línea de extracto bancario se concilió contra una cuenta de donaciones recibidas. Solo esas marcas se quitan de nuevo cuando el asiento deja de ser una donación recibida."
 
@@ -1220,6 +1235,9 @@ msgstr "Avalúo"
 
 #. module: l10n_ve_donation
 #: model:ir.model,name:l10n_ve_donation.model_res_partner
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__partner_id
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
 msgid "Contact"
 msgstr "Contacto"
 
@@ -1384,3 +1402,306 @@ msgid ""
 msgstr ""
 "Debe indicar el tipo de soporte y adjuntar el documento de soporte del "
 "valor declarado para validar una recepción de donación."
+
+#. module: l10n_ve_donation
+#: model:ir.actions.report,print_report_name:l10n_ve_donation.action_report_donation_summary
+msgid "\"Donations Summary\""
+msgstr "\"Resumen de donaciones\""
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid ""
+".\n"
+"                            Amounts in USD are the equivalent at the rate of each operation."
+msgstr ""
+".\n"
+"                            Los montos en USD son el equivalente a la tasa de cada operación."
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "<span style=\"font-weight: bold;\">Fiscal Address: </span>"
+msgstr "<span style=\"font-weight: bold;\">Dirección fiscal: </span>"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "<span style=\"font-weight: bold;\">Phone: </span>"
+msgstr "<span style=\"font-weight: bold;\">Teléfono: </span>"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "<span style=\"font-weight: bold;\">Tax ID: </span>"
+msgstr "<span style=\"font-weight: bold;\">RIF: </span>"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__account_id
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
+msgid "Account"
+msgstr "Cuenta"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__amount_bs
+msgid "Amount in Bs"
+msgstr "Monto en Bs"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__amount_usd
+msgid "Amount in USD"
+msgstr "Monto en USD"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "Bs"
+msgstr "Bs"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_wizard_view_form
+msgid "Cancel"
+msgstr "Cancelar"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__company_id
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report_wizard__company_id
+msgid "Company"
+msgstr "Compañía"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report_wizard__create_uid
+msgid "Created by"
+msgstr "Creado por"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report_wizard__create_date
+msgid "Created on"
+msgstr "Creado el"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields.selection,name:l10n_ve_donation.selection__l10n_ve_donation_report__state__valid
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
+msgid "Current"
+msgstr "Vigente"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "Current donations of the period; the reverted ones are not counted."
+msgstr "Donaciones vigentes del período; no se cuentan las revertidas."
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__date
+msgid "Date"
+msgstr "Fecha"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "Detail by contact"
+msgstr "Detalle por contacto"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__document
+msgid "Document"
+msgstr "Documento"
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: model:ir.model.fields.selection,name:l10n_ve_donation.selection__l10n_ve_donation_report__form__sale
+#: code:addons/l10n_ve_donation/report/donation_summary_report.py:0
+msgid "Donation Sale"
+msgstr "Venta de donación"
+
+#. module: l10n_ve_donation
+#: model:ir.model,name:l10n_ve_donation.model_l10n_ve_donation_report
+#: model:ir.ui.menu,name:l10n_ve_donation.menu_donation_report_inventory
+msgid "Donations Report"
+msgstr "Reporte de donaciones"
+
+#. module: l10n_ve_donation
+#: model:ir.actions.act_window,name:l10n_ve_donation.action_donation_report_wizard
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_wizard_view_form
+msgid "Donations Summary"
+msgstr "Resumen de donaciones"
+
+#. module: l10n_ve_donation
+#: model:ir.model,name:l10n_ve_donation.model_report_l10n_ve_donation_donation_summary_template
+msgid "Donations Summary Report"
+msgstr "Reporte del resumen de donaciones"
+
+#. module: l10n_ve_donation
+#: model:ir.model,name:l10n_ve_donation.model_l10n_ve_donation_report_wizard
+msgid "Donations Summary Wizard"
+msgstr "Asistente del resumen de donaciones"
+
+#. module: l10n_ve_donation
+#: model:ir.actions.report,name:l10n_ve_donation.action_report_donation_summary
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "Donations Summary of the Period"
+msgstr "Resumen de donaciones del período"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "Form"
+msgstr "Forma"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report_wizard__date_from
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "From"
+msgstr "Desde"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields.selection,name:l10n_ve_donation.selection__l10n_ve_donation_report__type__outgoing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "Given"
+msgstr "Otorgada"
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: model:ir.model.fields.selection,name:l10n_ve_donation.selection__l10n_ve_donation_report__form__goods
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
+#: code:addons/l10n_ve_donation/report/donation_summary_report.py:0
+msgid "Goods"
+msgstr "Mercancía"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report_wizard__write_uid
+msgid "Last Updated by"
+msgstr "Última actualización por"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report_wizard__write_date
+msgid "Last Updated on"
+msgstr "Última actualización el"
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: model:ir.model.fields.selection,name:l10n_ve_donation.selection__l10n_ve_donation_report__form__money
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
+#: code:addons/l10n_ve_donation/report/donation_summary_report.py:0
+msgid "Money"
+msgstr "Dinero"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
+msgid "Month"
+msgstr "Mes"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_wizard_view_form
+msgid "Print"
+msgstr "Imprimir"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_list
+msgid "Print Summary"
+msgstr "Imprimir resumen"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "Printed on"
+msgstr "Impreso el"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__quantity
+msgid "Quantity"
+msgstr "Cantidad"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__rate
+msgid "Rate"
+msgstr "Tasa"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__reason
+msgid "Reason or Reference"
+msgstr "Motivo o referencia"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields.selection,name:l10n_ve_donation.selection__l10n_ve_donation_report__type__incoming
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "Received"
+msgstr "Recibida"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields.selection,name:l10n_ve_donation.selection__l10n_ve_donation_report__state__reverted
+msgid "Reverted"
+msgstr "Revertida"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__state
+msgid "Status"
+msgstr "Estado"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__vat
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "Tax ID"
+msgstr "RIF"
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/wizard/donation_report_wizard.py:0
+msgid "The start date cannot be after the end date."
+msgstr "La fecha de inicio no puede ser posterior a la fecha final."
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report_wizard__date_to
+msgid "To"
+msgstr "Hasta"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "Totals by type and form"
+msgstr "Totales por tipo y forma"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__type
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
+msgid "Type"
+msgstr "Tipo"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "USD"
+msgstr "USD"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__uom_id
+msgid "Unit"
+msgstr "Unidad"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_l10n_ve_donation_report__has_entry
+msgid "With Entry"
+msgstr "Con asiento"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "by"
+msgstr "por"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "to"
+msgstr "hasta"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_summary_template
+msgid "Without contact"
+msgstr "Sin contacto"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
+msgid "Given Donations"
+msgstr "Otorgadas"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
+msgid "Received Donations"
+msgstr "Recibidas"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
+msgid "Current Donations"
+msgstr "Vigentes"
