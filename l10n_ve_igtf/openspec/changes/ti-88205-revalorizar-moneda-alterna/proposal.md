@@ -41,6 +41,12 @@ lo único que varía es su equivalente alterno.
 4. **Tasa de la opción «tasa mayor»:** la de la fecha mayor entre «Fecha de tasa» de la factura y fecha del anticipo.
 5. **Sin campos nuevos en el pago**, para no generar problemas al llegar a otros clientes.
 
+- **Pago en divisa sobre factura en Bs (widget de pendientes):** el asistente de pago de la factura registra el pago a la
+  tasa de la fecha de la factura y su apunte fija los Bs; el widget reconvertía la divisa a la tasa de la fecha mayor y
+  mostraba/aplicaba otro monto (p. ej. 74.995,53 contra 75.000,00 Bs, o una pérdida falsa y un residual al ser el pago
+  anterior). Decisión: con la fecha del pago igual o posterior a la factura se usa el saldo en Bs del apunte (la divisa
+  no se devalúa); el pago anterior se queda como está (puede dejar residual en el pago y la factura cierra bien).
+
 ## Pendiente de confirmar con Andreina
 
 Casos 32, 33, 34 y 36 de la hoja (reglas «pendientes de definir» en la tarea).

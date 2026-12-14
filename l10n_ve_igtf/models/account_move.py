@@ -262,6 +262,7 @@ class AccountMove(models.Model):
                 if not line.account_id.is_advance_account and not line.move_id.is_advance_move:
                     date_to_convert = max(move.invoice_date, line.date)
                     amount = False
+                    accounting_rate = False
                     if line.currency_id == move.currency_id:
                         amount = abs(line.amount_residual_currency)
                         date_to_convert = line.date
@@ -294,6 +295,19 @@ class AccountMove(models.Model):
                                         date_to_convert
                                     )
                         
+                        elif (
+                            move.currency_id == move.company_currency_id
+                            and line.date >= move.invoice_date
+                            and line.amount_residual_currency
+                        ):
+                            # Pago en divisa de fecha igual o posterior a la de una factura en moneda de la compañía:
+                            # el apunte ya fija cuántos Bs vale; la divisa no se devalúa. Se ofrece ese saldo en Bs
+                            # (no la divisa reconvertida a la tasa del día, que difiere por el redondeo a centavos)
+                            # con la tasa contable del propio pago, para que el cruce aplique exactamente lo mostrado.
+                            amount = abs(line.amount_residual)
+                            date_to_convert = line.date
+                            accounting_rate = abs(line.amount_residual) / abs(line.amount_residual_currency)
+
                         else:
 
                             amount = line.currency_id._convert( #Not Keep values in alternate currency for VEF payments
@@ -322,7 +336,7 @@ class AccountMove(models.Model):
                         "currency_id": move.currency_id.id,
                         "amount_residual_currency":abs(line.amount_residual_currency),
                         "date_to_convert": date_to_convert,
-                        "rate": line.currency_id._get_conversion_rate(
+                        "rate": accounting_rate or line.currency_id._get_conversion_rate(
                             line.currency_id, move.currency_id, move.company_id, date_to_convert,
                         ),
                     })

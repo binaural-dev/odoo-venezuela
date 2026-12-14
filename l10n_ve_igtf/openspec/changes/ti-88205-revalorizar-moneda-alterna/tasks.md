@@ -7,10 +7,12 @@
 - [x] 1.5 PDF de la factura con la fecha y la tasa de la «Fecha de tasa» (casos 38-40): la coletilla del Art. 25 usaba `company_currency_rate` (tasa del día, 2 decimales); ahora `foreign_rate` con 4 decimales (`l10n_ve_invoice` 19.0.1.0.34).
 - [x] 1.6 Diferencial alterno de `l10n_ve_accountant`: un solo método (neto de ambas líneas), sin exclusión de facturas en moneda alterna; asiento nativo o independiente según el core cree o no el suyo.
 - [x] 1.7 Traducciones es_VE y bump de versión de cada manifest tocado.
+- [x] 1.8 Widget de pendientes (`_compute_payments_widget_to_reconcile_info`): pago en divisa de fecha igual o posterior sobre una factura en Bs ofrece y aplica el saldo en Bs del apunte con la tasa contable del pago (la divisa no se devalúa); anterior a la factura no cambia. Coincide con lo que fija el asistente de pago de la factura.
 
 ## 2. Pruebas
 
 - [x] 2.1 Automatizar los casos de `casos-de-prueba.md` con `Form` (`test_revalorize_alter_config`, `test_revalorize_alter_advance_wizard`).
 - [x] 2.2 `l10n_ve_igtf_note_debit`: el mismo criterio manda en su `_create_advance_payment_move`.
 - [x] 2.3 `l10n_ve_accountant`: `test_alt_currency_exclusion_only_applies_to_the_native_slice`; `l10n_ve_exchange_difference` (ND/NC) sin cambios y pasando.
+- [x] 2.4b `test_outstanding_widget_amount`: pago en USD posterior y del mismo día no se devalúa (4.000,00 y no 3.999,96); anterior conserva la tasa de la factura.
 - [x] 2.4 Todas las suites se ejecutan en bases nuevas y limpias (las bases con datos previos alteran la fecha del diario EXCH y los códigos de diario).

@@ -174,3 +174,9 @@ el pago completo con una ND de 400 Bs).
   contexto reescribe `debit/credit_amount_currency` con `_convert` a la fecha de
   la línea, lo que deshace el ajuste de tercera moneda. Preexistente; solo aplica
   donde ese módulo esté instalado.
+
+> Actualización (tarea 88205): para un pago en divisa de fecha igual o posterior sobre una factura en la moneda de la
+> compañía, el widget ya no reconvierte la divisa: ofrece el saldo en Bs del apunte con la tasa contable del pago
+> (`rate` = `abs(amount_residual) / abs(amount_residual_currency)`), y el cruce aplica ese mismo monto. Ver
+> `ti-88205-revalorizar-moneda-alterna`.
+
