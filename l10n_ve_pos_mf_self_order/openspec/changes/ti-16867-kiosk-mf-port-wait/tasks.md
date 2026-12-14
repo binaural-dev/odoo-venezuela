@@ -34,5 +34,6 @@
       14/12: probado en una PC con Megasoft contra una copia local de la
       base de MONFARMACIA; la factura fiscal salió después del pago con
       tarjeta.
-- [ ] 3.3 Con la máquina fiscal desenchufada, el aviso aparece unos 13,5 s
+- [x] 3.3 Con la máquina fiscal desenchufada, el aviso aparece unos 13,5 s
       después y la orden queda para reimprimir desde el Debug MF.
+      14/12: probado en la misma PC con Megasoft.
