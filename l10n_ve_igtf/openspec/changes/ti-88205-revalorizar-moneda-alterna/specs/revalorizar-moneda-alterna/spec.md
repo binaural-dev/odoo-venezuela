@@ -108,3 +108,22 @@ aplicar un anticipo.
 #### Scenario: Casos 38-40
 
 - **THEN** El PDF muestra fecha 26/11/2026 y tasa 924,3534 (o 922,5637 si la Fecha de tasa es otra), con los totales en USD de la factura, también al reimprimir tras aplicar un anticipo.
+
+### Requirement: Un pago en divisa sobre una factura en moneda de la compañía no se devalúa
+
+El widget de créditos pendientes SHALL ofrecer, para un pago en divisa (USD, EUR...) sobre una factura en la moneda de
+la compañía (Bs) cuya fecha sea igual o posterior a la de la factura, el saldo en Bs del propio apunte
+(`abs(amount_residual)`), con la tasa contable del pago (`abs(amount_residual) / abs(amount_residual_currency)`), y el
+cruce SHALL aplicar exactamente ese monto. La divisa no se reconvierte a la tasa del día. Un pago anterior a la
+factura conserva la valoración a la tasa de la factura (la fecha mayor).
+
+#### Scenario: Pago en USD posterior o del mismo día que la factura en Bs
+
+- **GIVEN** una factura de 4.000 Bs y un pago de 111,11 USD cuyo apunte fija 4.000,00 Bs (tasa implícita distinta de la del día por el redondeo a centavos)
+- **WHEN** se aplica desde el widget
+- **THEN** el widget muestra 4.000,00 (no 3.999,96), se aplican 4.000,00, la factura queda pagada, el pago queda sin residual y no se genera diferencial de cambio.
+
+#### Scenario: Pago en USD anterior a la factura en Bs
+
+- **THEN** No cambia: el widget lo valora a la tasa de la factura (la fecha mayor); si el pago vale más que la factura, el residual queda en el pago.
+
