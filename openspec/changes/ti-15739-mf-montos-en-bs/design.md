@@ -67,6 +67,19 @@ cliente de una compañía en Bs con impresión fiscal, en otra moneda o en Bs
    facturas; en el formulario, `account.tax._fix_price_included_summary_from_base_lines`
    no rehace el resumen línea por línea.
 
+**Una vez por estado de la factura.** Los pasos 4 y 6 se piden por cada línea, varias
+veces en cada sincronización, y cada pedido recorría todas las líneas: guardar una factura
+costaba el cuadrado de sus líneas (200 líneas en Bs: 19,7 s contra 1,8 s sin la
+valoración; unas 7.000 consultas de más con 100). Los grupos se calculan una vez y quedan
+en la caché del cursor, que Odoo vacía junto con la del ORM, también al volver a un
+savepoint (`_mf_company_unit_cached`), con un `{línea: (base, IVA)}` para los ganchos por
+línea. Se vuelven a calcular si cambia su firma (`_mf_company_unit_signature`: monedas,
+tasa, «Product Price», impuestos y, por línea, precio, cantidad, descuento efectivo e
+impuestos). Como la firma también recorre las líneas, solo se vuelve a sacar cuando algo
+modificó la factura o una línea (`modified` → `_mf_unit_groups_touch`), salvo los saldos
+y montos que las sincronizaciones escriben línea por línea. Con 200 líneas en Bs: 2,7 s,
+y las mismas consultas que sin la valoración (`test_15`, `test_16`).
+
 Se fijan los productos y también el IVA: si solo se fijaran los productos, Odoo calcularía
 el IVA con sus propios decimales (precio × cantidad sin redondear) y, con IVA incluido, la
 base y el IVA quedarían cruzados (MF-17: base 3.672,42 e IVA 587,58 contra 3.672,41 y

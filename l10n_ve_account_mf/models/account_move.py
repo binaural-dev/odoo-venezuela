@@ -9,6 +9,18 @@ from odoo.tools import float_round
 
 _logger = logging.getLogger(__name__)
 
+# Caché del cursor con los grupos de la MF de cada documento
+# (`_mf_company_unit_cached`), su tope de entradas y el contador de cambios
+# que la invalida (`_mf_unit_groups_touch`).
+MF_UNIT_GROUPS_CACHE = "l10n_ve_account_mf.unit_groups"
+MF_UNIT_GROUPS_CACHE_SIZE = 256
+MF_UNIT_GROUPS_VERSION = "l10n_ve_account_mf.unit_groups_version"
+# Campos del documento que no cambian los grupos de la MF: al escribirlos no
+# se mueve el contador.
+MF_MOVE_NEUTRAL_FIELDS = frozenset(
+    {"write_date", "write_uid", "is_manually_modified", "needed_terms_dirty"}
+)
+
 
 class AccountMoveInh(models.Model):
     _inherit = "account.move"
@@ -141,11 +153,19 @@ class AccountMoveInh(models.Model):
         es el Bs y sus líneas ya van en Bs por `foreign_price`; convertirlas a
         la moneda de la compañía mandaría dólares a la máquina fiscal."""
         self.ensure_one()
-        vef = self.env.ref("base.VEF")
+        vef = self._mf_vef()
         return (
             self.company_currency_id == vef
             and bool(self.currency_id)
             and self.currency_id != vef
+        )
+
+    def _mf_vef(self):
+        """El Bs (`base.VEF`) sin consultar la base: `env.ref` comprueba con
+        una consulta que el registro exista, y quien lo pide aquí corre por
+        cada línea en cada sincronización."""
+        return self.env["res.currency"].browse(
+            self.env["ir.model.data"]._xmlid_to_res_id("base.VEF", raise_if_not_found=True)
         )
 
     def _mf_company_rate(self):
@@ -209,7 +229,7 @@ class AccountMoveInh(models.Model):
           round(4.260 ÷ 1,16) = 3.672,41 e IVA 587,59; Odoo 3.672,42 y 587,58).
         """
         self.ensure_one()
-        vef = self.env.ref("base.VEF")
+        vef = self._mf_vef()
         return self.company_currency_id == vef and self.currency_id == vef
 
     def _mf_product_lines(self):
@@ -293,11 +313,102 @@ class AccountMoveInh(models.Model):
         lleva a céntimos para que el asiento sume el total de la MF
         (`_mf_round_to_total`); después cada alícuota se reparte entre sus
         líneas igual.
+
+        Se calcula una vez por estado del documento (`_mf_company_unit_cached`).
         """
+        self.ensure_one()
+        return self._mf_company_unit_cached()[0]
+
+    def _mf_company_unit_line_amounts(self):
+        """{id de línea: (base, IVA)} en Bs de `_mf_company_unit_groups`; vacío
+        si el documento no tiene líneas o tiene algo que la MF no imprime."""
+        self.ensure_one()
+        return self._mf_company_unit_cached()[1]
+
+    def _mf_company_unit_signature(self, lines):
+        """Todo lo que determina `_mf_compute_unit_groups`: monedas, tasa,
+        decimales del unitario, impuestos y, por línea, precio, cantidad,
+        descuento efectivo e impuestos."""
+        cc = self.company_currency_id
+        return (
+            self.currency_id.id,
+            cc.id,
+            cc.rounding,
+            self._mf_company_unit_rate(),
+            self.env["decimal.precision"].precision_get("Product Price"),
+            tuple(
+                (tax.id, tax.amount, tax.amount_type, tax.price_include, tax.include_base_amount)
+                for tax in lines.tax_ids
+            ),
+            tuple(
+                (
+                    line.id,
+                    line.price_unit,
+                    line.quantity,
+                    line._get_effective_discount_percent(),
+                    line.tax_ids._ids,
+                )
+                for line in lines
+            ),
+        )
+
+    @api.model
+    def _mf_unit_groups_touch(self):
+        """Mueve el contador de cambios de `_mf_company_unit_cached`: se llama
+        al modificar un documento o una línea (`modified`), salvo los campos
+        que no cambian los grupos de la MF."""
+        cache = self.env.cr.cache
+        cache[MF_UNIT_GROUPS_VERSION] = cache.get(MF_UNIT_GROUPS_VERSION, 0) + 1
+
+    def modified(self, fnames, create=False, before=False):
+        if self and fnames and not MF_MOVE_NEUTRAL_FIELDS.issuperset(fnames):
+            self._mf_unit_groups_touch()
+        return super().modified(fnames, create=create, before=before)
+
+    def _mf_company_unit_cached(self):
+        """(grupos, {id de línea: (base, IVA)}) del documento, calculados una
+        vez por estado. Los ganchos por línea (`_mf_company_line_amounts`,
+        `account.move.line._price_included_split`) los piden por cada línea en
+        cada sincronización; recalcularlos en cada pedido hacía que guardar una
+        factura costara el cuadrado de sus líneas.
+
+        Quedan en la caché del cursor, que Odoo vacía con la del ORM (también
+        al volver a un savepoint), con la firma de lo que los determina
+        (`_mf_company_unit_signature`): si algo cambia, se recalculan. La
+        firma recorre todas las líneas, así que solo se vuelve a sacar cuando
+        se modificó un documento o una línea (`_mf_unit_groups_touch`); las
+        sincronizaciones escriben saldos línea por línea, y esos no cuentan."""
+        self.ensure_one()
+        cache = self.env.cr.cache
+        version = cache.get(MF_UNIT_GROUPS_VERSION, 0)
+        entries = cache.setdefault(MF_UNIT_GROUPS_CACHE, {})
+        key = (self.id, self.env)
+        cached = entries.get(key)
+        if cached is not None and cached[0] == version:
+            return cached[2], cached[3]
+        lines = self._mf_product_lines()
+        signature = self._mf_company_unit_signature(lines)
+        if cached is not None and cached[1] == signature:
+            groups, by_line = cached[2], cached[3]
+        else:
+            groups = self._mf_compute_unit_groups(lines)
+            by_line = {
+                line.id: (base, vat)
+                for group in (groups or {}).values()
+                for line, base, vat in group["lines"]
+            }
+        if len(entries) >= MF_UNIT_GROUPS_CACHE_SIZE:
+            entries.clear()
+        entries[key] = (version, signature, groups, by_line)
+        return groups, by_line
+
+    def _mf_compute_unit_groups(self, lines):
+        """El cálculo de `_mf_company_unit_groups` sobre las líneas de producto
+        `lines` (`_mf_product_lines`)."""
         self.ensure_one()
         cc = self.company_currency_id
         entries_by_tax = {}
-        for line in self._mf_product_lines():
+        for line in lines:
             tax = line.tax_ids
             if len(tax) > 1 or (tax and (tax.amount_type != "percent" or tax.include_base_amount)):
                 return None
@@ -366,11 +477,7 @@ class AccountMoveInh(models.Model):
             return None
         if self.state != "draft":
             return line.balance * self.direction_sign, None
-        for group in (self._mf_company_unit_groups() or {}).values():
-            for group_line, base, vat in group["lines"]:
-                if group_line == line:
-                    return base, vat
-        return None
+        return self._mf_company_unit_line_amounts().get(line.id)
 
     def _prepare_product_base_line_for_taxes_computation(self, product_line):
         """Las bases e IVA en Bs que calcula Odoo para el bloque de totales, la

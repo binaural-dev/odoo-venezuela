@@ -450,6 +450,95 @@ class TestMfBsUnitPrice(MfInvoiceCurrencyCommon):
         _printed, mf_total = mf_simulate(old._mf_build_invoice_lines(), False)
         self.assertAlmostEqual(mf_total, 9028.50, places=2)
 
+    # ---- Rendimiento -------------------------------------------------------------
+
+    def _many_lines(self, count):
+        """`count` líneas con IVA incluido en dos alícuotas, cantidades y
+        descuentos variados: el caso más caro (l10n_ve_accountant rehace la
+        base de cada línea con IVA incluido)."""
+        return [
+            (
+                1 + index % 3,
+                1000.0 + index,
+                self.tax_included if index % 2 else self.tax_reduced_included,
+                (index % 4) * 2.5,
+            )
+            for index in range(count)
+        ]
+
+    def _save_edit_and_post(self, currency, count):
+        """Lo que hace el usuario: guarda la factura, cambia una línea y la
+        publica."""
+        move = self._invoice(currency, self._many_lines(count), post=False)
+        line = move.invoice_line_ids.sorted("id")[count // 2]
+        move.write({"invoice_line_ids": [Command.update(line.id, {"quantity": 7})]})
+        self._post(move)
+        return move
+
+    def _queries(self, function):
+        self.env.flush_all()
+        self.env.cr.flush()
+        count = self.cr.sql_log_count
+        result = function()
+        self.env.flush_all()
+        self.env.cr.flush()
+        return result, self.cr.sql_log_count - count
+
+    def test_15_cost_does_not_grow_with_the_lines(self):
+        """Los grupos de la MF se calculan una vez por estado de la factura,
+        no una vez por línea en cada sincronización: con 100 líneas se
+        calculan (y se saca la firma de las líneas) las mismas veces que con
+        10. Antes, guardar una factura de 200 líneas costaba el cuadrado de
+        sus líneas (19,7 s contra 1,8 s sin la valoración)."""
+        AccountMove = type(self.env["account.move"])
+        compute = AccountMove._mf_compute_unit_groups
+        signature = AccountMove._mf_company_unit_signature
+        for currency in (self.vef, self.usd):
+            calls = {}
+
+            def counting(function, name):
+                def wrapper(move, lines):
+                    calls[name] = calls.get(name, 0) + 1
+                    return function(move, lines)
+
+                return wrapper
+
+            counts = {}
+            for count in (10, 100):
+                calls.clear()
+                with (
+                    patch.object(AccountMove, "_mf_compute_unit_groups", counting(compute, "groups")),
+                    patch.object(AccountMove, "_mf_company_unit_signature", counting(signature, "signature")),
+                ):
+                    move = self._save_edit_and_post(currency, count)
+                self.assertTrue(move._mf_company_unit_valued())
+                counts[count] = dict(calls)
+            _logger.info("MF-COSTO|%s|10 líneas %s|100 líneas %s", currency.name, counts[10], counts[100])
+            self.assertTrue(counts[10].get("groups"), currency.name)
+            self.assertEqual(counts[100], counts[10], currency.name)
+
+    def test_16_queries_with_100_lines(self):
+        """Una factura de 100 líneas hace las mismas consultas, más o menos,
+        valorada como la MF que sin la valoración: antes eran unas 7.000 más
+        (dos por cada pedido de montos de una línea). Se compara con la misma
+        factura sin la valoración y no con un número fijo, que cambia con los
+        módulos instalados."""
+        AccountMove = type(self.env["account.move"])
+        for currency in (self.vef, self.usd):
+            not_valued = patch.object(AccountMove, "_mf_company_unit_valued", lambda self: False)
+            # Calienta las cachés de Odoo con las dos variantes.
+            self._save_edit_and_post(currency, 3)
+            with not_valued:
+                self._save_edit_and_post(currency, 3)
+            with not_valued:
+                _before, queries_before = self._queries(
+                    lambda currency=currency: self._save_edit_and_post(currency, 100)
+                )
+            with self.assertQueryCount(queries_before + 10):
+                move = self._save_edit_and_post(currency, 100)
+            self.assertTrue(move._mf_company_unit_valued())
+            _logger.info("MF-CONSULTAS|%s|sin valorar %s", currency.name, queries_before)
+
 
 @tagged("post_install", "-at_install")
 class TestMfBsUnitPriceForm(MfInvoiceCurrencyCommon):
