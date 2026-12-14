@@ -43,6 +43,7 @@
 ## 3e. Fecha del asiento de diferencia en compras
 
 - [x] 3e.1 `l10n_ve_exchange_difference` y `l10n_ve_accountant`: el asiento de diferencia lleva la fecha de la factura, no la de hoy; la regla del diario solo aplica si la fecha cae en un período bloqueado
+- [x] 3e.2 (actualización) Se retira `_l10n_ve_keep_exchange_entry_date`: el asiento de diferencial lleva SIEMPRE la fecha que calcula el nativo
 
 ## 4. Verificación
 

@@ -62,13 +62,11 @@ class TestIgtfAdvanceBsInvoice(_Base):
                     self.assertFalse(exch_on_advance, "el anticipo no queda con diferencial cambiario")
                     self.assertAlmostEqual(balance, 0.0, 2, "sin diferencial en Bs. sobre la factura")
 
-    def test_02_purchase_exchange_entry_keeps_invoice_date(self):
+    def test_02_purchase_exchange_entry_follows_native_date(self):
         """USD 500 advance of a past month (855,6625) to a USD vendor bill three days
-        later (857,0058): the exchange entry (Bs. 671,65) carries the invoice date. The
-        accounting date of a vendor bill can be another (the open period's), and the
-        entry must not follow it."""
-        if not hasattr(self.env["account.move.line"], "_l10n_ve_keep_exchange_entry_date"):
-            self.skipTest("la fecha de la factura en el asiento de diferencia la pone l10n_ve_exchange_difference")
+        later (857,0058): the exchange entry (Bs. 671,65) carries the date the native
+        entry computes (`journal.accounting_date`), the one core would give without
+        l10n_ve_exchange_difference: this module does not replace it."""
         advance_date = self.payment_date - timedelta(days=70)
         bill_date = advance_date + timedelta(days=3)
         for date, rate in ((advance_date, 855.6625), (bill_date, 857.0058)):
@@ -89,4 +87,8 @@ class TestIgtfAdvanceBsInvoice(_Base):
         invoice = self.env["account.move"].browse(invoice.id)
         exch, _notes = self._notes_and_exchange(invoice)
         self.assertTrue(exch, "debe existir el asiento de diferencia")
-        self.assertEqual(set(exch.mapped("date")), {bill_date}, "con la fecha de la factura")
+        journal = exch[:1].journal_id
+        # core dates the entry from the latest accounting date of the two lines (the bill's
+        # accounting date can be another than its invoice date: here the month end)
+        native_date = journal.with_context(move_date=max(advance_date, invoice.date)).accounting_date
+        self.assertEqual(set(exch.mapped("date")), {native_date}, "con la fecha que calcula el nativo")
