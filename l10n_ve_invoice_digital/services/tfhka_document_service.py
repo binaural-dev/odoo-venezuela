@@ -1231,19 +1231,29 @@ class TfhkaDocumentService(models.AbstractModel):
             entry.journal_id, payment_currency, entry.date, amount, entry.foreign_rate,
         )
 
+    def _prepare_additional_information_pdf_values(self, invoice):
+        """Retorna el diccionario de claves para el campo ``PDF`` en ``infoAdicional``.
+
+        Conserva ``Orservaciones`` desde ``narration`` (PR #1485) convertido
+        con ``html2plaintext`` y agrega ``Orden Info adicional`` cuando
+        ``tfhka_additional_info`` tiene contenido, sin afectar otras claves.
+        """
+        narration = html2plaintext(invoice.narration or "").strip()
+        pdf_values = {"Orservaciones": narration}
+        additional_info_text = (invoice.tfhka_additional_info or "").strip()
+        if additional_info_text:
+            pdf_values["Orden Info adicional"] = additional_info_text
+        return pdf_values
+
     def _prepare_additional_information(self, invoice):
         """Prepara la sección ``infoAdicional`` del documento.
 
-        Envía un campo ``PDF`` cuyo valor es la representación en texto de
-        ``{'Orservaciones': <narration en texto plano>}``. ``narration`` es un
-        campo Html (p. ej. ``<p data-oe-version="2.0">...</p>``), así que se
-        convierte con ``html2plaintext`` antes de mandarlo -- TFHKA no espera
-        markup en este campo.
+        Envía un campo ``PDF`` cuyo valor es la representación en texto de los
+        pares clave-valor devueltos por ``_prepare_additional_information_pdf_values``.
         """
-        narration = html2plaintext(invoice.narration or "").strip()
         return [
             {
                 "campo": "PDF",
-                "valor": str({"Orservaciones": narration}),
+                "valor": str(self._prepare_additional_information_pdf_values(invoice)),
             }
         ]
