@@ -1,5 +1,7 @@
+from psycopg2.extras import Json
+
 from odoo import fields, models, _ , api
-from odoo.tools import sql
+from odoo.tools import SQL, sql
 
 ADVANCE_ACCOUNT_COLUMNS = (
     ("default_advance_customer_account_id", "advance_customer_account_id"),
@@ -99,6 +101,79 @@ class ResPartner(models.Model):
         # Before the ORM checks the columns: it cannot cast the integer columns to jsonb.
         convert_advance_accounts_to_company_dependent(self.env.cr)
         return super()._auto_init()
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        partners = super().create(vals_list)
+        partners._set_advance_accounts_in_other_companies(vals_list)
+        return partners
+
+    def _set_advance_accounts_in_other_companies(self, vals_list):
+        """TI-16672: give a new partner its advance accounts in every company that sees it.
+
+        The ORM stores the value of a company dependent field only for the current company, so
+        a contact shared by the group had no account in the other companies, and there
+        `_check_igtf_apply_improved` (which only looks at the partner's account) stopped applying
+        the IGTF. Before the fields were company dependent, every new partner had one account for
+        all companies. Each other company that sees the partner (all of them for a shared
+        partner; its company's branches otherwise) gets, with the rule of
+        `convert_advance_accounts_to_company_dependent`:
+
+        - the account given on create (in the values or as a context default), if it belongs to
+          that company or to one of its parents; otherwise, the company's advance account;
+        - nothing if the account was given empty: the partner does not apply the IGTF anywhere.
+
+        A company whose parent has an account for the partner is left empty: like a branch, it
+        uses its parent's (see `_get_partner_advance_account`).
+
+        A value another module already stored for a company is kept. Written with SQL so the
+        partner's write hooks (e.g. external syncs) do not run again.
+        """
+        current = self.env.company
+        # parents first, so a branch knows whether its parent got an account
+        companies = self.env["res.company"].sudo().search(
+            [("id", "!=", current.id)], order="parent_path"
+        )
+        if not companies or not self:
+            return
+        Account = self.env["account.account"].sudo()
+        fnames = [fname for fname, _company_fname in ADVANCE_ACCOUNT_COLUMNS]
+        self.flush_recordset(fnames)
+        for fname, company_fname in ADVANCE_ACCOUNT_COLUMNS:
+            for partner, vals in zip(self, vals_list):
+                if fname in vals:
+                    given = vals[fname]
+                elif f"default_{fname}" in self.env.context:
+                    given = self.env.context[f"default_{fname}"]
+                else:
+                    given = None
+                if given is not None and not given:
+                    continue
+                if isinstance(given, models.BaseModel):
+                    given = given.id
+                given_account = Account.browse(given) if given else Account
+                values = {}
+                # companies that have (or get) an account for the partner
+                with_account = current if given_account or current[company_fname] else current.browse()
+                for company in companies:
+                    if partner.company_id and partner.company_id not in company.parent_ids:
+                        continue
+                    if with_account & company.parent_ids:
+                        continue
+                    if given_account and given_account.company_ids & company.parent_ids:
+                        account = given_account
+                    else:
+                        account = company[company_fname]
+                    if account:
+                        values[str(company.id)] = account.id
+                        with_account |= company
+                if values:
+                    self.env.cr.execute(SQL(
+                        "UPDATE res_partner SET %(col)s = %(values)s || COALESCE(%(col)s, '{}'::jsonb)"
+                        " WHERE id = %(id)s",
+                        col=SQL.identifier(fname), values=Json(values), id=partner.id,
+                    ))
+        self.invalidate_recordset(fnames)
 
     def _get_partner_advance_account(self, is_customer, company):
         """Advance account stored on the partner that is valid for `company`, or an empty recordset.

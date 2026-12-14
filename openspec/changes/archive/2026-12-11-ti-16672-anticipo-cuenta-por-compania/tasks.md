@@ -25,3 +25,9 @@
 - [x] 4.1 Versión 19.0.1.2.42: la 19.0.1.2.41 ya la tenía la base por TI-16874 y Odoo saltaba la migración (`cannot cast type integer to jsonb` al cargar el registro)
 - [x] 4.2 Sin script de migración: la conversión pasa a `res_partner.convert_advance_accounts_to_company_dependent` y la llama `res.partner._auto_init`, así corre con cualquier versión instalada (solo convierte una columna integer)
 - [x] 4.3 Pruebas: `_auto_init` convierte una columna integer con la cuenta por empresa; sobre una columna ya convertida no cambia nada
+
+## 5. Review: contactos nuevos en las otras empresas
+
+- [x] 5.1 Un campo company_dependent guarda el valor solo para la empresa activa: un contacto compartido creado en una empresa quedaba sin cuenta en las demás y ahí `_check_igtf_apply_improved` dejaba de aplicar el IGTF
+- [x] 5.2 `res.partner.create` llena la cuenta en cada empresa que ve al contacto (`_set_advance_accounts_in_other_companies`), con la misma regla que la conversión; con la cuenta indicada vacía no llena nada
+- [x] 5.3 Pruebas: contacto nuevo compartido, cuenta indicada válida o no para la otra empresa, creado sin cuenta y contacto de una sola empresa

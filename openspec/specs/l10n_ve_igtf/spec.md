@@ -22,7 +22,7 @@ Una cuenta contable con `is_advance_account` activo DEBE (MUST) ser de tipo `ass
 
 ### Requirement: Cuenta destino de los pagos anticipados
 
-Las cuentas de anticipo del partner (`default_advance_customer_account_id` y `default_advance_supplier_account_id`) DEBEN (MUST) ser `company_dependent`: cada empresa guarda su propia cuenta por partner. Cuando un pago tiene `is_advance_payment` activo, `_compute_destination_account_id` DEBE (MUST) asignar como cuenta destino la que `res.partner._get_advance_account` devuelve para la compañía del pago: la cuenta del partner para esa compañía o, si no tiene, la de sus empresas padre, siempre que pertenezca a esa compañía o a una de sus empresas padre; si no, la cuenta de anticipos de la compañía (`advance_customer_account_id` / `advance_supplier_account_id`). Los asientos de IGTF del pago, el asiento por diferencia del asistente de registro de pagos, `check_advance_config` y los cruces de anticipo (incluido el de `l10n_ve_igtf_note_debit`) DEBEN (MUST) usar la misma regla con la compañía del documento. `_check_igtf_apply_improved` DEBE (MUST) considerar solo la cuenta del partner (`_get_partner_advance_account`), sin la de la compañía.
+Las cuentas de anticipo del partner (`default_advance_customer_account_id` y `default_advance_supplier_account_id`) DEBEN (MUST) ser `company_dependent`: cada empresa guarda su propia cuenta por partner. Cuando un pago tiene `is_advance_payment` activo, `_compute_destination_account_id` DEBE (MUST) asignar como cuenta destino la que `res.partner._get_advance_account` devuelve para la compañía del pago: la cuenta del partner para esa compañía o, si no tiene, la de sus empresas padre, siempre que pertenezca a esa compañía o a una de sus empresas padre; si no, la cuenta de anticipos de la compañía (`advance_customer_account_id` / `advance_supplier_account_id`). Los asientos de IGTF del pago, el asiento por diferencia del asistente de registro de pagos, `check_advance_config` y los cruces de anticipo (incluido el de `l10n_ve_igtf_note_debit`) DEBEN (MUST) usar la misma regla con la compañía del documento. `_check_igtf_apply_improved` DEBE (MUST) considerar solo la cuenta del partner (`_get_partner_advance_account`), sin la de la compañía. Al crear un partner, cada empresa que lo ve (todas si es compartido; las sucursales de su empresa si no) DEBE (MUST) recibir la cuenta indicada en la creación si pertenece a esa empresa o a una de sus empresas padre, y si no, la cuenta de anticipos de esa empresa; si la cuenta se indica vacía, el partner queda sin cuenta en todas.
 
 #### Scenario: Anticipo de cliente
 
@@ -48,6 +48,17 @@ Las cuentas de anticipo del partner (`default_advance_customer_account_id` y `de
 
 - **WHEN** el contacto no tiene cuenta de anticipo para la empresa ni para sus empresas padre
 - **THEN** el anticipo usa la cuenta de anticipos de la compañía y el IGTF no se aplica por `_check_igtf_apply_improved`
+
+#### Scenario: Contacto compartido nuevo usado desde otra empresa
+
+- **GIVEN** dos empresas con cuentas de anticipo, ambas contribuyentes especiales
+- **WHEN** se crea un contacto compartido en la primera y se le factura o paga desde la segunda
+- **THEN** en la segunda el contacto tiene la cuenta de anticipos de esa empresa y el IGTF se aplica
+
+#### Scenario: Contacto nuevo creado sin cuenta de anticipo
+
+- **WHEN** se crea un contacto compartido con las cuentas de anticipo vacías
+- **THEN** no tiene cuenta en ninguna empresa y el IGTF no se aplica en ninguna
 
 ### Requirement: Validación de la cuenta destino según el tipo de pago
 

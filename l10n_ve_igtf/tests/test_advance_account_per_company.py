@@ -213,3 +213,67 @@ class TestAdvanceAccountPerCompany(TransactionCase):
 
         self.assertEqual(self._column_type(fname), "jsonb")
         self.assertEqual(self._stored_value(fname), before)
+
+    # -- new partners --------------------------------------------------------
+
+    def _new_partner(self, **vals):
+        return self.env["res.partner"].with_company(self.parent).create({
+            "name": "TI-16672 Contacto nuevo",
+            "company_id": False,
+            **vals,
+        })
+
+    def _stored(self, partner, fname):
+        self.env.flush_all()
+        self.env.cr.execute(f"SELECT {fname} FROM res_partner WHERE id = %s", [partner.id])
+        return self.env.cr.fetchone()[0] or {}
+
+    def test_new_shared_partner_gets_the_account_of_each_company(self):
+        """A contact created in one company and used from another has that company's account
+        there, so the IGTF still applies, as when the account was the same for all."""
+        self.other.taxpayer_type = "special"
+        partner = self._new_partner(taxpayer_type="special")
+        in_other = partner.with_company(self.other)
+        self.assertEqual(
+            partner.with_company(self.parent).default_advance_supplier_account_id,
+            self.parent_supplier,
+        )
+        self.assertEqual(in_other.default_advance_supplier_account_id, self.other_supplier)
+        self.assertEqual(in_other.default_advance_customer_account_id, self.other_customer)
+        self.assertTrue(in_other._check_igtf_apply_improved("out_invoice"))
+        self.assertTrue(in_other._check_igtf_apply_improved("in_invoice"))
+        # The branch has no accounts of its own: it uses its parent's.
+        self.assertEqual(
+            partner._get_partner_advance_account(False, self.branch), self.parent_supplier,
+        )
+
+    def test_new_partner_account_given_is_kept_where_valid(self):
+        partner = self._new_partner(default_advance_supplier_account_id=self.parent_supplier.id)
+        self.assertEqual(
+            partner.with_company(self.parent).default_advance_supplier_account_id,
+            self.parent_supplier,
+        )
+        # Not valid for the other company: that company's account.
+        self.assertEqual(
+            partner.with_company(self.other).default_advance_supplier_account_id,
+            self.other_supplier,
+        )
+
+    def test_new_partner_created_without_account_has_none_anywhere(self):
+        """Created with the accounts empty, the contact stays out of the IGTF everywhere."""
+        self.other.taxpayer_type = "special"
+        partner = self._new_partner(
+            taxpayer_type="special",
+            default_advance_customer_account_id=False,
+            default_advance_supplier_account_id=False,
+        )
+        in_other = partner.with_company(self.other)
+        self.assertFalse(in_other.default_advance_supplier_account_id)
+        self.assertFalse(in_other._check_igtf_apply_improved("in_invoice"))
+        self.assertFalse(in_other._check_igtf_apply_improved("out_invoice"))
+
+    def test_new_partner_of_a_company_is_not_filled_in_other_companies(self):
+        partner = self._new_partner(company_id=self.parent.id)
+        stored = self._stored(partner, "default_advance_supplier_account_id")
+        self.assertEqual(stored.get(str(self.parent.id)), self.parent_supplier.id)
+        self.assertNotIn(str(self.other.id), stored)
