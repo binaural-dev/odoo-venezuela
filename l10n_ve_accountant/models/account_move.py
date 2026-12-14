@@ -22,14 +22,6 @@ class AccountMove(models.Model):
     invoice_date = fields.Date(copy=True, string="Rate Date")
     invoice_date_display = fields.Date(string="Invoice Date", default=fields.Date.context_today, copy=True)
     is_purchase_international = fields.Boolean(related="journal_id.is_purchase_international")
-
-    # Different partners share the same document number in the same journal: normal practice in
-    # Venezuela. Replaces core's index on (name, journal_id); see _auto_init.
-    _unique_name = models.UniqueIndex(
-        "(name, partner_id, company_id, journal_id) WHERE (state = 'posted' AND name != '/')",
-        "Another entry with the same name already exists.",
-    )
-
     
     @api.depends()
     def _compute_show_journal(self):
