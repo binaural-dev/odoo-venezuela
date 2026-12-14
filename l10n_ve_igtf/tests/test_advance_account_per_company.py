@@ -6,7 +6,10 @@ each one. A company without a value takes its parent's (a branch uses its parent
 and an account that is not valid for the payment's company is never used: the company's
 advance account is.
 """
-from odoo.tests import Form, TransactionCase, tagged
+from psycopg2.extras import Json
+
+from odoo.exceptions import UserError
+from odoo.tests import Form, TransactionCase, new_test_user, tagged
 
 from odoo.addons.l10n_ve_igtf.models.res_partner import convert_advance_accounts_to_company_dependent
 
@@ -158,8 +161,58 @@ class TestAdvanceAccountPerCompany(TransactionCase):
     def test_another_company_account_stored_is_ignored(self):
         """An account of another company stored for a company (e.g. typed by hand before the
         fields were company dependent) is not used: the company's account is."""
-        self.partner.with_company(self.other).default_advance_supplier_account_id = self.parent_supplier
+        self.env.flush_all()
+        self.env.cr.execute(
+            "UPDATE res_partner SET default_advance_supplier_account_id ="
+            " default_advance_supplier_account_id || %s WHERE id = %s",
+            [Json({str(self.other.id): self.parent_supplier.id}), self.partner.id],
+        )
+        self.env.invalidate_all()
+        self.assertEqual(
+            self.partner.with_company(self.other).default_advance_supplier_account_id,
+            self.parent_supplier,
+        )
         self.assertEqual(self.partner._get_advance_account(False, self.other), self.other_supplier)
+
+    def test_account_of_another_company_cannot_be_set(self):
+        """The field checks the company (check_company): in a company, only an account of that
+        company or of one of its parents can be chosen."""
+        with self.assertRaises(UserError):
+            self.partner.with_company(self.other).default_advance_supplier_account_id = (
+                self.parent_supplier
+            )
+        # The branch may choose its parent's account.
+        self.partner.with_company(self.branch).default_advance_supplier_account_id = (
+            self.parent_supplier
+        )
+
+    def test_branch_only_user_reads_the_parent_account(self):
+        """A user with access to the branch only: the branch has no account of its own for the
+        partner and uses its parent's, read without access to the parent."""
+        user = new_test_user(
+            self.env, login="ti16672_branch", groups="base.group_user,account.group_account_invoice",
+            company_id=self.branch.id, company_ids=[(6, 0, self.branch.ids)],
+        )
+        partner = self.env["res.partner"].with_user(user).with_context(
+            allowed_company_ids=self.branch.ids,
+        ).browse(self._new_partner().id)
+        self.assertFalse(partner.sudo().default_advance_supplier_account_id)
+        self.assertEqual(partner._get_advance_account(False, self.branch), self.parent_supplier)
+        self.assertEqual(partner._get_advance_account(True, self.branch), self.parent_customer)
+        self.assertEqual(
+            partner._get_advance_account(False, self.branch).env.user, user,
+        )
+        self.branch.taxpayer_type = "special"
+        self.assertTrue(partner._check_igtf_apply_improved("out_invoice"))
+
+    def test_partner_form_does_not_require_the_account(self):
+        """The account may be empty in a company (a branch, or a company without advance
+        accounts): the partner form must not require it, or no other change could be saved."""
+        partner = self._new_partner()
+        form = Form(partner.with_company(self.branch))
+        self.assertFalse(form.default_advance_supplier_account_id)
+        for fname in ("default_advance_supplier_account_id", "default_advance_customer_account_id"):
+            self.assertEqual(form._view["modifiers"][fname]["required"], "False")
 
     def _back_to_integer_column(self, fname, account):
         """Leave `fname` as before TI-16672: an integer column with `account` for the partner."""

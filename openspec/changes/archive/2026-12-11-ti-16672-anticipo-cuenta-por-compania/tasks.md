@@ -31,3 +31,11 @@
 - [x] 5.1 Un campo company_dependent guarda el valor solo para la empresa activa: un contacto compartido creado en una empresa quedaba sin cuenta en las demás y ahí `_check_igtf_apply_improved` dejaba de aplicar el IGTF
 - [x] 5.2 `res.partner.create` llena la cuenta en cada empresa que ve al contacto (`_set_advance_accounts_in_other_companies`), con la misma regla que la conversión; con la cuenta indicada vacía no llena nada
 - [x] 5.3 Pruebas: contacto nuevo compartido, cuenta indicada válida o no para la otra empresa, creado sin cuenta y contacto de una sola empresa
+
+## 6. Review: sucursal, formulario y dominio
+
+- [x] 6.1 `_get_partner_advance_account` lee la cuenta de las empresas padre con `sudo`: un usuario que solo tiene la sucursal recibía «Access to unauthorized or invalid companies»; la validación contra `company.parent_ids` sigue impidiendo una cuenta de otra empresa
+- [x] 6.2 Formulario del contacto: los campos dejan de ser `required`, porque pueden quedar vacíos en una sucursal o en una empresa sin cuentas de anticipo; el pago usa la cuenta de la empresa padre o la de la empresa
+- [x] 6.3 Campos con `check_company`, como las cuentas `company_dependent` del core: el selector solo muestra cuentas de la empresa activa o de sus empresas padre y no se puede guardar una de otra empresa
+- [x] 6.4 La consulta de `information_schema.columns` filtra por `table_schema = current_schema()`
+- [x] 6.5 Pruebas: usuario con acceso solo a la sucursal, formulario sin la cuenta obligatoria, cuenta de otra empresa rechazada; sin el cambio fallan las 3

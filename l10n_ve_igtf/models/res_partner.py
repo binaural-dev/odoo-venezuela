@@ -28,7 +28,8 @@ def convert_advance_accounts_to_company_dependent(cr):
     """
     for partner_col, company_col in ADVANCE_ACCOUNT_COLUMNS:
         cr.execute(
-            "SELECT udt_name FROM information_schema.columns WHERE table_name = 'res_partner' AND column_name = %s",
+            "SELECT udt_name FROM information_schema.columns"
+            " WHERE table_schema = current_schema() AND table_name = 'res_partner' AND column_name = %s",
             [partner_col],
         )
         row = cr.fetchone()
@@ -86,6 +87,7 @@ class ResPartner(models.Model):
         domain=[("account_type", "=", "liability_current"), ("is_advance_account", "=", True),('reconcile','=',True)], 
         copy=False, 
         company_dependent=True,
+        check_company=True,
         default=lambda self: self.env.company.advance_customer_account_id,
     )
 
@@ -94,6 +96,7 @@ class ResPartner(models.Model):
         domain=[("account_type", "=", "asset_current"),("is_advance_account", "=", True),('reconcile','=',True)], 
         copy=False, 
         company_dependent=True,
+        check_company=True,
         default=lambda self: self.env.company.advance_supplier_account_id,
     )
 
@@ -188,10 +191,14 @@ class ResPartner(models.Model):
             "default_advance_customer_account_id" if is_customer
             else "default_advance_supplier_account_id"
         )
+        # sudo: a user of the branch only may not have access to its parent; with_company on
+        # a company the user is not allowed raises. The check against company.parent_ids keeps
+        # an account of another company out.
+        partner = self.sudo()
         for candidate in reversed(company.parent_ids):
-            account = self.with_company(candidate)[fname]
+            account = partner.with_company(candidate)[fname]
             if account and account.company_ids & company.parent_ids:
-                return account
+                return account.with_env(self.env)
         return self.env["account.account"]
 
     def _get_advance_account(self, is_customer, company):
