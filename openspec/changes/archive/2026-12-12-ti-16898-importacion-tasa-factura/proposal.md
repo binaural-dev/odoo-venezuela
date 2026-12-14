@@ -11,7 +11,7 @@ En la localización, la tasa de una factura siempre debe ser una tasa BCV regist
 - `account.move._load_records` (`models/account_move_import.py`), solo cuando la carga viene del asistente (`import_file`):
   - una celda de tasa vacía se toma como «sin valor» y se calcula la tasa registrada;
   - si la factura está en la moneda de la compañía, la tasa debe ser 1;
-  - si está en otra moneda, la tasa debe coincidir con la registrada en la fecha de la factura (precisión «Tasa»);
+  - si está en otra moneda, la tasa y su inversa deben coincidir con las registradas en la fecha de la factura (precisión «Tasa»), así la comparación es exacta tanto en una compañía en Bs como en una en USD;
   - debe haber tasa registrada en esa fecha para la moneda de la factura y para la moneda alterna de la compañía;
   - cualquier falla **bloquea la importación**, en «Probar» y en «Importar», e indica la fila de cada factura con problema.
 - `base_import.import.get_fields_tree` (`models/base_import_import.py`): para `account.move` y `account.move.line` deja de ofrecer:

@@ -1174,6 +1174,12 @@ Al importar facturas desde el asistente de importación, la Tasa de cambio (`inv
 - **WHEN** se importa
 - **THEN** el aviso muestra la tasa registrada y no se crea ninguna factura
 
+#### Scenario: Compañía en USD y factura en Bs con una tasa cercana a la registrada
+
+- **GIVEN** una compañía en USD con Bs como moneda alterna y la tasa 349,9272 registrada en la fecha de la factura
+- **WHEN** se importa una factura en Bs con la Tasa de cambio 349,90
+- **THEN** la importación se bloquea: la tasa y su inversa deben coincidir con las registradas con la precisión «Tasa», sea cual sea la moneda de la compañía
+
 #### Scenario: Falta la tasa del día
 
 - **GIVEN** una factura cuya fecha no tiene tasa registrada para su moneda o para la moneda alterna
