@@ -135,7 +135,17 @@ crédito se imprime ya pagada (se salta la regla de no imprimir una factura a cr
 pagos). Las NC no se bloquean: su "pago" es la conciliación con la factura.
 
 **Fuera de alcance y efectos conocidos.** El driver salta los ítems con precio <= 0, así
-que el descuento global no llega a la MF. Si el total en Bs de la MF queda por debajo de
-USD × tasa, un pago en Bs por ese total deja $0,01 abierto. Las facturas que genera el
+que el descuento global no llega a la MF. Las facturas que genera el
 PdV (`pos_order_ids`) no se valoran como la MF: el PdV imprime su propio documento fiscal
 y concilia los pagos de la orden contra los montos de Odoo (`_mf_from_pos`).
+
+**El $0,01 abierto al pagar en Bs una factura en USD viene de antes.** En la factura en USD,
+cada línea se redondea a céntimos de dólar (MF-09: la suma exacta da 77,832 y el total
+queda en 77,84), mientras que los Bs salen de unitario × tasa. Así la tasa implícita de la
+factura (71.591,63 ÷ 77,84 = 919,728) queda por debajo de la del día (919,8227). Odoo
+concilia en la moneda de la factura: pasa el pago en Bs a USD con la tasa del día
+(71.591,63 → 77,83), deja $0,01 abierto (Bs 9,20) y registra la diferencia en Bs como
+diferencia en cambio. Sin este cambio pasa lo mismo: el asiento de Odoo da 71.591,61, con
+igual saldo y diferencia en cambio (simulado en poscon2 el 14-dic). Para la MF no es
+problema: el payload manda el pago conciliado (71.582,43) y el saldo por el medio 01
+(9,20), que suman su total.

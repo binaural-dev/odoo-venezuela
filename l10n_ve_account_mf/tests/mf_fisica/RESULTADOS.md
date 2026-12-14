@@ -90,10 +90,14 @@ Creadas con `MF_SOLO=MF-11,MF-12,MF-17`.
 
 ### 14-dic, factura en USD pagada en Bs con $0,01 abierto (IVA incluido)
 
-Tasa USD: 919,8227. La factura en USD vale 77,84, o sea 71.599,00 Bs a la tasa, pero el
-asiento de la MF da 71.591,63. Se pagó en Bs el total que propone el asistente (71.591,63),
-y Odoo la deja en Parcial con USD 0,01 (Bs 9,20) abierto. El payload manda dos pagos «01»:
-71.582,43 (el pago, sin la diferencia en cambio) y 9,20 (el saldo). Suman el total y la MF
+Tasa USD: 919,8227. La factura vale USD 77,84, que a la tasa son Bs 71.599,00, pero su
+asiento en Bs da 71.591,63: cada línea en USD se redondea a céntimos (la suma exacta da
+77,832), y los Bs salen de unitario × tasa. Se pagó en Bs el total que propone el
+asistente (71.591,63). Odoo pasa ese pago a USD con la tasa del día (77,83) y deja la
+factura en Parcial con USD 0,01 (Bs 9,20) abierto, más una diferencia en cambio de
+9,20. **No lo causa este cambio**: con la valoración de la MF apagada, el asiento da
+71.591,61 y queda el mismo saldo con la misma diferencia en cambio. El payload manda dos
+pagos «01»: 71.582,43 (el pago conciliado) y 9,20 (el saldo). Suman el total y la MF
 cierra el documento.
 
 | MF | Factura | Escenario | Odoo | Resultado |
@@ -103,4 +107,4 @@ cierra el documento.
 ## Pendiente
 
 - Nota de crédito impresa en la MF física.
-- El $0,01 que queda abierto en Odoo cuando se paga en Bs una factura en USD: lo decide Producto.
+- El $0,01 que queda abierto cuando se paga en Bs una factura en USD: viene de antes de este cambio. Si se trata, lo decide Producto.
