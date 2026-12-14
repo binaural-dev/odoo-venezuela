@@ -1,6 +1,6 @@
 # Resultados en la máquina fiscal física (ticket 15739)
 
-Pruebas del 30-nov y el 1-dic de 2026 en una MF TFHKA (Flag 21 = 00), desde
+Pruebas del 30-nov, el 1-dic y el 14-dic de 2026 en una MF TFHKA (Flag 21 = 00), desde
 Contabilidad, en una base local de pruebas (poscon2) con el cliente «TEST MF».
 Tasa USD: 919,8227 el 1-dic. Los escenarios (líneas, alícuotas, descuentos y pagos)
 están en `crear_facturas.py` y en `../test_mf_physical_scenarios.py`; los totales
@@ -104,7 +104,17 @@ cierra el documento.
 |---|---|---|---|---|
 | 687 | INV/2026/0147 | MF-09 USD descuentos de línea pagada Bs | 71.591,63 | OK: ítems 22.004,38 · 27.790,12 · 11.878,41 · 44,01; G16 61.716,92 / 9.874,71; EFECTIVO 01 71.591,63 |
 
+### 14-dic, factura en USD y su nota de crédito (IVA incluido)
+
+MF-01 de contado y su NC total, creada con el asistente de reverso: la NC copia los
+montos de la factura y queda conciliada con ella. La NC afecta a la factura 688 (serial
+Z7C7046254, 14/12/2026).
+
+| MF | Documento | Escenario | Odoo | Resultado |
+|---|---|---|---|---|
+| 688 | INV/2026/0146 | MF-01 USD contado | 62.807,05 | OK: ítems 9.198,23 · 30.806,12 · 9.568,71 · 6.067,80; E 6.067,80; G16 40.004,35 / 6.400,70; R8 9.568,71 / 765,50 (Odoo 765,49: los IVA del ticket suman 7.166,20 y su IVA total es 7.166,19, como en el 631) |
+| NC 71 | RINV/2026/0002 | NC total de la 688 | 62.807,05 | OK: igual que la factura, ítem por ítem; EFECTIVO 01 62.807,05 |
+
 ## Pendiente
 
-- Nota de crédito impresa en la MF física.
 - El $0,01 que queda abierto cuando se paga en Bs una factura en USD: viene de antes de este cambio. Si se trata, lo decide Producto.

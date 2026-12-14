@@ -29,5 +29,5 @@
 
 - [x] 5.1 Suite de `l10n_ve_account_mf` en base limpia: 51 pruebas, 0 fallos (14-12, con las facturas del PdV fuera); con los modelos anteriores fallan los casos del asiento. `/l10n_ve_accountant`: 509, 0 fallos
 - [x] 5.2 MF física con IVA excluido e incluido: facturas en USD y en Bs, pagadas en $ y en Bs (`tests/mf_fisica/RESULTADOS.md`, MF 631–659)
-- [ ] 5.3 MF física: nota de crédito
+- [x] 5.3 MF física: nota de crédito total de una factura en USD (NC 71 sobre la 688, 14-12), igual que la factura ítem por ítem (`tests/mf_fisica/RESULTADOS.md`)
 - [x] 5.4 Factura generada desde el PdV: queda fuera del cálculo de la MF (`_mf_from_pos`), con los montos de Odoo contra los que concilian los pagos de la orden (`test_11b_pos_invoice_unchanged`)
