@@ -8,6 +8,8 @@ advance account is.
 """
 from odoo.tests import Form, TransactionCase, tagged
 
+from odoo.addons.l10n_ve_igtf.models.res_partner import convert_advance_accounts_to_company_dependent
+
 
 @tagged("post_install", "-at_install", "l10n_ve_igtf_advance_account_per_company")
 class TestAdvanceAccountPerCompany(TransactionCase):
@@ -158,3 +160,56 @@ class TestAdvanceAccountPerCompany(TransactionCase):
         fields were company dependent) is not used: the company's account is."""
         self.partner.with_company(self.other).default_advance_supplier_account_id = self.parent_supplier
         self.assertEqual(self.partner._get_advance_account(False, self.other), self.other_supplier)
+
+    def _back_to_integer_column(self, fname, account):
+        """Leave `fname` as before TI-16672: an integer column with `account` for the partner."""
+        self.env.flush_all()
+        self.env.cr.execute(
+            f"ALTER TABLE res_partner ALTER COLUMN {fname} TYPE int4 USING NULL"
+        )
+        self.env.cr.execute(
+            f"UPDATE res_partner SET {fname} = %s WHERE id = %s", [account.id, self.partner.id],
+        )
+
+    def _column_type(self, fname):
+        self.env.cr.execute(
+            "SELECT udt_name FROM information_schema.columns"
+            " WHERE table_name = 'res_partner' AND column_name = %s",
+            [fname],
+        )
+        return self.env.cr.fetchone()[0]
+
+    def _stored_value(self, fname):
+        self.env.cr.execute(f"SELECT {fname} FROM res_partner WHERE id = %s", [self.partner.id])
+        return self.env.cr.fetchone()[0]
+
+    def test_auto_init_converts_an_integer_column(self):
+        """Staging: a database with the integer column failed loading the registry (the ORM
+        cannot cast integer to jsonb). _auto_init converts the column first."""
+        fname = "default_advance_supplier_account_id"
+        self._back_to_integer_column(fname, self.parent_supplier)
+
+        # The path of a module update: the registry initializes res.partner (its _auto_init).
+        self.registry.init_models(self.env.cr, ["res.partner"], {"module": "l10n_ve_igtf"})
+
+        self.assertEqual(self._column_type(fname), "jsonb")
+        value = self._stored_value(fname)
+        # The partner's account where it is valid (the company and its branch); the company's
+        # advance account where it is not.
+        self.assertEqual(value[str(self.parent.id)], self.parent_supplier.id)
+        self.assertEqual(value[str(self.branch.id)], self.parent_supplier.id)
+        self.assertEqual(value[str(self.other.id)], self.other_supplier.id)
+        self.env.invalidate_all()
+        self.assertEqual(self.partner._get_advance_account(False, self.other), self.other_supplier)
+        self.assertEqual(self.partner._get_advance_account(False, self.parent), self.parent_supplier)
+
+    def test_conversion_leaves_a_jsonb_column_as_it_is(self):
+        """_auto_init runs on every update: on a converted column it changes nothing."""
+        fname = "default_advance_customer_account_id"
+        self.env.flush_all()
+        before = self._stored_value(fname)
+
+        convert_advance_accounts_to_company_dependent(self.env.cr)
+
+        self.assertEqual(self._column_type(fname), "jsonb")
+        self.assertEqual(self._stored_value(fname), before)
