@@ -14,6 +14,8 @@ class TestRevalorizeAlterConfig(CurrencyFixtureCommon):
 
     def setUp(self):
         super().setUp()
+        # en una base nueva con más módulos VEF viene inactiva y no deja validar documentos
+        self.vef.active = True
         adv_customer = self.env["account.account"].create({
             "name": "Anticipo cliente 88205", "code": "2301C88",
             "account_type": "liability_current", "reconcile": True, "is_advance_account": True,
@@ -42,15 +44,25 @@ class TestRevalorizeAlterConfig(CurrencyFixtureCommon):
 
     def _assert_invisible(self, form):
         with self.assertRaises(AssertionError):
-            form.revalorize_alter_vef = True
+            form.keep_alter_value_vef = True
 
     # --- A. Configuración general (1-6) ---------------------------------------------------------
     def test_01_company_field_has_three_options(self):
         field = self.env["res.company"]._fields["revalorize_alter_mode"]
         self.assertEqual([k for k, _v in field.selection], ["active", "inactive", "mixed"])
-        self.assertEqual(self.company.revalorize_alter_mode, "active")
+        self.assertEqual(self.env["res.company"].default_get(["revalorize_alter_mode"])["revalorize_alter_mode"],
+                         "inactive", "Por defecto igual que el check anterior (desmarcado)")
 
     def test_02_03_04_settings_save_each_option(self):
+        # con el módulo operativo instalado, los ajustes exigen sus cuentas de diferencial en multimoneda
+        operative = [name for name in self.company._fields
+                     if name.startswith("operative_") and name.endswith("currency_exchange_account_id")]
+        if operative:
+            account = self.env["account.account"].create({
+                "name": "Diferencial operativo 88205", "code": "4009O88", "account_type": "income",
+                "company_ids": [Command.set([self.company.id])],
+            })
+            self.company.write({name: account.id for name in operative})
         for mode in ("active", "inactive", "mixed"):
             with Form(self.env["res.config.settings"]) as settings:
                 settings.revalorize_alter_mode = mode
@@ -59,9 +71,9 @@ class TestRevalorizeAlterConfig(CurrencyFixtureCommon):
             self.assertEqual(self.company.revalorize_alter_mode, mode)
 
     def test_05_migration_maps_old_check(self):
-        """Check anterior marcado (conservaba el monto alterno) -> Desactivado; desmarcado -> Activo.
-        Cada pago: revalorize = NOT keep."""
-        path = os.path.join(os.path.dirname(__file__), "..", "migrations", "19.0.1.2.41", "post-migration.py")
+        """Check anterior marcado (conservaba el monto alterno histórico) -> Activo; desmarcado -> Desactivado.
+        El pago conserva su check."""
+        path = os.path.join(os.path.dirname(__file__), "..", "migrations", "19.0.1.2.42", "post-migration.py")
         spec = importlib.util.spec_from_file_location("post_migration_88205", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -69,14 +81,12 @@ class TestRevalorizeAlterConfig(CurrencyFixtureCommon):
         self.company.revalorize_payments_vef = True
         other.revalorize_payments_vef = False
         payment = self._form().save()
-        self.env.cr.execute(
-            "UPDATE account_payment SET keep_alter_value_vef = true, revalorize_alter_vef = true WHERE id = %s",
-            [payment.id])
+        keep = payment.keep_alter_value_vef
         module.migrate(self.env.cr, "19.0.1.2.27")
         self.env.invalidate_all()
-        self.assertEqual(self.company.revalorize_alter_mode, "inactive")
-        self.assertEqual(other.revalorize_alter_mode, "active")
-        self.assertFalse(payment.revalorize_alter_vef)
+        self.assertEqual(self.company.revalorize_alter_mode, "active")
+        self.assertEqual(other.revalorize_alter_mode, "inactive")
+        self.assertEqual(payment.keep_alter_value_vef, keep)
 
     def test_06_settings_need_accounting_rights(self):
         user = self.env["res.users"].create({
@@ -87,22 +97,20 @@ class TestRevalorizeAlterConfig(CurrencyFixtureCommon):
             self.env["res.config.settings"].with_user(user).create({"revalorize_alter_mode": "mixed"}).execute()
 
     # --- B. Campo en el pago (7-15) -------------------------------------------------------------
-    def test_07_field_label_renamed(self):
-        field = self.env["account.payment"]._fields["revalorize_alter_vef"]
-        self.assertEqual(field.string, "Ajuste de Conversión de moneda alterna")
+    def test_07_reuses_existing_payment_field(self):
         arch = self.env["account.payment"].get_view(self.env.ref("account.view_account_payment_form").id)["arch"]
-        self.assertIn("revalorize_alter_vef", arch)
-        self.assertNotIn("keep_alter_value_vef", arch)
+        self.assertIn("keep_alter_value_vef", arch)
+        self.assertNotIn("revalorize_alter_vef", self.env["account.payment"]._fields)
+        self.assertEqual(self.env["account.payment"]._fields["keep_alter_value_vef"].string,
+                         "Conservar monto alterno histórico")
 
     def _test_advance_checked_readonly(self, payment_type):
         self.company.revalorize_alter_mode = "active"
         form = self._form(payment_type)
-        self.assertTrue(form.revalorize_alter_vef)
+        self.assertTrue(form.keep_alter_value_vef)
         with self.assertRaises(AssertionError):  # solo lectura
-            form.revalorize_alter_vef = False
-        payment = form.save()
-        self.assertTrue(payment.revalorize_alter_vef)
-        self.assertFalse(payment.keep_alter_value_vef)
+            form.keep_alter_value_vef = False
+        self.assertTrue(form.save().keep_alter_value_vef)
 
     def test_08_active_customer_checked_readonly(self):
         self._test_advance_checked_readonly("inbound")
@@ -115,18 +123,16 @@ class TestRevalorizeAlterConfig(CurrencyFixtureCommon):
         for payment_type in ("inbound", "outbound"):
             form = self._form(payment_type)
             self._assert_invisible(form)
-            self.assertFalse(form.save().revalorize_alter_vef)
+            self.assertFalse(form.save().keep_alter_value_vef)
 
     def _test_mixed(self, payment_type):
         self.company.revalorize_alter_mode = "mixed"
         form = self._form(payment_type)
-        self.assertFalse(form.revalorize_alter_vef)
-        form.revalorize_alter_vef = True
+        self.assertTrue(form.keep_alter_value_vef, "Mixto nace histórico (marcado)")
+        form.keep_alter_value_vef = False
         first = form.save()
         second = self._form(payment_type).save()
-        self.assertTrue(first.revalorize_alter_vef)
         self.assertFalse(first.keep_alter_value_vef)
-        self.assertFalse(second.revalorize_alter_vef)
         self.assertTrue(second.keep_alter_value_vef)
 
     def test_11_mixed_customer_default_and_edit(self):
@@ -138,19 +144,39 @@ class TestRevalorizeAlterConfig(CurrencyFixtureCommon):
     def test_13_not_advance_field_hidden(self):
         for mode in ("active", "inactive", "mixed"):
             self.company.revalorize_alter_mode = mode
-            form = self._form(advance=False)
-            self._assert_invisible(form)
+            self._assert_invisible(self._form(advance=False))
 
-    def test_13a_not_advance_keeps_previous_default(self):
-        """Pago que NO es anticipo: la opción no se ve y conserva el comportamiento previo: revalorizado (keep=False),
-        salvo Desactivado, que equivale al check anterior marcado (keep=True). En Mixto NO nace histórico."""
-        expected_keep = {"active": False, "mixed": False, "inactive": True}
-        for mode, keep in expected_keep.items():
+    def test_13a_not_advance_always_born_unchecked(self):
+        """Pago que NO es anticipo: el check no le sirve; nace en falso sin importar la configuración."""
+        for mode in ("active", "inactive", "mixed"):
             with self.subTest(mode=mode):
                 self.company.revalorize_alter_mode = mode
-                payment = self._form(advance=False).save()
-                self.assertEqual(payment.keep_alter_value_vef, keep)
-                self.assertEqual(payment.revalorize_alter_vef, not keep)
+                self.assertFalse(self._form(advance=False).save().keep_alter_value_vef)
+
+    def test_13d_payment_created_by_code_decides_from_its_own_values(self):
+        """Pago creado por código (app móvil): sin contexto de formulario, el check sale de los valores del pago."""
+        base = {
+            "payment_type": "inbound", "partner_type": "customer", "partner_id": self.partner.id,
+            "journal_id": self.bank["VEF"].id, "amount": 10000.0,
+        }
+        for mode, expected in (("active", True), ("mixed", True), ("inactive", False)):
+            with self.subTest(mode=mode):
+                self.company.revalorize_alter_mode = mode
+                advance = self.env["account.payment"].create({**base, "is_advance_payment": True})
+                self.assertEqual(advance.keep_alter_value_vef, expected)
+                plain = self.env["account.payment"].create({**base, "is_advance_payment": False})
+                self.assertFalse(plain.keep_alter_value_vef, "Un pago que no es anticipo nace desmarcado")
+        self.company.revalorize_alter_mode = "mixed"
+        explicit = self.env["account.payment"].create({**base, "is_advance_payment": False, "keep_alter_value_vef": True})
+        self.assertTrue(explicit.keep_alter_value_vef, "Si el valor viene en los datos (retenciones) se respeta")
+
+    def test_13c_toggle_advance_sets_default(self):
+        self.company.revalorize_alter_mode = "active"
+        form = self._form(advance=False)
+        form.is_advance_payment = True
+        self.assertTrue(form.keep_alter_value_vef)
+        form.is_advance_payment = False
+        self.assertFalse(form.keep_alter_value_vef)
 
     def test_13b_field_only_for_revalorizate_group(self):
         """El campo del pago solo lo ve quien está en el grupo «revalorizate_vef_group» (restricción previa a la tarea)."""
@@ -163,10 +189,10 @@ class TestRevalorizeAlterConfig(CurrencyFixtureCommon):
         })
         payment_model = self.env["account.payment"]
         arch = payment_model.with_user(user).get_view(view_type="form")["arch"]
-        self.assertNotIn('name="revalorize_alter_vef"', arch)
+        self.assertNotIn('name="keep_alter_value_vef"', arch)
         user.group_ids = [(4, group.id)]
         arch = payment_model.with_user(user).get_view(view_type="form")["arch"]
-        self.assertIn('name="revalorize_alter_vef"', arch)
+        self.assertIn('name="keep_alter_value_vef"', arch)
 
     def test_14_usd_journal_field_hidden(self):
         for mode in ("active", "mixed"):
@@ -177,9 +203,9 @@ class TestRevalorizeAlterConfig(CurrencyFixtureCommon):
     def test_15_change_journal_in_draft(self):
         self.company.revalorize_alter_mode = "mixed"
         form = self._form()
-        form.revalorize_alter_vef = True
+        form.keep_alter_value_vef = False
         form.journal_id = self.bank["USD"]
         self._assert_invisible(form)
         form.journal_id = self.bank["VEF"]
-        form.revalorize_alter_vef = True  # vuelve a verse y a poder editarse
+        form.keep_alter_value_vef = True  # vuelve a verse y a poder editarse
         self.assertTrue(form.save())

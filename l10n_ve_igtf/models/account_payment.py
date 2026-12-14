@@ -50,60 +50,46 @@ class AccountPaymentAndIgtf(models.Model):
 
     invoices_origin_ids = fields.Many2many('account.move', string='Invoices Origin')
 
-    @api.model
-    def _l10n_ve_default_revalorize_alter(self, mode, is_advance):
-        """Valor por defecto de `revalorize_alter_vef` según la configuración de la compañía.
-
-        Anticipo: solo Activo nace con Ajuste de Conversión (en Mixto el usuario decide y nace histórico).
-        Pago que NO es anticipo: la opción no se muestra, así que conserva el comportamiento previo a la tarea 88205
-        (revalorizado, salvo que la compañía esté en Desactivado, equivalente al check anterior marcado)."""
-        return mode == "active" if is_advance else mode != "inactive"
-
-    def _get_default_revalorize_alter(self):
-        return self._l10n_ve_default_revalorize_alter(
-            self.env.company.revalorize_alter_mode, self.env.context.get("default_is_advance_payment"))
+    def _get_default_keep_alter(self):
+        # Solo los anticipos usan el check: Activo y Mixto nacen marcado (histórico), Desactivado desmarcado.
+        # Los pagos que no son anticipo siempre nacen desmarcados (las retenciones lo fijan por su cuenta).
+        return (bool(self.env.context.get("default_is_advance_payment"))
+                and self.env.company.revalorize_alter_mode != "inactive")
 
     revalorize_alter_mode = fields.Selection(related="company_id.revalorize_alter_mode")
 
-    revalorize_alter_vef = fields.Boolean(
-        string="Ajuste de Conversión de moneda alterna",
-        default=_get_default_revalorize_alter,
-        copy=False,
-        help="Marcado: al aplicar el anticipo en una factura, su monto en la moneda alterna recibe el Ajuste de Conversión "
-             "(los Bs del anticipo a la tasa de la factura). Desmarcado: se conserva el monto alterno histórico "
-             "del día del anticipo. Los Bs del anticipo no cambian.",
-    )
-
-    # Inverso de `revalorize_alter_vef`: conserva el nombre y el sentido históricos para
-    # l10n_ve_payment_extension, l10n_ve_igtf_note_debit y el widget (True = conservar el monto alterno).
+    # El nombre se conserva (migraciones, otros módulos y clientes); solo cambia la etiqueta.
+    # Marcado = conserva el monto alterno histórico; desmarcado = tasa de la fecha mayor.
     keep_alter_value_vef = fields.Boolean(
-        'Keep Amount in alter value',
-        compute="_compute_keep_alter_value_vef",
-        inverse="_inverse_keep_alter_value_vef",
-        store=True,
-        readonly=False,
-    )
+        'Conservar monto alterno histórico', default=_get_default_keep_alter)
 
-    @api.depends("revalorize_alter_vef")
-    def _compute_keep_alter_value_vef(self):
-        for rec in self:
-            rec.keep_alter_value_vef = not rec.revalorize_alter_vef
+    @api.model_create_multi
+    def create(self, vals_list):
+        # Un pago creado por código (app móvil, importaciones) no trae el contexto del formulario:
+        # se decide aquí, con los valores del propio pago. Si el campo viene en los valores
+        # (retenciones, formularios) se respeta tal cual.
+        for vals in vals_list:
+            if "keep_alter_value_vef" in vals:
+                continue
+            company = self.env["res.company"].browse(vals.get("company_id")) if vals.get("company_id") else self.env.company
+            is_advance = vals.get("is_advance_payment", self.env.context.get("default_is_advance_payment"))
+            vef = not vals.get("currency_id") or vals["currency_id"] == company.currency_id.id
+            vals["keep_alter_value_vef"] = bool(is_advance) and vef and company.revalorize_alter_mode != "inactive"
+        return super().create(vals_list)
 
-    def _inverse_keep_alter_value_vef(self):
-        for rec in self:
-            rec.revalorize_alter_vef = not rec.keep_alter_value_vef
-
-    @api.onchange('currency_id', 'date', 'is_advance_payment')
-    def _onchange_revalorize_alter_vef(self):
-        # Pago en otra moneda: no aplica; como antes, queda sin conservar (con Ajuste de Conversión).
-        # Pago en Bs: por defecto lo que dicte la configuración de la compañía.
+    @api.onchange('currency_id','date')
+    def _onchange_keep_alter_value_vef(self):
         for rec in self:
             if rec.currency_id != rec.company_id.currency_id:
-                rec.revalorize_alter_vef = True
-            else:
-                rec.revalorize_alter_vef = rec._l10n_ve_default_revalorize_alter(
-                    rec.company_id.revalorize_alter_mode, rec.is_advance_payment)
-                
+                rec.keep_alter_value_vef = False
+
+    @api.onchange('is_advance_payment')
+    def _onchange_is_advance_keep_alter(self):
+        for rec in self:
+            rec.keep_alter_value_vef = (
+                rec.is_advance_payment and rec.currency_id == rec.company_id.currency_id
+                and rec.company_id.revalorize_alter_mode != "inactive")
+
     @api.onchange('journal_id','is_advance_payment')
     def _onchange_journal_id(self):
        for rec in self:

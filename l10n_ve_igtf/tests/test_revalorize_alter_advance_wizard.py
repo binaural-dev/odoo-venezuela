@@ -22,6 +22,8 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
 
     def setUp(self):
         super().setUp()
+        # en una base nueva con más módulos VEF viene inactiva y no deja validar documentos
+        self.vef.active = True
         for date, rate in ((D_ADV, R_ADV), (D_INV, R_INV), (D_NEXT, R_NEXT), (D_EOM, R_NEXT)):
             set_rate(self.env, self.usd, fields.Date.to_date(date), self.company, rate)
         Account = self.env["account.account"]
@@ -56,7 +58,7 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         form.amount = amount
         form.date = date
         if revalorize is not None and mode == "mixed":
-            form.revalorize_alter_vef = revalorize
+            form.keep_alter_value_vef = not revalorize
         payment = form.save()
         payment.action_post()
         return payment
@@ -80,7 +82,7 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
 
     def test_16a_wizard_action_is_loadable_by_the_web_client(self):
         """El cliente web exige `views` en una acción de ventana (sin ella: «Cannot read properties of undefined»)."""
-        payment = self._advance("active")
+        payment = self._advance("inactive")
         invoice = self._invoice_bs()
         action = invoice.action_open_revalorize_wizard(self._widget_line(invoice, payment)["id"])
         self.assertEqual(action["type"], "ir.actions.act_window")
@@ -88,11 +90,15 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         self.assertEqual(action["target"], "new")
 
     def _apply(self, invoice, payment, choice=None):
-        wizard = self._open_wizard(invoice, payment)
-        with Form(wizard) as form:
-            if choice:
-                form.choice = choice
-        wizard.action_apply()
+        content = self._widget_line(invoice, payment)
+        if content["revalorize_wizard"]:  # solo en Mixto
+            wizard = self._open_wizard(invoice, payment)
+            with Form(wizard) as form:
+                if choice:
+                    form.choice = choice
+            wizard.action_apply()
+        else:  # sin el contexto de creación de la factura (default_move_type), como en el cliente web
+            self.env["account.move"].browse(invoice.id).js_assign_outstanding_line(content["id"])
         cross = payment.advanced_move_ids or self.env["account.move"].search(
             [("origin_payment_advanced_payment_id", "=", payment.id), ("is_advance_move", "=", True)])
         return cross
@@ -109,41 +115,34 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
             self.assertAlmostEqual(abs(line.foreign_balance), usd, 2, f"alterno de {line.name}")
 
     # --- C. Activo / Desactivado -----------------------------------------------------------------
-    def test_16_active_wizard_only_revalorized(self):
-        payment = self._advance("active")
+    def test_16_inactive_no_wizard_rate_of_later_date(self):
+        payment = self._advance("inactive")
         invoice = self._invoice_bs()
-        wizard = self._open_wizard(invoice, payment)
-        self.assertTrue(wizard.show_revalorized)
-        self.assertFalse(wizard.show_historic)
-        self.assertAlmostEqual(wizard.amount_bs, 10000.0)
-        self.assertAlmostEqual(wizard.historic_rate, R_ADV, 4)
-        self.assertAlmostEqual(wizard.invoice_rate, R_INV, 4)
-        self.assertAlmostEqual(wizard.amount_revalorized, 10.82, 2)
-        self.assertEqual(wizard.choice, "revalorized")
+        content = self._widget_line(invoice, payment)
+        self.assertFalse(content["revalorize_wizard"], "Fuera de Mixto no hay wizard")
+        self.assertAlmostEqual(content["amount"], 10.82, 2)
+        self.assertEqual(str(content["date_to_convert"]), D_INV)
 
-    def test_17_active_apply_revalorized(self):
-        payment = self._advance("active")
+    def test_17_inactive_apply_later_rate(self):
+        payment = self._advance("inactive")
         invoice = self._invoice_bs()
         cross = self._apply(invoice, payment)
         self.assertAlmostEqual(invoice.amount_residual, 10.82, 2)
         self._assert_cross_entry(cross, 10.82, D_INV)
         self.assertTrue(self._advance_line(payment).reconciled, "El anticipo queda totalmente aplicado")
 
-    def test_18_inactive_wizard_only_historic(self):
-        payment = self._advance("inactive")
-        invoice = self._invoice_bs()
-        wizard = self._open_wizard(invoice, payment)
-        self.assertTrue(wizard.show_historic)
-        self.assertFalse(wizard.show_revalorized)
-        self.assertAlmostEqual(wizard.amount_historic, 11.25, 2)
-        self.assertEqual(wizard.choice, "historic")
+    def test_18_active_no_wizard_historic(self):
+        payment = self._advance("active")
+        content = self._widget_line(self._invoice_bs(), payment)
+        self.assertFalse(content["revalorize_wizard"])
+        self.assertAlmostEqual(content["amount"], 11.25, 2)
 
-    def test_19_inactive_apply_historic(self):
-        payment = self._advance("inactive")
+    def test_19_active_apply_historic(self):
+        payment = self._advance("active")
         invoice = self._invoice_bs()
         cross = self._apply(invoice, payment)
         self.assertAlmostEqual(invoice.amount_residual, 10.39, 2)
-        self._assert_cross_entry(cross, 11.25, D_ADV)
+        self._assert_cross_entry(cross, 10.82, D_ADV)
 
     def test_20_cancel_wizard_applies_nothing(self):
         payment = self._advance("mixed")
@@ -154,7 +153,7 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         self.assertFalse(payment.advanced_move_ids)
 
     def test_21_advance_bigger_than_invoice(self):
-        payment = self._advance("active")
+        payment = self._advance("inactive")
         invoice = self._invoice_bs(price=5.41)
         self._apply(invoice, payment)
         self.assertEqual(invoice.payment_state, "paid")
@@ -166,7 +165,6 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
     def test_22_mixed_two_options_historic_preselected(self):
         payment = self._advance("mixed", revalorize=False)
         wizard = self._open_wizard(self._invoice_bs(), payment)
-        self.assertTrue(wizard.show_revalorized and wizard.show_historic)
         self.assertAlmostEqual(wizard.amount_revalorized, 10.82, 2)
         self.assertAlmostEqual(wizard.amount_historic, 11.25, 2)
         self.assertEqual(wizard.choice, "historic")
@@ -175,7 +173,6 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         payment = self._advance("mixed", revalorize=True)
         wizard = self._open_wizard(self._invoice_bs(), payment)
         self.assertEqual(wizard.choice, "revalorized")
-        self.assertTrue(wizard.show_historic)
 
     def test_24_mixed_change_to_revalorized(self):
         payment = self._advance("mixed", revalorize=False)
@@ -189,7 +186,7 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         invoice = self._invoice_bs()
         cross = self._apply(invoice, payment, choice="historic")
         self.assertAlmostEqual(invoice.amount_residual, 10.39, 2)
-        self._assert_cross_entry(cross, 11.25, D_ADV)
+        self._assert_cross_entry(cross, 10.82, D_ADV)
 
     def test_26_mixed_two_advances_different_options(self):
         p1 = self._advance("mixed", amount=5000.0, revalorize=True)
@@ -199,11 +196,11 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         c2 = self._apply(invoice, p2, choice="historic")
         self.assertAlmostEqual(invoice.amount_residual, 10.61, 2)
         self._assert_cross_entry(c1, 5.41, D_INV, bs=5000.0)
-        self._assert_cross_entry(c2, 5.62, D_ADV, bs=5000.0)
+        self._assert_cross_entry(c2, 5.41, D_ADV, bs=5000.0)
 
     # --- E. Proveedor y fuera de la regla ------------------------------------------------------------
     def test_27_supplier_active(self):
-        payment = self._advance("active", payment_type="outbound")
+        payment = self._advance("inactive", payment_type="outbound")
         invoice = self._invoice_bs(move_type="in_invoice")
         cross = self._apply(invoice, payment)
         self.assertAlmostEqual(invoice.amount_residual, 10.82, 2)
@@ -213,13 +210,12 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         payment = self._advance("mixed", payment_type="outbound", revalorize=False)
         invoice = self._invoice_bs(move_type="in_invoice")
         wizard = self._open_wizard(invoice, payment)
-        self.assertTrue(wizard.show_revalorized and wizard.show_historic)
         cross = self._apply(invoice, payment, choice="historic")
-        self._assert_cross_entry(cross, 11.25, D_ADV)
+        self._assert_cross_entry(cross, 10.82, D_ADV)
 
     def test_29a_vef_against_vef_no_wizard(self):
         """VEF contra VEF no hay revalorización: ni wizard ni fecha distinta en el cruce."""
-        payment = self._advance("active")
+        payment = self._advance("inactive")
         # Factura en Bs: fixture de datos (no es lo que se prueba), por eso se crea directo
         invoice = self.env["account.move"].create({
             "move_type": "out_invoice", "partner_id": self.partner.id, "journal_id": self.sale_journal.id,
@@ -237,7 +233,7 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         self.assertEqual(str(cross.date), D_ADV, "VEF contra VEF: el cruce conserva la fecha del anticipo")
 
     def test_29_usd_advance_no_wizard(self):
-        payment = self._advance("active", amount=11.25, journal=self.bank["USD"])
+        payment = self._advance("inactive", amount=11.25, journal=self.bank["USD"])
         invoice = self._invoice_bs()
         widget = invoice.invoice_outstanding_credits_debits_widget_advance_payment
         content = next(c for c in widget["content"] if c["payment_id"] == payment.id)
@@ -251,10 +247,49 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         advance = invoice.invoice_outstanding_credits_debits_widget_advance_payment
         self.assertFalse(advance and any(c["id"] == line.id for c in advance["content"]))
 
+    def test_30b_plain_payment_same_as_before_the_task(self):
+        """Pago en Bs que NO es anticipo: nace con el check en falso y el monto va a la fecha mayor entre pago y
+        factura en cualquier modo. Solo si el pago lo trae marcado (las retenciones) conserva el monto del día
+        del pago. Ni el modo ni el wizard intervienen."""
+        for mode in ("inactive", "active", "mixed"):
+            self.company.revalorize_alter_mode = mode
+            line = self._outstanding_line(self.bank["VEF"], 10000.0, self.vef, D_ADV)
+            invoice = self._invoice_bs()
+            content = next(c for c in invoice.invoice_outstanding_credits_debits_widget["content"] if c["id"] == line.id)
+            self.assertFalse(content.get("revalorize_wizard"), mode)
+            self.assertAlmostEqual(content["amount"], 10.82, 2, mode)
+            invoice.js_assign_outstanding_line(line.id)
+            self.assertAlmostEqual(invoice.amount_residual, 10.82, 2, mode)
+
+    def test_30c_retention_style_payment_keeps_its_own_check(self):
+        """Pago creado con el check marcado (como las retenciones): conserva el monto del día del pago."""
+        line = self._outstanding_line(self.bank["VEF"], 10000.0, self.vef, D_ADV)
+        line.payment_id.keep_alter_value_vef = True
+        invoice = self._invoice_bs()
+        content = next(c for c in invoice.invoice_outstanding_credits_debits_widget["content"] if c["id"] == line.id)
+        self.assertAlmostEqual(content["amount"], 11.25, 2)
+
+    def test_30d_plain_payment_alternate_ledger_squares(self):
+        """Pago normal en Bs (31/10, tasa menor) que cubre la factura en USD (26/11): el widget lo valora a la fecha
+        mayor y cierra la factura; el alterno del pago (a su propia fecha) deja de sobrar: el neto de ambas líneas
+        se cierra con un asiento solo alterno y el alterno de la cuenta por cobrar queda en cero."""
+        self.company.l10n_ve_use_foreign_exchange_diff = True
+        invoice = self._invoice_bs()
+        line = self._outstanding_line(self.bank["VEF"], abs(invoice.amount_total_signed), self.vef, D_ADV)
+        self.env["account.move"].browse(invoice.id).js_assign_outstanding_line(line.id)
+        self.assertEqual(invoice.payment_state, "paid")
+        rp = invoice.line_ids.filtered(lambda l: l.account_type == "asset_receivable")
+        alt_entry = (rp.matched_debit_ids | rp.matched_credit_ids).exchange_move_id
+        self.assertEqual(len(alt_entry), 1)
+        self.assertTrue(all(l.balance == 0.0 for l in alt_entry.line_ids), "El libro en Bs no se toca")
+        self.assertAlmostEqual(sum(alt_entry.line_ids.mapped("foreign_debit")), 0.85, 2)
+        cxc = (rp + line + alt_entry.line_ids).filtered(lambda l: l.account_type == "asset_receivable")
+        self.assertAlmostEqual(sum(cxc.mapped("foreign_balance")), 0.0, 2)
+
     # --- F. Anticipos estáticos, desaplicar y cambios de configuración (31-37) ------------------------
     def test_31_advance_bs_static_only_alter_changes(self):
         """Los Bs del anticipo no cambian con la tasa del día; solo cambia su equivalente revalorizado."""
-        payment = self._advance("active")
+        payment = self._advance("mixed")
         line = self._advance_line(payment)
         self.assertAlmostEqual(abs(line.amount_residual), 10000.0, 2)
         invoice = self._invoice_bs()
@@ -271,7 +306,7 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
     def test_34_revalorized_rate_is_invoice_rate_date(self):
         """El revalorizado usa la tasa de la «Fecha de tasa» de la factura (924,3534 -> 10,82), no la del día
         de aplicación (926,3592 -> 10,79)."""
-        payment = self._advance("active")
+        payment = self._advance("mixed")
         wizard = self._open_wizard(self._invoice_bs(), payment)
         self.assertEqual(str(wizard.invoice_date), D_INV)
         self.assertAlmostEqual(wizard.invoice_rate, R_INV, 4)
@@ -279,7 +314,7 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         self.assertNotAlmostEqual(wizard.amount_revalorized, 10.79, 2)
 
     def test_35_unapply_restores_invoice_and_advance(self):
-        payment = self._advance("active")
+        payment = self._advance("inactive")
         invoice = self._invoice_bs()
         cross = self._apply(invoice, payment)
         self.assertAlmostEqual(invoice.amount_residual, 10.82, 2)
@@ -294,20 +329,19 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         self.assertAlmostEqual(abs(self._advance_line(payment).amount_residual), 10000.0, 2)
 
     def test_36_config_change_before_applying_uses_current_mode(self):
-        """Anticipo creado en Mixto (histórico); se cambia a Activo y luego se aplica: el wizard muestra solo el
-        revalorizado (configuración vigente al aplicar)."""
+        """Anticipo creado en Mixto (histórico); se cambia a Desactivado y luego se aplica: sin wizard y con la
+        tasa mayor (configuración vigente al aplicar)."""
         payment = self._advance("mixed", revalorize=False)
-        self.company.revalorize_alter_mode = "active"
-        wizard = self._open_wizard(self._invoice_bs(), payment)
-        self.assertTrue(wizard.show_revalorized)
-        self.assertFalse(wizard.show_historic)
-        self.assertEqual(wizard.choice, "revalorized")
+        self.company.revalorize_alter_mode = "inactive"
+        content = self._widget_line(self._invoice_bs(), payment)
+        self.assertFalse(content["revalorize_wizard"])
+        self.assertAlmostEqual(content["amount"], 10.82, 2)
 
     def test_37_config_change_after_applying_keeps_application(self):
-        payment = self._advance("active")
+        payment = self._advance("inactive")
         invoice = self._invoice_bs()
         cross = self._apply(invoice, payment)
-        self.company.revalorize_alter_mode = "inactive"
+        self.company.revalorize_alter_mode = "active"
         invoice.invalidate_recordset()
         self.assertAlmostEqual(invoice.amount_residual, 10.82, 2)
         self._assert_cross_entry(cross, 10.82, D_INV)
@@ -344,7 +378,7 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         self.assertAlmostEqual(abs(invoice.amount_residual_signed), usd_expected * R_INV, delta=2.0)
 
     def test_40a_alt_entries_revalorized(self):
-        payment = self._advance("active")
+        payment = self._advance("inactive")
         invoice = self._invoice_bs()
         self._apply(invoice, payment)
         self._assert_advance_account_balanced(invoice, [payment])
@@ -357,15 +391,17 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         self.assertTrue(all(abs(l.balance) < 0.01 for l in alt_diff.line_ids), "El diferencial alterno no mueve Bs")
 
     def test_40b_alt_entries_historic_native_difference(self):
-        payment = self._advance("inactive")
+        payment = self._advance("active")
         invoice = self._invoice_bs()
         self._apply(invoice, payment)
         self._assert_advance_account_balanced(invoice, [payment])
         self._assert_invoice_residuals_consistent(invoice, 10.39)
         diffs = self._chain_moves(invoice, [payment]).filtered(lambda m: m.journal_id.code == "EXCHW")
-        self.assertEqual(len(diffs), 1, "Un diferencial NATIVO: los 11,25 USD de la factura valen más Bs que los 10.000 aplicados")
-        self.assertAlmostEqual(sum(abs(l.balance) for l in diffs.line_ids) / 2, 398.98, delta=1.0)
-        self.assertTrue(all(abs(l.foreign_balance) < 0.01 for l in diffs.line_ids), "El diferencial nativo no mueve moneda alterna")
+        self.assertEqual(len(diffs), 2, "Un diferencial NATIVO (los 11,25 USD de la factura valen más Bs que los 10.000 aplicados) y su alterno")
+        native = diffs.filtered(lambda m: any(l.balance for l in m.line_ids))
+        self.assertAlmostEqual(sum(abs(l.balance) for l in native.line_ids) / 2, 398.98, delta=1.0)
+        self.assertTrue(all(abs(abs(l.foreign_balance) - 0.43) < 0.011 for l in native.line_ids),
+                        "El diferencial nativo lleva su alterno: 398,98 Bs a la tasa aplicada")
 
     def test_40c_alt_entries_partials_different_dates_revalorized(self):
         set_rate(self.env, self.usd, fields.Date.to_date("2026-11-10"), self.company, 905.0)
@@ -391,13 +427,16 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         invoice = self._invoice_bs()
         c1 = self._apply(invoice, p1, choice="historic")
         c2 = self._apply(invoice, p2, choice="historic")
-        self._assert_cross_entry(c1, 4.50, D_ADV, bs=4000.0)
-        self._assert_cross_entry(c2, 6.63, "2026-11-10", bs=6000.0)
+        self._assert_cross_entry(c1, 4.33, D_ADV, bs=4000.0)
+        self._assert_cross_entry(c2, 6.49, "2026-11-10", bs=6000.0)
         self._assert_advance_account_balanced(invoice, [p1, p2])
         self._assert_invoice_residuals_consistent(invoice, 10.51)
         diffs = self._chain_moves(invoice, [p1, p2]).filtered(lambda m: m.journal_id.code == "EXCHW")
-        self.assertEqual(len(diffs), 2, "Un diferencial NATIVO por parcial")
-        self.assertTrue(all(abs(l.foreign_balance) < 0.01 for m in diffs for l in m.line_ids))
+        native = diffs.filtered(lambda m: any(l.balance for l in m.line_ids))
+        self.assertEqual(len(diffs), 4, "Por parcial: un diferencial NATIVO y su alterno")
+        self.assertEqual(len(native), 2)
+        self.assertTrue(all(abs(l.foreign_balance - l.balance / R_INV) < 0.011 for l in native.line_ids),
+                        "El diferencial nativo lleva su alterno a la tasa aplicada")
 
     # --- H. Impresión de la factura (casos 38-40) -------------------------------------------------
     def _printed(self, invoice):
@@ -451,7 +490,7 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
 
     def test_40_reprint_after_applying_advance_does_not_change(self):
         """Caso 40: aplicar el anticipo (cualquier opción) no cambia fecha, tasa ni totales del PDF."""
-        for mode in ("active", "inactive"):
+        for mode in ("inactive", "active"):
             with self.subTest(mode=mode):
                 payment = self._advance(mode)
                 invoice = self._invoice_fiscal(D_INV, D_INV)

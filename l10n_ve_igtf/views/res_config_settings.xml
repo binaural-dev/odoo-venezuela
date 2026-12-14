@@ -14,7 +14,7 @@
                         <field name="advance_supplier_account_id" />
                     </setting>
 
-                    <setting help="Define how the alternate currency amount of advances in Bs is calculated when they are applied on invoices. The Bs of the advance never change; only their equivalent in the alternate currency does.">
+                    <setting help="Active: advances in Bs are applied at the historic alternate amount. Disabled: at the rate of the later date between invoice and advance. Mixed: the user chooses when applying the advance. The Bs of the advance never change.">
                         <field name="revalorize_alter_mode" />
                     </setting>
                 </block>

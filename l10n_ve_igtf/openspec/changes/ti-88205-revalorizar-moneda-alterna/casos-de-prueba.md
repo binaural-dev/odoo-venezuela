@@ -1,5 +1,10 @@
 # Casos de prueba — Ajuste de Conversión de moneda alterna en anticipos en Bs (tarea 88205)
 
+> **Nota:** esta es la transcripción fiel de la hoja original, que describe el diseño inicial. El comportamiento
+> implementado difiere en tres puntos (ver `proposal.md` y `specs/`): (1) **Activo** = check marcado = alterno
+> histórico y **Desactivado** = tasa mayor (la hoja los tenía al revés); (2) el wizard solo se abre en **Mixto**
+> (en Activo y Desactivado el anticipo se aplica directo); (3) Mixto nace con el check marcado, no desmarcado.
+
 Importados de la hoja `Casos_de_Prueba_Revalorizar_Moneda_Alterna` (pestaña «Casos de Prueba», 40 casos) adjunta en el chatter del ticket. Transcritos de la vista de la hoja; la columna «Resultado Obtenido» está vacía en el origen. Odoo V19, localización Venezuela (`l10n_ve_igtf`).
 
 
