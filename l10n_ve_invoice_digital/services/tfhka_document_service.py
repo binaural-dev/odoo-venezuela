@@ -3,7 +3,6 @@ import re
 
 from odoo import _, fields, models
 from odoo.exceptions import UserError, ValidationError
-from odoo.tools import html2plaintext
 
 _logger = logging.getLogger(__name__)
 
@@ -678,19 +677,32 @@ class TfhkaDocumentService(models.AbstractModel):
 
         return payment_info
 
+    def _prepare_additional_information_pdf_values(self, invoice):
+        """Retorna el diccionario de claves para el campo ``PDF`` en ``infoAdicional``.
+
+        Separado en helper para que extensiones puedan sumar otras claves
+        (p. ej. DiasCredito, Orden, RetencionISLR, Observaciones) sin
+        sobrescribir ``Orden Info adicional``.
+        """
+        additional_info_text = (invoice.tfhka_additional_info or "").strip()
+        if not additional_info_text:
+            return {}
+        return {"Orden Info adicional": additional_info_text}
+
     def _prepare_additional_information(self, invoice):
         """Prepara la sección ``infoAdicional`` del documento.
 
-        Envía un campo ``PDF`` cuyo valor es la representación en texto de
-        ``{'Observaciones': <narration en texto plano>}``. ``narration`` es un
-        campo Html (p. ej. ``<p data-oe-version="2.0">...</p>``), así que se
-        convierte con ``html2plaintext`` antes de mandarlo -- TFHKA no espera
-        markup en este campo.
+        Cuando ``tfhka_additional_info`` tiene contenido, envía un campo
+        ``PDF`` cuyo valor es la representación en texto del diccionario con la
+        clave ``Orden Info adicional``. Si no hay valores, retorna ``[]`` para
+        no enviar el nodo vacío.
         """
-        narration = html2plaintext(invoice.narration or "").strip()
+        pdf_values = self._prepare_additional_information_pdf_values(invoice)
+        if not pdf_values:
+            return []
         return [
             {
                 "campo": "PDF",
-                "valor": str({"Observaciones": narration}),
+                "valor": str(pdf_values),
             }
         ]

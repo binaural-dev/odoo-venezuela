@@ -41,6 +41,13 @@ class TfhkaApiClient(models.AbstractModel):
         raise UserError(_("The URL is not configured in the company settings."))
 
     def _token(self, company):
+        """Token Bearer vigente de la compañía. Se reutiliza mientras no esté
+        por vencer; si le quedan menos de ``TFHKA_TOKEN_REFRESH_MARGIN`` se
+        renueva antes de la llamada (ticket 16683). El 401 -> renovar ->
+        reintentar una vez de ``_request`` se mantiene como respaldo."""
+        if company._tfhka_token_needs_refresh():
+            _logger.info("TFHKA token of company %s is about to expire: refreshing it before the call.", company.id)
+            company.generate_token_tfhka()
         if company.token_auth_tfhka:
             return company.token_auth_tfhka
         raise ValidationError(_("Configuration error: The authentication token is empty."))
@@ -180,6 +187,22 @@ class TfhkaApiClient(models.AbstractModel):
             _logger.error("Error connecting to the API: %s", e)
             self._log_call(company, endpoint_key, payload, origin, None, str(e), False)
             raise UserError(_("Error connecting to the API: %(error)s", error=e))
+
+    def authenticate(self, company, payload):
+        """POST /Autenticacion. Único punto de salida HTTP para el login de
+        company -- antes vivía directamente en
+        ``res.company.generate_token_tfhka`` con su propio ``requests.post``,
+        sin pasar por este cliente. Transporte puro: devuelve la
+        ``Response`` cruda, la interpretación de negocio (guardar el token,
+        loguear el intento) sigue en ``res.company`` porque usa
+        ``_log_tfhka_auth_call``."""
+        url = f"{self._base_url(company)}/Autenticacion"
+        try:
+            return requests.post(url, json=payload, timeout=TFHKA_TIMEOUT)
+        except requests.exceptions.RequestException as e:
+            _logger.error("Error connecting to the TFHKA API: %s", e)
+            company._log_tfhka_auth_call(payload, None, str(e), False)
+            raise ValidationError(_("Error connecting to the TFHKA API: %s", e)) from e
 
     # ------------------------------------------------------------------
     # Endpoints
