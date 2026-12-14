@@ -88,7 +88,19 @@ Creadas con `MF_SOLO=MF-11,MF-12,MF-17`.
 | 658 | INV/2026/0139 | MF-12 Bs impuestos mezclados | 36.040,00 | OK: E 3.126,00; G16 3.597,41 / 575,59; R8 13.113,89 / 1.049,11; A31 11.128,24 / 3.449,76 |
 | 659 | INV/2026/0140 | MF-17 Bs, pagada en USD | 4.260,00 | OK: G16 3.672,41 / 587,59 |
 
+### 14-dic, factura en USD pagada en Bs con $0,01 abierto (IVA incluido)
+
+Tasa USD: 919,8227. La factura en USD vale 77,84, o sea 71.599,00 Bs a la tasa, pero el
+asiento de la MF da 71.591,63. Se pagó en Bs el total que propone el asistente (71.591,63),
+y Odoo la deja en Parcial con USD 0,01 (Bs 9,20) abierto. El payload manda dos pagos «01»:
+71.582,43 (el pago, sin la diferencia en cambio) y 9,20 (el saldo). Suman el total y la MF
+cierra el documento.
+
+| MF | Factura | Escenario | Odoo | Resultado |
+|---|---|---|---|---|
+| 687 | INV/2026/0147 | MF-09 USD descuentos de línea pagada Bs | 71.591,63 | OK: ítems 22.004,38 · 27.790,12 · 11.878,41 · 44,01; G16 61.716,92 / 9.874,71; EFECTIVO 01 71.591,63 |
+
 ## Pendiente
 
 - Nota de crédito impresa en la MF física.
-- Factura en Bs generada desde el PdV: que sus pagos concilien sin dejar 0,01.
+- El $0,01 que queda abierto en Odoo cuando se paga en Bs una factura en USD: lo decide Producto.
