@@ -11,6 +11,61 @@
                 <field name="has_donation_income_accounts" invisible="1"/>
             </xpath>
 
+            <!-- Donation form by steps. Everything is conditioned on
+                 `is_donation`: a regular transfer is not changed. Each step
+                 shows what can be filled with what is already chosen, and no
+                 required field is hidden in the step where it is saved. The
+                 steps are only for a new record (`not id`): a saved donation
+                 is shown complete, as before.
+                   1. New: operation type, scheduled date and "Is Donation".
+                   2. With the type: partner, location and, in a delivery, the
+                      donation reason and the transfer reason.
+                   3. With the physical address of the location, if it has one.
+                   4. With the recipient or the donor (or, in a delivery, the
+                      donation reason, that also validates it): source
+                      document and the tabs. -->
+            <xpath expr="//div[hasclass('o_td_label')][label[@for='partner_id']]" position="attributes">
+                <attribute name="invisible">is_donation and not id and not picking_type_id</attribute>
+            </xpath>
+            <xpath expr="//field[@name='partner_id']" position="attributes">
+                <attribute name="invisible">is_donation and not id and not picking_type_id</attribute>
+            </xpath>
+            <xpath expr="//field[@name='location_id'][@invisible=&quot;picking_type_code == 'incoming'&quot;]" position="attributes">
+                <attribute name="invisible">picking_type_code == 'incoming' or (is_donation and not id and not picking_type_id)</attribute>
+            </xpath>
+            <xpath expr="//field[@name='source_physical_address']" position="attributes">
+                <attribute name="invisible">picking_type_code == 'incoming' or (is_donation and not source_physical_address)</attribute>
+            </xpath>
+            <xpath expr="//field[@name='location_dest_id'][@invisible=&quot;picking_type_code == 'outgoing'&quot;]" position="attributes">
+                <attribute name="invisible">picking_type_code == 'outgoing' or (is_donation and not id and not picking_type_id)</attribute>
+            </xpath>
+            <xpath expr="//field[@name='destination_physical_address']" position="attributes">
+                <attribute name="invisible">picking_type_code == 'outgoing' or (is_donation and not destination_physical_address)</attribute>
+            </xpath>
+            <xpath expr="//field[@name='origin']" position="attributes">
+                <attribute name="invisible">is_donation and not id and not partner_id and not donation_reason</attribute>
+            </xpath>
+            <xpath expr="//notebook" position="attributes">
+                <attribute name="invisible">is_donation and not id and not partner_id and not donation_reason</attribute>
+            </xpath>
+
+            <!-- Fields that do not apply to a donation, in any state: it is
+                 not a consignment, it is not returned (see
+                 stock.return.picking), its certificate replaces the dispatch
+                 guide and nobody receives it later. -->
+            <xpath expr="//field[@name='is_consignment'][not(@invisible)]" position="attributes">
+                <attribute name="invisible">is_donation</attribute>
+            </xpath>
+            <xpath expr="//field[@name='is_return'][not(@invisible)]" position="attributes">
+                <attribute name="invisible">is_donation</attribute>
+            </xpath>
+            <xpath expr="//field[@name='is_dispatch_guide']" position="attributes">
+                <attribute name="invisible">(operation_code != 'internal' and operation_code != 'outgoing') or is_donation</attribute>
+            </xpath>
+            <xpath expr="//field[@name='reception_date']" position="attributes">
+                <attribute name="invisible">picking_type_code != 'outgoing' or is_donation</attribute>
+            </xpath>
+
             <!-- The 'Donation' transfer reason is assigned automatically
                  (see `_compute_allowed_reason_ids`): it is not edited. The
                  base condition (`state == 'done'`) is preserved. -->

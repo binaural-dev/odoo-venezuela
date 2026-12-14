@@ -46,14 +46,15 @@ class StockMove(models.Model):
         return vals_list
 
     def _create_account_move(self):
-        """The core creates ONE journal entry for the whole recordset, so
-        the donation pickings are valued apart from the rest: only their
-        entry is marked `is_donation` and takes the donation reason as its
-        reference. The mark is written explicitly (no `default_is_donation`
-        in the context), so that no valuation entry that is not a donation
-        can inherit it. The mark of a reception is the one that makes its
-        entry a donation received, so that it is not reversed or reset to
-        draft by whoever is not a Donation Manager."""
+        """The core creates ONE journal entry per company and accounting
+        partner for the whole recordset, so the donation pickings are valued
+        apart from the rest and each one apart from the others (see below).
+        Only their entry is marked `is_donation` and takes the donation reason
+        as its reference. The mark is written explicitly (no
+        `default_is_donation` in the context), so that no valuation entry that
+        is not a donation can inherit it. The mark of a reception is the one
+        that makes its entry a donation received, so that it is not reversed
+        or reset to draft by whoever is not a Donation Manager."""
         donation_moves = self.filtered(lambda move: move._is_donation_move())
         # A `default_is_donation` leaked into the context (e.g. by an action
         # of another module) must not mark the entries that are not donations.
@@ -62,23 +63,19 @@ class StockMove(models.Model):
         )._create_account_move()
         if not donation_moves:
             return account_moves
-        # Deliveries and receptions are valued apart too: the core creates one
-        # entry for the whole recordset and a mixed one would be a donation
-        # received.
+        # Each donation picking is valued apart, as if it were validated alone.
+        # The core groups the moves validated together by company and
+        # accounting partner, so two donations to the same beneficiary (or both
+        # without one) would share one entry: with the reasons mixed in its
+        # reference, the branch of only one of them and no way to reverse one
+        # without the other. A picking is either a delivery or a reception, so
+        # this also keeps a mixed one from being a donation received.
         donation_entries = self.env["account.move"]
-        for code in ("outgoing", "incoming"):
-            moves = donation_moves.filtered(lambda move: move.picking_id.picking_type_code == code)
-            if not moves:
-                continue
-            entries = super(StockMove, moves)._create_account_move()
-            for entry in entries:
-                reasons = moves.filtered(
-                    lambda move: move.account_move_id == entry
-                ).picking_id.mapped("donation_reason")
-                vals = {"is_donation": True}
-                reason = " - ".join(dict.fromkeys(filter(None, reasons)))
-                if reason:
-                    vals["ref"] = reason
-                entry.write(vals)
+        for picking, picking_moves in donation_moves.grouped("picking_id").items():
+            entries = super(StockMove, picking_moves)._create_account_move()
+            vals = {"is_donation": True}
+            if picking.donation_reason:
+                vals["ref"] = picking.donation_reason
+            entries.write(vals)
             donation_entries |= entries
         return account_moves | donation_entries

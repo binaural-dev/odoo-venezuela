@@ -786,24 +786,41 @@ class AccountMoveLine(models.Model):
         self._queue_standalone_foreign_exchange_difference(rate_source, counterpart, alt_diff, exchange_date)
         return res
 
+    @api.model
+    def _l10n_ve_exchange_reference_date(self, lines):
+        """Reconciliation date: the latest of the line dates, using an invoice's
+        invoice date (`invoice_date_display`) rather than its accounting date. On a vendor
+        bill the accounting date can be today (core moves it to the open period or to the
+        sequence), and the exchange entry must carry the invoice's date."""
+        dates = []
+        for line in lines:
+            move = getattr(line, 'move_id', None)
+            invoice_date = move and move.is_invoice(include_receipts=True) and (move.invoice_date_display or move.invoice_date)
+            if invoice_date:
+                dates.append(invoice_date)
+            elif line.date:
+                dates.append(line.date)
+        return max(dates) if dates else False
+
     def _get_alt_exchange_date(self, debit_line, credit_line, exchange_values):
         """Date for the alternate-currency exchange difference entry.
 
-        Reuses core's own exchange-move date. If it built none, applies the
-        SAME rule core uses for its own entry (`journal.accounting_date`,
-        which keeps the exchange journal's sequence/lock dates coherent) over
-        `max(debit, credit)` -- never "today" (wrong rate for past partials)
-        and never the raw date, or this standalone entry would be dated
-        differently from the native one in the same reconciliation. Without
+        Reuses core's own exchange-move date. If it built none, uses the
+        reconciliation date (`max(debit, credit)`, with invoices at their
+        invoice date) -- never "today" (wrong rate for past partials) -- and
+        only when that date falls in a locked period applies the core rule
+        (`journal.accounting_date`), the same one the native entry follows. Without
         an exchange journal there is no rule to apply: the raw date is kept.
         Ver openspec: design-notes.md § _prepare_reconciliation_single_partial
         """
         exchange_date = (exchange_values.get('move_values') or {}).get('date')
         if exchange_date:
             return exchange_date
-        exchange_date = max(debit_line.date, credit_line.date)
+        exchange_date = self._l10n_ve_exchange_reference_date([debit_line, credit_line])
         exchange_journal = self._get_exchange_journal(debit_line.company_id)
         if not exchange_journal:
+            return exchange_date
+        if not debit_line.company_id._get_violated_lock_dates(exchange_date, True, exchange_journal):
             return exchange_date
         return exchange_journal.with_context(move_date=exchange_date).accounting_date
 
