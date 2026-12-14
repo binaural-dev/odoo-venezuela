@@ -24,9 +24,15 @@
 
 ## 3. Verificación
 
-- [ ] 3.1 Correr los unit tests de `l10n_ve_pos_mf_self_order` (hoot).
-- [ ] 3.2 En el Autopago: pagar con tarjeta y confirmar que, tras el
+- [x] 3.1 Correr los unit tests de `l10n_ve_pos_mf_self_order` (hoot).
+      11/12: 34/34 en verde (los 5 de `kiosk_mf_port_wait` incluidos) en una
+      base de MONFARMACIA con el código de staging. El módulo y la conexión
+      de `l10n_ve_mf_base` son iguales en 19.0.
+- [x] 3.2 En el Autopago: pagar con tarjeta y confirmar que, tras el
       comprobante NO FISCAL, sale la factura fiscal sin el aviso. En la
       consola debe verse "máquina fiscal conectada en el intento N/10".
+      14/12: probado en una PC con Megasoft contra una copia local de la
+      base de MONFARMACIA; la factura fiscal salió después del pago con
+      tarjeta.
 - [ ] 3.3 Con la máquina fiscal desenchufada, el aviso aparece unos 13,5 s
       después y la orden queda para reimprimir desde el Debug MF.
