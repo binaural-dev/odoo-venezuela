@@ -23,12 +23,14 @@ If it does not run: every migrated invoice shows the migration day as its invoic
 How to revert: not needed. The field did not exist in v17, so no data is overwritten, and
     invoice_date stays untouched.
 
+upgrade-util is imported only once there is something to do: with this module at
+19.0.1.1.3 the script runs on every database that updates it, born in 19 included, and
+those may not have upgrade-util.
+
 Task: https://binaural.odoo.com/odoo/action-1963/4199/action-345/82849
 """
 
 import logging
-
-from odoo.upgrade import util
 
 _logger = logging.getLogger(__name__)
 
@@ -36,6 +38,7 @@ _logger = logging.getLogger(__name__)
 def migrate(cr, version):
     if not version or not version.startswith("17."):
         return
+    from odoo.upgrade import util
 
     util.create_column(cr, "account_move", "invoice_date_display", "date")
     count = util.explode_execute(
