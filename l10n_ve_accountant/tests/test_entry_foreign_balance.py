@@ -3,8 +3,9 @@
 Cada línea convertía sus Bs a la tasa y redondeaba por su cuenta: la suma de las líneas redondeadas
 podía diferir en uno o más céntimos de la suma redondeada, y el asiento cuadraba en Bs pero no en la
 moneda alterna (ticket #16410, grupo D). El resto del redondeo se reparte de a una unidad entre las
-líneas a las que el redondeo les quitó más (mayor resto). Nunca toca las líneas de banco o caja ni las
-de cuentas conciliables (CxC, CxP, pagos pendientes): en un pago lo absorbe la diferencia (write-off).
+líneas a las que el redondeo les quitó más (mayor resto). Nunca toca las líneas de banco o caja, CxC,
+CxP ni las cuentas que se concilian contra el diario o el pago: en un pago lo absorbe la diferencia
+(write-off), aunque su cuenta esté marcada como conciliable, como en el plan venezolano (ticket #16986).
 """
 import random
 
@@ -27,7 +28,7 @@ class TestEntryForeignBalance(TzBoundaryMixin, TransactionCase):
         )
         Account = self.env["account.account"]
         company_domain = [("company_ids", "in", self.company.id)]
-        # cuentas que pueden absorber el redondeo: ni banco/caja ni conciliables
+        # cuentas que pueden absorber el redondeo: ni banco/caja ni CxC/CxP
         accounts = Account.search(company_domain + [
             ("reconcile", "=", False),
             ("account_type", "not in", ("off_balance", "asset_cash", "asset_receivable", "liability_payable")),
@@ -37,6 +38,16 @@ class TestEntryForeignBalance(TzBoundaryMixin, TransactionCase):
             company_domain + [("account_type", "=", "asset_receivable")], limit=1)
         self.account_bank = Account.search(company_domain + [("account_type", "=", "asset_cash")], limit=1)
         self.usd = self.company.foreign_currency_id
+        # como en el plan venezolano (l10n_ve): gasto, ingreso y diferencial cambiario conciliables
+        company_ids = [(6, 0, self.company.ids)]
+        self.account_loss_ve = Account.create({
+            "name": "Pérdida en diferencial cambiario (VE)", "code": "9113906",
+            "account_type": "expense", "reconcile": True, "company_ids": company_ids,
+        })
+        self.account_gain_ve = Account.create({
+            "name": "Ganancia en diferencial cambiario (VE)", "code": "9212903",
+            "account_type": "income_other", "reconcile": True, "company_ids": company_ids,
+        })
 
     def _line(self, account, debit=0.0, credit=0.0, **extra):
         return (0, 0, {"account_id": account.id, "debit": debit, "credit": credit, **extra})
@@ -219,10 +230,10 @@ class TestEntryForeignBalance(TzBoundaryMixin, TransactionCase):
         self.assertEqual(sorted(move.line_ids.mapped("foreign_debit")), [0.0, 0.26, 0.26])
         self.assertEqual(move.line_ids.filtered("credit").foreign_credit, 0.51)
 
-    def test_write_off_payment_absorbs_the_cent_without_exchange_difference(self):
-        """Pago en Bs con diferencia cancelada: el write-off absorbe el céntimo, el banco y la CxC
-        conservan su conversión y al conciliar con la factura no nace un asiento de diferencia en
-        cambio de un céntimo."""
+    def _pay_with_write_off(self, invoice_amount, paid_amount, write_off_account):
+        """Factura en Bs de `invoice_amount` pagada con `paid_amount` desde el asistente, con la
+        diferencia cancelada contra `write_off_account`. Devuelve (factura, pago, asientos de
+        diferencia en cambio nuevos)."""
         self._set_day_rate(40.0)
         # el asistente abre con la fecha de hoy antes de pasar a CARACAS_DAY
         set_rate(self.env, self.usd, fields.Date.today(), self.company, 40.0)
@@ -235,13 +246,18 @@ class TestEntryForeignBalance(TzBoundaryMixin, TransactionCase):
              ("currency_id", "in", (False, self.company.currency_id.id))], limit=1)
         income = self.env["account.account"].search(
             [("company_ids", "in", self.company.id), ("account_type", "=", "income")], limit=1)
+        # IVA exento: l10n_ve_invoice, si está instalado, no deja confirmar líneas sin impuesto
+        exempt_tax = self.env["account.tax"].create({
+            "name": "Exento redondeo", "amount": 0.0, "amount_type": "percent",
+            "type_tax_use": "sale", "company_id": self.company.id,
+        })
         invoice = self.env["account.move"].create({
             "move_type": "out_invoice", "partner_id": partner.id, "journal_id": sale_journal.id,
             "currency_id": self.company.currency_id.id, "invoice_date": CARACAS_DAY,
             "invoice_date_display": CARACAS_DAY, "date": CARACAS_DAY,
             "invoice_line_ids": [(0, 0, {
-                "product_id": product.id, "quantity": 1.0, "price_unit": 20.59, "account_id": income.id,
-                "tax_ids": [(5, 0, 0)]})],
+                "product_id": product.id, "quantity": 1.0, "price_unit": invoice_amount,
+                "account_id": income.id, "tax_ids": [(6, 0, exempt_tax.ids)]})],
         })
         invoice.with_context(move_action_post_alert=True).action_post()
         exchange_journal = self.company.currency_exchange_journal_id
@@ -252,19 +268,79 @@ class TestEntryForeignBalance(TzBoundaryMixin, TransactionCase):
             pay_form.save()
             pay_form.payment_date = CARACAS_DAY
             pay_form.save()
-            pay_form.amount = 10.30
+            pay_form.amount = paid_amount
             pay_form.save()
-        wizard = pay_form.record
-        wizard.payment_difference_handling = "reconcile"
-        wizard.writeoff_account_id = self.account_debit
-        payment = wizard._create_payments()
+            pay_form.payment_difference_handling = "reconcile"
+            pay_form.writeoff_account_id = write_off_account
+            pay_form.save()
+        payment = pay_form.record._create_payments()
+        new_exchange_moves = self.env["account.move"].search_count(
+            [("journal_id", "=", exchange_journal.id)]) - exchange_moves
+        return invoice, payment, new_exchange_moves
 
-        liquidity, counterpart, writeoff = payment._seek_for_lines()
+    def _payment_lines(self, payment):
+        """(banco, CxC, diferencia) del asiento del pago, por cuenta. No usa `_seek_for_lines`:
+        l10n_ve_igtf lo redefine y, con la diferencia en una cuenta de activo corriente, la toma
+        como contrapartida."""
+        lines = payment.move_id.line_ids
+        liquidity = lines.filtered(lambda l: l.account_id == payment.outstanding_account_id)
+        counterpart = lines.filtered(lambda l: l.account_id == payment.destination_account_id)
+        return liquidity, counterpart, lines - liquidity - counterpart
+
+    def test_write_off_payment_absorbs_the_cent_without_exchange_difference(self):
+        """Pago en Bs con diferencia cancelada: el write-off absorbe el céntimo, el banco y la CxC
+        conservan su conversión y al conciliar con la factura no nace un asiento de diferencia en
+        cambio de un céntimo."""
+        invoice, payment, new_exchange_moves = self._pay_with_write_off(20.59, 10.30, self.account_debit)
+        liquidity, counterpart, writeoff = self._payment_lines(payment)
         self.assertEqual(liquidity.foreign_debit, 0.26)
         self.assertEqual(counterpart.foreign_credit, 0.51)
         self.assertEqual(writeoff.foreign_debit, 0.25)
         debit, credit = self._totals(payment.move_id)
         self.assertEqual(debit, credit)
         self.assertEqual(invoice.payment_state, "paid")
-        self.assertEqual(
-            self.env["account.move"].search_count([("journal_id", "=", exchange_journal.id)]), exchange_moves)
+        self.assertEqual(new_exchange_moves, 0)
+
+    def test_write_off_on_a_reconcilable_loss_account_absorbs_the_cent(self):
+        """Ticket #16986: la cuenta de pérdida en diferencial del plan venezolano es conciliable.
+        Antes ninguna línea del pago podía absorber el céntimo y quedaba 0,52 contra 0,51.
+
+        A 40 Bs/USD: banco 10,30 (0,26), pérdida 10,29 (0,25725 -> 0,26) contra CxC 20,59 (0,51)."""
+        invoice, payment, new_exchange_moves = self._pay_with_write_off(20.59, 10.30, self.account_loss_ve)
+        liquidity, counterpart, writeoff = self._payment_lines(payment)
+        self.assertEqual(writeoff.account_id, self.account_loss_ve)
+        self.assertEqual(liquidity.foreign_debit, 0.26)
+        self.assertEqual(counterpart.foreign_credit, 0.51)
+        self.assertEqual(writeoff.foreign_debit, 0.25)
+        debit, credit = self._totals(payment.move_id)
+        self.assertEqual(debit, credit)
+        self.assertEqual(invoice.payment_state, "paid")
+        self.assertEqual(new_exchange_moves, 0)
+
+    def test_write_off_on_a_reconcilable_gain_account_returns_the_cent(self):
+        """Pago de más con la ganancia en diferencial conciliable (plan venezolano).
+
+        A 40 Bs/USD: banco 31,01 (0,77525 -> 0,78) contra CxC 20,59 (0,51475 -> 0,51) y ganancia
+        10,42 (0,2605 -> 0,26): 0,78 contra 0,77. La ganancia toma el céntimo (0,27)."""
+        invoice, payment, new_exchange_moves = self._pay_with_write_off(20.59, 31.01, self.account_gain_ve)
+        liquidity, counterpart, writeoff = self._payment_lines(payment)
+        self.assertEqual(writeoff.account_id, self.account_gain_ve)
+        self.assertEqual(liquidity.foreign_debit, 0.78)
+        self.assertEqual(counterpart.foreign_credit, 0.51)
+        self.assertEqual(writeoff.foreign_credit, 0.27)
+        debit, credit = self._totals(payment.move_id)
+        self.assertEqual(debit, credit)
+        self.assertEqual(invoice.payment_state, "paid")
+        self.assertEqual(new_exchange_moves, 0)
+
+    def test_reconcilable_expense_accounts_absorb_in_a_journal_entry(self):
+        """Asiento manual con cuentas conciliables de gasto e ingreso (plan venezolano): cuadra igual."""
+        self._set_day_rate(40.0)
+        move = self._entry([
+            self._line(self.account_loss_ve, debit=10.21),
+            self._line(self.account_loss_ve, debit=10.21),
+            self._line(self.account_loss_ve, debit=10.21),
+            self._line(self.account_gain_ve, credit=30.63),
+        ])
+        debit, credit = self._totals(move)
+        self.assertEqual(debit, credit)

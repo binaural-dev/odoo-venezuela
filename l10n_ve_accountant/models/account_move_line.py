@@ -403,14 +403,35 @@ class AccountMoveLine(models.Model):
     def _can_absorb_foreign_rounding(self):
         """Whether this line may take the rounding remainder of its entry.
 
-        Bank and cash lines and lines on reconcilable accounts (receivable, payable, outstanding
-        receipts/payments) keep their own conversion: their alternate amount is matched against
-        the invoice or the bank statement, and a cent moved there comes back as an exchange
-        difference entry. The remainder goes to the other lines (write-off, expense, income).
+        The lines that are matched against something else keep their own conversion: bank and
+        cash, receivable and payable, advance accounts, the accounts of the journal (default,
+        suspense, outstanding receipts/payments) and the outstanding and destination accounts of
+        the payment. Their alternate amount is matched against the invoice or the bank statement,
+        and a cent moved there comes back as an exchange difference entry. The remainder goes to
+        the other lines (write-off, exchange difference, expense, income, taxes).
+
+        It goes by the role of the account and not by its `reconcile` flag: the Venezuelan chart
+        of accounts (`l10n_ve`) marks almost every account as reconcilable, the exchange
+        difference ones included, and with the flag no line of a payment with a write-off could
+        take the cent (ticket #16986).
         """
         self.ensure_one()
         account = self.account_id
-        return bool(account) and not account.reconcile and account.account_type != "asset_cash"
+        if not account or account.account_type in ("asset_cash", "asset_receivable", "liability_payable"):
+            return False
+        # `is_advance_account` comes from l10n_ve_igtf, which may not be installed
+        if "is_advance_account" in account._fields and account.is_advance_account:
+            return False
+        journal = self.move_id.journal_id
+        matched_accounts = (
+            journal.default_account_id
+            | journal.suspense_account_id
+            | (journal.inbound_payment_method_line_ids | journal.outbound_payment_method_line_ids).payment_account_id
+        )
+        payment = self.move_id.origin_payment_id
+        if payment:
+            matched_accounts |= payment.outstanding_account_id | payment.destination_account_id
+        return account not in matched_accounts
 
     @api.model
     def _balance_foreign_rounding(self, converted):
@@ -424,7 +445,8 @@ class AccountMoveLine(models.Model):
         `converted` maps move id -> [(line, exact value)] of the lines this computation priced at
         the rate. The difference between the sum of their rounded values and the rounding of their
         exact total is handed out one currency unit at a time among the lines that may absorb it
-        (`_can_absorb_foreign_rounding`: never bank, cash or reconcilable lines), starting with the
+        (`_can_absorb_foreign_rounding`: never bank, cash, receivable, payable or the accounts the
+        journal or the payment match against), starting with the
         ones whose rounding lost the most (largest remainder). Without such a line the entry is
         left as it was.
 
