@@ -135,7 +135,10 @@ class AccountMove(models.Model):
                 payments_widget_vals['title'] = _('Anticipos')
 
             for line in self.env['account.move.line'].search(domain):
-                if line.account_id.is_advance_account or line.payment_id_advance:
+                # Solo se ofrece lo que nace de un pago: un asiento manual con una cuenta de anticipo
+                # no es un anticipo y no debe aparecer en la factura (ticket 16874).
+                if line.payment_id_advance or (
+                        line.account_id.is_advance_account and line._l10n_ve_is_payment_origin()):
                     date_to_convert = max(move.invoice_date, line.date)
                     amount = False
                     if line.currency_id == move.currency_id:

@@ -22,13 +22,18 @@ class AccountMove(models.Model):
     invoice_date = fields.Date(copy=True, string="Rate Date")
     invoice_date_display = fields.Date(string="Invoice Date", default=fields.Date.context_today, copy=True)
     is_purchase_international = fields.Boolean(related="journal_id.is_purchase_international")
+    
+    @api.depends()
+    def _compute_show_journal(self):
+        """El diario se muestra siempre.
 
-    # Different partners share the same document number in the same journal: normal practice in
-    # Venezuela. Replaces core's index on (name, journal_id); see _auto_init.
-    _unique_name = models.UniqueIndex(
-        "(name, partner_id, company_id, journal_id) WHERE (state = 'posted' AND name != '/')",
-        "Another entry with the same name already exists.",
-    )
+        Odoo (commit 6dca29109, 24-10-2026) lo oculta cuando solo hay un diario adecuado.
+        La localización lo necesita visible en la factura: es el que define la serie, el libro fiscal y la
+        numeración, y así lo ven los usuarios y escriben los formularios de prueba (Form) desde siempre.
+        """
+        for move in self:
+            move.show_journal = True
+            
 
     @api.depends('invoice_date_display', 'company_id', 'move_type', 'taxable_supply_date')
     def _compute_date(self):

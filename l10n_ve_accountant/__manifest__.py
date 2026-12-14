@@ -11,6 +11,7 @@
     "depends": [
         "base",
         "web",
+        "base_import",
         "account",
         "account_accountant",
         "account_reports",
