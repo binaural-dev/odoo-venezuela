@@ -21,10 +21,11 @@ suyas.
 - `res_country_parish_20` se llama «Leoncio Martínez» (antes «Leóncio Mariches»).
 - Las parroquias se reubican en el mismo registro (mismo id externo): ninguna se borra ni se
   recrea, así que los contactos conservan su `parish_id`.
-- La pre-migración 19.0.1.3.1 corrige el `municipality` del contacto cuando todavía es el
-  municipio anterior de su parroquia reubicada, y su `state_id` cuando todavía es el estado de
-  ese municipio anterior (por ejemplo, Amazonas → Distrito Capital). La ciudad no se puede
-  deducir: los contactos con ciudad de otro estado solo se cuentan en el log.
+- La pre-migración 19.0.1.3.1 alinea la ubicación del contacto con su parroquia reubicada
+  solo cuando la ciudad lo confirma: si la ciudad es del estado nuevo o no hay ciudad, pasan el
+  `municipality` (si todavía es el anterior) y el `state_id` (si todavía es del municipio
+  anterior); si la ciudad es de otro estado, el contacto no se toca y se informa en el log,
+  porque lo que está mal es su parroquia.
 - Versión del módulo: 19.0.1.3.1.
 
 ## Fuera de alcance
@@ -37,4 +38,5 @@ El resto del estado Trujillo tiene parroquias corridas un municipio en la data (
 
 - Módulo: `l10n_ve_location` (data de parroquias, migración 19.0.1.3.1).
 - Datos: los contactos que usan las parroquias reubicadas siguen apuntándolas; solo cambia su
-  municipio y su estado si eran los anteriores; las correcciones manuales se respetan.
+  municipio y su estado si eran los anteriores y la ciudad lo confirma; las correcciones
+  manuales se respetan.

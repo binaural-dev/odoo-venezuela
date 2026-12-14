@@ -1,20 +1,21 @@
-"""Align the partner location with its relocated parish.
+"""Align the partner location with its relocated parish, when the city confirms it.
 
 The parish master data had ten parishes under the wrong municipality. ``-u`` moves them in
-place (same external id), so no partner loses its ``parish_id``. But the partner stores its
-own ``municipality`` and ``state_id``: one who picked such a parish under the wrong
-municipality (the only one the view domain allowed) would be left with a municipality and a
-state that no longer contain the parish, and someone would have to fix them by hand.
+place (same external id), so no partner loses its ``parish_id``.
 
-Before the data is loaded, for every relocated parish:
+In the form the user picks the state first; the municipality and the city are filtered by
+state and the parish by municipality. What was wrong was the parish list, not the state or the
+municipality the user chose. So the city decides, for every relocated parish and every partner
+whose ``municipality`` is still the old one of that parish:
 
-* a partner whose ``municipality`` is still the old one of its parish gets the new one;
-* a partner whose ``municipality`` is now the new one and whose ``state_id`` is still a state
-  of the old municipality gets the state of the new municipality.
+* city of the new state, or no city: the partner did mean that parish, so its ``municipality``
+  goes to the new one and its ``state_id`` (when it is still a state of the old municipality)
+  to the state of the new municipality;
+* city of any other state: the partner is where its city says and what is wrong is the parish.
+  Nothing is changed; the partner is counted in the log to be reviewed by hand.
 
-Partners with any other municipality or state are left untouched, so manual corrections are
-kept and running it twice changes nothing. The city cannot be deduced: partners whose city
-belongs to another state are only counted in the log.
+Partners with any other municipality are left untouched, so manual corrections are kept and
+running it twice changes nothing.
 """
 
 import logging
@@ -66,41 +67,60 @@ def _states_of(cr, municipality_id):
     return [row[0] for row in cr.fetchall()]
 
 
+def _partners(cr, parish_id, municipality_id, new_state, by_city, city_matches):
+    """Ids of the partners on ``parish_id`` and ``municipality_id`` whose city is (``city_matches``)
+    or is not of ``new_state``. A partner without city counts as matching."""
+    if not by_city:
+        if not city_matches:
+            return []
+        cr.execute(
+            "SELECT id FROM res_partner WHERE parish_id = %s AND municipality = %s",
+            (parish_id, municipality_id),
+        )
+        return [row[0] for row in cr.fetchall()]
+    if city_matches:
+        cr.execute(
+            "SELECT p.id FROM res_partner p LEFT JOIN res_country_city c ON c.id = p.city_id "
+            "WHERE p.parish_id = %s AND p.municipality = %s AND (p.city_id IS NULL OR c.state_id = %s)",
+            (parish_id, municipality_id, new_state),
+        )
+    else:
+        cr.execute(
+            "SELECT p.id FROM res_partner p JOIN res_country_city c ON c.id = p.city_id "
+            "WHERE p.parish_id = %s AND p.municipality = %s AND c.state_id IS DISTINCT FROM %s",
+            (parish_id, municipality_id, new_state),
+        )
+    return [row[0] for row in cr.fetchall()]
+
+
 def align_partner_location(cr):
-    """Return ``{"municipality": n, "state": n, "city_mismatch": n}`` with the partners affected."""
-    result = {"municipality": 0, "state": 0, "city_mismatch": 0}
-    if not _column_exists(cr, "res_partner", "parish_id"):
+    """Return ``{"municipality": n, "state": n, "skipped": n}`` with the partners affected."""
+    result = {"municipality": 0, "state": 0, "skipped": 0}
+    if not _column_exists(cr, "res_partner", "parish_id") or not _column_exists(cr, "res_partner", "municipality"):
         return result
-    align_state = _table_exists(cr, "res_country_municipality_res_country_state_rel")
-    check_city = _column_exists(cr, "res_partner", "city_id") and _table_exists(cr, "res_country_city")
+    has_states = _table_exists(cr, "res_country_municipality_res_country_state_rel")
+    by_city = _column_exists(cr, "res_partner", "city_id") and _table_exists(cr, "res_country_city")
     for parish_xmlid, (old_xmlid, new_xmlid) in RELOCATED_PARISHES.items():
         parish_id, old_id, new_id = (_res_id(cr, name) for name in (parish_xmlid, old_xmlid, new_xmlid))
         if not (parish_id and old_id and new_id):
             continue
-        cr.execute(
-            "UPDATE res_partner SET municipality = %s WHERE parish_id = %s AND municipality = %s",
-            (new_id, parish_id, old_id),
-        )
+        new_states = _states_of(cr, new_id) if has_states else []
+        new_state = new_states[0] if len(new_states) == 1 else None
+        old_states = [state for state in _states_of(cr, old_id) if state not in new_states] if has_states else []
+        # Without a single target state the city cannot decide: keep the municipality-only rule.
+        by_city_here = by_city and new_state is not None
+        result["skipped"] += len(_partners(cr, parish_id, old_id, new_state, by_city_here, False))
+        partner_ids = _partners(cr, parish_id, old_id, new_state, by_city_here, True)
+        if not partner_ids:
+            continue
+        cr.execute("UPDATE res_partner SET municipality = %s WHERE id = ANY(%s)", (new_id, partner_ids))
         result["municipality"] += cr.rowcount
-        if not align_state:
-            continue
-        new_states = _states_of(cr, new_id)
-        old_states = [state for state in _states_of(cr, old_id) if state not in new_states]
-        if len(new_states) != 1 or not old_states:
-            continue
-        cr.execute(
-            "UPDATE res_partner SET state_id = %s "
-            "WHERE parish_id = %s AND municipality = %s AND state_id = ANY(%s)",
-            (new_states[0], parish_id, new_id, old_states),
-        )
-        result["state"] += cr.rowcount
-        if check_city:
+        if new_state and old_states:
             cr.execute(
-                "SELECT count(*) FROM res_partner p JOIN res_country_city c ON c.id = p.city_id "
-                "WHERE p.parish_id = %s AND p.state_id = %s AND c.state_id IS DISTINCT FROM p.state_id",
-                (parish_id, new_states[0]),
+                "UPDATE res_partner SET state_id = %s WHERE id = ANY(%s) AND state_id = ANY(%s)",
+                (new_state, partner_ids, old_states),
             )
-            result["city_mismatch"] += cr.fetchone()[0]
+            result["state"] += cr.rowcount
     return result
 
 
@@ -111,9 +131,9 @@ def migrate(cr, version):
         result["municipality"],
         result["state"],
     )
-    if result["city_mismatch"]:
+    if result["skipped"]:
         _logger.warning(
-            "l10n_ve_location: %s partners with a relocated parish have a city from another state; "
-            "review their city by hand",
-            result["city_mismatch"],
+            "l10n_ve_location: %s partners with a relocated parish keep their location because their "
+            "city is from another state; their parish is the one to review by hand",
+            result["skipped"],
         )

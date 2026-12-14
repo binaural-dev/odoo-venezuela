@@ -18,4 +18,7 @@
   «Leoncio Martínez» y «23 de Enero»
   (`l10n_ve_location/tests/test_res_country_parish_data.py`)
 - [x] 3.2 Migración: contacto con el municipio anterior, con otro municipio, ya correcto y
-  repetición (`l10n_ve_location/tests/test_res_country_parish_data.py`)
+  repetición; la ciudad decide: sin ciudad o ciudad del estado nuevo se alinean municipio y
+  estado, ciudad del estado anterior o de otro estado no se toca y se informa en el log
+  (incluido el caso de Caracas con «Matriz»); estado corregido a mano se respeta
+  (`l10n_ve_location/tests/test_res_country_parish_data.py`)

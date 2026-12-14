@@ -120,6 +120,12 @@ class TestMigrationParroquias(TransactionCase):
     def _state(self, number):
         return self.env.ref(f"l10n_ve_location.res_country_state_{number}")
 
+    def _city(self, state_number):
+        state = self._state(state_number)
+        return self.env["res.country.city"].create(
+            {"name": f"Parish Fix City {state_number}", "state_id": state.id, "country_id": state.country_id.id}
+        )
+
     def _run(self):
         self.env.flush_all()
         self.migration.migrate(self.env.cr, "19.0.1.3.0")
@@ -173,13 +179,34 @@ class TestMigrationParroquias(TransactionCase):
         self.assertEqual(partner.municipality, self.libertador)
         self.assertEqual(partner.state_id, self._state(1))
 
-    def test_state_follows_parish_moved_out_of_caracas(self):
-        """Distrito Capital -> Trujillo for a Trujillo parish that was under Libertador."""
+    def test_state_follows_parish_when_city_is_of_the_new_state(self):
+        """Distrito Capital -> Trujillo only when the city confirms the partner is in Trujillo."""
         parish = self.env.ref("l10n_ve_location.res_country_parish_652")
-        partner = self._partner(parish, self.libertador, self._state(1))
+        partner = self._partner(parish, self.libertador, self._state(1), self._city(21))
         self._run()
         self.assertEqual(partner.municipality, self.trujillo)
         self.assertEqual(partner.state_id, self._state(21))
+
+    def test_caracas_partner_with_trujillo_parish_is_untouched(self):
+        """A Caracas partner that took «Matriz» from the wrong Libertador list stays in Caracas."""
+        caracas_state = self._state(1)
+        city = self._city(1)
+        parish = self.env.ref("l10n_ve_location.res_country_parish_652")
+        partner = self._partner(parish, self.libertador, caracas_state, city)
+        with self.assertLogs(self.migration._logger, level="WARNING"):
+            self._run()
+        self.assertEqual(partner.municipality, self.libertador)
+        self.assertEqual(partner.state_id, caracas_state)
+        self.assertEqual(partner.city_id, city)
+        self.assertEqual(partner.parish_id, parish)
+
+    def test_city_of_a_third_state_is_untouched(self):
+        parish = self.env.ref("l10n_ve_location.res_country_parish_673")
+        amazonas = self._state(2)
+        partner = self._partner(parish, self.alto_orinoco, amazonas, self._city(15))
+        self._run()
+        self.assertEqual(partner.municipality, self.alto_orinoco)
+        self.assertEqual(partner.state_id, amazonas)
 
     def test_state_kept_when_municipality_was_changed_by_hand(self):
         parish = self.env.ref("l10n_ve_location.res_country_parish_674")
@@ -196,19 +223,18 @@ class TestMigrationParroquias(TransactionCase):
         self.assertEqual(partner.municipality, self.libertador)
         self.assertEqual(partner.state_id, other_state)
 
-    def test_city_from_other_state_is_reported_not_changed(self):
+    def test_city_of_the_old_state_keeps_location_and_is_reported(self):
+        """City of the old state: the parish is what is wrong, so nothing changes and it is counted."""
         amazonas = self._state(2)
-        city = self.env["res.country.city"].create(
-            {"name": "Parish Fix Test City", "state_id": amazonas.id, "country_id": amazonas.country_id.id}
-        )
+        city = self._city(2)
         parish = self.env.ref("l10n_ve_location.res_country_parish_673")
         partner = self._partner(parish, self.alto_orinoco, amazonas, city)
         self.env.flush_all()
         result = self.migration.align_partner_location(self.env.cr)
         self.env.invalidate_all()
-        self.assertEqual(partner.state_id, self._state(1))
+        self.assertEqual(partner.municipality, self.alto_orinoco)
+        self.assertEqual(partner.state_id, amazonas)
         self.assertEqual(partner.city_id, city)
-        self.assertEqual(result["city_mismatch"], 1)
-        with self.assertLogs(self.migration._logger, level="WARNING"):
-            partner.write({"state_id": amazonas.id, "municipality": self.alto_orinoco.id})
-            self._run()
+        self.assertEqual(result["skipped"], 1)
+        self.assertEqual(result["municipality"], 0)
+        self.assertEqual(result["state"], 0)
