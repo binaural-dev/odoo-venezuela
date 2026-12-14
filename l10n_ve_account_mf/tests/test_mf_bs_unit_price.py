@@ -366,6 +366,27 @@ class TestMfBsUnitPrice(MfInvoiceCurrencyCommon):
         self._assert_same_as_before(move, before, "forma libre")
         self.assertAlmostEqual(move.amount_total, 9028.51, places=2)
 
+    def test_11b_pos_invoice_unchanged(self):
+        """Una factura del PdV (`_mf_from_pos`) se queda con los montos que
+        le da Odoo, los mismos contra los que el PdV concilia los pagos de la
+        orden: en Bs con descuento, 9.028,51 y no los 9.028,50 de la MF."""
+        AccountMove = type(self.env["account.move"])
+        for tax, total in ((self.tax_excluded, 9028.51), (self.tax_included, 7783.20)):
+            lines = self._lines(MF11, tax)
+            with patch.object(AccountMove, "_mf_from_pos", lambda self: True):
+                move = self._invoice(self.vef, lines)
+                self.assertFalse(move._mf_company_unit_valued())
+            with self._without_bs_unit():
+                before = self._invoice(self.vef, lines)
+            self._assert_same_as_before(move, before, f"PdV {tax.name}")
+            self.assertAlmostEqual(move.amount_total, total, places=2)
+
+    def test_11c_invoice_without_pos_order(self):
+        """Una factura de Contabilidad no tiene pedidos del PdV."""
+        move = self._invoice(self.vef, self._lines(MF11, self.tax_excluded))
+        self.assertFalse(move._mf_from_pos())
+        self.assertTrue(move._mf_company_unit_valued())
+
     def test_12_vendor_bill_unchanged(self):
         self.sale_journal = self.env["account.journal"].search(
             [("type", "=", "purchase"), ("company_id", "=", self.company.id)], limit=1
@@ -439,12 +460,15 @@ class TestMfBsUnitPriceForm(MfInvoiceCurrencyCommon):
 
         for tax, expected in ((self.tax_excluded, 9028.50), (self.tax_included, 7783.19)):
             self.product.taxes_id = tax
+            # El diario por contexto: el core oculta `journal_id` en el
+            # formulario cuando hay un solo diario de ventas (`show_journal`).
             with Form(
-                self.env["account.move"].with_context(default_move_type="out_invoice")
+                self.env["account.move"].with_context(
+                    default_move_type="out_invoice", default_journal_id=self.sale_journal.id
+                )
             ) as form:
                 form.partner_id = self.partner
                 form.currency_id = self.vef
-                form.journal_id = self.sale_journal
                 form.invoice_date = fields.Date.today()
                 for quantity, price, discount in MF11:
                     with form.invoice_line_ids.new() as line:

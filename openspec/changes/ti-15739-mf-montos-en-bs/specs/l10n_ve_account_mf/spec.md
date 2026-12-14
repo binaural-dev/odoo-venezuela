@@ -123,7 +123,7 @@ Las líneas de producto, el IVA, la cuenta por cobrar y el bloque de totales DEB
 
 ### Requirement: Documentos que conservan el cálculo de Odoo
 
-NO DEBEN (MUST NOT) recalcularse con el cálculo de la MF: las facturas ya publicadas, la nota de crédito creada por reverso (conserva los saldos de la factura), las compras, las compañías en forma libre, las compañías en otra moneda y un documento con algo que la MF no imprime (varios impuestos en una línea, un impuesto no porcentual o que afecta la base de otro, redondeo de efectivo, descuento por pronto pago).
+NO DEBEN (MUST NOT) recalcularse con el cálculo de la MF: las facturas ya publicadas, la nota de crédito creada por reverso (conserva los saldos de la factura), los documentos del PdV, las compras, las compañías en forma libre, las compañías en otra moneda y un documento con algo que la MF no imprime (varios impuestos en una línea, un impuesto no porcentual o que afecta la base de otro, redondeo de efectivo, descuento por pronto pago).
 
 #### Scenario: Factura publicada antes del cambio
 
@@ -134,6 +134,11 @@ NO DEBEN (MUST NOT) recalcularse con el cálculo de la MF: las facturas ya publi
 
 - **WHEN** se crea la nota de crédito de una factura valorada como la MF
 - **THEN** conserva los saldos de la factura; una nota de crédito hecha a mano se valora igual que una factura
+
+#### Scenario: Factura del PdV
+
+- **WHEN** el PdV crea la factura de una orden (`pos_order_ids`) en una compañía fiscal en Bs
+- **THEN** queda como la calcula Odoo (9.028,51 en el ticket 636 con IVA excluido, 7.783,20 con IVA incluido) y los pagos de la orden la cierran como antes
 
 #### Scenario: Forma libre
 

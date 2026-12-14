@@ -136,5 +136,6 @@ pagos). Las NC no se bloquean: su "pago" es la conciliación con la factura.
 
 **Fuera de alcance y efectos conocidos.** El driver salta los ítems con precio <= 0, así
 que el descuento global no llega a la MF. Si el total en Bs de la MF queda por debajo de
-USD × tasa, un pago en Bs por ese total deja $0,01 abierto. Las facturas en Bs que genera
-el PdV también se valoran como la MF; falta probar la conciliación de sus pagos.
+USD × tasa, un pago en Bs por ese total deja $0,01 abierto. Las facturas que genera el
+PdV (`pos_order_ids`) no se valoran como la MF: el PdV imprime su propio documento fiscal
+y concilia los pagos de la orden contra los montos de Odoo (`_mf_from_pos`).

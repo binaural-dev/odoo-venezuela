@@ -4,10 +4,10 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: Odoo Server 19.0\n"
+"Project-Id-Version: Odoo Server 19.0+e-20261214\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-18 00:00+0000\n"
-"PO-Revision-Date: 2026-11-18 00:00+0000\n"
+"POT-Creation-Date: 2026-12-14 21:00+0000\n"
+"PO-Revision-Date: 2026-12-14 21:00+0000\n"
 "Last-Translator: \n"
 "Language-Team: \n"
 "MIME-Version: 1.0\n"
@@ -18,17 +18,1038 @@ msgstr ""
 #. module: l10n_ve_account_mf
 #. odoo-python
 #: code:addons/l10n_ve_account_mf/models/account_move.py:0
-msgid "This document comes from the PoS order %(order)s, and it is not known whether the fiscal printer printed it. It cannot be printed until it is verified: the PoS verifies it before its next print, or a PoS manager resolves it from the order."
-msgstr "Este documento viene del pedido del PdV %(order)s, y no se sabe si la máquina fiscal lo emitió. No se puede imprimir hasta verificarlo: el PdV lo verifica antes de su próxima impresión, o un gerente del PdV lo resuelve desde el pedido."
+msgid " Detalle: %(reason)s"
+msgstr ""
 
 #. module: l10n_ve_account_mf
 #. odoo-python
 #: code:addons/l10n_ve_account_mf/models/account_move.py:0
-msgid "The payment from %(journal)s goes to the fiscal printer with the foreign currency code %(code)s: the printer charges IGTF on it, and this payment did not charge IGTF. Mark the journal as an IGTF journal or give it a national currency code (01-19)."
-msgstr "El pago de %(journal)s va a la máquina fiscal con el código de divisa %(code)s: la máquina le cobra IGTF y este pago no lo cobró. Marca el diario como diario de IGTF o ponle un código de moneda nacional (01-19)."
+msgid ""
+"%(document)s is not fully paid and the company prints documents on the "
+"fiscal printer only when they are paid. Register the remaining payment, or "
+"change the fiscal printer setting for unpaid documents."
+msgstr ""
+"%(document)s no está pagada completa y la compañía solo imprime por máquina "
+"fiscal los documentos pagados. Registra el pago que falta o cambia el ajuste"
+" de la máquina fiscal para documentos sin pagar."
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__res_company__mf_flag_21__00
+msgid "00 - Estándar (8+2 enteros, 5+3 cantidad)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__res_company__mf_flag_21__01
+msgid "01 - Precisión decimal (7+3 enteros, 5+3 cantidad)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__res_company__mf_flag_21__02
+msgid "02 - Alta precisión (6+4 enteros, 5+3 cantidad)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__res_company__mf_flag_21__30
+msgid "30 - Montos grandes (14+2 enteros, 14+3 cantidad)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Accion de maquina fiscal desconocida"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Acción de máquina fiscal desconocida: "
+msgstr ""
 
 #. module: l10n_ve_account_mf
 #. odoo-python
 #: code:addons/l10n_ve_account_mf/models/account_move.py:0
-msgid "%(document)s is not fully paid and the company prints documents on the fiscal printer only when they are paid. Register the remaining payment, or change the fiscal printer setting for unpaid documents."
-msgstr "%(document)s no está pagada completa y la compañía solo imprime por máquina fiscal los documentos pagados. Registra el pago que falta o cambia el ajuste de la máquina fiscal para documentos sin pagar."
+msgid "Advertencia"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,help:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__date_to
+msgid "Aplica solo al reporte de memoria fiscal por rango."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,help:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__date_from
+msgid ""
+"Aplica solo al reporte de memoria fiscal por rango. El Reporte X y el "
+"Reporte Z corresponden siempre al dia fiscal en curso y no usan este rango; "
+"la reimpresion de documentos es por numero."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Cancelar"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "Cannot print an invoice with a future date"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "Cannot print an invoice without validation"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.view_l10n_ve_mf_reports_wizard_form
+msgid "Cerrar"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model,name:l10n_ve_account_mf.model_res_company
+msgid "Companies"
+msgstr "Empresas"
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Comunicando con la máquina fiscal, por favor espere..."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_wizard_accounting_reports__with_fiscal_machine
+msgid "Con máquina fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "Conexión establecida con la máquina fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model,name:l10n_ve_account_mf.model_res_config_settings
+msgid "Config Settings"
+msgstr "Ajustes de configuración"
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Confirmar Reporte Z"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__create_uid
+msgid "Created by"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__create_date
+msgid "Created on"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_tax__fiscal_code
+msgid "Código Fiscal (MF)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,help:l10n_ve_account_mf.field_account_journal__payment_method
+msgid ""
+"Código del método de pago para la máquina fiscal TFHKA (01-24). 01-19 = "
+"moneda nacional, 20-24 = divisas (IGTF)."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,help:l10n_ve_account_mf.field_account_tax__fiscal_code
+msgid ""
+"Código para la máquina fiscal TFHKA: 0=Exento, 1=IVA General, 2=IVA "
+"Reducido, 3=IVA Adicional"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__date_from
+msgid "Date From"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__date_to
+msgid "Date To"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+#: code:addons/l10n_ve_account_mf/wizards/mf_reports_wizard.py:0
+msgid "Date To must be greater than or equal to Date From."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Debes indicar un rango de numeros valido."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Debes indicar una fecha desde/hasta valida."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__l10n_ve_mf_reports_wizard__memory_report_type__a
+msgid "Detallado (I2A)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,help:l10n_ve_account_mf.field_res_config_settings__invoice_print_type
+msgid "Determina el tipo de impresión predeterminado para facturas de cliente"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_journal__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move_line__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_tax__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_res_company__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_res_config_settings__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_wizard_accounting_reports__display_name
+msgid "Display Name"
+msgstr "Nombre en pantalla"
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__res_company__mf_unpaid_balance__block
+msgid "Do not print until fully paid"
+msgstr "No imprimir hasta que esté pagada"
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__reprint_doc_type
+msgid "Documento a reimprimir"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "Documento fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Documento fiscal impreso correctamente. Nro: "
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Documento no válido para impresión fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Documento no válido para reimpresión"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Documento reimpreso correctamente"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__l10n_ve_mf_reports_wizard__reprint_doc_type__nofiscal
+msgid "Documentos no fiscales"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.view_l10n_ve_mf_reports_wizard_form
+msgid ""
+"El Reporte X y el Reporte Z corresponden siempre al\n"
+"                        <b>dia fiscal en curso</b>; no utilizan fechas. Para\n"
+"                        fechas pasadas usa \"Reporte de memoria fiscal\"."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid ""
+"El Reporte Z cerrará el día fiscal actual. Esta acción es IRREVERSIBLE. "
+"¿Deseas continuar?"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid ""
+"El Reporte Z cierra el DIA FISCAL EN CURSO (hoy). No utiliza el rango de "
+"fechas seleccionado. Para obtener el cierre Z de fechas pasadas usa la "
+"seccion 'Reporte de memoria fiscal por rango de fechas'. Esta accion es "
+"irreversible. Deseas continuar?"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "El numero hasta debe ser mayor o igual al numero desde."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "Enviando comando: "
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "Error al imprimir Reporte Z"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Error al imprimir el documento fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Error al reimprimir el documento fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Error de comunicacion con la maquina fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Error de comunicación con la máquina fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Error del driver al imprimir"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Error del driver al reimprimir"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "Errores: "
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_systray.js:0
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid ""
+"Este navegador no soporta Web Serial API. Usa Chrome/Edge en contexto seguro"
+" (https o localhost)."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "Factura"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__l10n_ve_mf_reports_wizard__reprint_doc_type__invoice
+msgid "Facturas"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.account_move_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.res_config_settings_view_form_inherit_l10n_ve_account_mf
+msgid "Fiscal Machine"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model,name:l10n_ve_account_mf.model_l10n_ve_mf_reports_wizard
+msgid "Fiscal Machine Reports Wizard"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_bank_statement_line__mf_serial
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move__mf_serial
+msgid "Fiscal machine serial"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_debug_menu_item.js:0
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Fiscalizador MF"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "Fiscalizador Máquina Fiscal (Web Serial)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_res_company__mf_flag_21
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_res_config_settings__mf_flag_21
+msgid "Flag 21 - Formato de Números (MF)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "Flags de sistema (S3, crudo): "
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__res_company__invoice_print_type__free
+msgid "Forma Libre"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.res_config_settings_view_form_inherit_l10n_ve_account_mf
+msgid "Formato numérico (Flag 21) de la impresora fiscal TFHKA (Web Serial)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,help:l10n_ve_account_mf.field_res_config_settings__mf_flag_21
+msgid ""
+"Formato numérico configurado en la impresora fiscal TFHKA (Web Serial)."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,help:l10n_ve_account_mf.field_res_company__mf_flag_21
+msgid ""
+"Formato numérico configurado en la impresora fiscal TFHKA. Usado por la "
+"impresión fiscal Web Serial desde Facturación/Contabilidad."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_journal__id
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move__id
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move_line__id
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_tax__id
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__id
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_res_company__id
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_res_config_settings__id
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_wizard_accounting_reports__id
+msgid "ID"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Imprimir Factura (MF)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Imprimir NC (MF)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Imprimir ND (MF)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Imprimir Reporte Z"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Imprimir reporte de memoria fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_wizard_accounting_reports__all_documents
+msgid "Incluir todos los documentos emitidos"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,help:l10n_ve_account_mf.field_wizard_accounting_reports__all_documents
+msgid ""
+"Incluye en el libro tanto los documentos con número de control (forma libre)"
+" como los emitidos por máquina fiscal."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_res_company__mf_unpaid_balance
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_res_config_settings__mf_unpaid_balance
+msgid "Invoices Not Fully Paid (Fiscal Printer)"
+msgstr "Facturas sin pagar completas (MF)"
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_bank_statement_line__is_credit
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move__is_credit
+msgid "Is Credit"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model,name:l10n_ve_account_mf.model_account_journal
+msgid "Journal"
+msgstr "Diario"
+
+#. module: l10n_ve_account_mf
+#: model:ir.model,name:l10n_ve_account_mf.model_account_move
+msgid "Journal Entry"
+msgstr "Asiento contable"
+
+#. module: l10n_ve_account_mf
+#: model:ir.model,name:l10n_ve_account_mf.model_account_move_line
+msgid "Journal Item"
+msgstr "Apunte contable"
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__write_uid
+msgid "Last Updated by"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__write_date
+msgid "Last Updated on"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.view_l10n_ve_mf_reports_wizard_form
+msgid ""
+"Lee la memoria fiscal (permanente). Es la via para\n"
+"                        obtener los cierres Z de fechas pasadas."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Maquina Fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "Medios NACIONALES (01-19, sin IGTF): "
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "Medios de pago programados ("
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "Medios en DIVISA (20-24, disparan IGTF si Flag 50=01): "
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__l10n_ve_mf_reports_wizard__memory_report_type__m
+msgid "Mensual (I2M)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,help:l10n_ve_account_mf.field_wizard_accounting_reports__with_fiscal_machine
+msgid ""
+"Muestra únicamente los documentos emitidos por máquina fiscal, agrupados "
+"como Resumen Diario de Ventas por Reporte Z."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_systray.js:0
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__res_company__invoice_print_type__fiscal
+msgid "Máquina Fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_systray.js:0
+msgid "Máquina Fiscal: Conectada (click para desconectar)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_systray.js:0
+msgid "Máquina Fiscal: Conectando..."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_systray.js:0
+msgid "Máquina Fiscal: Desconectada (click para conectar)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_systray.js:0
+msgid "Máquina Fiscal: Error (click para reintentar)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_systray.js:0
+msgid "Máquina fiscal conectada"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_systray.js:0
+msgid "Máquina fiscal desconectada"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_journal__payment_method
+msgid "Método de Pago (MF)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Navegador sin soporte Web Serial"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid ""
+"No hay medios de pago en divisa (20-24) programados. Si el cliente cobra en "
+"USD, deben programarse en la impresora."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid ""
+"No se ha impreso en máquina fiscal (%(label)s) porque no hay máquina fiscal "
+"conectada."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "No se pudo conectar"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "No se pudo conectar con la maquina fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_systray.js:0
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid ""
+"No se pudo conectar con la máquina fiscal. Verifica el cable y el puerto."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid ""
+"No se pudo generar el reporte de memoria fiscal. Prueba un rango de fechas "
+"mas amplio que contenga cierres Z."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "No se pudo leer S1"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid ""
+"No se pudo leer S25 (puede ser normal si no hay documento fiscal abierto): "
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "No se pudo leer S3"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "No se pudo leer S4"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "Nota de crédito"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "Nota de débito"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__l10n_ve_mf_reports_wizard__reprint_doc_type__refund
+msgid "Notas de Credito"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__number_from
+msgid "Numero desde"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__number_to
+msgid "Numero hasta"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Operacion enviada correctamente a la maquina fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Operacion fiscal fallida"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__res_company__mf_unpaid_balance__print
+msgid "Print: the balance goes out as payment method 01"
+msgstr "Imprimir: el saldo sale por el medio de pago 01"
+
+#. module: l10n_ve_account_mf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.view_l10n_ve_mf_reports_wizard_form
+msgid "Reimpresion de documentos por numero (memoria de auditoria)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.view_l10n_ve_mf_reports_wizard_form
+msgid ""
+"Reimpresion por rango de <b>numero</b> de documento.\n"
+"                        Para reportes por <b>fecha</b> usa el \"Reporte de memoria\n"
+"                        fiscal\" de arriba. Se mostrara el mensaje que devuelva la\n"
+"                        maquina fiscal."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "Reimpresión"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Reimprimir (MF)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Reimprimir documentos"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_bank_statement_line__mf_reportz
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move__mf_reportz
+msgid "Report number Z"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__l10n_ve_mf_reports_wizard__reprint_doc_type__report_x
+msgid "Reporte X"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Reporte X (dia en curso)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "Reporte X impreso"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__l10n_ve_mf_reports_wizard__reprint_doc_type__report_z
+msgid "Reporte Z"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Reporte Z / Cierre diario (dia en curso)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "Reporte Z impreso"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "Reporte Z sincronizado en Odoo (serial "
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.view_l10n_ve_mf_reports_wizard_form
+msgid "Reporte de memoria fiscal por rango de fechas"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.actions.act_window,name:l10n_ve_account_mf.action_l10n_ve_mf_reports_wizard
+#: model:ir.ui.menu,name:l10n_ve_account_mf.menu_l10n_ve_mf_reports
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.view_l10n_ve_mf_reports_wizard_form
+msgid "Reportes Maquina Fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.view_l10n_ve_mf_reports_wizard_form
+msgid "Reportes del dia fiscal en curso"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Respuesta de la maquina fiscal: "
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__l10n_ve_mf_reports_wizard__memory_report_type__s
+msgid "Resumen (I2S)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,help:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__memory_report_type
+msgid ""
+"Resumen (I2S), Detallado (I2A) o Mensual (I2M) de la memoria fiscal para el "
+"rango de fechas seleccionado."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "S4 no devolvió medios de pago"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.res_config_settings_view_form_inherit_l10n_ve_account_mf
+msgid "Select the type of invoice to print"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_bank_statement_line__mf_invoice_number
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move__mf_invoice_number
+msgid "Sequence number"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_webserial_button.js:0
+msgid "Sin conexión con la máquina fiscal"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid "Sin respuesta al ENQ"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model,name:l10n_ve_account_mf.model_account_tax
+msgid "Tax"
+msgstr "Impuesto"
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "The credit note must be made on the same day"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "The debit note must be made on the same day"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.res_config_settings_view_form_inherit_l10n_ve_account_mf
+msgid ""
+"The fiscal printer only closes the document when the payments cover the "
+"total"
+msgstr "La máquina fiscal solo cierra el documento si los pagos cubren el total"
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,help:l10n_ve_account_mf.field_res_company__mf_unpaid_balance
+#: model:ir.model.fields,help:l10n_ve_account_mf.field_res_config_settings__mf_unpaid_balance
+msgid ""
+"The fiscal printer only closes the document when the payments cover the "
+"total. \"Print\" sends the unpaid balance as payment method 01, as before "
+"(\"Efectivo 1\" by default; it can be renamed on the printer with PE). \"Do "
+"not print\" refuses to print an invoice or debit note with a balance, also "
+"on credit: it is printed once it is paid. Credit notes are not blocked."
+msgstr "La máquina fiscal solo cierra el documento si los pagos cubren el total. «Imprimir» manda el saldo sin pagar por el medio de pago 01, como hasta ahora («Efectivo 1» de fábrica; su nombre se puede cambiar en la máquina con PE). «No imprimir» rechaza imprimir una factura o nota de débito con saldo, también a crédito: se imprime cuando esté pagada. Las notas de crédito no se bloquean."
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "The invoice has already been printed"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "The invoice has not already been printed"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "The original invoice has no fiscal machine number (mf_invoice_number)"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid ""
+"The payment from %(journal)s goes to the fiscal printer with the foreign "
+"currency code %(code)s: the printer charges IGTF on it, and this payment did"
+" not charge IGTF. Mark the journal as an IGTF journal or give it a national "
+"currency code (01-19)."
+msgstr ""
+"El pago de %(journal)s va a la máquina fiscal con el código de divisa "
+"%(code)s: la máquina le cobra IGTF y este pago no lo cobró. Marca el diario "
+"como diario de IGTF o ponle un código de moneda nacional (01-19)."
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid ""
+"This document comes from the PoS order %(order)s, and it is not known "
+"whether the fiscal printer printed it. It cannot be printed until it is "
+"verified: the PoS verifies it before its next print, or a PoS manager "
+"resolves it from the order."
+msgstr ""
+"Este documento viene del pedido del PdV %(order)s, y no se sabe si la "
+"máquina fiscal lo emitió. No se puede imprimir hasta verificarlo: el PdV lo "
+"verifica antes de su próxima impresión, o un gerente del PdV lo resuelve "
+"desde el pedido."
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_bank_statement_line__print_type
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move__print_type
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_res_company__invoice_print_type
+msgid "Tipo de Impresión de Factura"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_res_config_settings__invoice_print_type
+msgid "Tipo de Impresión de Facturas"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,help:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__reprint_doc_type
+msgid ""
+"Tipo de documento a reimprimir desde la memoria de auditoria, por rango de "
+"numero. 'Reporte Z' reimprime los cierres Z del rango."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Tipo de documento a reimprimir invalido."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_l10n_ve_mf_reports_wizard__memory_report_type
+msgid "Tipo de reporte de memoria"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__l10n_ve_mf_reports_wizard__reprint_doc_type__all
+msgid "Todos los documentos"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#: model:ir.model,name:l10n_ve_account_mf.model_wizard_accounting_reports
+msgid "Wizard para generar reportes de libro de compra y ventas"
+msgstr "Asistente para generar reportes de libro de compra y ventas"
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid ""
+"Ya existe otra factura con el mismo número fiscal %(sequence)s. Revisa las "
+"facturas anteriores."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "You can't edit a paper invoice"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "You cannot convert an invoice to credit if it has associated payments"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-python
+#: code:addons/l10n_ve_account_mf/models/account_move.py:0
+msgid "You cannot print a credit invoice with associated payments"
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_reports_webserial_button.js:0
+msgid "Z impreso, pero no se pudo leer S1 para sincronizar Odoo."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid ""
+"Z impreso, pero no se pudo leer S1 para sincronizar Odoo. Verifica el libro "
+"de ventas."
+msgstr ""
+
+#. module: l10n_ve_account_mf
+#. odoo-javascript
+#: code:addons/l10n_ve_account_mf/static/src/backend/mf_fiscalizador_dialog.js:0
+msgid ""
+"⚠️ Verifica manualmente que Flag 50 = 01 en la impresora para habilitar IGTF"
+" y medios de pago 20-24 (usa comando raw 'S3' o consulta programación "
+"física)."
+msgstr ""

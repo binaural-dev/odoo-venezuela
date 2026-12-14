@@ -32,7 +32,7 @@
                     <div class="o_setting_right_pane">
                         <label for="mf_unpaid_balance" class="col-lg-6 o_light_label"/>
                         <div class="text-muted">
-                            La máquina solo cierra el documento si los pagos cubren el total
+                            The fiscal printer only closes the document when the payments cover the total
                         </div>
                         <field name="mf_unpaid_balance"/>
                     </div>

@@ -221,14 +221,25 @@ class AccountMoveInh(models.Model):
         lines = self.line_ids if self.id or not self.is_invoice(True) else self.invoice_line_ids
         return lines.filtered(lambda line: line.display_type == "product")
 
+    def _mf_from_pos(self):
+        """Documento creado por el PdV (`pos_order_ids` de `point_of_sale`).
+        El PdV calcula sus montos, imprime su propio documento fiscal y
+        concilia los pagos de la orden contra esos montos: se queda como lo
+        dejó el PdV. Este módulo no depende del PdV, por eso se mira si el
+        campo existe; sudo porque el contador puede no ver los pedidos."""
+        self.ensure_one()
+        return "pos_order_ids" in self._fields and bool(self.sudo().pos_order_ids)
+
     def _mf_company_unit_valued(self):
         """El documento se valora como la máquina fiscal: factura o nota de
         crédito de cliente de una compañía en Bs que imprime por máquina
-        fiscal, en otra moneda o en Bs (`_mf_bs_valued`)."""
+        fiscal, en otra moneda o en Bs (`_mf_bs_valued`), salvo las que
+        crea el PdV (`_mf_from_pos`)."""
         self.ensure_one()
         return (
             self.move_type in ("out_invoice", "out_refund")
             and self.company_id.invoice_print_type == "fiscal"
+            and not self._mf_from_pos()
             and (
                 (self._mf_in_other_currency() and bool(self._mf_company_unit_rate()))
                 or self._mf_bs_valued()
