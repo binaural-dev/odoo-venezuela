@@ -1076,3 +1076,28 @@ Un método de pago (`pos.payment.method`) NO DEBE (MUST NOT) guardarse con un di
 
 - **WHEN** se guarda un método sin caja con un diario en cualquier moneda, también uno en moneda alterna o con moneda de cobro
 - **THEN** se guarda, y se valida cuando se le agregue una caja, desde el método o desde la caja
+
+### Requirement: Creación concurrente de sesiones
+
+`create` de `pos.session` DEBE (MUST), para las cajas de los vals que no sean `rescue`, modificar la fila de la caja (UPDATE no-op) antes de crear la sesión, de modo que dos creaciones concurrentes se serialicen. Aplica a todos los caminos (`open_ui`, el asistente de `pos_self_order`, otros). NO DEBE (MUST NOT) usar un bloqueo sin escritura (`FOR UPDATE`).
+
+#### Scenario: Caja sin sesión
+
+- **WHEN** un cajero abre una caja sin sesión actual
+- **THEN** se crea exactamente una sesión abierta
+
+#### Scenario: Caja con sesión
+
+- **WHEN** se abre otra vez una caja que ya tiene sesión abierta
+- **THEN** no se crea otra sesión y se entra a la existente
+
+#### Scenario: Apertura simultánea
+
+- **WHEN** dos cajeros abren la misma caja a la vez desde la interfaz
+- **THEN** la segunda transacción se reintenta sola, ve la sesión de la primera y no queda un duplicado; la interfaz no muestra ningún error
+- **AND** vale para el botón «Abrir caja registradora», que no pasa por la ruta `/pos/ui` del núcleo (esa ya bloquea con `FOR UPDATE NOWAIT`)
+
+#### Scenario: Creación concurrente fuera de una petición con reintento
+
+- **WHEN** dos creaciones concurrentes de sesión para la misma caja vienen de un cron o del shell
+- **THEN** la segunda falla por serialización en vez de crear un duplicado (sin reintento automático, el error sí se ve)
