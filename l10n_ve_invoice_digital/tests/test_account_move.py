@@ -3198,3 +3198,91 @@ class TestAccountMoveApiCalls(TransactionCase):
         inv2.action_tfhka_generate_digital()
         self.assertEqual(inv2.tfhka_digitalization_state, "queued")
 
+    # ------------------------------------------------------------------
+    # tfhka_additional_info -> infoAdicional / Orden Info adicional (ta_84817)
+    # ------------------------------------------------------------------
+
+    def test_221_prepare_additional_information_empty_by_default(self):
+        """Sin texto en tfhka_additional_info, infoAdicional no se envia (Escenario 3, ta-84817)."""
+        invoice = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}],
+        )
+        self.assertEqual(
+            self.env["tfhka.document.service"]._prepare_additional_information(invoice),
+            [],
+        )
+
+    def test_222_prepare_additional_information_strips_whitespace_only(self):
+        """Texto compuesto solo por espacios equivale a vacio: no se envia (Escenario 3, ta-84817)."""
+        invoice = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}],
+        )
+        invoice.tfhka_additional_info = "   \n\t  "
+        self.assertEqual(
+            self.env["tfhka.document.service"]._prepare_additional_information(invoice),
+            [],
+        )
+
+    def test_223_prepare_additional_information_with_text(self):
+        """tfhka_additional_info se envia bajo campo PDF y clave 'Orden Info adicional' (Escenario 2, ta-84817)."""
+        invoice = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}],
+        )
+        invoice.tfhka_additional_info = "Entrega en horario matutino"
+        additional_information = self.env["tfhka.document.service"]._prepare_additional_information(invoice)
+        self.assertEqual(
+            additional_information,
+            [{"campo": "PDF", "valor": str({"Orden Info adicional": "Entrega en horario matutino"})}],
+        )
+
+    def test_224_prepare_additional_information_with_quotes(self):
+        """Comillas simples y dobles en el texto no rompen el diccionario serializado."""
+        import ast
+
+        invoice = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}],
+        )
+        text = "Orden '5500087263' - \"Entrega urgente\""
+        invoice.tfhka_additional_info = text
+        additional_information = self.env["tfhka.document.service"]._prepare_additional_information(invoice)
+        self.assertEqual(len(additional_information), 1)
+        self.assertEqual(additional_information[0]["campo"], "PDF")
+        self.assertEqual(
+            ast.literal_eval(additional_information[0]["valor"]),
+            {"Orden Info adicional": text},
+        )
+
+    def test_225_generate_document_data_uses_latest_additional_info(self):
+        """Integracion: al editar tfhka_additional_info antes de digitalizar se envia el ultimo valor (Escenario 4, ta-84817)."""
+        with patch(
+            "odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit"
+        ) as mock_emit:
+            mock_emit.return_value = {"codigo": "200", "resultado": {"numeroControl": "00-00000001"}}
+            invoice = self._create_invoice(
+                products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}],
+                do_post=False,
+            )
+            invoice.tfhka_additional_info = "Valor inicial"
+            invoice.tfhka_additional_info = "Pedido urgente actualizado"
+            self.env["tfhka.document.service"].generate_document_data(invoice, "150", "01", "")
+            payload = mock_emit.call_args.args[1]
+            self.assertEqual(
+                payload["documentoElectronico"]["infoAdicional"],
+                [{"campo": "PDF", "valor": str({"Orden Info adicional": "Pedido urgente actualizado"})}],
+            )
+
+    def test_226_generate_document_data_omits_info_adicional_when_empty(self):
+        """Integracion: sin tfhka_additional_info, el payload no incluye infoAdicional vacio (Escenario 3, ta-84817)."""
+        with patch(
+            "odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit"
+        ) as mock_emit:
+            mock_emit.return_value = {"codigo": "200", "resultado": {"numeroControl": "00-00000001"}}
+            invoice = self._create_invoice(
+                products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}],
+                do_post=False,
+            )
+            self.env["tfhka.document.service"].generate_document_data(invoice, "151", "01", "")
+            payload = mock_emit.call_args.args[1]
+            self.assertNotIn("infoAdicional", payload["documentoElectronico"])
+
+

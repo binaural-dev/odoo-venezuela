@@ -1501,3 +1501,18 @@ msgstr ""
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
 msgid "Series"
 msgstr "Serie"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_additional_info
+msgid "Additional Information"
+msgstr "Información adicional"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__tfhka_additional_info
+msgid ""
+"Free-form text sent to The Factory HKA when digitalizing the "
+"document, inside infoAdicional (PDF field, key 'Orden Info adicional')."
+msgstr ""
+"Texto libre enviado a The Factory HKA al digitalizar el documento, "
+"dentro de infoAdicional (campo PDF, clave 'Orden Info adicional')."
+

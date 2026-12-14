@@ -677,13 +677,32 @@ class TfhkaDocumentService(models.AbstractModel):
 
         return payment_info
 
-    def _prepare_additional_information(self, invoice):
-        additional_information = []
-        # for record in invoice:
-        #     if record.guide_number:
-        #         additional_information.append({
-        #             "campo": "numeroGuia",
-        #             "valor": str(record.guide_number),
-        #         })
+    def _prepare_additional_information_pdf_values(self, invoice):
+        """Retorna el diccionario de claves para el campo ``PDF`` en ``infoAdicional``.
 
-        return additional_information
+        Separado en helper para que extensiones puedan sumar otras claves
+        (p. ej. DiasCredito, Orden, RetencionISLR, Observaciones) sin
+        sobrescribir ``Orden Info adicional``.
+        """
+        additional_info_text = (invoice.tfhka_additional_info or "").strip()
+        if not additional_info_text:
+            return {}
+        return {"Orden Info adicional": additional_info_text}
+
+    def _prepare_additional_information(self, invoice):
+        """Prepara la sección ``infoAdicional`` del documento.
+
+        Cuando ``tfhka_additional_info`` tiene contenido, envía un campo
+        ``PDF`` cuyo valor es la representación en texto del diccionario con la
+        clave ``Orden Info adicional``. Si no hay valores, retorna ``[]`` para
+        no enviar el nodo vacío.
+        """
+        pdf_values = self._prepare_additional_information_pdf_values(invoice)
+        if not pdf_values:
+            return []
+        return [
+            {
+                "campo": "PDF",
+                "valor": str(pdf_values),
+            }
+        ]
