@@ -30,4 +30,19 @@ patch(TicketScreen.prototype, {
       toRefundDetail.qty = refundableQty;
     }
   },
+
+  // Un reembolso lleva la posición fiscal de la orden que reembolsa (ticket
+  // 16974). onDoRefund del core la copia del origen y justo después llama a
+  // este método: si la orden destino no tiene cliente, setPartner ->
+  // updatePricelistAndFiscalPosition la recalcula con la del cliente o con la
+  // posición por defecto de la caja, y la NC sale con otra posición fiscal.
+  // Se restaura la del origen (también `false`, si el origen no tenía).
+  setPartnerToRefundOrder(partner, destinationOrder) {
+    const fiscalPosition = destinationOrder.fiscal_position_id;
+    const result = super.setPartnerToRefundOrder(...arguments);
+    if (destinationOrder.fiscal_position_id !== fiscalPosition) {
+      destinationOrder.fiscal_position_id = fiscalPosition;
+    }
+    return result;
+  },
 });
