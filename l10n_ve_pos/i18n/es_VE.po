@@ -149,6 +149,12 @@ msgid "Categories"
 msgstr "Categorias"
 
 #. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/screens/payment_screen/payment_screen.js:0
+msgid "Change of the sale"
+msgstr "Vuelto de la venta"
+
+#. module: l10n_ve_pos
 #: model:res.groups,name:l10n_ve_pos.group_change_price_on_pos_order
 msgid "Change price on POS order"
 msgstr "Cambiar precio en orden de POS"
@@ -651,6 +657,12 @@ msgid "Payment Successful"
 msgstr ""
 
 #. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/screens/payment_screen/payment_screen.js:0
+msgid "Payment method not available"
+msgstr "Método de pago no disponible"
+
+#. module: l10n_ve_pos
 #: model:ir.ui.menu,name:l10n_ve_pos.menu_pos_payment_report
 msgid "Payment report"
 msgstr "Reporte de Pagos"
@@ -1077,6 +1089,12 @@ msgstr ""
 " Cruce de Cuentas."
 
 #. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/screens/payment_screen/payment_screen.js:0
+msgid "The payment method %(method)s is not available in this register."
+msgstr "El método de pago %(method)s no está disponible en esta caja."
+
+#. module: l10n_ve_pos
 #. odoo-python
 #: code:addons/l10n_ve_pos/controllers/controller.py:0
 msgid "The product's '%s' You do not have enough stock in the warehouse %s"
@@ -1140,6 +1158,12 @@ msgstr ""
 "%(method)s. Cargue la tasa y vuelva a cargar los datos del Punto de Venta."
 
 #. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/screens/payment_screen/payment_screen.js:0
+msgid "There is nothing left to refund."
+msgstr "No queda nada por devolver."
+
+#. module: l10n_ve_pos
 #: model:ir.model.fields,field_description:l10n_ve_pos.field_pos_payment_method__tender_currency_id
 msgid "Third Tender Currency"
 msgstr "Tercera moneda de cobro"
@@ -1160,6 +1184,12 @@ msgstr ""
 "método es el transitorio en la moneda del PdV y el Diario de cruce es el "
 "real en esta moneda. Déjelo vacío para los métodos en la moneda del PdV o en"
 " la moneda alterna (Es moneda alterna)."
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/screens/payment_screen/payment_screen.js:0
+msgid "This payment is the change given in the sale: it is not refunded."
+msgstr "Ese pago es el vuelto de la venta: no se devuelve."
 
 #. module: l10n_ve_pos
 #. odoo-javascript

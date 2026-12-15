@@ -27,4 +27,5 @@ from . import test_pos_session_opening_rate
 from . import test_pos_order_report
 from . import test_pos_payment_report_view
 from . import test_pos_payment_method_validations
+from . import test_pos_refund_payments_origin
 from . import test_pos_session_concurrent_open
