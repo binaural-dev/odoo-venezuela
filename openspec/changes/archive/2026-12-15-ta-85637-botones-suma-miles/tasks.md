@@ -2,7 +2,7 @@
 
 - [x] 1.1 Agregar `setBufferAmount` en `l10n_ve_pos/static/src/overrides/utils/number_buffer.js`.
 - [x] 1.2 Usarla en las cuatro cargas con monto formateado de `l10n_ve_pos/static/src/overrides/screens/payment_screen/payment_screen.js`.
-- [x] 1.3 Versión: la 19.0.1.32.6 que ya sube este PR en `l10n_ve_pos/__manifest__.py`.
+- [x] 1.3 Versión: la 19.0.1.32.8 que ya sube este PR en `l10n_ve_pos/__manifest__.py`.
 
 ## 2. Pruebas
 

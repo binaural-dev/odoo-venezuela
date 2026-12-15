@@ -73,7 +73,7 @@ Con `require_zero_change` activo y vuelto pendiente, cualquier intento de valida
 
 ### Requirement: Absorción del módulo binaural_pos_orden_cuadrada
 
-Al actualizar a `19.0.1.32.6`, `l10n_ve_pos` DEBE (MUST) quedarse con lo que era de `binaural_pos_orden_cuadrada`, que deja de existir en `integra-addons`, y quitar el registro de ese módulo, sin perder el valor de `require_zero_change` de cada caja.
+Al actualizar a `19.0.1.32.8`, `l10n_ve_pos` DEBE (MUST) quedarse con lo que era de `binaural_pos_orden_cuadrada`, que deja de existir en `integra-addons`, y quitar el registro de ese módulo, sin perder el valor de `require_zero_change` de cada caja.
 
 #### Scenario: Base con el módulo anterior instalado y la opción activa
 

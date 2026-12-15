@@ -17,3 +17,8 @@ class ResConfigSettings(models.TransientModel):
         readonly=False,
         help="Formato numérico configurado en la impresora fiscal TFHKA (Web Serial).",
     )
+
+    mf_unpaid_balance = fields.Selection(
+        related="company_id.mf_unpaid_balance",
+        readonly=False,
+    )
