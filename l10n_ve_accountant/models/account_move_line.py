@@ -649,6 +649,29 @@ class AccountMoveLine(models.Model):
                 else:
                     line.balance = rounded_balance
 
+    @api.onchange("foreign_debit_adjustment", "foreign_credit_adjustment")
+    def _onchange_foreign_adjustment(self):
+        """Rebuild the company currency balance from the alterno adjustment
+        typed on a non-invoice line (e.g. a payment's journal entry).
+
+        The adjustment only fed the alterno amount (_get_foreign_value), so
+        moving a rounding difference into the bank line by typing its
+        alterno amount left its company currency debit/credit untouched and
+        the entry unbalanced (ticket 14906). foreign_inverse_rate is the
+        factor from company to alterno currency, so the adjustment is
+        divided by it, the same rate _inverse_amount_currency uses.
+        """
+        for line in self:
+            rate = line.foreign_inverse_rate
+            if line.move_id.is_invoice(True) or not rate:
+                continue
+            if line.foreign_debit_adjustment:
+                foreign_balance = abs(line.foreign_debit_adjustment)
+            elif line.foreign_credit_adjustment:
+                foreign_balance = -abs(line.foreign_credit_adjustment)
+            else:
+                continue
+            line.balance = line.company_id.currency_id.round(foreign_balance / rate)
 
     @api.depends('currency_rate', 'balance')
     def _compute_amount_currency(self):
