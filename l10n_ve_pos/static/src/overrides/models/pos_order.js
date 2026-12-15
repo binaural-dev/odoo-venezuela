@@ -50,6 +50,20 @@ patch(PosOrder.prototype, {
   canBeValidated() {
       return super.canBeValidated(...arguments) && !this.hasPendingChange();
   },
+  // Un reembolso lleva la posición fiscal de la orden que reembolsa (ticket
+  // 16974). onDoRefund del core la copia del origen y después asigna el
+  // cliente; setPartner llama a este método, que la recalcula con la del
+  // cliente o con la posición por defecto de la caja. Lo mismo pasa si otro
+  // módulo vuelve a asignar el cliente mientras se paga (p. ej. el «Cambio» de
+  // Sitef), ya con el dinero enviado. Se restaura también cuando está vacía.
+  updatePricelistAndFiscalPosition() {
+      const fiscalPosition = this.fiscal_position_id;
+      const result = super.updatePricelistAndFiscalPosition(...arguments);
+      if (this.isRefund && this.fiscal_position_id !== fiscalPosition) {
+        this.fiscal_position_id = fiscalPosition || false;
+      }
+      return result;
+  },
  get_foreign_currency(){
         return this.config.foreign_currency_id;
     },
