@@ -88,6 +88,18 @@ class TestAccountingReportsBranches(TransactionCase):
             ("company_id", "in", wizard.report_company_ids.ids), wizard._get_domain()
         )
 
+    def test_purchase_domain_with_branches_does_not_require_control(self):
+        """The consolidated purchase book includes the fiscal machine vendor
+        bills of every branch, which have no control number; the sales book
+        keeps requiring it."""
+        purchase = self._wizard("purchase", branch_scope="all")
+        domain = purchase._get_domain()
+        self.assertIn(("company_id", "in", purchase.report_company_ids.ids), domain)
+        self.assertIn(self.branch_a, purchase.report_company_ids)
+        self.assertNotIn(("correlative", "not in", ["/", False]), domain)
+        sale = self._wizard("sale", branch_scope="all")
+        self.assertIn(("correlative", "not in", ["/", False]), sale._get_domain())
+
     def test_report_companies_limited_to_user_access(self):
         self.user.company_ids -= self.branch_b
         wizard = self._wizard(branch_scope="all")
