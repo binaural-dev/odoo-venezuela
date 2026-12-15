@@ -395,3 +395,67 @@ class TestRetentionLineComputation(TransactionCase):
         result = line._get_islr_type_person_id()
         self.assertEqual(result, self.env["type.person"])
         _logger.info("========= test_12_get_islr_type_person_id_fallback passed =========")
+
+    def _create_two_person_concept(self):
+        type_pj = self.env["type.person"].create({"name": "PJ Test 89968", "state": True})
+        type_pn = self.env["type.person"].create({"name": "PN Test 89968", "state": True})
+        tariff_pn = self.env["fees.retention"].create({
+            "name": "Tarifa 1% 89968", "percentage": 1.0, "accumulated_rate": False,
+            "tax_unit_ids": self.tax_unit.id, "status": True,
+        })
+        tariff_pj = self.env["fees.retention"].create({
+            "name": "Tarifa 2% 89968", "percentage": 2.0, "accumulated_rate": False,
+            "tax_unit_ids": self.tax_unit.id, "status": True,
+        })
+        concept = self.env["payment.concept"].create({
+            "name": "Concepto 89968",
+            "line_payment_concept_ids": [
+                Command.create({
+                    "code": "T89968-53", "type_person_id": type_pn.id,
+                    "percentage_tax_base": 100.0, "tariff_id": tariff_pn.id,
+                }),
+                Command.create({
+                    "code": "T89968-55", "type_person_id": type_pj.id,
+                    "percentage_tax_base": 100.0, "tariff_id": tariff_pj.id,
+                }),
+            ],
+        })
+        return concept, type_pn, type_pj
+
+    def _create_islr_line(self, concept, partner):
+        retention = self.env["account.retention"].create({
+            "type_retention": "islr",
+            "type": "in_invoice",
+            "company_id": self.company.id,
+            "partner_id": partner.id,
+            "date": fields.Date.today(),
+            "date_accounting": fields.Date.today(),
+        })
+        return self.env["account.retention.line"].create({
+            "move_id": self._create_simple_invoice(500).id,
+            "retention_id": retention.id,
+            "payment_concept_id": concept.id,
+            "invoice_total": 500.0,
+            "invoice_amount": 500.0,
+            "foreign_invoice_amount": 500.0,
+        })
+
+    def test_13_islr_code_follows_type_person(self):
+        concept, type_pn, type_pj = self._create_two_person_concept()
+        self.partner.write({"type_person_id": type_pj.id})
+        line_pj = self._create_islr_line(concept, self.partner)
+        self.assertEqual(line_pj.code, "T89968-55")
+        self.partner.write({"type_person_id": type_pn.id})
+        line_pn = self._create_islr_line(concept, self.partner)
+        self.assertEqual(line_pj.code, "T89968-55")
+        self.assertEqual(line_pj.related_percentage_fees, 2.0)
+        self.assertEqual(line_pn.code, "T89968-53")
+        self.assertEqual(line_pn.related_percentage_fees, 1.0)
+        self.assertEqual(line_pn.code, line_pn._get_code_of_retention())
+
+    def test_14_islr_code_empty_without_concept_line_for_type_person(self):
+        concept, type_pn, type_pj = self._create_two_person_concept()
+        other_type = self.env["type.person"].create({"name": "Otro 89968", "state": True})
+        self.partner.write({"type_person_id": other_type.id})
+        line = self._create_islr_line(concept, self.partner)
+        self.assertFalse(line.code)
