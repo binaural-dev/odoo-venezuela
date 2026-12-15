@@ -19,12 +19,24 @@ patch(Orderline.prototype, {
         : undefined;
     this.foreign_price = json.foreign_price || 0;
     this.foreign_currency_rate = json.foreign_currency_rate || false;
-    // Misma unidad que order.init_conversion_rate. foreign_currency_rate es Bs/USD
-    // cuando viene del servidor y no sirve como multiplicador en base Bs. OJO: al
-    // restaurar desde el localStorage, export_as_JSON lo guarda con get_rate(), que
-    // en base Bs es la tasa inversa; esa mezcla de unidades es el origen del
-    // ticket 17067 (tasa 0 al recargar), que se corrige aparte.
+    // Misma unidad que order.init_conversion_rate. foreign_currency_rate es siempre
+    // Bs/USD y no sirve como multiplicador en base Bs (ticket 17067: antes
+    // export_as_JSON guardaba ahi la tasa inversa y get_conversion_rate() la
+    // redondeaba a 0 al recargar).
     this.foreign_inverse_rate = json.foreign_inverse_rate || false;
+    // Compatibilidad con borradores guardados antes del fix: en base Bs la línea
+    // exportaba la tasa inversa (< 1) en foreign_currency_rate. Se reubica en
+    // foreign_inverse_rate y foreign_currency_rate se reconstruye en Bs/USD a partir
+    // de ella, para conservar la tasa del borrador en vez de caer a la del día.
+    if (
+      this.order._isBolivarBase() &&
+      this.foreign_currency_rate &&
+      this.foreign_currency_rate < 1
+    ) {
+      this.foreign_inverse_rate =
+        this.foreign_inverse_rate || this.foreign_currency_rate;
+      this.foreign_currency_rate = 1 / this.foreign_inverse_rate;
+    }
     this.foreign_currency_rate_display = false;
   },
   get_rate() {
@@ -56,7 +68,13 @@ patch(Orderline.prototype, {
   },
   export_as_JSON() {
     let res = super.export_as_JSON(...arguments);
-    res["foreign_currency_rate"] = this.get_rate();
+    // foreign_currency_rate se exporta siempre en Bs/USD (la unidad que usa la
+    // orden y el servidor). En base Bs get_rate() devuelve la tasa inversa (< 1);
+    // exportarla tal cual hacía que, al recargar, get_conversion_rate() la
+    // redondeara a 0. La inversa viaja aparte en foreign_inverse_rate.
+    const rate = this.get_rate();
+    res["foreign_currency_rate"] =
+      this.order._isBolivarBase() && rate ? 1 / rate : rate;
     // Persistir la tasa inversa de la línea para que sobreviva al localStorage del
     // POS: sin esto, al recargar el navegador init_from_JSON la deja en false y
     // get_rate() pasa a usar la tasa del día en vez de la original de la orden.

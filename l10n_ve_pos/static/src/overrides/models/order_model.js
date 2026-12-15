@@ -35,9 +35,12 @@ patch(Order.prototype, {
     return res;
   },
   assert_editable() { },
-  get init_conversion_rate() {
+  _isBolivarBase() {
     //FIXME :Buscar una manera de esto sea por id y no por name
-    if (this.pos.currency.name == "VEF" || this.pos.currency.name == "VES") {
+    return this.pos.currency.name == "VEF" || this.pos.currency.name == "VES";
+  },
+  get init_conversion_rate() {
+    if (this._isBolivarBase()) {
       // IMPORTANT: do not round inverse rate for Bolivar base.
       // Small values (e.g. 0.0018...) rounded to 2 decimals become 0.00.
       return this.pos.config.foreign_inverse_rate || 1;
@@ -61,7 +64,11 @@ patch(Order.prototype, {
   get_conversion_rate() {
     if (this.orderlines.length != 0) {
       if (this.orderlines[0].foreign_currency_rate) {
-        return round_di(this.orderlines[0].foreign_currency_rate, this.pos.foreign_currency.decimal_places);
+        const rate = round_di(this.orderlines[0].foreign_currency_rate, this.pos.foreign_currency.decimal_places);
+        // Nunca devolver 0: una tasa que se redondea a 0 es una tasa inversa mal exportada.
+        if (rate) {
+          return rate;
+        }
       }
       return this.orderlines[0].currency_rate_display();
     }
