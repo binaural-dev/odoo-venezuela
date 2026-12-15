@@ -286,8 +286,9 @@ En proveedores la ND (`in_invoice` con `debit_origin_id`) se emite con pérdida 
 la NC (`in_refund`, `reversed_entry_id` puesto después de cerrarla) con
 ganancia, publicadas al momento en el diario de compras de la factura, con su
 numeración nativa, en Bs y con 0 en la moneda alterna. El número de factura
-(`ref`) y el número de control del proveedor se completan después en la nota
-publicada. Al romper la conciliación se revierten como las de cliente.
+del proveedor (`name`) se completa después en la nota publicada, y el número de
+control con el asistente del requisito «Número de control de la nota de
+diferencial de proveedor». Al romper la conciliación se revierten como las de cliente.
 
 El asiento misceláneo y cualquier otro documento siguen el comportamiento nativo
 de Odoo. El asiento genérico nativo se etiqueta con
@@ -716,3 +717,31 @@ se les registra el asiento.
 
 - **GIVEN** la compañía valida que el contacto permita la nota y el contacto no la permite
 - **THEN** la opción de nota no está disponible y se usa el asiento contable
+
+### Requirement: Número de control de la nota de diferencial de proveedor
+
+La nota de proveedor se publica al momento, pero su número de control lo da el
+documento del proveedor. En la revisión del pago o del cruce de UNA factura de
+proveedor con «Nota de débito/crédito» elegida SHALL mostrarse el campo opcional
+«Número de control de la nota»; si se carga, SHALL asignarse a la nota creada.
+Si no se carga, la factura de origen SHALL mostrar un aviso y la nota un botón
+«Asignar número de control», que abren un asistente para cargarlo. Una vez
+asignado, el aviso y el botón SHALL desaparecer.
+
+#### Scenario: Cargado al pagar
+
+- **GIVEN** una factura de proveedor con diferencial y la nota elegida
+- **WHEN** el usuario carga el número de control en la revisión y confirma
+- **THEN** la nota se crea publicada con ese número de control y sin aviso pendiente
+
+#### Scenario: Asignado después
+
+- **GIVEN** una nota de proveedor publicada sin número de control
+- **THEN** la factura de origen muestra el aviso y la nota el botón
+- **WHEN** el usuario asigna el número desde el aviso o desde el botón
+- **THEN** la nota queda con el número y desaparecen el aviso y el botón
+
+#### Scenario: Varias facturas o asiento contable
+
+- **WHEN** el pago es de varias facturas, de cliente, o se elige el asiento contable
+- **THEN** no se pide el número de control al pagar

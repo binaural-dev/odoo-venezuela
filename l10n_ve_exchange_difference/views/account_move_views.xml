@@ -20,8 +20,8 @@
     </record>
 
     <!-- TA-89944: la nota de diferencial de proveedor se publica al momento; su número de factura
-         (`name`) y su número de control, obligatorios en compras, se completan después con la nota
-         ya publicada. -->
+         (`name`) se completa después en la nota publicada. El número de control se asigna con el
+         asistente (aviso en la factura de origen o botón en la nota). -->
     <record id="view_move_form_l10n_ve_exchange_vendor_note_correlative" model="ir.ui.view">
         <field name="name">account.move.form.l10n_ve_exchange.vendor.note.correlative</field>
         <field name="model">account.move</field>
@@ -29,13 +29,16 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='correlative'][not(@invisible='1')]" position="before">
                 <field name="l10n_ve_exchange_diff_entry" invisible="1"/>
+                <field name="l10n_ve_exchange_correlative_pending" invisible="1"/>
+            </xpath>
+            <!-- Mientras espera su número de control no se exige en el formulario: si no, el cliente no deja
+                 usar el botón «Asignar número de control» de la nota publicada. -->
+            <xpath expr="//field[@name='correlative'][not(@invisible='1')]" position="attributes">
+                <attribute name="required">move_type in ['in_invoice', 'in_refund'] and not is_purchase_international and not l10n_ve_exchange_correlative_pending</attribute>
             </xpath>
             <field name="name" position="attributes">
                 <attribute name="readonly">((move_type in ('out_invoice', 'out_refund') or not is_contingency) and state == 'posted') and not (l10n_ve_exchange_diff_entry and move_type in ('in_invoice', 'in_refund'))</attribute>
             </field>
-            <xpath expr="//field[@name='correlative'][not(@invisible='1')]" position="attributes">
-                <attribute name="readonly">(move_type in ['out_invoice', 'out_refund'] and not is_contingency) or (state == 'posted' and not (l10n_ve_exchange_diff_entry and move_type in ['in_invoice', 'in_refund'])) or is_purchase_international</attribute>
-            </xpath>
         </field>
     </record>
 

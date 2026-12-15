@@ -15,3 +15,7 @@ Base: rama del #1740 (TA-88008), cuyo ensayo real detecta el diferencial antes d
 
 - Vincular la nota de proveedor con la nota recibida del proveedor (tarea 89208, R5 de GNO).
 - La conciliación bancaria automática (cron y modelos de enterprise) sigue con el valor por defecto, sin revisión.
+
+En proveedores, el número de control de la nota se puede cargar (opcional) en la
+revisión del pago. Si no se carga, la factura de origen muestra un aviso y la nota
+un botón para asignarlo después.

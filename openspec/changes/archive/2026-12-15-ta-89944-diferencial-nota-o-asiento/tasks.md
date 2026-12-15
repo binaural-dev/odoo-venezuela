@@ -9,10 +9,16 @@
 
 - [x] 2.1 Ajuste por defecto de proveedores
 - [x] 2.2 ND con pérdida y NC con ganancia, publicadas en el diario de compras
-- [x] 2.3 Número de control editable en la nota publicada
+- [x] 2.3 Número de factura del proveedor editable en la nota publicada (el de control, con el asistente del punto 4)
 - [x] 2.4 Reversión al desconciliar
 
 ## 3. Pruebas y traducciones
 
 - [x] 3.1 `test_exchange_mode_89944` con `Form`
 - [x] 3.2 Traducciones es_VE
+
+## 4. Número de control de la nota de proveedor
+
+- [x] 4.1 Campo opcional en la revisión de «Pagar» y «Agregar» (una factura de proveedor con nota)
+- [x] 4.2 Aviso en la factura de origen, botón en la nota y asistente para asignarlo
+- [x] 4.3 Pruebas y traducciones es_VE

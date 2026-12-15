@@ -202,6 +202,8 @@ msgstr "Notas de Débito"
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_move_line__display_name
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_partial_reconcile__display_name
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_payment_register__display_name
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard__display_name
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__display_name
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_review_wizard__display_name
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_res_company__display_name
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_res_config_settings__display_name
@@ -742,6 +744,8 @@ msgstr ""
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_move_line__id
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_partial_reconcile__id
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_payment_register__id
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard__id
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__id
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_review_wizard__id
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_res_company__id
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_res_config_settings__id
@@ -892,3 +896,190 @@ msgid ""
 msgstr ""
 "Con las Notas de Débito/Crédito por diferencial cambiario activas "
 "(clientes o proveedores), también se debe configurar: %(missing)s."
+
+#. module: l10n_ve_exchange_difference
+#. odoo-python
+#: code:addons/l10n_ve_exchange_difference/models/account_move.py:0
+msgid ""
+"%(note)s is not a vendor exchange difference note pending its control "
+"number."
+msgstr "%(note)s no es una nota de diferencial cambiario de proveedor pendiente de número de control."
+
+#. module: l10n_ve_exchange_difference
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_move_form_l10n_ve_exchange_note_correlative
+msgid "<i class=\"fa fa-exclamation-triangle\" title=\"Pending control number\"/>"
+msgstr "<i class=\"fa fa-exclamation-triangle\" title=\"Número de control pendiente\"/>"
+
+#. module: l10n_ve_exchange_difference
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_l10n_ve_exchange_note_correlative_wizard_form
+msgid "Assign"
+msgstr "Asignar"
+
+#. module: l10n_ve_exchange_difference
+#. odoo-python
+#: code:addons/l10n_ve_exchange_difference/models/account_move.py:0
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_l10n_ve_exchange_note_correlative_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_move_form_l10n_ve_exchange_note_correlative
+msgid "Assign control number"
+msgstr "Asignar número de control"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model,name:l10n_ve_exchange_difference.model_l10n_ve_exchange_note_correlative_wizard
+msgid "Assign control number to exchange difference notes"
+msgstr "Asignar número de control a notas de diferencial cambiario"
+
+#. module: l10n_ve_exchange_difference
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_l10n_ve_exchange_note_correlative_wizard_form
+msgid "Cancel"
+msgstr "Cancelar"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__correlative
+msgid "Control number"
+msgstr "Número de control"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard__create_uid
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__create_uid
+msgid "Created by"
+msgstr "Creado por"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard__create_date
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__create_date
+msgid "Created on"
+msgstr "Creado el"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__currency_id
+msgid "Currency"
+msgstr "Moneda"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,help:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__invoice_date
+msgid "Date of the invoice. Defaults to today when creating a new invoice."
+msgstr "Fecha de la factura. Por defecto es hoy al crear una factura nueva."
+
+#. module: l10n_ve_exchange_difference
+#. odoo-python
+#: code:addons/l10n_ve_exchange_difference/models/exchange_note_correlative_wizard.py:0
+msgid "Enter the control number of at least one note."
+msgstr "Ingrese el número de control de al menos una nota."
+
+#. module: l10n_ve_exchange_difference
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_l10n_ve_exchange_note_correlative_wizard_form
+msgid ""
+"Enter the control number printed on the vendor's Debit/Credit Note. Notes "
+"left empty stay pending."
+msgstr "Ingrese el número de control impreso en la Nota de Débito/Crédito del proveedor. Las notas que queden vacías siguen pendientes."
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_review_wizard__exchange_correlative_allowed
+msgid "Exchange Correlative Allowed"
+msgstr "Número de control permitido"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_bank_statement_line__l10n_ve_exchange_correlative_pending
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_move__l10n_ve_exchange_correlative_pending
+msgid "Exchange Difference Note Pending Control Number"
+msgstr "Nota de diferencial pendiente de número de control"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_bank_statement_line__l10n_ve_exchange_pending_note_count
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_move__l10n_ve_exchange_pending_note_count
+msgid "Exchange Difference Notes Pending Control Number"
+msgstr "Notas de diferencial pendientes de número de control"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model,name:l10n_ve_exchange_difference.model_l10n_ve_exchange_note_correlative_wizard_line
+msgid "Exchange difference note pending its control number"
+msgstr "Nota de diferencial cambiario pendiente de número de control"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_payment_register__l10n_ve_exchange_correlative_allowed
+msgid "L10N Ve Exchange Correlative Allowed"
+msgstr "Número de control permitido"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard__write_uid
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__write_uid
+msgid "Last Updated by"
+msgstr "Última actualización por"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard__write_date
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__write_date
+msgid "Last Updated on"
+msgstr "Última actualización el"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard__line_ids
+msgid "Line"
+msgstr "Línea"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__note_id
+msgid "Note"
+msgstr "Nota"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_payment_register__l10n_ve_exchange_note_correlative
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_review_wizard__exchange_note_correlative
+msgid "Note control number"
+msgstr "Número de control de la nota"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,help:l10n_ve_exchange_difference.field_account_payment_register__l10n_ve_exchange_note_correlative
+#: model:ir.model.fields,help:l10n_ve_exchange_difference.field_l10n_ve_exchange_review_wizard__exchange_note_correlative
+msgid ""
+"Optional. Control number of the vendor's Debit/Credit Note. If you do not "
+"have it yet, assign it later from the bill or from the note."
+msgstr "Opcional. Número de control de la Nota de Débito/Crédito del proveedor. Si todavía no lo tiene, asígnelo después desde la factura o desde la nota."
+
+#. module: l10n_ve_exchange_difference
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_account_payment_register_form_l10n_ve_exchange_mode
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_l10n_ve_exchange_review_wizard_form_exchange_mode
+msgid "Optional: it can be assigned later"
+msgstr "Opcional: se puede asignar después"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,help:l10n_ve_exchange_difference.field_account_bank_statement_line__l10n_ve_exchange_correlative_pending
+#: model:ir.model.fields,help:l10n_ve_exchange_difference.field_account_move__l10n_ve_exchange_correlative_pending
+msgid ""
+"Posted vendor exchange difference note without the vendor's control number "
+"yet."
+msgstr "Nota de diferencial cambiario de proveedor publicada que todavía no tiene el número de control del proveedor."
+
+#. module: l10n_ve_exchange_difference
+#. odoo-python
+#: code:addons/l10n_ve_exchange_difference/models/account_move.py:0
+msgid "There are no exchange difference notes pending their control number."
+msgstr "No hay notas de diferencial cambiario pendientes de número de control."
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__amount_total
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_l10n_ve_exchange_note_correlative_wizard_form
+msgid "Total"
+msgstr "Total"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__move_type
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_l10n_ve_exchange_note_correlative_wizard_form
+msgid "Type"
+msgstr "Tipo"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__wizard_id
+msgid "Wizard"
+msgstr "Asistente"
+
+#. module: l10n_ve_exchange_difference
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_move_form_l10n_ve_exchange_note_correlative
+msgid ""
+"exchange difference note(s) of this bill are pending their control number."
+msgstr "nota(s) de diferencial cambiario de esta factura están pendientes de número de control."
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__invoice_date
+msgid "Date"
+msgstr "Fecha"
