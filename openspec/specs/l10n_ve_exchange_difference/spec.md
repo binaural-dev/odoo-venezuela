@@ -268,36 +268,45 @@ La validación ocurre en DOS puntos:
 - **THEN** falla con `UserError` ANTES de crear el asiento
 - **AND** se detalla qué falta
 
-### Requirement: La ND/NC solo aplica a facturas de CLIENTE elegibles
+### Requirement: La ND/NC aplica a facturas de CLIENTE y de PROVEEDOR elegibles
 
-El sistema SHALL crear ND/NC SOLO para:
-- `out_invoice` y `out_refund` (incluye ND de cliente nativas de Odoo)
+El sistema SHALL crear ND/NC SOLO para documentos originales:
+- `out_invoice`, `out_refund`, `in_invoice` e `in_refund`
 - SIN `debit_origin_id` (no es ND/débito de otro documento)
 - SIN `reversed_entry_id` (no es NC reversal de otro documento)
 - SIN `l10n_ve_igtf_note_debit_origin` (no es ND generada por `l10n_ve_igtf`)
+- que no sean una nota de este módulo ni su reversión
 
-Cualquier otro documento (factura de proveedor, ND de proveedor, NC de negocio,
-asiento misceláneo, etc.) sigue el comportamiento nativo de Odoo.
+y SOLO cuando el diferencial se registra con nota: lo elige el usuario al pagar
+(`l10n_ve_exchange_mode` = `note`) o, sin elección, el ajuste de la compañía
+para clientes (`l10n_ve_exchange_use_nd_nc`) o para proveedores
+(`l10n_ve_exchange_use_nd_nc_vendor`).
 
-El asiento genérico nativo que Odoo genera igual se etiqueta con
-`l10n_ve_exchange_diff_entry = True` para trazabilidad, pero SOLO en el propio
-asiento genérico -- esa etiqueta de trazabilidad NUNCA SHALL alterar el
-comportamiento de validación nativo de Odoo (ej. la fecha de la secuencia)
-para esos documentos ajenos al módulo.
+En proveedores la ND (`in_invoice` con `debit_origin_id`) se emite con pérdida y
+la NC (`in_refund`, `reversed_entry_id` puesto después de cerrarla) con
+ganancia, publicadas al momento en el diario de compras de la factura, con su
+numeración nativa, en Bs y con 0 en la moneda alterna. El número de factura
+(`ref`) y el número de control del proveedor se completan después en la nota
+publicada. Al romper la conciliación se revierten como las de cliente.
 
-#### Scenario: Factura de proveedor no genera ND/NC propia
+El asiento misceláneo y cualquier otro documento siguen el comportamiento nativo
+de Odoo. El asiento genérico nativo se etiqueta con
+`l10n_ve_exchange_diff_entry = True` para trazabilidad cuando alguno de los dos
+ajustes está activo, sin alterar su validación nativa (ej. la fecha de la
+secuencia).
 
-- **GIVEN** una factura de compra en moneda extranjera
-- **WHEN** se concilia contra un pago con tasa distinta
-- **THEN** se genera solo el asiento genérico nativo de Odoo, etiquetado para trazabilidad
-- **AND** no se genera ND/NC de este módulo
-- **AND** la validación nativa de fecha de secuencia de ese asiento sigue aplicando sin cambios
+#### Scenario: Factura de proveedor con pérdida y nota
 
-#### Scenario: ND de cliente nativa SÍ es elegible
+- **GIVEN** una factura de compra en USD a una tasa menor que la del pago
+- **WHEN** se paga eligiendo «Nota de débito/crédito»
+- **THEN** se publica una ND de proveedor por la diferencia en Bs, con 0 en USD, a la cuenta de pérdida
+- **AND** la CxP queda en 0 en Bs y en USD, sin asiento automático
 
-- **GIVEN** una Nota de Débito de cliente nativa de Odoo (move_type=out_invoice, debit_origin_id!=False)
-- **WHEN** se concilia contra un pago con diferencial cambiario
-- **THEN** se genera la ND/NC de este módulo (es una factura de cliente válida)
+#### Scenario: Factura de proveedor con ganancia y asiento
+
+- **GIVEN** una factura de compra en USD a una tasa mayor que la del pago
+- **WHEN** se paga eligiendo «Asiento contable»
+- **THEN** se genera solo el asiento genérico nativo y ninguna nota
 
 ### Requirement: Los pagos de retención quedan excluidos del flujo de ND/NC
 
@@ -669,3 +678,41 @@ En modo de vista previa la nota de diferencial DEBE (MUST) contarse en el resume
 
 - **WHEN** la compañía genera notas de diferencial y se pide la vista previa de un cruce
 - **THEN** el resumen muestra la nota como documento y no queda ninguna nota creada
+
+### Requirement: El usuario elige al pagar cómo se registra el diferencial
+
+Cuando el pago desde la factura («Pagar», también en lote) o la aplicación de un
+pago pendiente («Agregar», conciliación bancaria) deja diferencia en cambio, la
+revisión del TA-88008 SHALL mostrar «Registrar diferencial como»: «Nota de
+débito/crédito» o «Asiento contable». El valor por defecto SHALL venir del
+ajuste de la compañía para clientes o para proveedores y el usuario lo puede
+cambiar. Si cambia la opción, al confirmar SHALL ensayarse otra vez y mostrarse
+el nuevo resultado sin guardar nada.
+
+La opción de nota SHALL estar disponible solo con el producto y la tarifa de la
+nota configurados (y en clientes el diario de ND con su secuencia), y con al
+menos un contacto que la permita cuando la compañía lo valida. En un lote la
+elección vale para todas las facturas; a los contactos que no permiten la nota
+se les registra el asiento.
+
+#### Scenario: Sin diferencial no se pide nada
+
+- **WHEN** el pago o el cruce no deja diferencia en cambio
+- **THEN** se hace directo, sin mostrar la elección
+
+#### Scenario: Cambiar la opción en la revisión
+
+- **GIVEN** la revisión muestra el diferencial con «Nota de débito/crédito»
+- **WHEN** el usuario elige «Asiento contable» y confirma
+- **THEN** la revisión se vuelve a mostrar con el asiento, sin guardar nada
+- **AND** al confirmar otra vez se genera solo el asiento
+
+#### Scenario: Cancelar la revisión
+
+- **WHEN** el usuario cierra la revisión sin confirmar
+- **THEN** no se registra el pago ni se concilia nada
+
+#### Scenario: Contacto que no permite la nota
+
+- **GIVEN** la compañía valida que el contacto permita la nota y el contacto no la permite
+- **THEN** la opción de nota no está disponible y se usa el asiento contable

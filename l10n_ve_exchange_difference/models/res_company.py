@@ -56,6 +56,60 @@ class ResCompany(models.Model):
              "a Debit/Credit Note, same as before this option existed.",
     )
 
+    l10n_ve_exchange_use_nd_nc_vendor = fields.Boolean(
+        string='Use Debit/Credit Notes for Vendor Bill Exchange Difference',
+        default=False,
+        help="Default for VENDOR bills and refunds when the payment or the "
+             "reconciliation leaves an exchange difference: a Debit Note "
+             "(loss) or a Credit Note (gain) for the vendor instead of "
+             "Odoo's automatic entry. The user can change it on each payment.",
+    )
+
+    def _l10n_ve_exchange_note_configured(self):
+        """True si la compañía tiene lo necesario para emitir una nota de
+        diferencial: el producto y la tarifa (TA-89944). Sin eso la opción
+        «Nota de débito/crédito» no se ofrece al pagar."""
+        self.ensure_one()
+        return bool(self.l10n_ve_exchange_note_product_id and self.l10n_ve_exchange_note_pricelist_id)
+
+    def _l10n_ve_exchange_debit_journal(self):
+        """Diario de venta dedicado a las notas de débito de clientes."""
+        self.ensure_one()
+        return self.env['account.journal'].sudo().search([
+            ('company_id', '=', self.id),
+            ('is_debit', '=', True),
+            ('type', '=', 'sale'),
+        ], order='id', limit=1)
+
+    def _l10n_ve_exchange_note_available(self, side, partners=None):
+        """Si se puede ofrecer «Nota de débito/crédito» para `side`
+        (`customer` o `vendor`) y los contactos `partners`: producto y tarifa
+        configurados, el diario de ND con su secuencia en clientes, y los
+        contactos que la permiten si la compañía lo valida."""
+        self.ensure_one()
+        if side not in ('customer', 'vendor') or not self._l10n_ve_exchange_note_configured():
+            return False
+        if side == 'customer':
+            debit_journal = self._l10n_ve_exchange_debit_journal()
+            if not debit_journal.l10n_ve_exchange_debit_note_sequence_id:
+                return False
+        return self._l10n_ve_exchange_note_allowed_for_any(partners)
+
+    def _l10n_ve_exchange_note_allowed_for_any(self, partners=None):
+        """Con varios contactos (pago en lote) basta con que uno permita la
+        nota: a los demás se les registra el asiento
+        (`account.move._l10n_ve_exchange_wants_note`)."""
+        self.ensure_one()
+        partners = partners or self.env['res.partner']
+        return not partners or any(self._l10n_ve_exchange_note_allowed_for_partner(p) for p in partners)
+
+    def _l10n_ve_exchange_default_mode(self, side):
+        """Cómo se registra el diferencial si el usuario no eligió otra cosa:
+        `note` o `entry`, según el ajuste de clientes o de proveedores."""
+        self.ensure_one()
+        enabled = self.l10n_ve_exchange_use_nd_nc if side == 'customer' else self.l10n_ve_exchange_use_nd_nc_vendor
+        return 'note' if enabled else 'entry'
+
     def _l10n_ve_exchange_note_allowed_for_partner(self, partner):
         """True if `partner` (the CUSTOMER of the invoice being settled)
         may receive an exchange difference Debit/Credit Note issued by
@@ -78,7 +132,10 @@ class ResCompany(models.Model):
 
 
 
-    @api.constrains('l10n_ve_exchange_use_nd_nc', 'l10n_ve_exchange_note_product_id', 'l10n_ve_exchange_note_pricelist_id')
+    @api.constrains(
+        'l10n_ve_exchange_use_nd_nc', 'l10n_ve_exchange_use_nd_nc_vendor',
+        'l10n_ve_exchange_note_product_id', 'l10n_ve_exchange_note_pricelist_id',
+    )
     def _check_l10n_ve_exchange_use_nd_nc_requires_config(self):
         """With the ND/NC toggle enabled, both the note product and the
         note pricelist are mandatory -- catches an inconsistent
@@ -122,7 +179,7 @@ class ResCompany(models.Model):
         on `_check_l10n_ve_exchange_use_nd_nc_requires_config` above
         for why it can't run in place."""
         self.ensure_one()
-        if not self.l10n_ve_exchange_use_nd_nc:
+        if not (self.l10n_ve_exchange_use_nd_nc or self.l10n_ve_exchange_use_nd_nc_vendor):
             return
         missing = []
         if not self.l10n_ve_exchange_note_product_id:
@@ -131,9 +188,9 @@ class ResCompany(models.Model):
             missing.append(_("Exchange Difference Note Pricelist"))
         if missing:
             raise ValidationError(_(
-                "With 'Use Debit/Credit Notes for Customer Invoice Exchange "
-                "Difference' enabled, the following must also be configured: "
-                "%(missing)s.",
+                "With Debit/Credit Notes for the exchange difference enabled "
+                "(customers or vendors), the following must also be "
+                "configured: %(missing)s.",
                 missing=", ".join(missing),
             ))
 

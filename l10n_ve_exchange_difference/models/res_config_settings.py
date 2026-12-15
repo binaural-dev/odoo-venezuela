@@ -8,6 +8,10 @@ class ResConfigSettings(models.TransientModel):
         related='company_id.l10n_ve_exchange_use_nd_nc',
         readonly=False,
     )
+    l10n_ve_exchange_use_nd_nc_vendor = fields.Boolean(
+        related='company_id.l10n_ve_exchange_use_nd_nc_vendor',
+        readonly=False,
+    )
     l10n_ve_exchange_note_product_id = fields.Many2one(
         related='company_id.l10n_ve_exchange_note_product_id',
         readonly=False,

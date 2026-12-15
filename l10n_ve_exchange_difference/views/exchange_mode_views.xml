@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- TA-89944: «Registrar diferencial como» en la revisión del pago, solo cuando hay diferencial. -->
+    <record id="view_account_payment_register_form_l10n_ve_exchange_mode" model="ir.ui.view">
+        <field name="name">account.payment.register.form.l10n_ve_exchange_mode</field>
+        <field name="model">account.payment.register</field>
+        <field name="inherit_id" ref="l10n_ve_accountant.view_account_payment_register_form_l10n_ve_review"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='l10n_ve_exchange_document']" position="before">
+                <field name="l10n_ve_exchange_note_available" invisible="1"/>
+                <field name="l10n_ve_exchange_mode_shown" invisible="1"/>
+                <field name="l10n_ve_exchange_mode" widget="radio"
+                       invisible="not l10n_ve_exchange_message"
+                       readonly="not l10n_ve_exchange_note_available and l10n_ve_exchange_mode == 'entry'"/>
+            </xpath>
+            <xpath expr="//field[@name='l10n_ve_review_acknowledged']/.." position="before">
+                <div class="text-muted small mb-2"
+                     invisible="not l10n_ve_exchange_message or l10n_ve_exchange_mode == l10n_ve_exchange_mode_shown">
+                    The exchange difference will be recalculated with the selected option and shown again before saving.
+                </div>
+                <div class="text-muted small mb-2"
+                     invisible="not l10n_ve_exchange_message or l10n_ve_exchange_note_available or l10n_ve_exchange_mode == 'note'">
+                    The Debit/Credit Note is not available for this payment (configuration or contact), so the journal entry is used.
+                </div>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_l10n_ve_exchange_review_wizard_form_exchange_mode" model="ir.ui.view">
+        <field name="name">l10n_ve.exchange.review.wizard.form.exchange_mode</field>
+        <field name="model">l10n_ve.exchange.review.wizard</field>
+        <field name="inherit_id" ref="l10n_ve_accountant.view_l10n_ve_exchange_review_wizard_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='document']" position="before">
+                <field name="exchange_note_available" invisible="1"/>
+                <field name="exchange_mode_shown" invisible="1"/>
+                <field name="exchange_mode" widget="radio" readonly="not exchange_note_available and exchange_mode == 'entry'"/>
+            </xpath>
+            <xpath expr="//field[@name='acknowledged']/.." position="before">
+                <div class="text-muted small mb-2"
+                     invisible="not message or exchange_mode == exchange_mode_shown">
+                    The exchange difference will be recalculated with the selected option and shown again before saving.
+                </div>
+                <div class="text-muted small mb-2" invisible="not message or exchange_note_available or exchange_mode == 'note'">
+                    The Debit/Credit Note is not available here (configuration or contact), so the journal entry is used.
+                </div>
+            </xpath>
+        </field>
+    </record>
+</odoo>
