@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_account_journal_form_public_entity_retention" model="ir.ui.view">
+        <field name="name">account.journal.form.public.entity.retention</field>
+        <field name="model">account.journal</field>
+        <field name="inherit_id" ref="account.view_account_journal_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='type']" position="after">
+                <field name="is_public_entity_retention" invisible="type != 'bank'"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

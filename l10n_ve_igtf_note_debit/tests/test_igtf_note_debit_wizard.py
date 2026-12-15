@@ -4,6 +4,7 @@ from odoo import fields
 from odoo.exceptions import UserError
 
 from odoo.addons.l10n_ve_igtf.tests.test_igtf_common_partner_formal_VEF import IGTFTestCommon
+from odoo.addons.l10n_ve_igtf.tests.form_helpers import set_payment_amount
 
 
 @tagged("igtf_note_debit", "-at_install", "post_install")
@@ -45,7 +46,7 @@ class TestIgtfNoteDebitWizard(IGTFTestCommon):
         with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
             pay_form.journal_id = self.bank_journal_usd
             pay_form.save()
-            pay_form.amount = 600.00
+            set_payment_amount(pay_form, 600.00)
             pay_form.save()
         action = pay_form.record.action_create_payments()
         payment = self.env["account.payment"].browse(action.get("res_id"))
@@ -101,7 +102,7 @@ class TestIgtfNoteDebitWizard(IGTFTestCommon):
         with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
             pay_form.journal_id = self.bank_journal_usd
             pay_form.save()
-            pay_form.amount = 400.00
+            set_payment_amount(pay_form, 400.00)
             pay_form.save()
             pay_form.igtf_note_debit_include_in_payment = False
 
@@ -271,7 +272,7 @@ class TestIgtfNoteDebitWizard(IGTFTestCommon):
             self.env["account.payment.register"].with_context(action_data["context"])
         ) as pay_form:
             pay_form.journal_id = self.bank_journal_usd
-            pay_form.amount = 400.00
+            set_payment_amount(pay_form, 400.00)
         payment = self.env["account.payment"].browse(
             pay_form.record.action_create_payments().get("res_id")
         )
@@ -310,6 +311,13 @@ class TestIgtfNoteDebitWizard(IGTFTestCommon):
             float_compare(invoice.alter_bi_igtf, abs(dn.amount_total_signed), precision_digits=2), 0,
             "alter_bi_igtf debe calzar con la ND generada aun en pago parcial.",
         )
+        # With "Include IGTF in the payment" the typed 400 is principal + IGTF: the invoice receives the
+        # principal (400 / 1,03 = 388,35) and the IGTF (11,65) goes out with the ND in the same payment.
+        self.assertEqual(
+            float_compare(invoice.foreign_bi_igtf, 388.35, precision_digits=2), 0,
+            f"La base de IGTF debe ser el importe (388,35), no {invoice.foreign_bi_igtf}.",
+        )
+        self.assertEqual(dn.payment_state, "paid", "El IGTF de la ND sale del mismo pago.")
 
     def test_bi_igtf_values_different_dates_uses_payment_date_rate(self):
         """Factura fechada AYER (tasa 380.0) pagada HOY (tasa 390.2944).
@@ -406,7 +414,7 @@ class TestIgtfNoteDebitWizard(IGTFTestCommon):
         ) as pay_form:
             pay_form.journal_id = self.bank_journal_usd
             # Adeudado + IGTF (3%) = 1030.00 -- se paga de más.
-            pay_form.amount = 1200.00
+            set_payment_amount(pay_form, 1200.00)
         payment = self.env["account.payment"].browse(
             pay_form.record.action_create_payments().get("res_id")
         )

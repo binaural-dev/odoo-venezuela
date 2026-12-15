@@ -2,6 +2,8 @@ from . import res_company
 from . import account_chart_template
 from . import account_move_line
 from . import account_move
+from . import account_move_import
+from . import base_import_import
 from . import account_tax
 from . import account_partial_reconcile
 from . import payment_date_check_mixin

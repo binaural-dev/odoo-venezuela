@@ -45,6 +45,8 @@ async function mountLines(paymentLines) {
         components: { ...PaymentScreenPaymentLines.components, PriceFormatter: PlainPrice },
     });
     const noop = () => {};
+    // sendForceCancel exists only in newer cores; OWL test mode rejects unknown props.
+    const extraProps = "sendForceCancel" in PaymentScreenPaymentLines.props ? { sendForceCancel: noop } : {};
     const env = {
         services: { ui: { isSmall: false }, dialog: { add: noop }, pos: {} },
         utils: {
@@ -67,6 +69,7 @@ async function mountLines(paymentLines) {
             sendPaymentReverse: noop,
             updateSelectedPaymentline: noop,
             isRefundOrder: false,
+            ...extraProps,
         },
     });
     after(() => app.destroy());
