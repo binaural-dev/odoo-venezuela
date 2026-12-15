@@ -2438,19 +2438,31 @@ class AccountMove(models.Model):
     # ── Sync dynamic lines: distribute foreign in PT ─────────────────────
     @contextmanager
     def _sync_dynamic_lines(self, container):
-        with super()._sync_dynamic_lines(container):
-            yield
-        records = container['records']
+        """The moves are marked as in progress from the start, not only once
+        the core sync is done: while it runs, a write on the move itself
+        (e.g. the core assigning `tax_country_id` while it creates the
+        payment term line) opens a nested sync on an entry that is still
+        incomplete. Distributing there takes the whole entry as a rounding
+        residual and puts it on the product lines. The outer sync does it
+        when the entry is complete. Moves created inside the sync have no id
+        on entry: they are not marked and are distributed at the end."""
         in_progress = self.env.cr.cache.setdefault('_dynamic_lines_in_progress', set())
-        pending = records.filtered(lambda m: m.id not in in_progress)
-        if not pending:
-            return
-        in_progress.update(pending.ids)
+        owned_ids = set(container['records'].ids) - in_progress
+        in_progress.update(owned_ids)
         try:
+            with super()._sync_dynamic_lines(container):
+                yield
+            pending = container['records'].filtered(
+                lambda m: m.id in owned_ids or m.id not in in_progress
+            )
+            if not pending:
+                return
+            owned_ids.update(pending.ids)
+            in_progress.update(pending.ids)
             self._distribute_final_real_portion(pending)
             self._distribute_foreign_pt_residual(pending)
         finally:
-            in_progress.difference_update(pending.ids)
+            in_progress.difference_update(owned_ids)
 
     def _distribute_foreign_pt_residual(self, moves):
         """Distributes foreign_debit/foreign_credit across payment term
