@@ -28,6 +28,20 @@ El sistema DEBE (MUST) impedir abrir la interfaz del PdV (`pos.config._action_to
 - **WHEN** un cajero intenta abrir la caja y la compañía no tiene moneda alterna configurada o la moneda está archivada
 - **THEN** se lanza un error indicando que la sesión debe tener una moneda alterna activa y la caja no se abre
 
+### Requirement: Una sola sesión abierta por caja ante aperturas simultáneas
+
+El sistema DEBE (MUST) serializar la apertura de la interfaz del PdV de una misma caja (`pos.config._action_to_open_ui`) tomando el bloqueo de escritura de la fila de `pos.config` antes de crear la sesión, de modo que las aperturas simultáneas no creen varias sesiones no cerradas. Las peticiones que esperan fallan por serialización y `odoo.http.retrying` las repite: ven la sesión ya creada y la reutilizan. No se agrega índice único, de modo que no se impide tener otras sesiones por vías distintas de la apertura de la pantalla.
+
+#### Scenario: Cinco cajeros abren la misma caja a la vez
+
+- **WHEN** cinco peticiones de apertura de la misma caja sin sesión abierta llegan al mismo tiempo
+- **THEN** queda una sola sesión no cerrada y las cinco peticiones terminan abriendo el PdV sobre esa sesión
+
+#### Scenario: Caja con sesión abierta
+
+- **WHEN** se abre el PdV de una caja que ya tiene sesión abierta
+- **THEN** se reutiliza esa sesión y no se toma el bloqueo ni se crea otra
+
 ### Requirement: Conversión centralizada con tasa completa y redondeo solo del resultado
 
 La conversión entre moneda principal y alterna del PdV DEBE (MUST) hacerse multiplicando el monto por la tasa cruda sin redondear y redondeando únicamente el resultado con `to_currency.round()`. Para principal → alterna se usa `foreign_inverse_rate`; para alterna → principal se usa `foreign_rate`; misma moneda devuelve el monto (redondeado si se pide); sin tasa disponible devuelve `0.0`. Este contrato está implementado en espejo en `pos.config._convert` (backend) y en `PosOrder._convert` del frontend (`static/src/overrides/models/pos_order.js`).
