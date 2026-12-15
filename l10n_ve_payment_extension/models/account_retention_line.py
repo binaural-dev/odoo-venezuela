@@ -78,7 +78,9 @@ class AccountRetentionLine(models.Model):
     )
 
     code = fields.Char(
-        related="payment_concept_id.line_payment_concept_ids.code"
+        string="Concept code",
+        compute="_compute_code",
+        store=True,
     )
     code_visible=fields.Boolean(
         related='company_id.code_visible')
@@ -474,6 +476,17 @@ class AccountRetentionLine(models.Model):
             return self.move_id.partner_id.type_person_id
 
         return self.env["type.person"]
+
+    @api.depends("payment_concept_id", "retention_id.partner_id", "move_id")
+    def _compute_code(self):
+        """Take the concept code from the same concept line that gives the percentage."""
+        for record in self:
+            code = False
+            if record.payment_concept_id and (
+                not record.retention_id or record.retention_id.type_retention == "islr"
+            ):
+                code = record._get_code_of_retention() or False
+            record.code = code
 
     @api.depends("payment_concept_id", "move_id")
     def _compute_related_fields(self):
@@ -932,6 +945,7 @@ class AccountRetentionLine(models.Model):
     def _get_code_of_retention(self):
         for record in self:
             type_person = record._get_islr_type_person_id()
-            return record.payment_concept_id.line_payment_concept_ids.filtered(
+            concept_line = record.payment_concept_id.line_payment_concept_ids.filtered(
                 lambda l: l.type_person_id == type_person
-            ).code if record.payment_concept_id else ""
+            )[:1]
+            return concept_line.code or ""
