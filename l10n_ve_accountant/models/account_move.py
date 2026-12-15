@@ -2266,7 +2266,7 @@ class AccountMove(models.Model):
                         return model.browse(value) if value else model
 
                     def _price_included_tax(record_id, tax, factor):
-                        if tax.amount_type != 'percent' or not tax.price_include or tax.include_base_amount:
+                        if not tax._l10n_ve_is_simple_price_included():
                             return None
                         line = self.env['account.move.line'].browse(record_id)
                         split = line._price_included_split()

@@ -22,7 +22,7 @@ class AccountMoveLine(models.Model):
     foreign_price = fields.Float(
         help="Foreign Price of the line",
         compute="_compute_foreign_price",
-        digits="Foreign Product Price",
+        min_display_digits="Foreign Product Price",
         store=True,
         readonly=False,
     )
@@ -178,54 +178,23 @@ class AccountMoveLine(models.Model):
     )
     def _compute_foreign_price(self):
         for line in self:
-            foreign_currency = line.company_id.foreign_currency_id
-            if not foreign_currency:
-                line.foreign_price = 0.0
-            elif line.currency_id.id == foreign_currency.id:
-                line.foreign_price = line.price_unit
-            else:
-                # round=False + redondeo a la precision del campo: _convert()
-                # redondea por defecto a los decimales de la moneda destino
-                # (USD = 2), pero foreign_price usa "Foreign Product Price"
-                # cuya precision es configurable. Sin esto, un precio
-                # unitario pequeño se pierde al
-                # convertir y foreign_subtotal (= foreign_price x cantidad)
-                # arrastra el error multiplicado por la cantidad.
-                precision = self.env["decimal.precision"].precision_get(
-                    "Foreign Product Price"
-                )
-                line.foreign_price = float_round(
-                    line.currency_id._convert(
-                        line.price_unit,
-                        foreign_currency,
-                        line.company_id,
-                        line._get_foreign_rate_date(),
-                        round=False,
-                    ),
-                    precision_digits=precision,
-                )
+            line.foreign_price = line.currency_id._l10n_ve_foreign_price(
+                line.price_unit, line.company_id, line._get_foreign_rate_date()
+            )
 
     @api.depends("foreign_price", "quantity", "discount", "tax_ids", "price_unit")
     def _compute_foreign_subtotal(self):
         for line in self:
-            line_discount_price_unit = line.foreign_price * (
-                1 - (line._get_effective_discount_percent() / 100.0)
-            )
-            foreign_subtotal = line_discount_price_unit * line.quantity
+            line._set_foreign_amounts(line._get_effective_discount_percent())
 
-            if line.tax_ids:
-                taxes_res = line.tax_ids.compute_all(
-                    line_discount_price_unit,
-                    quantity=line.quantity,
-                    currency=line.foreign_currency_id,
-                    product=line.product_id,
-                    partner=line.partner_id,
-                    is_refund=line.is_refund,
-                )
-                line.foreign_subtotal = taxes_res["total_excluded"]
-                line.foreign_price_total = taxes_res["total_included"]
-            else:
-                line.foreign_price_total = line.foreign_subtotal = foreign_subtotal
+    def _set_foreign_amounts(self, discount):
+        """foreign_subtotal y foreign_price_total con el descuento dado (%).
+        l10n_ve_invoice lo llama con el porcentaje exacto del descuento fijo."""
+        self.ensure_one()
+        self.foreign_subtotal, self.foreign_price_total = self.tax_ids._l10n_ve_foreign_amounts(
+            self.foreign_price, self.quantity, discount, self.foreign_currency_id,
+            product=self.product_id, partner=self.partner_id, is_refund=self.is_refund,
+        )
 
     # ── Helpers for foreign computation ──────────────────────────────
 
@@ -275,6 +244,13 @@ class AccountMoveLine(models.Model):
             self._get_foreign_rate_date(),
         )
 
+    def _is_in_foreign_currency(self):
+        """True si la linea esta en la moneda alterna de la compania y tiene
+        monto: su valor alterno es su propio amount_currency."""
+        return bool(
+            self.currency_id == self.company_id.foreign_currency_id and self.amount_currency
+        )
+
     def _get_foreign_value(self):
         """Return the foreign value (signed) for this line, or None."""
         self.ensure_one()
@@ -295,6 +271,12 @@ class AccountMoveLine(models.Model):
             self.display_type in ("payment_term", "tax")
             and not self.move_id.tax_cash_basis_origin_move_id
         ):
+            # Documento en la moneda alterna: el monto alterno es el mismo
+            # amount_currency (paso 5). El foreign_balance que deja
+            # _sync_tax_lines sale de recalcular el impuesto aparte y puede
+            # diferir en el ultimo decimal del de Odoo (ticket 16962).
+            if self._is_in_foreign_currency():
+                return self.amount_currency
             return self.foreign_balance
 
         # 2 — Section / Subsection / Note: zero. `line_subsection` is the
@@ -314,7 +296,7 @@ class AccountMoveLine(models.Model):
             return -abs(self.foreign_credit_adjustment)
 
         # 5 — Line already in alternate currency
-        if self.currency_id == self.company_id.foreign_currency_id and self.amount_currency:
+        if self._is_in_foreign_currency():
             return self.amount_currency
 
 
@@ -521,34 +503,25 @@ class AccountMoveLine(models.Model):
     def _price_included_split(self):
         """Returns (base_currency, base_company, included_currency,
         included_company) of a product line whose taxes are all flat
-        percentage price-included, or None for any other line."""
+        percentage price-included, or None for any other line.
+        The rule lives in `account.tax._l10n_ve_price_included_split`."""
         self.ensure_one()
         move = self.move_id
         taxes = self.tax_ids
         if self.display_type != 'product' or not move.is_invoice(include_receipts=True):
             return None
-        if not taxes or any(
-            t.amount_type != 'percent' or not t.price_include or t.include_base_amount
-            for t in taxes
-        ):
-            return None
-        total_rate = sum(taxes.mapped('amount')) / 100.0
-        if total_rate <= -1.0:
+        if not taxes._l10n_ve_is_simple_price_included():
             return None
         raw_included = (
             self.price_unit * self.quantity
             * (1 - self._get_effective_discount_percent() / 100.0) * move.direction_sign
         )
-        raw_excluded = raw_included / (1 + total_rate)
         currency = self.currency_id
         cc = move.company_currency_id
         rate = 1.0 if currency == cc else (self.currency_rate or 1.0)
-        return (
-            currency.round(raw_excluded),
-            cc.round(raw_excluded / rate),
-            currency.round(raw_included),
-            cc.round(raw_included / rate),
-        )
+        base_currency, included_currency = taxes._l10n_ve_price_included_split(raw_included, currency)
+        base_company, included_company = taxes._l10n_ve_price_included_split(raw_included / rate, cc)
+        return base_currency, base_company, included_currency, included_company
 
     @api.model
     def _fix_price_included_base_per_line(self, lines):

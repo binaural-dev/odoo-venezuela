@@ -213,6 +213,97 @@ class AccountTax(models.Model):
         taxes = base_line['tax_ids'].flatten_taxes_hierarchy()
         return ('tax_groups', tuple(sorted(set(taxes.tax_group_id.ids))))
 
+    # ── IVA incluido en el precio: base = total / (1 + tasa) ─────────────
+    # Regla de la localizacion para lineas cuyos impuestos son todos
+    # porcentuales e incluidos en el precio (metodo de la maquina fiscal): la
+    # base se redondea por si sola y el impuesto es el total redondeado menos
+    # la base. El nucleo hace lo contrario (redondea el impuesto y ajusta la
+    # base). La usan los apuntes de la factura
+    # (`account.move.line._price_included_split`) y las lineas de orden de
+    # venta y compra (`_round_base_lines_tax_details`), para que la orden y su
+    # factura den la misma base e impuesto (ticket 16962).
+    def _l10n_ve_is_simple_price_included(self):
+        """True si todos estos impuestos son porcentuales, incluidos en el
+        precio y sin afectar la base de los siguientes."""
+        return bool(self) and sum(self.mapped('amount')) > -100.0 and all(
+            tax.amount_type == 'percent' and tax.price_include and not tax.include_base_amount
+            for tax in self
+        )
+
+    def _l10n_ve_price_included_split(self, raw_included, currency):
+        """(base, total con impuesto) redondeados en `currency` para un monto
+        con estos impuestos incluidos."""
+        total_rate = sum(self.mapped('amount')) / 100.0
+        return currency.round(raw_included / (1 + total_rate)), currency.round(raw_included)
+
+    def _l10n_ve_distribute_price_included_tax(self, tax_amount, currency):
+        """Reparte `tax_amount` entre estos impuestos segun su porcentaje; el
+        ultimo se lleva el resto para que la suma sea exacta."""
+        total_rate = sum(self.mapped('amount'))
+        amounts, left = [], tax_amount
+        for index, tax in enumerate(self):
+            if index == len(self) - 1:
+                amounts.append(currency.round(left))
+            else:
+                amount = currency.round(tax_amount * tax.amount / total_rate) if total_rate else 0.0
+                amounts.append(amount)
+                left -= amount
+        return amounts
+
+    def _l10n_ve_foreign_amounts(self, price_unit, quantity, discount, currency,
+                                 product=None, partner=None, is_refund=False):
+        """(subtotal, total con impuestos) en la moneda alterna de una linea
+        de factura, venta o compra, a partir de su precio alterno.
+
+        Con impuestos pasa por compute_all, asi el subtotal es la base real
+        (descuenta el impuesto si va incluido en el precio) redondeada a la
+        moneda alterna. Sin impuestos es la multiplicacion directa."""
+        price = price_unit * (1 - (discount or 0.0) / 100.0)
+        if not self:
+            amount = price * quantity
+            return amount, amount
+        res = self.compute_all(
+            price, quantity=quantity, currency=currency,
+            product=product, partner=partner, is_refund=is_refund,
+        )
+        return res["total_excluded"], res["total_included"]
+
+    _PRICE_INCLUDED_ORDER_LINE_MODELS = ('sale.order.line', 'purchase.order.line')
+
+    @api.model
+    def _round_base_lines_tax_details(self, base_lines, company, tax_lines=None):
+        super()._round_base_lines_tax_details(base_lines, company, tax_lines=tax_lines)
+        for base_line in base_lines:
+            record = base_line.get('record')
+            if isinstance(record, models.BaseModel) and record._name in self._PRICE_INCLUDED_ORDER_LINE_MODELS:
+                self._apply_price_included_order_line_split(base_line, company)
+
+    @api.model
+    def _apply_price_included_order_line_split(self, base_line, company):
+        """Aplica la regla del IVA incluido a una linea de orden ya redondeada
+        por el nucleo."""
+        tax_details = base_line['tax_details']
+        taxes_data = tax_details.get('taxes_data') or []
+        if base_line.get('manual_tax_amounts') or not taxes_data or any(
+            tax_data['is_reverse_charge'] for tax_data in taxes_data
+        ):
+            return
+        taxes = self.browse([tax_data['tax'].id for tax_data in taxes_data])
+        if not taxes._l10n_ve_is_simple_price_included():
+            return
+        for suffix, currency in (('_currency', base_line['currency_id']), ('', company.currency_id)):
+            raw_included = tax_details[f'raw_total_excluded{suffix}'] + sum(
+                tax_data[f'raw_tax_amount{suffix}'] for tax_data in taxes_data
+            )
+            base, included = taxes._l10n_ve_price_included_split(raw_included, currency)
+            tax_details[f'total_excluded{suffix}'] = base
+            tax_details[f'delta_total_excluded{suffix}'] = 0.0
+            tax_details[f'total_included{suffix}'] = included
+            amounts = taxes._l10n_ve_distribute_price_included_tax(included - base, currency)
+            for tax_data, amount in zip(taxes_data, amounts):
+                tax_data[f'base_amount{suffix}'] = base
+                tax_data[f'tax_amount{suffix}'] = amount
+
     @api.model
     def _round_tax_details_base_lines(self, base_lines, company, mode='mixed'):
         if company.tax_calculation_rounding_method != 'round_globally' or len(base_lines) < 2:

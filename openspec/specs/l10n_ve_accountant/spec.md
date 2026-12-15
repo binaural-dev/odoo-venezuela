@@ -217,7 +217,7 @@ Cuando un documento con `manually_set_rate` activo se crea o modifica con una `f
 
 ### Requirement: Precio y subtotal en moneda alterna por línea
 
-Cada línea de asiento (`account.move.line`) DEBE (MUST) calcular `foreign_price` según la moneda del documento: si es la moneda de la compañía, `price_unit * foreign_inverse_rate`; si es la moneda alterna, el propio `price_unit`; si es una tercera moneda, la conversión vía `_convert` a la fecha de la factura. A partir de `foreign_price` DEBE (MUST) calcular `foreign_subtotal` y `foreign_price_total` aplicando descuento, cantidad e impuestos (`compute_all` en la moneda alterna).
+Cada línea de asiento (`account.move.line`) DEBE (MUST) calcular `foreign_price` según la moneda del documento: si es la moneda alterna, el propio `price_unit`; en cualquier otra, la conversión de `price_unit` a la moneda alterna a la fecha de la factura (`res.currency._l10n_ve_foreign_price`). `foreign_price` DEBE (MUST) guardarse sin redondear, igual que `price_unit` en Odoo 19: la precisión «Foreign Product Price» solo fija los decimales que se muestran (`min_display_digits`). A partir de `foreign_price` DEBE (MUST) calcular `foreign_subtotal` y `foreign_price_total` aplicando descuento, cantidad e impuestos (`account.tax._l10n_ve_foreign_amounts`, `compute_all` en la moneda alterna).
 
 #### Scenario: Línea en moneda de la compañía
 
@@ -229,9 +229,15 @@ Cada línea de asiento (`account.move.line`) DEBE (MUST) calcular `foreign_price
 - **WHEN** la moneda del documento es la moneda alterna de la compañía
 - **THEN** `foreign_price` es igual a `price_unit` sin conversión
 
+#### Scenario: La precisión «Foreign Product Price» no cambia los montos
+
+- **GIVEN** «Foreign Product Price» en 2 y una factura en Bs de 1.000 unidades a 9.520,00 Bs con tasa 849,564
+- **WHEN** se calcula la línea
+- **THEN** `foreign_price` guarda 11,205747889… (se muestra 11,21) y `foreign_subtotal` es 11.205,75, el mismo valor que con cualquier otra precisión (`test_29`)
+
 ### Requirement: Débito y crédito alterno por apunte contable
 
-Cada apunte DEBE (MUST) calcular `foreign_debit`/`foreign_credit` (y su `foreign_balance` derivado) según la jerarquía de `_get_foreign_value`, evaluada en este orden: (1) líneas `payment_term`/`tax` usan `foreign_balance`; (2) líneas `line_section`/`line_note` valen 0; (3) el ajuste manual `foreign_debit_adjustment` y (4) el ajuste manual `foreign_credit_adjustment`; (5) líneas cuya moneda es la alterna **y** con `amount_currency` distinto de cero usan `amount_currency`; (6) asientos que no son facturas usan `_get_non_invoice_foreign_value`; (7) líneas `product`/`cogs` usan `foreign_subtotal` con el signo contable del documento; cualquier otro caso devuelve `None` y el apunte no se modifica. Los apuntes del diario de diferencia cambiaria de la compañía y los marcados con `not_foreign_recalculate` quedan excluidos del recálculo.
+Cada apunte DEBE (MUST) calcular `foreign_debit`/`foreign_credit` (y su `foreign_balance` derivado) según la jerarquía de `_get_foreign_value`, evaluada en este orden: (1) líneas `payment_term`/`tax` usan `foreign_balance`, salvo que la línea esté en la moneda alterna con `amount_currency` distinto de cero, que usan `amount_currency` (`_is_in_foreign_currency`), para que una factura en la moneda alterna tenga como montos alternos exactamente los suyos; (2) líneas `line_section`/`line_note` valen 0; (3) el ajuste manual `foreign_debit_adjustment` y (4) el ajuste manual `foreign_credit_adjustment`; (5) líneas cuya moneda es la alterna **y** con `amount_currency` distinto de cero usan `amount_currency`; (6) asientos que no son facturas usan `_get_non_invoice_foreign_value`; (7) líneas `product`/`cogs` usan `foreign_subtotal` con el signo contable del documento; cualquier otro caso devuelve `None` y el apunte no se modifica. Los apuntes del diario de diferencia cambiaria de la compañía y los marcados con `not_foreign_recalculate` quedan excluidos del recálculo.
 
 En asientos que no son facturas, `_get_non_invoice_foreign_value` DEBE (MUST) devolver, en este orden: el negativo de la suma de `amount_currency` de las líneas en moneda alterna cuando esa suma no es cero y existe exactamente una línea en moneda de la compañía; la conversión del balance a la moneda alterna a la fecha del apunte cuando la moneda de la línea no es la alterna; y en el resto de casos el balance multiplicado por `foreign_inverse_rate`.
 
@@ -441,6 +447,16 @@ Para toda factura en borrador, en cualquiera de los dos modos de redondeo, la ba
 - **GIVEN** una factura de proveedor en USD con dos líneas de 12,95 USD, IVA 16% incluido en el precio
 - **WHEN** se publica la factura en cualquiera de los dos modos de redondeo
 - **THEN** ambas líneas registran la misma base (11,16 USD), el impuesto es 3,58 USD y `amount_total` es 25,90 USD (`test_33`)
+
+### Requirement: Las órdenes de venta y compra con impuesto incluido usan la regla de la factura
+
+Las líneas de `sale.order.line` y `purchase.order.line` cuyos impuestos sean todos porcentuales, con precio incluido y sin `include_base_amount` DEBEN (MUST) calcular base e impuesto con la misma regla que la factura (`account.tax._l10n_ve_price_included_split`): base = precio incluido / (1 + tasa) redondeada, e impuesto = precio incluido redondeado − base. Se aplica en `account.tax._round_base_lines_tax_details`, así que cubre los montos de la orden, su `tax_totals` y su resumen en moneda alterna. Las líneas con montos de impuesto manuales o con impuesto de cargo revertido conservan el cálculo del núcleo.
+
+#### Scenario: Orden en USD con IVA 16 % incluido
+
+- **GIVEN** una orden en USD de 3,5 unidades a 0,117707… USD con IVA 16 % incluido
+- **WHEN** se calculan sus montos y luego se factura
+- **THEN** la orden muestra base 0,36, IVA 0,05 y total 0,41, lo mismo que su factura (el núcleo daba 0,35 + 0,06) (`test_10` de `l10n_ve_sale`)
 
 ### Requirement: base_amount por grupo de impuesto coincide con el balance real
 

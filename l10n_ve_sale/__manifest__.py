@@ -7,7 +7,7 @@
     "author": "binaural-dev",
     "website": "https://binauraldev.com/",
     "category": "Sales/Sales",
-    "version": "19.0.1.0.12",
+    "version": "19.0.1.0.13",
     # any module necessary for this one to work correctly
     "depends": [
         "base",
