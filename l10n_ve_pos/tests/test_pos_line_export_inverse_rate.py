@@ -1,6 +1,7 @@
 from odoo import fields
 from odoo.tests import tagged
 from odoo.addons.point_of_sale.tests.common import TestPoSCommon
+from ..models.pos_order import _resolve_foreign_rate
 
 
 @tagged("post_install", "-at_install", "l10n_ve_pos")
@@ -15,6 +16,9 @@ class TestPosLineExportInverseRate(TestPoSCommon):
     La línea debe recibir también `foreign_inverse_rate` (la tasa inversa que la
     orden ya guarda, en la misma unidad que `init_conversion_rate`) sin alterar
     `foreign_currency_rate`, que sigue siendo Bs/USD.
+
+    Ticket 17067: los tests del final cubren la protección del servidor cuando el
+    PoS envía la tasa Bs/USD de la orden en 0 (se reconstruye con la tasa inversa).
 
     Alcance: estas pruebas cubren solo la serialización servidor -> PoS
     (`pos.order.line._export_for_ui`). La compañía de prueba usa `generic_coa`
@@ -71,8 +75,10 @@ class TestPosLineExportInverseRate(TestPoSCommon):
         cls.product_a = cls.create_product("Producto Test", cls.categ_basic, 100.0)
         cls.adjust_inventory([cls.product_a], [10])
 
-    def _create_order(self, inverse_rate=None):
+    def _create_order(self, inverse_rate=None, rate=None, payment_rate=None):
         inverse_rate = self.INVERSE_RATE if inverse_rate is None else inverse_rate
+        rate = self.FOREIGN_RATE if rate is None else rate
+        payment_rate = inverse_rate if payment_rate is None else payment_rate
         self.open_new_session()
         order_data = self.create_ui_order_data(
             [(self.product_a, 1)],
@@ -83,9 +89,9 @@ class TestPosLineExportInverseRate(TestPoSCommon):
         data = order_data["data"]
         for command in data["statement_ids"]:
             command[2]["foreign_amount"] = round(command[2]["amount"] * inverse_rate, 2)
-            command[2]["foreign_rate"] = inverse_rate
+            command[2]["foreign_rate"] = payment_rate
         data["foreign_amount_total"] = round(100.0 * inverse_rate, 2)
-        data["foreign_currency_rate"] = self.FOREIGN_RATE
+        data["foreign_currency_rate"] = rate
         data["foreign_inverse_rate"] = inverse_rate
         self.env["pos.order"].create_from_ui([order_data])
         return self.pos_session.order_ids
@@ -121,3 +127,67 @@ class TestPosLineExportInverseRate(TestPoSCommon):
 
         self.assertIn("foreign_inverse_rate", exported)
         self.assertFalse(exported["foreign_inverse_rate"])
+
+    # Ticket 17067: ordenes enviadas con la tasa en 0.
+
+    def test_order_sent_with_zero_rate_rebuilds_it_from_inverse_rate(self):
+        order = self._create_order(rate=0.0, payment_rate=0.0)
+        self.assertTrue(order)
+
+        self.assertAlmostEqual(
+            order.foreign_currency_rate,
+            round(1 / self.INVERSE_RATE, 2),
+            places=2,
+            msg="La tasa en 0 debe reconstruirse como 1 / tasa inversa.",
+        )
+        self.assertAlmostEqual(order.foreign_inverse_rate, self.INVERSE_RATE, places=12)
+        for payment in order.payment_ids:
+            self.assertAlmostEqual(
+                payment.foreign_rate, order.foreign_currency_rate, places=2
+            )
+
+    def test_invoice_of_order_with_zero_rate_does_not_get_zero_rate(self):
+        order = self._create_order(rate=0.0, payment_rate=0.0)
+        invoice = order.account_move
+        self.assertTrue(invoice)
+        self.assertTrue(invoice.foreign_rate, "La factura no puede quedar con tasa 0.")
+        self.assertAlmostEqual(
+            invoice.foreign_rate, round(1 / self.INVERSE_RATE, 2), places=2
+        )
+
+    def test_invoice_vals_rebuild_rate_of_orders_already_saved_with_zero(self):
+        """Ordenes historicas guardadas con tasa 0 y con tasa inversa valida."""
+        order = self._create_order()
+        order.write({"foreign_currency_rate": 0.0})
+
+        vals = order._prepare_invoice_vals()
+
+        self.assertAlmostEqual(vals["foreign_rate"], round(1 / self.INVERSE_RATE, 2), places=2)
+        self.assertTrue(vals["manually_set_rate"])
+
+    def test_invoice_vals_without_any_rate_do_not_force_zero(self):
+        order = self._create_order(inverse_rate=0.0, rate=0.0, payment_rate=0.0)
+        vals = order._prepare_invoice_vals()
+        self.assertNotIn("foreign_rate", vals)
+        self.assertNotIn("manually_set_rate", vals)
+
+    def test_line_export_of_order_saved_with_zero_rate_uses_rebuilt_rate(self):
+        """Reembolsos de ordenes historicas con tasa 0: la linea exporta la tasa ya
+        reconstruida y el POS no cae a la tasa del dia."""
+        order = self._create_order()
+        order.write({"foreign_currency_rate": 0.0})
+        line = order.lines[:1]
+
+        exported = line._export_for_ui(line)
+
+        self.assertAlmostEqual(
+            exported["foreign_currency_rate"], round(1 / self.INVERSE_RATE, 2), places=2
+        )
+
+    def test_resolve_foreign_rate(self):
+        self.assertEqual(_resolve_foreign_rate(936.35, 0.001067974665078), 936.35)
+        self.assertEqual(_resolve_foreign_rate(0, 0.001067974665078), 936.35)
+        self.assertEqual(_resolve_foreign_rate(False, 0.001067974665078), 936.35)
+        self.assertEqual(_resolve_foreign_rate(0, 0.001067974665078, 4), 936.3518)
+        self.assertEqual(_resolve_foreign_rate(0, 936.35), 936.35)
+        self.assertEqual(_resolve_foreign_rate(0, 0), 0.0)
