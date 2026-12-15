@@ -9,6 +9,7 @@ import { SelectionPopup } from "@point_of_sale/app/components/popups/selection_p
 import { useEnv, onWillStart } from "@odoo/owl";
 import { makeAwaitable } from "@point_of_sale/app/utils/make_awaitable_dialog";
 import { GT } from "@point_of_sale/app/utils/numbers";
+import { setBufferAmount } from "@l10n_ve_pos/overrides/utils/number_buffer";
 
 // New orders are now associated with the current table, if any.
 patch(PaymentScreen.prototype, {
@@ -109,7 +110,8 @@ patch(PaymentScreen.prototype, {
       // tender_amount, su conversión). El teclado trabaja en la moneda de
       // cobro: se muestra ese monto en euros, con formato local (nunca
       // toFixed: en es_VE el "." es separador de miles).
-      this.numberBuffer.set(
+      setBufferAmount(
+        this.numberBuffer,
         this.env.utils.formatCurrencyById(tenderLine.getTenderAmount(), tenderCurrency.id, false)
       );
       return result;
@@ -136,7 +138,8 @@ patch(PaymentScreen.prototype, {
         // number buffer. NEVER use toFixed() which produces "." decimal
         // separators — Odoo's oParseFloat in es_VE locale treats "." as
         // a thousands separator, turning "3.88" into 388.
-        this.numberBuffer.set(
+        setBufferAmount(
+          this.numberBuffer,
           this.env.utils.formatForeignCurrency(foreignDue, false)
         );
       }
@@ -149,7 +152,8 @@ patch(PaymentScreen.prototype, {
         const amount = typeof line.getAmount === "function"
           ? line.getAmount()
           : (line.amount || 0);
-        this.numberBuffer.set(
+        setBufferAmount(
+          this.numberBuffer,
           this.env.utils.formatCurrency(amount, false)
         );
       }
@@ -259,7 +263,10 @@ patch(PaymentScreen.prototype, {
       );
       if (currency.comp(Math.abs(amount), Math.abs(limit)) === GT) {
         line.setAmount(0);
-        this.numberBuffer.set(this.env.utils.formatCurrencyById(limit, currency.id, false));
+        setBufferAmount(
+          this.numberBuffer,
+          this.env.utils.formatCurrencyById(limit, currency.id, false)
+        );
         amount = limit;
         this.showMaxValueError();
       }
