@@ -41,11 +41,14 @@ orden original, sin importar con qué métodos se reembolse.
   compañía con la tasa del pago, y la cuenta de IGTF sale de la compañía de la orden.
 - `l10n_ve_igtf` (`account_move.py`, 19.0.1.2.26): gancho `_igtf_compute_applies()` en `compute_bi_igtf`;
   `l10n_ve_pos_igtf/models/account_move.py` lo amplía para la NC del PdV en `reversed`, que si no quedaba con
-  `bi_igtf` en 0.
+  `bi_igtf` en 0. **Al fusionar 19.0 (2026-12-08)** se tomó el gancho del ticket 16785, `_igtf_base_is_computable()`
+  (`l10n_ve_igtf` 19.0.1.2.27, ya en 19.0): el PR ya no cambia el código de `l10n_ve_igtf` y solo lo sobrescribe en
+  `l10n_ve_pos_igtf`. Las specs principales usan el nombre nuevo; los deltas de este change conservan el de entonces.
 - Todo el IGTF de un reembolso va a UNA línea de pago (la primera `apply_igtf` que lo supere, si no la de mayor
   monto que lo supere, y solo si ninguna lo supera, reparto proporcional). La alterna del IGTF usa la conversión
   de los pagos del reembolso.
-- Pruebas nuevas (Hoot y Python), escritas y no ejecutadas por indicación del usuario.
+- Pruebas nuevas (Hoot y Python), incluida la NC del reembolso conciliada (`compute_bi_igtf`). Corridas en base
+  nueva sobre la rama y sobre 19.0 (ver `tasks.md`).
 
 ## Capabilities
 

@@ -1,8 +1,41 @@
 from odoo import api, models
 
+# Campos de una línea que no cambian los grupos de la MF
+# (`account.move._mf_company_unit_cached`): las sincronizaciones los escriben
+# línea por línea y, si movieran el contador de cambios, cada línea volvería a
+# recorrer todas las demás.
+MF_LINE_NEUTRAL_FIELDS = frozenset(
+    {
+        "write_date",
+        "write_uid",
+        "balance",
+        "amount_currency",
+        "debit",
+        "credit",
+        "foreign_balance",
+        "foreign_debit",
+        "foreign_credit",
+        "not_foreign_recalculate",
+        "tax_tag_ids",
+        "tax_base_amount",
+        "epd_dirty",
+        "discount_allocation_dirty",
+        "amount_residual",
+        "amount_residual_currency",
+        "reconciled",
+        "matching_number",
+        "full_reconcile_id",
+    }
+)
+
 
 class AccountMoveLine(models.Model):
     _inherit = "account.move.line"
+
+    def modified(self, fnames, create=False, before=False):
+        if self and fnames and not MF_LINE_NEUTRAL_FIELDS.issuperset(fnames):
+            self.env["account.move"]._mf_unit_groups_touch()
+        return super().modified(fnames, create=create, before=before)
 
     def _price_included_split(self):
         """En una factura que se valora como la máquina fiscal
@@ -18,19 +51,15 @@ class AccountMoveLine(models.Model):
         move = self.move_id
         if split is None or not move._mf_company_unit_applies():
             return split
-        groups = move._mf_company_unit_groups()
-        if not groups:
+        amounts = move._mf_company_unit_line_amounts().get(self.id)
+        if amounts is None:
             return split
+        base, vat = amounts
         sign = move.direction_sign
-        same_currency = move.currency_id == move.company_currency_id
-        for group in groups.values():
-            for line, base, vat in group["lines"]:
-                if line == self:
-                    base, included = sign * base, sign * (base + vat)
-                    if same_currency:
-                        return (base, base, included, included)
-                    return (split[0], base, split[2], included)
-        return split
+        base, included = sign * base, sign * (base + vat)
+        if move.currency_id == move.company_currency_id:
+            return (base, base, included, included)
+        return (split[0], base, split[2], included)
 
     @api.model
     def _apply_product_real_portion(self, lines):

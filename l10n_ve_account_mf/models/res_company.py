@@ -25,15 +25,15 @@ class ResCompany(models.Model):
 
     mf_unpaid_balance = fields.Selection(
         selection=[
-            ("print", "Imprimir: el saldo sale por el medio de pago 01"),
-            ("block", "No imprimir hasta que esté pagada"),
+            ("print", "Print: the balance goes out as payment method 01"),
+            ("block", "Do not print until fully paid"),
         ],
-        string="Facturas sin pagar completas (MF)",
+        string="Invoices Not Fully Paid (Fiscal Printer)",
         default="print",
         required=True,
-        help="La máquina fiscal solo cierra el documento si los pagos cubren el total. "
-        "«Imprimir» manda el saldo sin pagar por el medio de pago 01, como hasta ahora "
-        "(«Efectivo 1» de fábrica; su nombre se puede cambiar en la máquina con PE). "
-        "«No imprimir» rechaza imprimir una factura o nota de débito con saldo, también "
-        "a crédito: se imprime cuando esté pagada. Las notas de crédito no se bloquean.",
+        help="The fiscal printer only closes the document when the payments cover the total. "
+        "\"Print\" sends the unpaid balance as payment method 01, as before (\"Efectivo 1\" by "
+        "default; it can be renamed on the printer with PE). \"Do not print\" refuses to print "
+        "an invoice or debit note with a balance, also on credit: it is printed once it is "
+        "paid. Credit notes are not blocked.",
     )

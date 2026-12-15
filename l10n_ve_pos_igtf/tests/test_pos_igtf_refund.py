@@ -392,7 +392,6 @@ class TestPosIgtfRefund(TestPosIgtfRefundCommon):
 
 
 @tagged("post_install", "-at_install", "l10n_ve_pos_igtf", "pos_igtf_refund")
-@tagged("post_install", "-at_install", "l10n_ve_pos_igtf", "pos_igtf_refund")
 class TestPosIgtfPaymentMovesUsdBox(TestPosIgtfRefundCommon):
     """Compañía en Bs. con la caja en USD (tarea 88204): el IGTF del pago viene
     en dólares y el asiento debe llevarlo a bolívares con la tasa del día, no
@@ -451,3 +450,61 @@ class TestPosIgtfPaymentMovesUsdBox(TestPosIgtfRefundCommon):
         self.assertAlmostEqual(receivable_line.debit, 100.0 * self.DAY_RATE, places=2)
         self.assertAlmostEqual(pos_line.credit, 103.0 * self.DAY_RATE, places=2)
         self.assertAlmostEqual(sum(move.line_ids.mapped("balance")), 0.0, places=2)
+
+
+@tagged("post_install", "-at_install", "l10n_ve_pos_igtf", "pos_igtf_refund")
+class TestPosIgtfRefundCreditNoteBase(TestPosIgtfRefundCommon):
+    """Ruta de facturación del PdV (tarea 88776, 3.4): venta con IGTF facturada ->
+    reembolso facturado -> NC conciliada con el asiento de pago del reembolso.
+
+    ``compute_bi_igtf`` debe llenar la base del IGTF de la NC aunque el core la
+    deje en ``payment_state == 'reversed'``; lo habilita la sobrescritura de
+    ``_igtf_base_is_computable`` de ``l10n_ve_pos_igtf``."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # Asientos de hoy a 1:1 (ver TestPosIgtfRefund): los montos esperados
+        # no dependen de la conversión de moneda.
+        cls._create_rate_of_day(1.0)
+
+    def _invoice_order(self, order):
+        """Factura la orden por la ruta del PdV: asiento de pago y conciliación."""
+        return order.with_context(generate_pdf=False)._generate_pos_order_invoice()
+
+    def test_credit_note_of_pos_refund_computes_igtf_base(self):
+        """NC del reembolso: bi_igtf = 12.0 (base devuelta) con la NC 'reversed'."""
+        session = self._new_session()
+        sale = self._draft_sale(session, amount=12.0, igtf=0.36)
+        invoice = self._invoice_order(sale)
+        self.assertEqual(invoice.move_type, "out_invoice")
+        self.assertEqual(invoice.payment_state, "paid")
+        # La venta cobró 12.36: el IGTF de la factura se calcula sobre 12.0.
+        self.assertAlmostEqual(invoice.bi_igtf, 12.0, places=2)
+
+        refund = self._refund_order(session, sale, amount=12.0, igtf=0.36, base=12.0)
+        self._add_refund_payment(refund, amount=12.36, igtf=0.36)
+        self.assertEqual(refund.refunded_order_id, sale)
+        credit_note = self._invoice_order(refund)
+
+        self.assertEqual(credit_note.move_type, "out_refund")
+        self.assertEqual(credit_note.reversed_entry_id, invoice)
+        self.assertEqual(credit_note.pos_order_ids, refund)
+        # La NC quedó conciliada con el asiento de pago del reembolso, que lleva
+        # la línea de IGTF...
+        payment_move = refund.payment_ids.account_move_id
+        self.assertEqual(len(payment_move), 1)
+        self.assertTrue(
+            payment_move.line_ids.filtered(lambda l: l.account_id == self.account_igtf)
+        )
+        receivable_lines = credit_note.line_ids.filtered(
+            lambda l: l.account_id == self.account_receivable
+        )
+        self.assertTrue(receivable_lines.matched_debit_ids or receivable_lines.matched_credit_ids)
+        # ... y el core la dejó en 'reversed': sin la sobrescritura del PdV
+        # no tendría base.
+        self.assertEqual(credit_note.payment_state, "reversed")
+        self.assertAlmostEqual(credit_note.bi_igtf, 12.0, places=2)
+        self.assertAlmostEqual(credit_note.igtf_top_aply, 0.36, places=2)
+        self.assertAlmostEqual(credit_note.alter_bi_igtf, 0.36, places=2)
+        self.assertTrue(credit_note._igtf_base_is_computable())

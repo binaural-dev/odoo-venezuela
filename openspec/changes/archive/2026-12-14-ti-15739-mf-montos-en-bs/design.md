@@ -67,6 +67,19 @@ cliente de una compañía en Bs con impresión fiscal, en otra moneda o en Bs
    facturas; en el formulario, `account.tax._fix_price_included_summary_from_base_lines`
    no rehace el resumen línea por línea.
 
+**Una vez por estado de la factura.** Los pasos 4 y 6 se piden por cada línea, varias
+veces en cada sincronización, y cada pedido recorría todas las líneas: guardar una factura
+costaba el cuadrado de sus líneas (200 líneas en Bs: 19,7 s contra 1,8 s sin la
+valoración; unas 7.000 consultas de más con 100). Los grupos se calculan una vez y quedan
+en la caché del cursor, que Odoo vacía junto con la del ORM, también al volver a un
+savepoint (`_mf_company_unit_cached`), con un `{línea: (base, IVA)}` para los ganchos por
+línea. Se vuelven a calcular si cambia su firma (`_mf_company_unit_signature`: monedas,
+tasa, «Product Price», impuestos y, por línea, precio, cantidad, descuento efectivo e
+impuestos). Como la firma también recorre las líneas, solo se vuelve a sacar cuando algo
+modificó la factura o una línea (`modified` → `_mf_unit_groups_touch`), salvo los saldos
+y montos que las sincronizaciones escriben línea por línea. Con 200 líneas en Bs: 2,7 s,
+y las mismas consultas que sin la valoración (`test_15`, `test_16`).
+
 Se fijan los productos y también el IVA: si solo se fijaran los productos, Odoo calcularía
 el IVA con sus propios decimales (precio × cantidad sin redondear) y, con IVA incluido, la
 base y el IVA quedarían cruzados (MF-17: base 3.672,42 e IVA 587,58 contra 3.672,41 y
@@ -135,6 +148,17 @@ crédito se imprime ya pagada (se salta la regla de no imprimir una factura a cr
 pagos). Las NC no se bloquean: su "pago" es la conciliación con la factura.
 
 **Fuera de alcance y efectos conocidos.** El driver salta los ítems con precio <= 0, así
-que el descuento global no llega a la MF. Si el total en Bs de la MF queda por debajo de
-USD × tasa, un pago en Bs por ese total deja $0,01 abierto. Las facturas en Bs que genera
-el PdV también se valoran como la MF; falta probar la conciliación de sus pagos.
+que el descuento global no llega a la MF. Las facturas que genera el
+PdV (`pos_order_ids`) no se valoran como la MF: el PdV imprime su propio documento fiscal
+y concilia los pagos de la orden contra los montos de Odoo (`_mf_from_pos`).
+
+**El $0,01 abierto al pagar en Bs una factura en USD viene de antes.** En la factura en USD,
+cada línea se redondea a céntimos de dólar (MF-09: la suma exacta da 77,832 y el total
+queda en 77,84), mientras que los Bs salen de unitario × tasa. Así la tasa implícita de la
+factura (71.591,63 ÷ 77,84 = 919,728) queda por debajo de la del día (919,8227). Odoo
+concilia en la moneda de la factura: pasa el pago en Bs a USD con la tasa del día
+(71.591,63 → 77,83), deja $0,01 abierto (Bs 9,20) y registra la diferencia en Bs como
+diferencia en cambio. Sin este cambio pasa lo mismo: el asiento de Odoo da 71.591,61, con
+igual saldo y diferencia en cambio (simulado en poscon2 el 14-dic). Para la MF no es
+problema: el payload manda el pago conciliado (71.582,43) y el saldo por el medio 01
+(9,20), que suman su total.
