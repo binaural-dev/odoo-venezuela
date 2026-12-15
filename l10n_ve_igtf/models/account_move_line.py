@@ -14,6 +14,15 @@ class AccountMoveLine(models.Model):
         string="Payment Advance"
     )
 
+    def _l10n_ve_is_payment_origin(self):
+        """True si la línea nace de un pago (o del cruce de un anticipo), no de un asiento manual."""
+        self.ensure_one()
+        move = self.move_id
+        return bool(
+            self.payment_id or self.payment_id_advance or move.origin_payment_id
+            or move.origin_payment_advanced_payment_id or move.is_advance_move
+        )
+
     @api.model
     def _l10n_ve_offers_widget_residual(self, aml, counterpart_currency):
         """True si la línea ofrece residual en la moneda de la contraparte (cruce desde el widget).

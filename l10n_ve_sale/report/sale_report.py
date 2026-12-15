@@ -14,7 +14,7 @@ class SaleReport(models.Model):
         res.update({
             'foreign_untaxed_total': """SUM(l.foreign_subtotal)""",
             'foreign_total_billed': """SUM(l.foreign_subtotal + (l.foreign_subtotal / COALESCE(NULLIF(l.price_subtotal, 0.0), 1.0) * (l.price_total - l.price_subtotal)))""",
-            'foreign_currency_id': """s.foreign_currency_id""",
+            'foreign_currency_id': """COALESCE(s.foreign_currency_id, (SELECT rc.foreign_currency_id FROM res_company rc WHERE rc.id = s.company_id))""",
         })
         return res
 

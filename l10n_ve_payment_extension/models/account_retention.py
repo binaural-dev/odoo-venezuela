@@ -4,6 +4,10 @@ from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_is_zero, float_compare
 from odoo.addons.account.models.account_move import BYPASS_LOCK_CHECK
 from ..utils.utils_retention import load_retention_lines, search_invoices_with_taxes
+from ..utils.utils_public_entity import (
+    PUBLIC_ENTITY_PARTNER_FLAG,
+    PUBLIC_ENTITY_RETENTION_TYPES,
+)
 from collections import defaultdict
 import json
 import logging
@@ -71,6 +75,8 @@ class AccountRetention(models.Model):
             ("iva", "IVA"),
             ("islr", "ISLR"),
             ("municipal", "Municipal"),
+            ("stamp", "Stamp Tax 1x1000"),
+            ("social_resp", "Social Responsibility"),
         ],
         required=True,
     )
@@ -129,6 +135,20 @@ class AccountRetention(models.Model):
         copy=False,
     )
 
+    retention_resync_pending = fields.Boolean(
+        string="Retention Resync Pending",
+        related="retention_line_ids.move_id.retention_resync_pending",
+        readonly=True,
+        help=(
+            "True when this retention's invoice has some retention whose"
+            " declared base/amount no longer matches what would be"
+            " recalculated from the invoice's current data (see"
+            " account.move.retention_resync_pending). Note: for a"
+            " retention grouping several invoices, this only reflects the"
+            " first one."
+        ),
+    )
+
     code_visible = fields.Boolean(related="company_id.code_visible")
 
     payment_ids = fields.One2many(
@@ -182,7 +202,11 @@ class AccountRetention(models.Model):
         )
     )
     actual_invoice_ids = fields.Many2many("account.move", string="Actual Invoices", compute="_compute_actual_invoice_ids")
-    available_invoice_ids = fields.Many2many("account.move", string="Available Invoices")
+    available_invoice_ids = fields.Many2many(
+        "account.move",
+        string="Available Invoices",
+        compute="_compute_available_invoice_ids",
+    )
 
     date_emision = fields.Date('Emision Date', default=False)
 
@@ -209,6 +233,21 @@ class AccountRetention(models.Model):
 
             if retention.type_retention == "islr":
                 domain.append(("is_isrl_retention_available", "=", True))
+            elif retention.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+                # Only invoices (the calculation uses their taxable base and
+                # advance), retained once per type: hide the ones that
+                # already have an emitted voucher of this type. Invoices to
+                # any contact of the entity (e.g. its administration office).
+                domain = [d for d in domain if d[0] not in ("move_type", "partner_id")]
+                domain += [
+                    (
+                        "commercial_partner_id",
+                        "=",
+                        retention.partner_id.commercial_partner_id.id,
+                    ),
+                    ("move_type", "=", "out_invoice"),
+                    (f"{retention.type_retention}_voucher_number", "=", False),
+                ]
 
             retention.allowed_lines_move_ids = self.env["account.move"].search(domain)
 
@@ -244,6 +283,63 @@ class AccountRetention(models.Model):
                 retention.foreign_total_retention_amount += line.foreign_retention_amount
 
 
+    @api.depends(
+        "state", "partner_id", "type", "type_retention", "company_id",
+        "is_third_party_retention", "retention_line_ids.move_id",
+    )
+    def _compute_available_invoice_ids(self):
+        """
+        Recomputed every time the form is read, so the selector always offers
+        the current state of the invoices:
+        - third party: the invoices of its own lines;
+        - IVA: the invoices of the partner that can still be retained plus those
+          of its own lines;
+        - ISLR / municipal: not used (they filter with `allowed_lines_move_ids`).
+        """
+        for retention in self:
+            if retention.is_third_party_retention:
+                retention.available_invoice_ids = retention.retention_line_ids.move_id
+            elif retention.type_retention == "iva" and retention.state == "draft" and retention.partner_id:
+                # The invoices already in its own lines always stay valid for the
+                # selector (their IVA voucher number is set once the retention is
+                # created from the invoice, which would otherwise exclude them).
+                retention.available_invoice_ids = (
+                    retention._get_iva_available_invoices() | retention.retention_line_ids.move_id
+                )
+            else:
+                retention.available_invoice_ids = False
+
+    def _get_iva_available_invoices(self, include_own_lines=True):
+        """
+        Posted invoices of the partner with IVA left to retain: no IVA voucher,
+        pending balance and no draft/emitted IVA retention line. The lines of
+        this same retention do not take an invoice away from it unless
+        `include_own_lines` is False.
+        """
+        self.ensure_one()
+        if self.type in ("in_invoice", "in_refund", "in_debit"):
+            move_types = ("in_refund", "in_invoice")
+        else:
+            move_types = ("out_refund", "out_invoice")
+        search_domain = [
+            ("iva_voucher_number", "=", False),
+            ("company_id", "=", self.company_id.id),
+            ("partner_id", "=", self.partner_id.id),
+            ("state", "=", "posted"),
+            ("move_type", "in", move_types),
+            ("amount_residual", ">", 0),
+        ]
+        own = (self | self._origin) if include_own_lines else self.browse()
+        return search_invoices_with_taxes(
+            self.env["account.move"], search_domain
+        ).filtered(
+            lambda i: not any(
+                i.retention_iva_line_ids.filtered(
+                    lambda l: l.state in ("draft", "emitted") and l.retention_id not in own
+                )
+            )
+        )
+
     @api.onchange("partner_id")
     def onchange_partner_id(self):
         """
@@ -274,23 +370,7 @@ class AccountRetention(models.Model):
         # calendar day hasn't rolled over yet (e.g. Caracas, UTC-4, from
         # 20:00 local onward), which would falsely reject this same value.
         self.date_accounting = fields.Date.context_today(self)
-        search_domain = [
-            ('iva_voucher_number', '=', False),
-            ("company_id", "=", self.company_id.id),
-            ("partner_id", "=", self.partner_id.id),
-            ("state", "=", "posted"),
-            ("move_type", "in", ("in_refund", "in_invoice")),
-            ("amount_residual", ">", 0),
-        ]
-        invoices_with_taxes = search_invoices_with_taxes(
-            self.env["account.move"], search_domain
-        ).filtered(
-            lambda i: not any(
-                i.retention_iva_line_ids.filtered(
-                    lambda l: l.state in ("draft", "emitted")
-                )
-            )
-        )
+        invoices_with_taxes = self._get_iva_available_invoices(include_own_lines=False)
         if not any(invoices_with_taxes):
             raise UserError(
                 _("There are no invoices with taxes to be retained for the supplier.")
@@ -302,7 +382,6 @@ class AccountRetention(models.Model):
         for line in lines:
             lines_per_invoice_counter[str(line[2]["move_id"])] += 1
 
-        self.available_invoice_ids = invoices_with_taxes.ids
         return {
             "value": {
                 "retention_line_ids": lines,
@@ -314,23 +393,7 @@ class AccountRetention(models.Model):
 
     def _load_retention_lines_for_iva_customer_retention(self):
         self.ensure_one()
-        search_domain = [
-            ('iva_voucher_number', '=', False),
-            ("company_id", "=", self.company_id.id),
-            ("partner_id", "=", self.partner_id.id),
-            ("state", "=", "posted"),
-            ("move_type", "in", ("out_refund", "out_invoice")),
-            ("amount_residual", ">", 0),
-        ]
-        invoices_with_taxes = search_invoices_with_taxes(
-            self.env["account.move"], search_domain
-        ).filtered(
-            lambda i: not any(
-                i.retention_iva_line_ids.filtered(
-                    lambda l: l.state in ("draft", "emitted")
-                )
-            )
-        )
+        invoices_with_taxes = self._get_iva_available_invoices(include_own_lines=False)
         if not any(invoices_with_taxes):
             raise UserError(
                 _("There are no invoices with taxes to be retained for the customer.")
@@ -342,7 +405,6 @@ class AccountRetention(models.Model):
         for line in lines:
             lines_per_invoice_counter[str(line[2]["move_id"])] += 1
 
-        self.available_invoice_ids = invoices_with_taxes.ids
         return {
             "value": {
                 "retention_line_ids": lines,
@@ -414,6 +476,28 @@ class AccountRetention(models.Model):
                         "The company must have a customer municipal retention journal configured."
                     )
                 )
+            # Stamp tax (1x1000) and social responsibility
+            if retention.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+                is_supplier = retention.type in ("in_invoice", "in_refund", "in_debit")
+                side = "supplier" if is_supplier else "customer"
+                journal = self.env.company[
+                    f"{retention.type_retention}_{side}_retention_journal_id"
+                ]
+                if not journal:
+                    type_label = dict(
+                        self._fields["type_retention"]._description_selection(self.env)
+                    )[retention.type_retention]
+                    if is_supplier:
+                        message = _(
+                            "The company must have a supplier %s retention journal configured.",
+                            type_label,
+                        )
+                    else:
+                        message = _(
+                            "The company must have a customer %s retention journal configured.",
+                            type_label,
+                        )
+                    raise UserError(message)
 
     def clear_retention(self):
         """
@@ -469,7 +553,7 @@ class AccountRetention(models.Model):
         self.ensure_one()
         self.write({"state": "draft"})
         if self.payment_ids:
-            self.payment_ids.action_draft()
+            self._unreconcile_and_draft_payments(self.payment_ids)
 
     def action_post(self):
         """
@@ -487,7 +571,9 @@ class AccountRetention(models.Model):
 
         for retention in self:
             try:
+                retention._check_iva_lines_have_aliquot()
                 retention._check_duplicate_invoices_all_states()
+                retention._check_public_entity_partner_and_invoices()
             except UserError as e:
                 if is_automated:
                     retention.message_post(body=str(e))
@@ -503,7 +589,11 @@ class AccountRetention(models.Model):
 
             for move, retention_amount in retention_amounts_by_move.items():
                 invoice_total = abs(move.amount_residual_signed)
-                if invoice_total < retention_amount:
+                # An excess that is only currency rounding is not a real excess.
+                if (
+                    invoice_total < retention_amount
+                    and move._retention_excess_within_currency_precision(retention_amount) is None
+                ):
                     error_msg = _(
                         "The retention amount (%s) cannot be greater than the invoice total signed amount (%s) for invoice %s."
                     ) % (retention_amount, invoice_total, move.name)
@@ -624,6 +714,8 @@ class AccountRetention(models.Model):
             self._check_iva_duplicate_lines(lines_with_move, precision, other_lines)
         elif self.type_retention == "municipal":
             self._check_municipal_duplicate_lines(lines_with_move, other_lines)
+        elif self.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+            self._check_public_entity_duplicate_lines(lines_with_move, other_lines)
 
     def _get_other_emitted_retention_lines(self, moves):
         """
@@ -859,6 +951,72 @@ class AccountRetention(models.Model):
                 )
             seen_keys[key] = self
 
+    def _check_public_entity_duplicate_lines(self, lines, other_lines=None):
+        """
+        Stamp tax and social responsibility: they are calculated once per
+        invoice, so an invoice can appear only once per type, in this
+        retention or in any other already-emitted retention.
+        """
+        seen = {
+            other_line.move_id.id: other_line.retention_id
+            for other_line in (other_lines or self.env["account.retention.line"])
+        }
+        for line in lines:
+            other_retention = seen.get(line.move_id.id)
+            if other_retention and other_retention != self:
+                raise ValidationError(
+                    _(
+                        "The invoice %(invoice)s was already retained by retention"
+                        " %(retention)s.",
+                        invoice=line.move_id.display_name,
+                        retention=other_retention.display_name,
+                    )
+                )
+            if other_retention:
+                raise ValidationError(
+                    _(
+                        "The invoice %(invoice)s is duplicated in this retention. Each"
+                        " invoice can only appear once.",
+                        invoice=line.move_id.display_name,
+                    )
+                )
+            seen[line.move_id.id] = self
+
+    def _check_public_entity_partner_and_invoices(self):
+        """
+        Stamp tax and social responsibility are withheld only by public
+        entities configured for that type, and only on invoices. The form
+        already filters both; this also covers vouchers created by import or
+        by API.
+        """
+        self.ensure_one()
+        if self.type_retention not in PUBLIC_ENTITY_RETENTION_TYPES:
+            return
+        partner = self.partner_id.commercial_partner_id
+        flag = PUBLIC_ENTITY_PARTNER_FLAG[self.type_retention]
+        if not (partner.is_public_entity and partner[flag]):
+            raise UserError(
+                _(
+                    "The customer %(partner)s is not a public entity that withholds"
+                    " %(retention_type)s. Set it up on the Retentions tab of the"
+                    " contact.",
+                    partner=partner.display_name,
+                    retention_type=dict(
+                        self._fields["type_retention"]._description_selection(self.env)
+                    )[self.type_retention],
+                )
+            )
+        not_invoices = self.retention_line_ids.move_id.filtered(
+            lambda move: move.move_type != "out_invoice"
+        )
+        if not_invoices:
+            raise UserError(
+                _(
+                    "This retention only applies to customer invoices. Remove: %s",
+                    ", ".join(not_invoices.mapped("display_name")),
+                )
+            )
+
     def _validate_islr_retention(self):
         """
         Validations for the ISLR retention before posting it.
@@ -884,6 +1042,8 @@ class AccountRetention(models.Model):
             move.write({"islr_voucher_number": retention.number})
         elif retention.type_retention == "municipal":
             move.write({"municipal_voucher_number": retention.number})
+        elif retention.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+            move.write({f"{retention.type_retention}_voucher_number": retention.number})
 
     def action_print_municipal_retention_xlsx(self):
 
@@ -910,6 +1070,9 @@ class AccountRetention(models.Model):
         self.ensure_one()
         if self.state != "emitted":
             raise UserError(_("Only emitted retention vouchers can be downloaded."))
+        if self.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+            # The voucher is issued by the public entity, not printed here.
+            raise UserError(_("This retention type has no printable voucher."))
         if self.type_retention == "municipal" and not self.date_emision:
             self.write({"date_emision": fields.Date.today()})
             self.flush_recordset(["date_emision"])
@@ -922,7 +1085,13 @@ class AccountRetention(models.Model):
         ).report_action(self, config=False)
 
     def _set_sequence(self):
-        for retention in self.filtered(lambda r: not r.number):
+        # Customer retentions (out_*) are numbered by the customer, who is the
+        # withholding agent: taking a number from our sequence would leave
+        # gaps in the fiscal correlative of the vouchers we issue to suppliers.
+        out_types = ("out_invoice", "out_refund", "out_debit", "out_contingence")
+        for retention in self.filtered(
+            lambda r: not r.number and r.type not in out_types
+        ):
             # Dispatch through get_sequence_<type>_retention() rather than
             # calling get_sequence_retention() directly: modules like
             # binaural_subsidiary_payment_extension override
@@ -1041,6 +1210,38 @@ class AccountRetention(models.Model):
                     invoice.iva_voucher_number = False
                 elif rec.type_retention == 'municipal' and invoice.municipal_voucher_number:
                     invoice.municipal_voucher_number = False
+                elif rec.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+                    invoice[f"{rec.type_retention}_voucher_number"] = False
+
+    def _unreconcile_and_draft_payments(self, payments):
+        """
+        Undo any reconciliation held by the move lines of `payments` and
+        reset each payment to draft, in an idempotent way: safe to call
+        even when there is nothing reconciled (remove_move_reconcile() is a
+        no-op in that case) or a payment is already in 'draft' (e.g. after
+        a previous draft-by-resync, needed so action_cancel() can still
+        operate on it afterwards).
+
+        Unlike the filter this replaces (`l.reconciled`), this does NOT
+        restrict to fully-reconciled lines - partially reconciled lines
+        must be unreconciled too, remove_move_reconcile() already handles
+        that correctly either way.
+        """
+        if not payments:
+            return
+
+        # The payment guard (bypass_retention_lock) is the CALLER's
+        # decision, not this helper's: action_cancel()/the resync flow pass
+        # it in the context, while a plain action_draft() on an emitted
+        # retention must keep being blocked by account.payment.action_draft().
+        payments = payments.with_env(self.env)
+        lines = payments.mapped("move_id.line_ids")
+        if lines:
+            lines.with_context(force_delete=True).remove_move_reconcile()
+
+        for payment in payments:
+            if payment.state != 'draft':
+                payment.action_draft()
 
     def action_cancel(self):
         for rec in self:
@@ -1050,11 +1251,8 @@ class AccountRetention(models.Model):
             if rec.payment_ids:
                 ctx = dict(self.env.context, bypass_retention_lock=True,force_delete=True)
 
-                reconciled_lines = rec.payment_ids.mapped("move_id.line_ids").filtered(lambda l: l.reconciled)
-                if reconciled_lines:
-                    reconciled_lines.with_context(ctx).remove_move_reconcile()
+                rec.with_context(ctx)._unreconcile_and_draft_payments(rec.payment_ids)
 
-                rec.payment_ids.with_context(ctx).action_draft()
                 rec.payment_ids.with_context(ctx).action_cancel()
                 rec.payment_ids.with_context(ctx).write({'retention_id': False, 'is_retention': False, 'payment_type_retention': False, 'retention_ref': False})
 
@@ -1072,7 +1270,7 @@ class AccountRetention(models.Model):
         Validates the partner has a type person and all the retention lines have a payment concept.
         """
         self.ensure_one()
-        if not self.partner_id.type_person_id:
+        if not self.partner_id._get_retention_partner().type_person_id:
             raise UserError(_("Select a type person"))
         if not any(self.retention_line_ids.filtered(lambda l: l.payment_concept_id)):
             raise UserError(_("Select a payment concept"))
@@ -1134,6 +1332,14 @@ class AccountRetention(models.Model):
             ).js_assign_outstanding_line(lines[0].id)
 
     @api.model
+    def compute_iva_retention_amount(self, tax_amount, withholding_percentage):
+        """Single computation of the IVA retention amount (company currency).
+
+        Used by line loading, retention lines and portals (own percentage).
+        """
+        return abs(tax_amount * (withholding_percentage / 100))
+
+    @api.model
     def compute_retention_lines_data(self, invoice_id, payment=None):
         """
         Computes the retention lines data for the given invoice.
@@ -1156,9 +1362,9 @@ class AccountRetention(models.Model):
             lambda l: l.tax_ids and l.tax_ids[0].amount > 0
         ).mapped("tax_ids")
         if not any(tax_ids):
-            raise UserError(_("The invoice %s has no tax."), invoice_id.number)
+            raise UserError(_("The invoice %s has no tax.") % invoice_id.display_name)
 
-        withholding_amount = invoice_id.partner_id.withholding_type_id.value
+        withholding_amount = invoice_id._get_iva_withholding_partner().withholding_type_id.value
         lines_data = []
         tax_groups = invoice_id.tax_totals["subtotals"][0]["tax_groups"]
         for tax_group in tax_groups:
@@ -1166,7 +1372,9 @@ class AccountRetention(models.Model):
             if not taxes:
                 continue
             tax = taxes[0]
-            retention_amount = abs(tax_group["tax_amount"] * (withholding_amount / 100))
+            retention_amount = self.compute_iva_retention_amount(
+                tax_group["tax_amount"], withholding_amount
+            )
             line_data = {
                 "name": _("Iva Retention"),
                 "invoice_type": invoice_id.move_type,
@@ -1302,6 +1510,9 @@ class AccountRetention(models.Model):
                 record.type in ['out_invoice', 'out_refund']
                 and record.number
                 and record.state != "draft"
+                # The public entity identifies these vouchers with its own
+                # document number (e.g. the payment order), not 14 digits.
+                and record.type_retention not in PUBLIC_ENTITY_RETENTION_TYPES
             ):
                 if not re.fullmatch(r"\d{14}", record.number):
                     raise ValidationError(
@@ -1347,9 +1558,17 @@ class AccountRetention(models.Model):
     @api.constrains("partner_id", "retention_line_ids", "is_third_party_retention")
     def _check_lines_match_partner(self):
         for retention in self.filtered(lambda r: not r.is_third_party_retention):
-            mismatched = retention.retention_line_ids.filtered(
-                lambda l: l.move_id and l.move_id.partner_id != retention.partner_id
-            )
+            if retention.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+                # The entity withholds for the invoices of all its contacts.
+                mismatched = retention.retention_line_ids.filtered(
+                    lambda l: l.move_id
+                    and l.move_id.commercial_partner_id
+                    != retention.partner_id.commercial_partner_id
+                )
+            else:
+                mismatched = retention.retention_line_ids.filtered(
+                    lambda l: l.move_id and l.move_id.partner_id != retention.partner_id
+                )
             if mismatched:
                 raise ValidationError(
                     _(
@@ -1363,6 +1582,30 @@ class AccountRetention(models.Model):
                 )
 
     @api.model
+    def _prepare_islr_line_vals(self, move, concept_id, base_amount, invoice_type, payment=None):
+        """
+        Builds the vals for a single ISLR account.retention.line out of a
+        (concept_id, base_amount, invoice_line_id) tuple as produced by
+        account.move._get_payment_concepts_from_invoice().
+
+        Shared by default_get() (new retention created from the invoice's
+        "Retención ISLR" button, where there is no payment yet - `payment`
+        stays None, preserving the original behavior) and by account.move's
+        resync rebuild (account_move.py, _resync_retention()), which passes
+        the retention's existing payment so the recreated line stays linked
+        to it, as the original one was.
+        """
+        vals = {
+            'move_id': move.id,
+            'payment_concept_id': int(concept_id),
+            'invoice_type': str(invoice_type),
+            'invoice_amount': base_amount,
+        }
+        if payment:
+            vals['payment_id'] = payment.id
+        return vals
+
+    @api.model
     def default_get(self, fields_list):
         res = super(AccountRetention, self).default_get(fields_list)
 
@@ -1372,30 +1615,23 @@ class AccountRetention(models.Model):
         multi = self.env.context.get('multi',False)
 
         if islr_lines_data and move_id and not multi:
+            move = self.env['account.move'].browse(move_id)
             line_commands = []
             for line_data in islr_lines_data:
                 concept_id, base_amount, invoice_line_id = line_data
-                line_vals = {
-                    'move_id': move_id,
-                    'payment_concept_id': concept_id,
-                    'invoice_type': str(ret_type),
-                    'invoice_amount': base_amount,
-                }
-                line_commands.append(Command.create(line_vals))
+                line_commands.append(Command.create(
+                    self._prepare_islr_line_vals(move, concept_id, base_amount, ret_type)
+                ))
             res['retention_line_ids'] = line_commands
 
         elif multi:
             line_commands = []
             for line_data in islr_lines_data:
                 concept_id, base_amount, invoice_line_id = line_data
-                actual_move_id = self.env['account.move.line'].browse(invoice_line_id).move_id.id
-                line_vals = {
-                    'move_id': actual_move_id,
-                    'payment_concept_id': int(concept_id),
-                    'invoice_type': str(ret_type),
-                    'invoice_amount': base_amount,
-                 }
-                line_commands.append(Command.create(line_vals))
+                actual_move = self.env['account.move.line'].browse(invoice_line_id).move_id
+                line_commands.append(Command.create(
+                    self._prepare_islr_line_vals(actual_move, concept_id, base_amount, ret_type)
+                ))
             res['retention_line_ids'] = line_commands
 
         return res
@@ -1443,6 +1679,17 @@ class AccountRetention(models.Model):
 
                 created_payments.compute_retention_amount_from_retention_lines()
 
+    def _public_entity_payment_in_foreign_currency(self):
+        """Stamp tax and social responsibility vouchers of a company whose
+        currency is not the bolivar are paid in the foreign currency (the
+        bolivar), for the amount of the voucher."""
+        self.ensure_one()
+        return (
+            self.type_retention in PUBLIC_ENTITY_RETENTION_TYPES
+            and not self.company_currency_id.is_venezuelan_bolivar()
+            and bool(self.foreign_currency_id)
+        )
+
     def _prepare_retention_payment_vals(self, move, lines):
         """
         Prepares the base dictionary values for creating an account.payment.
@@ -1464,6 +1711,8 @@ class AccountRetention(models.Model):
             ("islr", "out_invoice"): self.env.company.islr_customer_retention_journal_id,
             ("municipal", "in_invoice"): self.env.company.municipal_supplier_retention_journal_id,
             ("municipal", "out_invoice"): self.env.company.municipal_customer_retention_journal_id,
+            ("stamp", "out_invoice"): self.env.company.stamp_customer_retention_journal_id,
+            ("social_resp", "out_invoice"): self.env.company.social_resp_customer_retention_journal_id,
         }
         move_type = self.type
 
@@ -1476,6 +1725,17 @@ class AccountRetention(models.Model):
         journal = journals.get((self.type_retention, move_type))
         if not journal:
             raise UserError(_('There are not retention Journals config.'))
+        method_lines = (
+            journal.inbound_payment_method_line_ids
+            if p_type == "inbound"
+            else journal.outbound_payment_method_line_ids
+        )
+        if not method_lines:
+            raise UserError(_(
+                "The retention journal %(journal)s has no payment methods: "
+                "retention journals must be of type Bank.",
+                journal=journal.display_name,
+            ))
 
         res = {
             "state": "draft",
@@ -1493,6 +1753,55 @@ class AccountRetention(models.Model):
         if not is_refund and has_subsidiary and self.env.company.subsidiary:
             res["account_analytic_id"] = move.account_analytic_id.id
 
+        if self._public_entity_payment_in_foreign_currency():
+            # The entity's voucher is in bolivars: paying it in bolivars
+            # settles exactly that amount of the invoice, without converting
+            # a rounded company currency amount back at the invoice rate.
+            res["currency_id"] = self.foreign_currency_id.id
+
+        # Declare a currency-rounding difference as a write-off in the payment
+        # itself (native `write_off_line_vals`), so reconciliation closes the invoice.
+        retained_company_currency = sum(abs(a) for a in lines.mapped("retention_amount"))
+        diff = move._retention_difference_within_currency_precision(retained_company_currency)
+        if diff is not None:
+            company_currency = self.company_currency_id
+            # diff = retained - due; counterpart = -liquidity - writeoff, so the
+            # sign flips for inbound and mirrors for outbound.
+            signed_writeoff = -diff if p_type == "inbound" else diff
+            # Credit is a gain, debit is a loss.
+            if signed_writeoff < 0:
+                exchange_account = move.company_id.income_currency_exchange_account_id
+                account_label = _("Exchange Gain Account")
+            else:
+                exchange_account = move.company_id.expense_currency_exchange_account_id
+                account_label = _("Exchange Loss Account")
+            if exchange_account:
+                res["write_off_line_vals"] = [{
+                    "name": _("Currency precision rounding"),
+                    "account_id": exchange_account.id,
+                    "partner_id": move.partner_id.id,
+                    "currency_id": company_currency.id,
+                    "amount_currency": signed_writeoff,
+                    "balance": signed_writeoff,
+                }]
+            else:
+                # No account to record the write-off: fail instead of leaving a
+                # silent residual (which account is needed depends on the sign).
+                raise UserError(
+                    _(
+                        "The company must have an '%(account)s' configured to "
+                        "issue this retention: invoice %(invoice)s has a "
+                        "currency-precision difference of %(amount)s %(currency)s "
+                        "that needs to be recorded there."
+                    )
+                    % {
+                        "account": account_label,
+                        "invoice": move.display_name,
+                        "amount": abs(diff),
+                        "currency": company_currency.name,
+                    }
+                )
+
         # l10n_ve_igtf's js_assign_outstanding_line picks conversion_date over
         # payment.date for the advance-crossing move's date/rate unless this is
         # set, which would misprice the crossed amount against the retention's
@@ -1501,6 +1810,24 @@ class AccountRetention(models.Model):
             res["keep_alter_value_vef"] = True
 
         return res
+
+    def _check_iva_lines_have_aliquot(self):
+        """
+        There is no IVA retention at a 0% aliquot: a line like that has no
+        tax to retain and would hide its invoice from the duplicate checks,
+        which compare by aliquot. Reject it instead of ignoring it.
+        """
+        for retention in self.filtered(lambda r: r.type_retention == "iva"):
+            zero_lines = retention.retention_line_ids.filtered(
+                lambda l: float_is_zero(l.aliquot, precision_digits=2)
+            )
+            if zero_lines:
+                raise UserError(_(
+                    "This retention cannot be posted.\n\n"
+                    "An IVA retention line cannot have a 0%% aliquot (invoice(s): %(invoices)s).\n\n"
+                    "Remove those lines or set the aliquot of the invoice tax.",
+                    invoices=", ".join(zero_lines.move_id.mapped("display_name")),
+                ))
 
     def _check_duplicate_invoices_all_states(self):
         """

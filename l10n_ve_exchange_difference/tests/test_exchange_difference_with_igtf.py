@@ -1,7 +1,8 @@
 from odoo import Command, fields
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests import Form, tagged
 from odoo.tests.common import TransactionCase
+from odoo.addons.l10n_ve_igtf.tests.form_helpers import set_payment_amount
 
 
 @tagged("l10n_ve_exchange_difference", "-at_install", "post_install")
@@ -509,7 +510,7 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
             pay_form.partner_id = self.partner
             pay_form.journal_id = self.bank_journal_usd
             pay_form.date = "2015-06-01"
-            pay_form.amount = advance_amount
+            set_payment_amount(pay_form, advance_amount)
         advance_payment = pay_form.save()
         advance_payment.action_post()
 
@@ -628,10 +629,18 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
         self.assertEqual(note.date, fields.Date.today())
 
     def test_payment_with_future_date_is_rejected_before_exchange_note(self):
-        """Un pago con fecha futura se rechaza al registrarlo (#15682): no
-        llega a la conciliacion ni genera nota de diferencial."""
+        """A payment dated in the future is rejected when it is registered (#15682): it
+        never reaches the reconciliation and creates no exchange note. The rate of
+        tomorrow exists, so what rejects the payment is the future-date guard and not
+        the missing rate."""
         yesterday = fields.Date.subtract(fields.Date.today(), days=1)
         tomorrow = fields.Date.add(fields.Date.today(), days=1)
+        self.currency_usd.write({"rate_ids": [Command.create({
+            "name": tomorrow,
+            "company_rate": 1 / 391.0,
+            "rate": 1 / 391.0,
+            "inverse_company_rate": 391.0,
+        })]})
         invoice = self._create_invoice_usd(1000.00, date=yesterday)
         invoice.with_context(move_action_post_alert=True).action_post()
 
@@ -645,6 +654,20 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
             ("l10n_ve_exchange_diff_entry", "=", True),
             ("l10n_ve_exchange_invoice_id", "=", invoice.id),
         ]))
+
+    def test_payment_on_a_date_without_rate_is_rejected(self):
+        """A payment dated on a day with no rate loaded must fail: the wizard asks for a
+        rate for that exact day and creates nothing."""
+        yesterday = fields.Date.subtract(fields.Date.today(), days=1)
+        no_rate_day = fields.Date.add(fields.Date.today(), days=1)
+        invoice = self._create_invoice_usd(1000.00, date=yesterday)
+        invoice.with_context(move_action_post_alert=True).action_post()
+
+        with self.assertRaisesRegex(UserError, "no rate assigned for USD"):
+            with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
+                pay_form.journal_id = self.bank_journal_usd
+                pay_form.payment_date = no_rate_day
+                pay_form.save()
 
     def test_igtf_base_computation_correct_with_exchange_note_present(self):
         """Regresión para `l10n_ve_igtf.models.account_move.compute_bi_igtf`
@@ -695,24 +718,16 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
 
         invoice.invalidate_recordset()
 
-        # NO se asierta `foreign_bi_igtf == 1000.0` (lo que uno esperaría
-        # ingenuamente): `compute_bi_igtf` (`l10n_ve_igtf/models/account_move.py`)
-        # tiene una limitación PREEXISTENTE, ajena a este módulo, cuando
-        # factura y pago caen en fechas con tasas de cambio DISTINTAS:
-        # `foreign_bi_igtf` termina en `1000 * (380/390.2944)` en vez de
-        # `1000.0`. Se PINEA ese valor exacto para que cualquier cambio
-        # futuro en ese cálculo quede detectado acá -- no se investiga ni
-        # se corrige `compute_bi_igtf` en sí (fuera del alcance de
-        # TI-14119).
-        expected_foreign_bi_igtf = 1000.00 * (380.0 / self.rate)
+        # The foreign-currency IGTF base comes from what is APPLIED to the invoice (amounts
+        # in the invoice currency), not from reconverting the Bs. at another day's rate.
+        # Before, with invoice and payment on DIFFERENT rate dates, `compute_bi_igtf`
+        # left `1000 * (380/390.2944)` instead of 1.000: a limitation this module
+        # fixed here and that `l10n_ve_igtf` already corrects (TA-88006).
+        expected_foreign_bi_igtf = 1000.00
         self.assertAlmostEqual(
             invoice.foreign_bi_igtf, expected_foreign_bi_igtf, places=2,
-            msg="La base de IGTF en moneda extranjera debió mantener el mismo "
-            "valor (con la misma limitación preexistente y documentada de "
-            "`compute_bi_igtf`) con la ND/NC de diferencial presente en la "
-            "conciliación -- si este valor cambió, o bien `compute_bi_igtf` "
-            "cambió, o bien la presencia de la ND/NC ahora sí lo distorsiona "
-            "de otra forma.",
+            msg="La base de IGTF en moneda extranjera debió ser la aplicada (1.000) "
+            "aun con la ND/NC de diferencial presente en la conciliación.",
         )
 
     def test_ves_invoice_paid_in_usd_generates_rounding_exchange_difference_note(self):
@@ -886,7 +901,7 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
             pay_form.journal_id = bank_journal_vef
             pay_form.payment_date = fields.Date.today()
             pay_form.save()
-            pay_form.amount = invoice_amount - 0.01
+            set_payment_amount(pay_form, invoice_amount - 0.01)
         action = pay_form.record.action_create_payments()
         payment = self.env["account.payment"].browse(action.get("res_id"))
         self.assertFalse(payment.is_advance_payment, "Precondición: pago normal, no anticipo.")
@@ -979,7 +994,7 @@ class TestExchangeDifferenceWithIGTF(TransactionCase):
             pay_form.journal_id = bank_journal_vef
             pay_form.payment_date = fields.Date.today()
             pay_form.save()
-            pay_form.amount = invoice_amount - 0.01
+            set_payment_amount(pay_form, invoice_amount - 0.01)
         action = pay_form.record.action_create_payments()
         payment = self.env["account.payment"].browse(action.get("res_id"))
         self.assertFalse(payment.is_advance_payment, "Precondición: pago normal, no anticipo.")

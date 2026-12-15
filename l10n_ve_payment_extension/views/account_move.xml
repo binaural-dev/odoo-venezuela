@@ -5,6 +5,34 @@
             <field name="model">account.move</field>
             <field name="inherit_id" ref="account.view_move_form"/>
             <field name="arch" type="xml">
+                <xpath expr="//header/field[@name='state'][@widget='statusbar']" position="before">
+                    <field name="has_pending_retention_to_cancel" invisible="1"/>
+                    <field name="retention_resync_pending" invisible="1"/>
+                    <button name="button_cancel" string="Cancel"
+                        type="object"
+                        groups="l10n_ve_invoice.group_show_cancel_button"
+                        invisible="not entry_in_period and (not id or state != 'draft' or move_type == 'entry') or not has_pending_retention_to_cancel"
+                        confirm="This invoice has an emitted withholding retention. Cancelling it will also cancel that retention and its accounting entries. Are you sure you want to continue?"
+                        data-hotkey="x"/>
+                    <button name="button_cancel" string="Cancel"
+                        type="object"
+                        groups="!l10n_ve_invoice.group_show_cancel_button"
+                        invisible="(not entry_in_period and (not id or state != 'draft') or move_type in ('out_invoice', 'out_refund', 'out_receipt', 'entry')) or not has_pending_retention_to_cancel"
+                        confirm="This invoice has an emitted withholding retention. Cancelling it will also cancel that retention and its accounting entries. Are you sure you want to continue?"
+                        data-hotkey="x"/>
+                    <button name="action_recalculate_retentions" string="Recalculate Retentions"
+                        type="object"
+                        groups="account.group_account_invoice"
+                        invisible="not retention_resync_pending or state != 'posted'"/>
+                </xpath>
+
+                <xpath expr="//header/button[@name='button_cancel'][@groups='l10n_ve_invoice.group_show_cancel_button']" position="attributes">
+                    <attribute name="invisible">(not entry_in_period and (not id or state != 'draft' or move_type == 'entry')) or has_pending_retention_to_cancel</attribute>
+                </xpath>
+                <xpath expr="//header/button[@name='button_cancel'][@groups='!l10n_ve_invoice.group_show_cancel_button']" position="attributes">
+                    <attribute name="invisible">(not entry_in_period and (not id or state != 'draft') or move_type in ('out_invoice', 'out_refund', 'out_receipt', 'entry')) or has_pending_retention_to_cancel</attribute>
+                </xpath>
+
                 <xpath expr="//div[@name='button_box']" position="inside">
                     <field name="is_isrl_retention_available" invisible="1"/>
                     <field name="has_emited_islr_retention" invisible="1"/>
@@ -95,6 +123,35 @@
                         </div>
                     </button>
 
+                    <field name="has_emited_stamp_retention" invisible="1"/>
+                    <field name="has_emited_social_resp_retention" invisible="1"/>
+                    <button name="action_view_retention"
+                            type="object"
+                            class="oe_stat_button"
+                            icon="fa-file-text-o"
+                            context="{'retention_type': 'stamp'}"
+                            invisible="count_stamp_retention == 0">
+                        <div class="o_stat_info">
+                            <span class="o_stat_value">
+                                <field name="count_stamp_retention"/>
+                            </span>
+                            <span class="o_stat_text">Stamp Tax 1x1000</span>
+                        </div>
+                    </button>
+                    <button name="action_view_retention"
+                            type="object"
+                            class="oe_stat_button"
+                            icon="fa-handshake-o"
+                            context="{'retention_type': 'social_resp'}"
+                            invisible="count_social_resp_retention == 0">
+                        <div class="o_stat_info">
+                            <span class="o_stat_value">
+                                <field name="count_social_resp_retention"/>
+                            </span>
+                            <span class="o_stat_text">Social Responsibility</span>
+                        </div>
+                    </button>
+
                 </xpath>
 
                 <xpath expr="//header" position="inside">
@@ -107,6 +164,16 @@
                     <button name="action_download_retention_voucher" type="object"
                             string="Download municipal voucher" context="{'retention_type': 'municipal'}"
                             invisible="not has_emited_municipal_retention"/>
+                    <field name="applies_stamp_retention" invisible="1"/>
+                    <field name="applies_social_resp_retention" invisible="1"/>
+                    <button name="action_create_public_entity_retention" type="object"
+                            string="Stamp Tax 1x1000 Retention" context="{'retention_type': 'stamp'}"
+                            groups="account.group_account_invoice"
+                            invisible="state != 'posted' or not applies_stamp_retention or has_emited_stamp_retention"/>
+                    <button name="action_create_public_entity_retention" type="object"
+                            string="Social Responsibility Retention" context="{'retention_type': 'social_resp'}"
+                            groups="account.group_account_invoice"
+                            invisible="state != 'posted' or not applies_social_resp_retention or has_emited_social_resp_retention"/>
                 </xpath>
 
                 <xpath expr="//header" position="after">
@@ -115,6 +182,10 @@
                     <div class="alert alert-warning" role="alert"
                          invisible="(count_islr_retention > 0 and has_emited_islr_retention) or count_islr_retention == 0">
                         Warning: You have ISLR retentions to aproved
+                    </div>
+                    <div class="alert alert-warning" role="alert"
+                         invisible="not retention_resync_pending or state != 'posted'">
+                        Warning: this invoice's withholding retentions no longer match its current data. Use the "Recalculate Retentions" button to bring them up to date.
                     </div>
                 </xpath>
 
@@ -143,6 +214,15 @@
                     <field name="iva_voucher_number" readonly="1" invisible="not iva_voucher_number" force_save="1"/>
                     <field name="islr_voucher_number" readonly="1" invisible="not islr_voucher_number" force_save="1"/>
                     <field name="municipal_voucher_number" readonly="1" invisible="not municipal_voucher_number" force_save="1"/>
+                    <field name="advance_amortized_proposed" invisible="1"/>
+                    <field name="advance_amortized_amount"
+                        invisible="not applies_stamp_retention or stamp_base not in ('advance', 'base_minus_advance')"
+                        readonly="state != 'draft'"/>
+                    <field name="stamp_rate" invisible="not applies_stamp_retention" readonly="state != 'draft'"/>
+                    <field name="stamp_base" invisible="not applies_stamp_retention" readonly="state != 'draft'"/>
+                    <field name="social_resp_rate" invisible="not applies_social_resp_retention" readonly="state != 'draft'"/>
+                    <field name="stamp_voucher_number" readonly="1" invisible="not stamp_voucher_number" force_save="1"/>
+                    <field name="social_resp_voucher_number" readonly="1" invisible="not social_resp_voucher_number" force_save="1"/>
 
                 </xpath>
 
@@ -370,6 +450,41 @@
                                 />
                                 <field name="foreign_currency_rate" force_save="1" readonly="1" optional="hide"/>
                                 <field name="state" force_save="1"/>
+                            </list>
+                        </field>
+                    </page>
+                    <field name="count_stamp_retention" invisible="1"/>
+                    <field name="count_social_resp_retention" invisible="1"/>
+                    <page name="stamp_retention" string="Stamp Tax 1x1000" invisible="count_stamp_retention == 0">
+                        <field name="retention_stamp_line_ids" nolabel="1" readonly="1">
+                            <list>
+                                <field name="company_currency_id" column_invisible="True"/>
+                                <field name="foreign_currency_id" column_invisible="True"/>
+                                <field name="retention_id" string="Voucher"/>
+                                <field name="taxable_base_amount" widget="monetary" options="{'currency_field': 'company_currency_id'}" column_invisible="not parent.base_currency_is_vef"/>
+                                <field name="advance_amount" widget="monetary" options="{'currency_field': 'company_currency_id'}" column_invisible="not parent.base_currency_is_vef"/>
+                                <field name="invoice_amount" string="Retention Base" widget="monetary" options="{'currency_field': 'company_currency_id'}" column_invisible="not parent.base_currency_is_vef"/>
+                                <field name="aliquot" string="Stamp Tax Rate (per thousand)" help="Stamp tax rate, per thousand of the retention base."/>
+                                <field name="retention_amount" widget="monetary" options="{'currency_field': 'company_currency_id'}" column_invisible="not parent.base_currency_is_vef"/>
+                                <field name="foreign_invoice_amount" string="Retention Base" widget="monetary" options="{'currency_field': 'foreign_currency_id'}" column_invisible="parent.base_currency_is_vef"/>
+                                <field name="foreign_retention_amount" widget="monetary" options="{'currency_field': 'foreign_currency_id'}" column_invisible="parent.base_currency_is_vef"/>
+                                <field name="state"/>
+                            </list>
+                        </field>
+                    </page>
+                    <page name="social_resp_retention" string="Social Responsibility" invisible="count_social_resp_retention == 0">
+                        <field name="retention_social_resp_line_ids" nolabel="1" readonly="1">
+                            <list>
+                                <field name="company_currency_id" column_invisible="True"/>
+                                <field name="foreign_currency_id" column_invisible="True"/>
+                                <field name="retention_id" string="Voucher"/>
+                                <field name="taxable_base_amount" widget="monetary" options="{'currency_field': 'company_currency_id'}" column_invisible="not parent.base_currency_is_vef"/>
+                                <field name="invoice_amount" string="Retention Base" widget="monetary" options="{'currency_field': 'company_currency_id'}" column_invisible="not parent.base_currency_is_vef"/>
+                                <field name="aliquot" string="Social Responsibility Percentage" help="Percentage of the taxable base withheld as social responsibility commitment."/>
+                                <field name="retention_amount" widget="monetary" options="{'currency_field': 'company_currency_id'}" column_invisible="not parent.base_currency_is_vef"/>
+                                <field name="foreign_invoice_amount" string="Retention Base" widget="monetary" options="{'currency_field': 'foreign_currency_id'}" column_invisible="parent.base_currency_is_vef"/>
+                                <field name="foreign_retention_amount" widget="monetary" options="{'currency_field': 'foreign_currency_id'}" column_invisible="parent.base_currency_is_vef"/>
+                                <field name="state"/>
                             </list>
                         </field>
                     </page>

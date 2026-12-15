@@ -93,14 +93,9 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
                 wizard.amount_without_difference = 0.0
 
             elif wizard.custom_user_amount:
-                move_ids = self.get_moves()
-                igtf = 0.0
-                for rec in move_ids:
-                    igtf += self.calculate_igtf_for_payment(
-                        rec, wizard.amount, wizard.currency_id, wizard.payment_date,
-                    )
-                wizard.igtf_to_show = abs(igtf)
-                wizard.igtf_amount = abs(igtf)
+                principal, igtf = wizard._igtf_split_total(wizard.amount)
+                wizard.igtf_to_show = igtf
+                wizard.igtf_amount = igtf
 
                 total_amount_values = wizard._get_total_amounts_to_pay(wizard.batches)
                 is_different = wizard.currency_id.compare_amounts(
@@ -110,20 +105,17 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
 
                     wizard.amount_without_difference = abs(total_amount_values['amount_by_default'])
                 else:
-                    wizard.amount_without_difference = wizard.amount - abs(igtf)
+                    # the principal comes from separating the IGTF from the amount (or is the amount itself
+                    # when the IGTF is charged separately with a ND)
+                    wizard.amount_without_difference = principal
 
             else:
                 
-                move_ids = self.get_moves()
-                igtf = 0.0
-                for rec in move_ids:
-                    igtf += self.calculate_igtf_for_payment(
-                        rec, total_amount_values['amount_by_default'], wizard.currency_id, wizard.payment_date,
-                    )
+                igtf = wizard._igtf_for_principal(total_amount_values['amount_by_default'])
                 wizard.amount_without_difference = total_amount_values['amount_by_default']
-                wizard.igtf_to_show = abs(igtf)
-                wizard.igtf_amount = abs(igtf)
-                wizard.amount = total_amount_values['amount_by_default'] + abs(igtf)
+                wizard.igtf_to_show = igtf
+                wizard.igtf_amount = igtf
+                wizard.amount = total_amount_values['amount_by_default'] + igtf
 
             wizard.last_computed_amount = wizard.amount
 
@@ -139,13 +131,8 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
         for wizard in igtf_wizards:
             if wizard.payment_date:
                 total_amount_values = wizard._get_total_amounts_to_pay(wizard.batches)
-                igtf = 0.0
-                move_ids = self.get_moves()
-                for rec in move_ids:
-                    igtf += self.calculate_igtf_for_payment(
-                        rec, wizard.amount, wizard.currency_id, wizard.payment_date,
-                    )
-                efective_amount = abs(wizard.amount) - abs(igtf)
+                igtf = wizard._igtf_split_total(abs(wizard.amount))[1]
+                efective_amount = abs(wizard.amount) - igtf
                 if wizard.installments_mode in ('overdue', 'next', 'before_date'):
                     wizard.payment_difference = total_amount_values['amount_for_difference'] - efective_amount
                 elif wizard.installments_mode == 'full':
@@ -192,25 +179,104 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
 
         for payment in igtf_wizards:
             total_amount_values = payment._get_total_amounts_to_pay(payment.batches)
-            move_ids = self.get_moves()
-            igtf = 0.0
-            for rec in move_ids:
-                igtf += self.calculate_igtf_for_payment(
-                    rec, payment.amount, payment.currency_id, payment.payment_date,
-                )
-            natural_amount = total_amount_values['amount_by_default'] + abs(igtf)
+            principal, igtf = payment._igtf_split_total(payment.amount)
+            natural_igtf = payment._igtf_for_principal(total_amount_values['amount_by_default'])
+            natural_amount = total_amount_values['amount_by_default'] + natural_igtf
 
             if payment.currency_id.is_zero(payment.amount - natural_amount):
                 payment.custom_user_amount = False
                 payment.last_computed_amount = payment.amount
                 continue
 
-            payment.igtf_to_show = abs(igtf)
-            payment.igtf_amount = abs(igtf)
-            payment.amount_without_difference = payment.amount - abs(igtf)
+            payment.igtf_to_show = igtf
+            payment.igtf_amount = igtf
+            payment.amount_without_difference = principal
             payment.last_computed_amount = payment.amount
             payment.custom_user_amount = payment.amount
             payment.custom_user_currency_id = payment.currency_id
+
+    @api.onchange("amount_without_difference")
+    def _onchange_amount_without_difference(self):
+        """The user edits the AMOUNT WITHOUT IGTF (the principal credited to the debt): the
+        IGTF comes from that principal and the total to pay (`amount`) is the sum of both."""
+        # With "Mark as paid" (`reconcile`) `_compute_amount` rewrites this field
+        # with the full debt (it is the effective amount after the write-off): it is not a
+        # user edit and must not restore the total. It is only edited with the
+        # difference open.
+        for wizard in self.filtered(lambda w: w.is_igtf and w.payment_difference_handling == 'open'):
+            principal = wizard.amount_without_difference or 0.0
+            igtf = wizard._igtf_for_principal(principal)
+            total_amount_values = wizard._get_total_amounts_to_pay(wizard.batches)
+            natural_amount = total_amount_values['amount_by_default'] + wizard._igtf_for_principal(
+                total_amount_values['amount_by_default'])
+            total = wizard._igtf_total_to_pay(principal, igtf)
+            wizard.igtf_to_show = igtf
+            wizard.igtf_amount = igtf
+            wizard.amount = total
+            wizard.last_computed_amount = total
+            if wizard.currency_id.is_zero(total - natural_amount):
+                wizard.custom_user_amount = False
+            else:
+                wizard.custom_user_amount = total
+                wizard.custom_user_currency_id = wizard.currency_id
+
+    def _igtf_total_to_pay(self, principal, igtf):
+        """Total that goes into the bank for a principal: principal + IGTF (the IGTF goes in the
+        same entry). Overridden by `l10n_ve_igtf_note_debit` when the IGTF is
+        charged separately, with a debit note."""
+        self.ensure_one()
+        due = self._get_total_amounts_to_pay(self.batches)['amount_by_default']
+        if self.currency_id.compare_amounts(principal, due) > 0:
+            # Overpaying: the principal already covers the debt and the IGTF (which comes from it, it is not
+            # added on top); the surplus stays as advance or write-off. If it does not reach to cover
+            # the IGTF, it is completed up to debt + IGTF.
+            return self.currency_id.round(max(principal, due + igtf))
+        return self.currency_id.round(principal + igtf)
+
+    def _igtf_for_principal(self, principal):
+        """IGTF (payment currency) of crediting `principal` to the wizard's invoices."""
+        self.ensure_one()
+        utils = self.env["l10n_ve_igtf.utils"]
+        total = 0.0
+        # The principal is shared out among the invoices in order, each one taking up to its
+        # own debt: giving the whole principal to every invoice would charge IGTF twice.
+        remaining = principal
+        for invoice in self.get_moves():
+            if self.currency_id.compare_amounts(remaining, 0.0) <= 0:
+                break
+            date_conver = self.payment_date if self.indexed_default else invoice.invoice_date
+            due = abs(invoice.amount_residual)
+            if invoice.currency_id != self.currency_id:
+                due = invoice.currency_id._convert(
+                    due, self.currency_id, self.company_id, date_conver)
+            part = min(remaining, due)
+            total += utils.igtf_for_principal(
+                invoice, part, self.currency_id, self.payment_date,
+                company=self.company_id, indexed_default=self.indexed_default, rounded=False,
+            )
+            remaining -= part
+        return self.currency_id.round(total)
+
+    def _igtf_split_total(self, amount):
+        """(principal, IGTF) from a typed TOTAL (principal + IGTF).
+
+        The typed total includes the IGTF: the principal is separated (total divided by 1 +
+        %) and the IGTF comes from that principal, not from the total. The principal is left as
+        total - IGTF so the sum balances to the cent.
+        """
+        self.ensure_one()
+        factor = 1.0 + (self.company_id.igtf_percentage or 0.0) / 100.0
+        if not amount or amount <= 0 or factor <= 1.0:
+            return amount, 0.0
+        due = self._get_total_amounts_to_pay(self.batches)['amount_by_default']
+        igtf_close = self._igtf_for_principal(due)
+        if self.currency_id.compare_amounts(amount, due + igtf_close) > 0:
+            # Total greater than debt + IGTF (overpayment): the IGTF is already covered, it comes from the
+            # total and is not added on top; the principal is the typed total.
+            return amount, igtf_close
+        net = self.currency_id.round(amount / factor)
+        igtf = self._igtf_for_principal(net)
+        return self.currency_id.round(amount - igtf), igtf
 
     def calculate_igtf_for_payment(self, invoice, amount_payment, payment_currency, payment_date, base=False):
         return self.env["l10n_ve_igtf.utils"].calculate_igtf_for_payment(
@@ -529,6 +595,12 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
 
         
         if abs(amount_currency) != 0.0:
+            # An advance is created with the surplus: before creating the entry it requires the
+            # advance journal and the partner's account, with a clear message (the
+            # UserError rolls back the whole operation, nothing is left half-done).
+            self.env["l10n_ve_igtf.utils"].check_advance_config(
+                self.company_id, payment.partner_id, payment.partner_type == "customer",
+            )
             payment_line_ids = [
                 Command.create(
                     {
@@ -554,7 +626,7 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
                 
             move_to_reconcile_with_payment_difference = self.env["account.move"].create(
                 {
-                    "journal_id": self.env.company.advance_payment_igtf_journal_id.id,
+                    "journal_id": self.company_id.advance_payment_igtf_journal_id.id,
                     "date": payment.date,
                     "partner_id": payment.partner_id.id,
                     "vat": payment.partner_id.vat,

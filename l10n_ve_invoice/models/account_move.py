@@ -1,7 +1,8 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import json
 import logging
 import calendar
+import pytz
 from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError, UserError
 from odoo.tools import format_date, float_compare, float_round, float_is_zero
@@ -509,26 +510,37 @@ class AccountMove(models.Model):
                 entry['discount_type'] = 'amount'
             move.company_currency_line_totals = totals
 
+    @api.model
+    def _get_invoice_date_display_datetime(self, date_value):
+        """Fecha de la factura con la hora local actual, en UTC naive.
+
+        Día y hora salen de la misma zona horaria (la del contexto o la del
+        usuario), la misma que usa ``context_today`` para el default de
+        ``invoice_date_display``. Sin fecha se toma la de hoy. No se puede
+        hacer ``fields.Datetime.now().replace(day=...)``: mezcla la fecha local
+        con la hora UTC y, desde las 20:00 en UTC-4, el valor queda en el día
+        anterior (HD #15954).
+        """
+        date_value = fields.Date.to_date(date_value) or fields.Date.context_today(self)
+        now_local = fields.Datetime.context_timestamp(self, fields.Datetime.now())
+        local_dt = self.env.tz.localize(datetime.combine(date_value, now_local.time()))
+        return local_dt.astimezone(pytz.utc).replace(tzinfo=None)
+
     @api.model_create_multi
     def create(self, vals_list):
-        now = fields.Datetime.now()
         for vals in vals_list:
             if vals.get("invoice_date_display"):
-                date_part = fields.Date.to_date(vals["invoice_date_display"])
-                vals["invoice_date_display_datetime"] = now.replace(
-                    year=date_part.year, month=date_part.month, day=date_part.day
+                vals["invoice_date_display_datetime"] = (
+                    self._get_invoice_date_display_datetime(vals["invoice_date_display"])
                 )
-            elif "invoice_date_display" in vals and not vals.get(
-                "invoice_date_display"
-            ):
+            elif "invoice_date_display" in vals and not vals.get("invoice_date_display"):
                 vals["invoice_date_display_datetime"] = False
         moves = super().create(vals_list)
 
         for move in moves:
             if move.invoice_date_display and not move.invoice_date_display_datetime:
-                date_part = move.invoice_date_display
-                move.invoice_date_display_datetime = now.replace(
-                    year=date_part.year, month=date_part.month, day=date_part.day
+                move.invoice_date_display_datetime = (
+                    self._get_invoice_date_display_datetime(move.invoice_date_display)
                 )
 
         for move in moves:
@@ -585,33 +597,115 @@ class AccountMove(models.Model):
                         limit=1,
                     )
                 elif move.move_type in ("in_invoice", "in_refund"):
-                    # Unlike sales, the control number of a vendor bill is
-                    # assigned by the vendor's own numbering, so uniqueness
-                    # is scoped per vendor, not company-wide.
-                    repeated_moves = AccountMove.search(
-                        base_domain
-                        + [
-                            ("move_type", "in", ("in_invoice", "in_refund")),
-                            (
-                                "commercial_partner_id",
-                                "=",
-                                move.commercial_partner_id.id,
-                            ),
-                        ],
-                        limit=1,
-                    )
+                    repeated_moves = move._get_repeated_vendor_bill()
                 else:
                     repeated_moves = AccountMove
 
                 if repeated_moves:
-                    raise ValidationError(
-                        _(
-                            "The control number %(correlative)s is already in use "
-                            "by the confirmed invoice %(invoice)s.",
-                            correlative=move.correlative,
-                            invoice=repeated_moves.name,
-                        )
-                    )
+                    move._raise_repeated_correlative(repeated_moves)
+
+    @api.constrains("name")
+    def _check_vendor_correlative_on_name(self):
+        """A vendor bill is a duplicate only when the invoice number matches too,
+        so the check also runs when the invoice number changes. It is kept apart
+        from ``_check_correlative`` so that the contingency rules do not run
+        every time the number of a draft is assigned."""
+        for move in self:
+            if (
+                move.correlative
+                and not move.is_contingency
+                and move.move_type in ("in_invoice", "in_refund")
+            ):
+                repeated_move = move._get_repeated_vendor_bill()
+                if repeated_move:
+                    move._raise_repeated_correlative(repeated_move)
+
+    def _get_repeated_vendor_bill(self):
+        """Return a posted vendor document that duplicates this one, if any.
+
+        The control number of a vendor bill is assigned by the vendor's own
+        numbering, and fiscal-machine bills can repeat it across different
+        bills of the same vendor. A document is only a duplicate when the
+        vendor, the invoice number (``name``) and the control number all
+        match. Only posted documents count, so drafts and cancelled ones
+        never block.
+
+        The vendor numbers its invoices regardless of which branch receives
+        them, and branches share the fiscal identity of the main company, so
+        the whole company tree is searched. The search is done with ``sudo``
+        because a user restricted to one branch cannot see the documents of
+        the others, and the duplicate would go unnoticed.
+        """
+        self.ensure_one()
+        return self.env["account.move"].sudo().search(
+            [
+                ("id", "!=", self.id),
+                ("company_id", "child_of", self.company_id.root_id.id),
+                ("correlative", "=", self.correlative),
+                ("state", "=", "posted"),
+                ("move_type", "in", ("in_invoice", "in_refund")),
+                ("commercial_partner_id", "=", self.commercial_partner_id.id),
+                ("name", "=", self.name),
+            ],
+            limit=1,
+        )
+
+    def _raise_repeated_correlative(self, repeated_move):
+        raise ValidationError(
+            _(
+                "The control number %(correlative)s is already in use "
+                "by the confirmed invoice %(invoice)s.",
+                correlative=self.correlative,
+                invoice=repeated_move.name,
+            )
+        )
+
+    def _check_vendor_correlative_before_post(self):
+        """Validate vendor duplicates when the documents are confirmed.
+
+        ``_check_correlative`` only runs when the control number or the invoice
+        number is written, so bills created as drafts and confirmed later
+        skipped the check. It runs before the posting so that this message,
+        and not the database unique index, is the one the user gets. Documents
+        confirmed together are compared against each other too. Drafts without
+        an invoice number (``/``) are numbered by the sequence at posting and
+        cannot repeat.
+        """
+        batch = {}
+        for move in self:
+            if (
+                move.is_contingency
+                or not move.correlative
+                or move.name in (False, "/")
+                or move.move_type not in ("in_invoice", "in_refund")
+            ):
+                continue
+            repeated_move = move._get_repeated_vendor_bill()
+            if not repeated_move:
+                key = (
+                    move.company_id.root_id.id,
+                    move.commercial_partner_id.id,
+                    move.name,
+                    move.correlative,
+                )
+                repeated_move = batch.setdefault(key, move)
+                if repeated_move == move:
+                    continue
+            move._raise_repeated_correlative(repeated_move)
+
+    def _is_debit_note(self):
+        """True si el documento es una nota de débito.
+
+        La ND nativa de Odoo (`account.debit.note`) se crea en el mismo diario
+        que su factura de origen, que normalmente no tiene `is_debit`; lo que la
+        identifica es `debit_origin_id`. El diario `is_debit` sigue valiendo
+        (NDs de cliente en diarios dedicados, sin factura de origen).
+        Una nota de crédito nunca es nota de débito.
+        """
+        self.ensure_one()
+        if self.move_type in ("out_refund", "in_refund"):
+            return False
+        return bool(self.debit_origin_id) or bool(self.journal_id.is_debit)
 
     @api.depends("journal_id")
     def _compute_is_debit_journal(self):
@@ -720,6 +814,7 @@ class AccountMove(models.Model):
             return self
 
         draft_moves._check_refund_against_origin()
+        draft_moves._check_vendor_correlative_before_post()
         res = super(AccountMove, draft_moves)._post(soft)
 
         for move in res:
@@ -786,7 +881,9 @@ class AccountMove(models.Model):
             [
                 ("code", "=", "invoice.correlative"),
                 ("company_id", "=", self.env.company.id),
-            ]
+            ],
+            order="id",
+            limit=1,
         )
         if not correlative:
             correlative = sequence.create(
@@ -807,15 +904,25 @@ class AccountMove(models.Model):
         return action
 
     def write(self, vals):
+        changed = self.browse()
         if vals.get("invoice_date_display"):
-            date_part = fields.Date.to_date(vals["invoice_date_display"])
-            now = fields.Datetime.now()
-            vals["invoice_date_display_datetime"] = now.replace(
-                year=date_part.year, month=date_part.month, day=date_part.day
-            )
+            # Solo se renueva la hora de los documentos cuya fecha cambia.
+            new_date = fields.Date.to_date(vals["invoice_date_display"])
+            changed = self.filtered(lambda m: m.invoice_date_display != new_date)
+            if changed:
+                new_datetime = self._get_invoice_date_display_datetime(new_date)
+                if changed == self:
+                    vals = dict(vals, invoice_date_display_datetime=new_datetime)
+                    changed = self.browse()
         elif "invoice_date_display" in vals and not vals.get("invoice_date_display"):
             vals["invoice_date_display_datetime"] = False
         res = super().write(vals)
+        if changed:
+            # Lote mixto: el lote pasa una sola vez por la cadena de write() y
+            # después se escribe solo la hora de los que cambiaron de fecha.
+            super(AccountMove, changed).write(
+                {"invoice_date_display_datetime": new_datetime}
+            )
         for move in self:
             if move.is_purchase_international and move.declaration_unique_of_customs:
                 if move.correlative != move.declaration_unique_of_customs:

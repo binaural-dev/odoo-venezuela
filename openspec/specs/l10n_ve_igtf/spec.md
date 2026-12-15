@@ -238,7 +238,7 @@ El widget `TaxVesTotalsField` (`static/src/components/tax_totals.xml`, usado cua
 
 ### Requirement: Widget de anticipos pendientes en la factura
 
-Las facturas publicadas con estado de pago `not_paid` o `partial` DEBEN (MUST) exponer en `invoice_outstanding_credits_debits_widget_advance_payment` las líneas no conciliadas del partner comercial cuyo saldo tenga el signo contrario al documento, buscadas sobre las cuentas por cobrar/pagar de la propia factura más las cuentas de anticipo del tipo que corresponde al `move_type` (`liability_current` para `out_invoice` e `in_refund`; `asset_current` para el resto), y conservando solo las líneas que están en una cuenta de anticipo o que llevan `payment_id_advance`, con el monto residual convertido a la moneda de la factura. El widget estándar de créditos pendientes DEBE (MUST) excluir las líneas de anticipo y los asientos de cruce (`is_advance_move`), y `invoice_has_outstanding` considera ambos widgets. La conversión respeta `keep_alter_value_vef` del pago: los pagos en VEF con la marca se convierten desde `amount_residual` a la fecha del pago (revalorización), y sin la marca desde `amount_residual_currency` a la fecha mayor entre factura y pago; cuando la línea ya está en la moneda de la factura se usa `amount_residual_currency` sin conversión.
+Las facturas publicadas con estado de pago `not_paid` o `partial` DEBEN (MUST) exponer en `invoice_outstanding_credits_debits_widget_advance_payment` las líneas no conciliadas del partner comercial cuyo saldo tenga el signo contrario al documento, buscadas sobre las cuentas por cobrar/pagar de la propia factura más las cuentas de anticipo del tipo que corresponde al `move_type` (`liability_current` para `out_invoice` e `in_refund`; `asset_current` para el resto), y conservando solo las líneas que llevan `payment_id_advance` o que están en una cuenta de anticipo y nacen de un pago (la línea tiene `payment_id` o `payment_id_advance`, o su asiento tiene `origin_payment_id`, `origin_payment_advanced_payment_id` o `is_advance_move`), con el monto residual convertido a la moneda de la factura. Una línea de un asiento manual en una cuenta de anticipo, sin pago de origen, NO DEBE (MUST NOT) ofrecerse. El widget estándar de créditos pendientes DEBE (MUST) excluir las líneas de anticipo y los asientos de cruce (`is_advance_move`), y `invoice_has_outstanding` considera ambos widgets. La conversión respeta `keep_alter_value_vef` del pago: los pagos en VEF con la marca se convierten desde `amount_residual` a la fecha del pago (revalorización), y sin la marca desde `amount_residual_currency` a la fecha mayor entre factura y pago; cuando la línea ya está en la moneda de la factura se usa `amount_residual_currency` sin conversión.
 
 #### Scenario: Factura con anticipo disponible
 
@@ -249,6 +249,11 @@ Las facturas publicadas con estado de pago `not_paid` o `partial` DEBEN (MUST) e
 
 - **WHEN** un anticipo en VEF tiene `keep_alter_value_vef` activo
 - **THEN** su monto en el widget se convierte desde el residual en VEF con la tasa de la fecha del pago
+
+#### Scenario: Asiento manual en una cuenta de anticipo
+
+- **WHEN** el contacto de la factura tiene un asiento manual publicado, sin pago, en una cuenta de anticipo, y además un anticipo real publicado sin conciliar
+- **THEN** el widget de anticipos lista la línea del anticipo real y no la del asiento manual
 
 ### Requirement: Cruce de anticipo al aplicarlo a una factura
 
@@ -424,3 +429,31 @@ El campo `keep_alter_value_vef` de los pagos DEBE (MUST) inicializarse con `reva
 
 - **WHEN** el asiento del pago tiene más de una línea sobre cuentas por cobrar/pagar o corrientes
 - **THEN** la clasificación devuelve como contrapartida solo la última de esas líneas
+
+### Requirement: Las conversiones sin fecha usan el día del usuario
+
+`l10n_ve_igtf.utils._convert_to_company_currency` y `_convert_to_external_currency` DEBEN (MUST) usar `fields.Date.context_today` cuando no reciben fecha, no `fields.Date.today()`.
+
+#### Scenario: Conversión sin fecha
+
+- **WHEN** se convierte un monto sin pasar fecha
+- **THEN** la conversión usa el día del usuario
+
+### Requirement: El segundo bloque de totales no muestra IGTF cuando el documento está en la moneda de la compañía
+
+Los montos `foreign_igtf_*` de `tax_totals` están en la moneda de la compañía (VES); no existe ningún monto IGTF en la moneda alterna. Con el documento en la moneda de la compañía el widget `account-tax-ves-totals-field` muestra la moneda alterna, por lo que sus filas de IGTF (BI IGTF, IGTF, IGTF sugerido, Total con IGTF) NO DEBEN (MUST NOT) mostrarse: repetirían en VES lo que ya muestra el bloque nativo. Con el documento en otra moneda el bloque sigue mostrándolas en VES, y el bloque nativo las muestra en la moneda del documento.
+
+#### Scenario: Factura en la moneda de la compañía
+
+- **WHEN** se abre una factura en VEF con IGTF sugerido o aplicado
+- **THEN** el segundo bloque (moneda alterna) no muestra filas de IGTF
+
+#### Scenario: Factura en otra moneda
+
+- **WHEN** se abre una factura en una moneda distinta a la de la compañía con IGTF sugerido o aplicado
+- **THEN** el bloque nativo muestra el IGTF en la moneda del documento y el segundo bloque lo muestra en VES
+
+#### Scenario: Orden de venta
+
+- **WHEN** se abre una orden de venta (`sale.order`) en cualquier moneda
+- **THEN** el segundo bloque no muestra filas de IGTF: el IGTF solo existe en facturas (`account.move`)
