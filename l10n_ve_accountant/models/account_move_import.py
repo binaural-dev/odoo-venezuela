@@ -27,7 +27,8 @@ class AccountMove(models.Model):
           rate date (``invoice_date``);
         - in the company currency, a given rate must be 1;
         - in another currency, a given rate must be the one registered for
-          that date.
+          that date, and so must its inverse (both at the "Tasa" precision),
+          whichever currency is the company's.
 
         Any failure is an error on the rows of that record, which makes the
         whole import (and its test run) fail. An empty cell in the column is
@@ -101,10 +102,22 @@ class AccountMove(models.Model):
                     currency=company_currency.name,
                 ))
         elif rates.get(self.currency_id):
+            # ``invoice_currency_rate`` is the registered ``company_rate``
+            # (``foreign_inverse_rate``) and its inverse is
+            # ``inverse_company_rate`` (``foreign_rate``). One of the two is
+            # below 1 (0,002858 for a VEF invoice in a USD company), where
+            # the 6 decimals of "Tasa" let through rates about 0,06 Bs off:
+            # both directions are compared, so the larger one is exact.
             registered = rates[self.currency_id]
             precision = self.env["decimal.precision"].precision_get("Tasa")
-            if rate <= 0 or float_compare(
-                1 / rate, registered["foreign_rate"], precision_digits=precision
+            if (
+                rate <= 0
+                or float_compare(
+                    rate, registered["foreign_inverse_rate"], precision_digits=precision
+                )
+                or float_compare(
+                    1 / rate, registered["foreign_rate"], precision_digits=precision
+                )
             ):
                 messages.append(_(
                     "The Currency Rate (%(rate)s) does not match the rate "

@@ -27,12 +27,15 @@ IMPORT_OPTIONS = {
 }
 
 
-@tagged("post_install", "-at_install", "l10n_ve_accountant_import_rate")
-class TestImportInvoiceCurrencyRate(TransactionCase):
-    """Ticket 16898: the import wizard must not accept a rate on an invoice
-    that is not the one registered for its date. A VEF invoice imported with
-    "Currency Rate" = 349,9272 showed a base of 1.278,01 instead of 447.210,00
-    on its tax totals and on its VAT withholding."""
+class ImportInvoiceRateCase(TransactionCase):
+    """Shared setup of the import tests of ticket 16898: the main company in
+    ``COMPANY_CURRENCY`` with ``FOREIGN_CURRENCY`` as its alternate currency,
+    the USD rate of ``day`` (349,9272 Bs per USD), a sale tax and a service
+    product. Each subclass picks the pair of currencies; this class has no
+    tests of its own."""
+
+    COMPANY_CURRENCY = "base.VEF"
+    FOREIGN_CURRENCY = "base.USD"
 
     @classmethod
     def setUpClass(cls):
@@ -41,24 +44,30 @@ class TestImportInvoiceCurrencyRate(TransactionCase):
         cls.env.user.write(
             {"company_ids": [(4, cls.company.id)], "company_id": cls.company.id}
         )
-        if not cls.company.foreign_currency_id:
-            cls.company.write(
-                {
-                    "currency_id": cls.env.ref("base.VEF").id,
-                    "foreign_currency_id": cls.env.ref("base.USD").id,
-                }
-            )
-        cls.currency_vef = cls.company.currency_id
-        cls.currency_usd = cls.company.foreign_currency_id
+        cls.currency_vef = cls.env.ref("base.VEF")
+        cls.currency_usd = cls.env.ref("base.USD")
         cls.currency_eur = cls.env.ref("base.EUR")
-        cls.currency_eur.active = True
+        (cls.currency_vef | cls.currency_usd | cls.currency_eur).active = True
+        currencies = {
+            "currency_id": cls.env.ref(cls.COMPANY_CURRENCY).id,
+            "foreign_currency_id": cls.env.ref(cls.FOREIGN_CURRENCY).id,
+        }
+        if (cls.company.currency_id.id, cls.company.foreign_currency_id.id) != (
+            currencies["currency_id"],
+            currencies["foreign_currency_id"],
+        ):
+            cls.company.write(currencies)
 
         cls.day = date(2026, 1, 22)
         cls.day_without_rate = date(2026, 1, 23)
         cls.env["res.currency.rate"].search(
             [("name", "in", (cls.day, cls.day_without_rate))]
         ).unlink()
-        set_rate(cls.env, cls.currency_usd, cls.day, cls.company, USD_RATE)
+        # set_rate takes the company currency per unit of the rated currency
+        if cls.company.currency_id == cls.currency_vef:
+            set_rate(cls.env, cls.currency_usd, cls.day, cls.company, USD_RATE)
+        else:
+            set_rate(cls.env, cls.currency_vef, cls.day, cls.company, 1 / USD_RATE)
 
         cls.partner = cls.env["res.partner"].create({"name": "Cliente Importacion 16898"})
         tax_group = cls.env["account.tax.group"].create(
@@ -147,6 +156,14 @@ class TestImportInvoiceCurrencyRate(TransactionCase):
         moves = self.env["account.move"].browse(result["ids"])
         self.assertTrue(moves)
         return moves
+
+
+@tagged("post_install", "-at_install", "l10n_ve_accountant_import_rate")
+class TestImportInvoiceCurrencyRate(ImportInvoiceRateCase):
+    """Ticket 16898: the import wizard must not accept a rate on an invoice
+    that is not the one registered for its date. A VEF invoice imported with
+    "Currency Rate" = 349,9272 showed a base of 1.278,01 instead of 447.210,00
+    on its tax totals and on its VAT withholding."""
 
     # -- company currency --------------------------------------------------
 
@@ -334,3 +351,46 @@ class TestImportInvoiceCurrencyRate(TransactionCase):
               self.day.isoformat(), self.currency_vef.name, "1.5"]],
         )
         self.assertTrue(result["ids"], result["messages"])
+
+
+@tagged("post_install", "-at_install", "l10n_ve_accountant_import_rate")
+class TestImportInvoiceCurrencyRateUsdCompany(ImportInvoiceRateCase):
+    """A company kept in USD with Bs as its alternate currency. A VEF invoice
+    holds 349,9272 (Bs per USD) as its rate, and the inverse, 0,002858, is
+    below 1: compared alone at the 6 decimals of "Tasa" it let through rates
+    about 0,06 Bs off the registered one."""
+
+    COMPANY_CURRENCY = "base.USD"
+    FOREIGN_CURRENCY = "base.VEF"
+
+    def test_registered_rate_is_imported(self):
+        move = self._assert_imported(
+            self._import([self._row(self.currency_vef, self.day, repr(USD_RATE))])
+        )
+        self.assertAlmostEqual(move.invoice_currency_rate, USD_RATE, places=6)
+        self.assertAlmostEqual(move.amount_untaxed, 447210.0, places=2)
+
+    def test_rate_close_to_the_registered_one_blocks(self):
+        """349,90 instead of 349,9272: both inverses round to 0,002858."""
+        result = self._import([self._row(self.currency_vef, self.day, "349.9")])
+        self._assert_blocked(result, "does not match the rate registered for VEF")
+
+    def test_inverted_rate_blocks(self):
+        """0,002858 is USD per Bs; the field holds Bs per USD here."""
+        result = self._import(
+            [self._row(self.currency_vef, self.day, repr(1 / USD_RATE))]
+        )
+        self._assert_blocked(result, "does not match the rate registered for VEF")
+
+    def test_without_column_uses_registered_rate(self):
+        move = self._assert_imported(
+            self._import([self._row(self.currency_vef, self.day)], with_rate=False)
+        )
+        self.assertAlmostEqual(move.invoice_currency_rate, USD_RATE, places=6)
+
+    def test_company_currency_rate_other_than_one_blocks(self):
+        """A USD invoice in a USD company with the Bs rate in the column."""
+        result = self._import(
+            [self._row(self.currency_usd, self.day, str(USD_RATE), price=1278.01)]
+        )
+        self._assert_blocked(result, "must be 1")
