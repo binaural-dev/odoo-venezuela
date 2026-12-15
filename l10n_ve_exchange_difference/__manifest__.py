@@ -1,6 +1,6 @@
 {
     'name': 'Venezuela - Diferencial cambiario como Notas de Débito/Crédito',
-    'version': '19.0.0.0.14',
+    'version': '19.0.0.0.15',
     'category': 'Accounting/Localizations',
     'summary': 'Document exchange-rate differences on customer invoices as real fiscal Debit/Credit Notes',
     'description': """
@@ -26,8 +26,14 @@ How it works:
   sequence number) is reversed automatically, regardless of whether the
   feature toggle is still enabled at that point. It is never cancelled or
   deleted. Unreconciling the note directly is blocked.
-- Only applies to CUSTOMER invoices/credit notes. Any other case (vendor
-  bills, manual entries) follows Odoo's native behavior unmodified.
+- Applies to CUSTOMER and VENDOR invoices/credit notes. When paying (the
+  payment wizard) or applying an outstanding credit ('Add' on the invoice,
+  bank reconciliation), if there is an exchange difference the user chooses
+  'Record exchange difference as': Debit/Credit Note or journal entry. The
+  default comes from the company settings (one for customers, one for
+  vendors). Vendors get a Debit Note on a loss and a Credit Note on a gain,
+  posted in the bill's purchase journal; its vendor number and control number
+  are completed afterwards. Manual entries follow Odoo's native behavior.
 
 Configuration -- reconciliation fails with a clear error instead of leaving
 an incomplete or misnumbered note, but WHEN that error can surface differs:
@@ -62,6 +68,7 @@ might use is ready in advance):
         'views/account_move_views.xml',
         'views/res_config_settings_views.xml',
         'views/res_partner_views.xml',
+        'views/exchange_mode_views.xml',
     ],
     'installable': True,
     'auto_install': False,

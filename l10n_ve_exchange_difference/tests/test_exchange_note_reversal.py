@@ -1754,27 +1754,17 @@ class TestExchangeNoteReversal(ExchangeNoteCommon):
         with self.assertRaises(UserError):
             (inv_line + counterpart_line).reconcile()
 
-    def test_compute_payment_state_raises_on_unexpectedly_flagged_move_type(self):
-        """`_compute_payment_state` (`account_move.py`) SHALL abort with
-        `UserError` instead of silently miscomputing when a document
-        tagged `l10n_ve_exchange_diff_entry=True` has a `move_type` that
-        is neither one this module issues (`out_invoice`/`out_refund`)
-        nor the native generic entry it tags for traceability (`entry`).
-        This flag has no legitimate use on a VENDOR document -- this
-        module only ever touches CUSTOMER invoices/notes
-        (`reconcile()`'s own `move_type in ('out_invoice','out_refund')`
-        filter, `account_move_line.py`).
+    def test_compute_payment_state_accepts_flagged_vendor_credit_note(self):
+        """Desde TA-89944 este módulo también emite ND/NC de PROVEEDOR, así
+        que una NC de proveedor con `l10n_ve_exchange_diff_entry=True` es un
+        documento propio válido: `_compute_payment_state` (`account_move.py`)
+        NO debe abortar con el «Internal consistency error» (antes este test
+        verificaba justo lo contrario, cuando el módulo solo tocaba clientes).
+        La guarda sigue para los tipos que el módulo no emite (recibos).
 
-        Reproduces it with REAL move types (no mocking of `move_type`
-        itself -- that field feeds core's own raw-SQL classification too,
-        so patching it would corrupt the very scenario being tested): a
-        genuine vendor bill closed by a genuine vendor Credit Note (no
-        real payment involved, so core naturally classifies the bill as
-        `'reversed'` via its `in_refund` branch -- correct, expected
-        behavior on its own). The only unrealistic part, standing in for
-        "a bug or a future extension", is manually setting
-        `l10n_ve_exchange_diff_entry=True` on that vendor Credit Note --
-        a plain boolean field with no domain restricting who may set it."""
+        Escenario real: una factura de proveedor cerrada por una NC de
+        proveedor marcada con la bandera del módulo. Sin otra contraparte, el
+        núcleo la clasifica como `reversed` y este módulo no la corrige."""
         supplier = self.env["res.partner"].create({"name": "Proveedor Guard Interno"})
         supplier.property_account_payable_id = self.acc_payable.id
         supplier.property_product_pricelist = False
@@ -1815,8 +1805,9 @@ class TestExchangeNoteReversal(ExchangeNoteCommon):
 
         bill_line = bill.line_ids.filtered(lambda l: l.account_id == self.acc_payable)
         cn_line = credit_note.line_ids.filtered(lambda l: l.account_id == self.acc_payable)
-        with self.assertRaisesRegex(UserError, "Internal consistency error"):
-            (bill_line + cn_line).reconcile()
+        (bill_line + cn_line).reconcile()
+        self.assertTrue(bill_line.reconciled)
+        self.assertEqual(bill.payment_state, "reversed")
 
     def test_note_without_receivable_line_raises_instead_of_silently_orphaning(self):
         """Defensa en profundidad en `_create_exchange_difference_note`
