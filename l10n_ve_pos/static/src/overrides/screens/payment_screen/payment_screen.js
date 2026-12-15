@@ -309,7 +309,9 @@ patch(PaymentScreen.prototype, {
   // moneda, que es en la que se teclea su método: con solo los Bs. y el
   // alterno, el cajero tecleaba los $ como euros (5,47 € por 5 €). Igual con
   // «Efectivo Bs.» en la caja USD, donde el nombre y el alterno salen en $. No
-  // si esa moneda es la alterna: ya está en el alterno.
+  // si esa moneda es la alterna: ya está en el alterno. Lo cobrado va primero,
+  // antes de los Bs. y del alterno, igual que la línea del reembolso (ticket
+  // 16941); el nombre del pago (p. ej. «return») queda junto al método.
   _paymentOriginLabel(payment) {
     const method = payment.payment_method_id?.[1] || _t("Método desconocido");
     const foreign = this.utils.formatForeignCurrency(payment.foreign_amount || 0);
@@ -318,10 +320,16 @@ patch(PaymentScreen.prototype, {
       tenderCurrencyId &&
       payment.tender_amount &&
       tenderCurrencyId !== this.pos?.config?.foreign_currency_id?.id;
-    const amounts = showTender
-      ? `${this.utils.formatCurrencyById(payment.tender_amount, tenderCurrencyId)} / ${foreign}`
-      : foreign;
-    return `${method} ${payment.display_name || ""} / ${amounts}`;
+    const displayName = payment.display_name || "";
+    if (!showTender) {
+      return `${method} ${displayName} / ${foreign}`;
+    }
+    // display_name del core es "<name> <monto local>" si el pago tiene name.
+    const name = payment.name || "";
+    const local =
+      name && displayName.startsWith(name) ? displayName.slice(name.length).trim() : displayName;
+    const tender = this.utils.formatCurrencyById(payment.tender_amount, tenderCurrencyId);
+    return `${method} ${name ? name + " " : ""}${tender} / ${local} / ${foreign}`;
   },
   async showPaymentsOrigin() {
     // En Odoo 19, obtener las órdenes origen desde las líneas de reembolso
