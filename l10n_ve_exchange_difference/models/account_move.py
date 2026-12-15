@@ -1,9 +1,10 @@
 from datetime import date, datetime
 
-from odoo import api, fields, models, _
+from odoo import Command, api, fields, models, _
 from odoo.exceptions import UserError
 
 EXCHANGE_NOTE_TYPES = ('out_invoice', 'out_refund', 'in_invoice', 'in_refund')
+VENDOR_NOTE_TYPES = ('in_invoice', 'in_refund')
 
 
 class AccountMove(models.Model):
@@ -53,6 +54,15 @@ class AccountMove(models.Model):
              "installment with a residual, whichever side -- invoice or "
              "payment -- holds it: breaking a partial reverses only the notes "
              "of its installment.",
+    )
+    l10n_ve_exchange_correlative_pending = fields.Boolean(
+        string='Exchange Difference Note Pending Control Number',
+        compute='_compute_l10n_ve_exchange_correlative_pending',
+        help="Posted vendor exchange difference note without the vendor's control number yet.",
+    )
+    l10n_ve_exchange_pending_note_count = fields.Integer(
+        string='Exchange Difference Notes Pending Control Number',
+        compute='_compute_l10n_ve_exchange_pending_note_count',
     )
     l10n_ve_exchange_payment_id = fields.Many2one(
         'account.move',
@@ -107,6 +117,85 @@ class AccountMove(models.Model):
         company = self.company_id
         mode = self.env.context.get('l10n_ve_exchange_mode') or company._l10n_ve_exchange_default_mode(side)
         return mode == 'note' and company._l10n_ve_exchange_note_allowed_for_partner(self.partner_id)
+
+    # --- Número de control de la nota de proveedor (TA-89944) -----------------------------------
+    # La nota de proveedor se publica al momento, pero su número de control lo da el documento del
+    # proveedor. Se carga en la revisión del pago (opcional) o después, desde la factura de origen
+    # (aviso) o desde la propia nota (botón), con `l10n_ve.exchange.note.correlative.wizard`.
+    @api.depends('l10n_ve_exchange_diff_entry', 'l10n_ve_exchange_invoice_id', 'move_type', 'state',
+                 'correlative', 'reversal_move_ids')
+    def _compute_l10n_ve_exchange_correlative_pending(self):
+        for move in self:
+            move.l10n_ve_exchange_correlative_pending = (
+                move.l10n_ve_exchange_diff_entry
+                and bool(move.l10n_ve_exchange_invoice_id)
+                and move.move_type in VENDOR_NOTE_TYPES
+                and move.state == 'posted'
+                and not move.correlative
+                and not move.reversal_move_ids
+            )
+
+    def _compute_l10n_ve_exchange_pending_note_count(self):
+        pending = self.filtered('id')._l10n_ve_exchange_pending_correlative_notes()
+        for move in self:
+            move.l10n_ve_exchange_pending_note_count = len(
+                pending.filtered(lambda note: note.l10n_ve_exchange_invoice_id == move))
+
+    def _l10n_ve_exchange_pending_correlative_notes(self):
+        """Notas de diferencial de proveedor de estas facturas que esperan su número de control."""
+        if not self.ids:
+            return self.browse()
+        return self.search([
+            ('l10n_ve_exchange_invoice_id', 'in', self.ids),
+            ('l10n_ve_exchange_diff_entry', '=', True),
+            ('move_type', 'in', VENDOR_NOTE_TYPES),
+            ('state', '=', 'posted'),
+            ('correlative', '=', False),
+        ]).filtered('l10n_ve_exchange_correlative_pending')
+
+    def _l10n_ve_exchange_set_correlative(self, correlative):
+        """Asigna el número de control a esta nota de proveedor. Las validaciones de número repetido
+        son las de `l10n_ve_invoice` (`_check_correlative`)."""
+        self.ensure_one()
+        correlative = (correlative or '').strip()
+        if not correlative:
+            return
+        if not self.l10n_ve_exchange_correlative_pending:
+            raise UserError(_("%(note)s is not a vendor exchange difference note pending its control number.",
+                              note=self.display_name))
+        self.correlative = correlative
+
+    @api.model
+    def _l10n_ve_exchange_assign_new_note_correlative(self, invoices, correlative, after_move_id):
+        """El número de control cargado al pagar va a la nota de proveedor que creó ese pago (ids
+        posteriores a `after_move_id`). Si el pago creó más de una nota (varias cuotas), no se adivina:
+        quedan pendientes y se asignan desde la factura."""
+        correlative = (correlative or '').strip()
+        if not correlative:
+            return
+        notes = invoices._l10n_ve_exchange_pending_correlative_notes().filtered(
+            lambda note: note.id > after_move_id)
+        if len(notes) == 1:
+            notes._l10n_ve_exchange_set_correlative(correlative)
+
+    def action_l10n_ve_exchange_assign_correlative(self):
+        """Desde la nota: esa nota. Desde la factura de origen: todas sus notas pendientes."""
+        self.ensure_one()
+        notes = self if self.l10n_ve_exchange_correlative_pending else self._l10n_ve_exchange_pending_correlative_notes()
+        if not notes:
+            raise UserError(_("There are no exchange difference notes pending their control number."))
+        wizard = self.env['l10n_ve.exchange.note.correlative.wizard'].create({
+            'line_ids': [Command.create({'note_id': note.id}) for note in notes],
+        })
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _("Assign control number"),
+            'res_model': wizard._name,
+            'res_id': wizard.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'new',
+        }
 
     def _l10n_ve_allows_future_date(self):
         """Exchange difference notes are generated automatically from a

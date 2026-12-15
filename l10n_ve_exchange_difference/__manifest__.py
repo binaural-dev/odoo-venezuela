@@ -64,11 +64,13 @@ might use is ready in advance):
         'l10n_ve_igtf', 'account_invoice_pricelist',
     ],
     'data': [
+        'security/ir.model.access.csv',
         'views/account_journal_views.xml',
         'views/account_move_views.xml',
         'views/res_config_settings_views.xml',
         'views/res_partner_views.xml',
         'views/exchange_mode_views.xml',
+        'views/exchange_note_correlative_views.xml',
     ],
     'installable': True,
     'auto_install': False,

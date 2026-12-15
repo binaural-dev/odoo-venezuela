@@ -12,6 +12,10 @@
                 <field name="l10n_ve_exchange_mode" widget="radio"
                        invisible="not l10n_ve_exchange_message"
                        readonly="not l10n_ve_exchange_note_available and l10n_ve_exchange_mode == 'entry'"/>
+                <field name="l10n_ve_exchange_correlative_allowed" invisible="1"/>
+                <field name="l10n_ve_exchange_note_correlative"
+                       placeholder="Optional: it can be assigned later"
+                       invisible="not l10n_ve_exchange_message or l10n_ve_exchange_mode != 'note' or not l10n_ve_exchange_correlative_allowed"/>
             </xpath>
             <xpath expr="//field[@name='l10n_ve_review_acknowledged']/.." position="before">
                 <div class="text-muted small mb-2"
@@ -35,6 +39,10 @@
                 <field name="exchange_note_available" invisible="1"/>
                 <field name="exchange_mode_shown" invisible="1"/>
                 <field name="exchange_mode" widget="radio" readonly="not exchange_note_available and exchange_mode == 'entry'"/>
+                <field name="exchange_correlative_allowed" invisible="1"/>
+                <field name="exchange_note_correlative"
+                       placeholder="Optional: it can be assigned later"
+                       invisible="not message or exchange_mode != 'note' or not exchange_correlative_allowed"/>
             </xpath>
             <xpath expr="//field[@name='acknowledged']/.." position="before">
                 <div class="text-muted small mb-2"

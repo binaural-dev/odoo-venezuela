@@ -1,3 +1,4 @@
+from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
 
 from .common import ExchangeNoteCommon
@@ -57,7 +58,7 @@ class TestExchangeMode89944(ExchangeNoteCommon):
                 pay_form.group_payment = group_payment
         return pay_form.record
 
-    def _create_payments_reviewed(self, wizard, mode=None):
+    def _create_payments_reviewed(self, wizard, mode=None, correlative=None):
         """Como el botón «Crear pago»: con diferencial se reabre el asistente con la
         revisión, se elige cómo registrarlo y se confirma (dos veces si se cambió)."""
         result = wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
@@ -67,13 +68,15 @@ class TestExchangeMode89944(ExchangeNoteCommon):
             with Form(wizard) as review:
                 if mode and review.l10n_ve_exchange_mode != mode:
                     review.l10n_ve_exchange_mode = mode
+                if correlative and not review._get_modifier("l10n_ve_exchange_note_correlative", "invisible"):
+                    review.l10n_ve_exchange_note_correlative = correlative
                 review.l10n_ve_review_acknowledged = True
             result = wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
         self.fail("La revisión del pago no terminó.")
 
-    def _pay(self, moves, payment_date, mode=None, amount=None, group_payment=None):
+    def _pay(self, moves, payment_date, mode=None, amount=None, group_payment=None, correlative=None):
         wizard = self._payment_wizard(moves, payment_date, amount=amount, group_payment=group_payment)
-        self._create_payments_reviewed(wizard, mode)
+        self._create_payments_reviewed(wizard, mode, correlative)
         self.env.invalidate_all()
 
     def _notes(self, invoice):
@@ -229,15 +232,15 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         self._assert_entry(bill)
         self._assert_closed(bill)
 
-    def test_vendor_note_control_number_completed_after_posting(self):
+    def test_vendor_note_number_completed_after_posting(self):
         bill = self._create_bill("2026-01-01")
         self._pay(bill, "2026-08-01", mode="note")
         note = self._notes(bill)
         with Form(note) as note_form:
             note_form.name = "NC-PROV-0001"
-            note_form.correlative = "00-NC-0001"
+            self.assertTrue(note_form._get_modifier("correlative", "readonly"),
+                            "El número de control se asigna con el asistente, no en línea.")
         self.assertEqual(note.name, "NC-PROV-0001")
-        self.assertEqual(note.correlative, "00-NC-0001")
         self.assertEqual(note.state, "posted")
         self._assert_closed(bill)
 
@@ -336,18 +339,22 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         payment.action_post()
         return payment.move_id.line_ids.filtered(lambda l: l.account_type in RECEIVABLE_PAYABLE)
 
-    def _add_reviewed(self, invoice, line, mode):
+    def _add_reviewed(self, invoice, line, mode, correlative=None):
         result = invoice.l10n_ve_assign_outstanding_reviewed(line.id)
         self.assertEqual(result["res_model"], "l10n_ve.exchange.review.wizard")
         wizard = self.env["l10n_ve.exchange.review.wizard"].browse(result["res_id"])
         with Form(wizard) as review:
             if wizard.exchange_mode != mode:
                 review.exchange_mode = mode
+            if correlative:
+                review.exchange_note_correlative = correlative
             review.acknowledged = True
         result = wizard.action_apply()
         if isinstance(result, dict) and result.get("res_model") == wizard._name:
             wizard = wizard.browse(result["res_id"])
             self.assertEqual(wizard.exchange_mode_shown, mode)
+            self.assertEqual(wizard.exchange_note_correlative or None, correlative,
+                             "Al volver a mostrarse se conserva el número de control cargado.")
             with Form(wizard) as review:
                 review.acknowledged = True
             wizard.action_apply()
@@ -375,3 +382,92 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         self.env.invalidate_all()
         self.assertFalse(line.reconciled)
         self.assertFalse(self._notes(invoice))
+
+    # --- Número de control de la nota de proveedor ------------------------------------------------
+
+    def test_vendor_note_correlative_from_payment_review(self):
+        bill = self._create_bill("2026-01-01")
+        self._pay(bill, "2026-08-01", mode="note", correlative=" 00-NC-7001 ")
+        note = self._assert_note(bill, "in_refund", 400.0, self.acc_exchange_gain)
+        self.assertEqual(note.correlative, "00-NC-7001")
+        self.assertFalse(note.l10n_ve_exchange_correlative_pending)
+        self.assertEqual(bill.l10n_ve_exchange_pending_note_count, 0, "Sin aviso en la factura.")
+        self._assert_closed(bill)
+
+    def test_vendor_note_without_correlative_assigned_from_bill(self):
+        bill = self._create_bill("2026-01-01")
+        self._pay(bill, "2026-08-01", mode="note")
+        note = self._notes(bill)
+        self.assertFalse(note.correlative)
+        self.assertTrue(note.l10n_ve_exchange_correlative_pending, "La nota muestra el botón.")
+        self.assertEqual(bill.l10n_ve_exchange_pending_note_count, 1, "La factura muestra el aviso.")
+
+        action = bill.action_l10n_ve_exchange_assign_correlative()
+        wizard = self.env[action["res_model"]].browse(action["res_id"])
+        self.assertEqual(wizard.line_ids.note_id, note)
+        with Form(wizard) as wizard_form:
+            with wizard_form.line_ids.edit(0) as line:
+                line.correlative = "00-NC-7002"
+        wizard.action_assign()
+        self.env.invalidate_all()
+        self.assertEqual(note.correlative, "00-NC-7002")
+        self.assertEqual(note.state, "posted")
+        self.assertFalse(note.l10n_ve_exchange_correlative_pending, "Asignado: sin botón en la nota.")
+        self.assertEqual(bill.l10n_ve_exchange_pending_note_count, 0, "Asignado: sin aviso en la factura.")
+        with self.assertRaises(UserError):
+            bill.action_l10n_ve_exchange_assign_correlative()
+
+    def test_vendor_note_correlative_assigned_from_note_button(self):
+        bill = self._create_bill("2026-01-01")
+        self._pay(bill, "2026-08-01", mode="note")
+        note = self._notes(bill)
+        action = note.action_l10n_ve_exchange_assign_correlative()
+        wizard = self.env[action["res_model"]].browse(action["res_id"])
+        self.assertEqual(wizard.line_ids.note_id, note)
+        with Form(wizard) as wizard_form:
+            with wizard_form.line_ids.edit(0) as line:
+                line.correlative = "00-NC-7003"
+        wizard.action_assign()
+        self.env.invalidate_all()
+        self.assertEqual(note.correlative, "00-NC-7003")
+        self.assertFalse(note.l10n_ve_exchange_correlative_pending)
+
+    def test_correlative_wizard_requires_a_value(self):
+        bill = self._create_bill("2026-01-01")
+        self._pay(bill, "2026-08-01", mode="note")
+        action = bill.action_l10n_ve_exchange_assign_correlative()
+        wizard = self.env[action["res_model"]].browse(action["res_id"])
+        with self.assertRaises(UserError):
+            wizard.action_assign()
+        self.assertTrue(self._notes(bill).l10n_ve_exchange_correlative_pending)
+
+    def test_correlative_only_offered_for_one_vendor_bill_with_note(self):
+        invoice = self._post(self._create_invoice("2026-01-01"))
+        self.assertFalse(self._payment_wizard(invoice, "2026-08-01").l10n_ve_exchange_correlative_allowed,
+                         "En clientes el número de control lo da la compañía.")
+        bills = self._create_bill("2026-01-01") | self._create_bill("2026-01-01")
+        self.assertFalse(self._payment_wizard(bills, "2026-08-01", group_payment=False)
+                         .l10n_ve_exchange_correlative_allowed, "Con varias facturas no se sabe a qué nota va.")
+
+        bill = self._create_bill("2026-01-01")
+        wizard = self._payment_wizard(bill, "2026-08-01")
+        self.assertTrue(wizard.l10n_ve_exchange_correlative_allowed)
+        wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+        with Form(wizard) as review:
+            review.l10n_ve_exchange_mode = "entry"
+            self.assertTrue(review._get_modifier("l10n_ve_exchange_note_correlative", "invisible"),
+                            "Con asiento contable no se pide.")
+            review.l10n_ve_exchange_mode = "note"
+            self.assertFalse(review._get_modifier("l10n_ve_exchange_note_correlative", "invisible"))
+        # Cargado y luego cambiado a asiento: no se asigna a nada.
+        self.assertFalse(self._notes(bill))
+
+    def test_add_outstanding_vendor_payment_with_correlative(self):
+        self.company.l10n_ve_exchange_use_nd_nc_vendor = False
+        bill = self._post(self._create_bill("2026-01-01"))
+        line = self._outstanding_payment("outbound", "supplier", "2026-08-01")
+        self._add_reviewed(bill, line, "note", correlative="00-NC-7004")
+        note = self._assert_note(bill, "in_refund", 400.0, self.acc_exchange_gain)
+        self.assertEqual(note.correlative, "00-NC-7004")
+        self.assertEqual(bill.l10n_ve_exchange_pending_note_count, 0)
+        self._assert_closed(bill)
