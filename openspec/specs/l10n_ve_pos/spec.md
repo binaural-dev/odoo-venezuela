@@ -178,7 +178,7 @@ Al validar la orden, el sistema DEBE (MUST) rechazar la validación con un diál
 
 ### Requirement: Consulta de pagos de la orden original en reembolsos
 
-En un reembolso, la pantalla de pago DEBE (MUST) ofrecer el botón "View Payments Origin", que consulta por RPC `pos.order.get_payments_order_refund` con las órdenes origen de las líneas reembolsadas y muestra en un popup los pagos originales con método y monto alterno. El monto alterno DEBE (MUST) ser el `foreign_amount` guardado del pago o, si el pago no tiene uno, el que resulta de la tasa de la orden (`_amount_to_foreign`); nunca el monto local con el símbolo de la divisa. Si el pago se cobró en una moneda de cobro (`tender_currency_id`: EUR, o Bs. en la caja USD) distinta de la alterna de la compañía, la etiqueta DEBE (MUST) mostrar además lo cobrado en esa moneda (`tender_amount`), que es la moneda en que se teclea su método, y DEBE (MUST) ponerlo primero, antes del monto local y del alterno, igual que la línea de pago del reembolso; el nombre del pago (p. ej. «return») queda junto al método. Al elegir un pago, el reembolso DEBE (MUST) recibir una línea con el mismo método y el monto de ese pago en la moneda en que se teclea el método (la de cobro, la alterna o la de la caja), sin devolver más de lo que falta.
+En un reembolso, la pantalla de pago DEBE (MUST) ofrecer el botón "View Payments Origin", que consulta por RPC `pos.order.get_payments_order_refund` con las órdenes origen de las líneas reembolsadas y muestra en un popup los pagos originales con método y monto alterno. El monto alterno DEBE (MUST) ser el `foreign_amount` guardado del pago o, si el pago no tiene uno, el que resulta de la tasa de la orden (`_amount_to_foreign`); nunca el monto local con el símbolo de la divisa. Si el pago se cobró en una moneda de cobro (`tender_currency_id`: EUR, o Bs. en la caja USD) distinta de la alterna de la compañía, la etiqueta DEBE (MUST) mostrar además lo cobrado en esa moneda (`tender_amount`), que es la moneda en que se teclea su método, y DEBE (MUST) ponerlo primero, antes del monto local y del alterno, igual que la línea de pago del reembolso; la referencia del pago, si tiene, queda junto al método y no entre los montos. Al elegir un pago, el reembolso DEBE (MUST) recibir una línea con el mismo método y el monto de ese pago en la moneda en que se teclea el método (la de cobro, la alterna o la de la caja), sin devolver más de lo que falta.
 
 #### Scenario: Reembolso con orden origen
 
@@ -201,7 +201,7 @@ En un reembolso, la pantalla de pago DEBE (MUST) ofrecer el botón "View Payment
 - **WHEN** el cajero abre "View Payments Origin" en el reembolso de una venta de la caja Bs. con 5,00 € en Efectivo EUR (5.058,66 Bs., $ 5,47)
 - **THEN** la línea muestra «Efectivo EUR 5,00 € / 5.058,66 Bs.F / $ 5,47»: lo cobrado primero, luego los Bs. y el alterno
 - **AND** un pago de 200,00 € (203.479,69 Bs., $ 217,17) se lee «Efectivo EUR 200,00 € / 203.479,69 Bs.F / $ 217,17»
-- **AND** el vuelto se lee «Efectivo EUR return -0,43 € / -435,04 Bs.F / $ -0,47»
+- **AND** ese pago registrado desde el backend con la referencia «REF 203» se lee «Efectivo EUR REF 203 200,00 € / 203.479,69 Bs.F / $ 217,17»
 - **AND** en la caja USD, un pago en Efectivo Bs. (USD) de 332,77 Bs. muestra «332,77 Bs. / $ 0,36 / $ 0,36» tras el método
 
 #### Scenario: Pago en una moneda de cobro sin lo cobrado guardado
