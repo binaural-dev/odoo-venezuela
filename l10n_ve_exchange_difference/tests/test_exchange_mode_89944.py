@@ -1,3 +1,5 @@
+from lxml import etree
+
 from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
 
@@ -238,11 +240,21 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         note = self._notes(bill)
         with Form(note) as note_form:
             note_form.name = "NC-PROV-0001"
-            self.assertTrue(note_form._get_modifier("correlative", "readonly"),
-                            "El número de control se asigna con el asistente, no en línea.")
         self.assertEqual(note.name, "NC-PROV-0001")
         self.assertEqual(note.state, "posted")
+        self.assertFalse(note.correlative)
         self._assert_closed(bill)
+
+    def test_vendor_note_form_correlative_readonly_and_not_required_while_pending(self):
+        """El número de control visible del formulario es de solo lectura una vez publicada y no se exige
+        mientras está pendiente: si se exigiera, el navegador bloquearía el botón del asistente. `Form`
+        no sirve aquí porque el campo también está, oculto, en la cabecera."""
+        arch = etree.fromstring(self.env["account.move"].get_view(view_type="form")["arch"])
+        nodes = [node for node in arch.iter("field")
+                 if node.get("name") == "correlative" and node.get("invisible") != "1"]
+        self.assertEqual(len(nodes), 1)
+        self.assertIn("state == 'posted'", nodes[0].get("readonly"))
+        self.assertIn("not l10n_ve_exchange_correlative_pending", nodes[0].get("required"))
 
     def test_vendor_note_reversed_when_unreconciled(self):
         bill = self._create_bill("2026-01-01")
