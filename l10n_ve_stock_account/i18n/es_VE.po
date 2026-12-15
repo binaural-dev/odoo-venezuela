@@ -1513,3 +1513,15 @@ msgstr "Número de transporte"
 #: model:ir.model.fields,field_description:l10n_ve_stock_account.field_stock_picking__transport_vehicle_type
 msgid "Vehicle Type"
 msgstr "Tipo de vehículo"
+
+#. module: l10n_ve_stock_account
+#. odoo-python
+#: code:addons/l10n_ve_stock_account/models/stock_move.py:0
+msgid ""
+"You cannot return %(requested)s %(uom)s of %(product)s from %(picking)s: "
+"only %(available)s %(uom)s are left to return (delivered %(delivered)s, "
+"already returned %(returned)s)."
+msgstr ""
+"No puedes devolver %(requested)s %(uom)s de %(product)s de %(picking)s: "
+"solo quedan %(available)s %(uom)s por devolver (entregado %(delivered)s, "
+"ya devuelto %(returned)s)."
