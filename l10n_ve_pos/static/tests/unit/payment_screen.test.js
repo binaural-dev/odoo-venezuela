@@ -153,19 +153,32 @@ describe("l10n_ve_pos _paymentOriginLabel (moneda de cobro)", () => {
             tender_currency_id: [126, "EUR"],
             tender_amount: 5,
         });
-        expect(label).toBe("Efectivo EUR 5,058.66 Bs.F / 5 #126 / $ 5.47");
+        expect(label).toBe("Efectivo EUR 5 #126 / 5,058.66 Bs.F / $ 5.47");
+    });
+
+    test("cifras del ticket 16941: lo cobrado en euros va primero", () => {
+        const label = tenderLabel({
+            payment_method_id: [3, "Efectivo EUR"],
+            display_name: "203,479.69 Bs.F",
+            amount: 203479.69,
+            foreign_amount: 217.17,
+            tender_currency_id: [126, "EUR"],
+            tender_amount: 200,
+        });
+        expect(label).toBe("Efectivo EUR 200 #126 / 203,479.69 Bs.F / $ 217.17");
     });
 
     test("el vuelto en euros muestra los euros con su signo", () => {
         const label = tenderLabel({
             payment_method_id: [3, "Efectivo EUR"],
+            name: "return",
             display_name: "return -435.04 Bs.F",
             amount: -435.04,
             foreign_amount: -0.47,
             tender_currency_id: [126, "EUR"],
             tender_amount: -0.43,
         });
-        expect(label).toBe("Efectivo EUR return -435.04 Bs.F / -0.43 #126 / $ -0.47");
+        expect(label).toBe("Efectivo EUR return -0.43 #126 / -435.04 Bs.F / $ -0.47");
     });
 
     test("en la caja USD, un pago en Bs. muestra los Bs. cobrados", () => {
@@ -179,7 +192,7 @@ describe("l10n_ve_pos _paymentOriginLabel (moneda de cobro)", () => {
             tender_currency_id: [1, "VEF"],
             tender_amount: 332.77,
         });
-        expect(label).toBe("Efectivo Bs. (USD) 0.36 $ / 332.77 #1 / $ 0.36");
+        expect(label).toBe("Efectivo Bs. (USD) 332.77 #1 / 0.36 $ / $ 0.36");
     });
 
     test("si la moneda de cobro es la alterna no repite el monto", () => {
