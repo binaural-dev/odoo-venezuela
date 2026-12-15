@@ -352,7 +352,12 @@ NO DEBEN (MUST NOT) recalcularse con el cálculo de la MF: las facturas ya publi
 #### Scenario: Factura publicada antes del cambio
 
 - **WHEN** se abre o se imprime una factura en Bs publicada con el cálculo anterior
-- **THEN** su asiento y su bloque de totales no cambian
+- **THEN** su asiento y su bloque de totales no cambian; si se pasa a borrador y se vuelve a publicar, se valora como la MF
+
+#### Scenario: Borrador creado antes del cambio (límite conocido)
+
+- **WHEN** un borrador guardado antes de actualizar el módulo se publica sin editarlo
+- **THEN** conserva los montos de Odoo aunque el payload mande el unitario redondeado (ticket 636 con IVA incluido: 7.783,20 en Odoo y 7.783,19 en la MF); cualquier cambio guardado en el borrador (una línea, la referencia, la nota) lo valora como la MF. Se acepta porque todavía no hay clientes con este desarrollo
 
 #### Scenario: Nota de crédito por reverso
 

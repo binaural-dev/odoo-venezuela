@@ -64,15 +64,17 @@ for _day in (TODAY, YEST):
     ):
         stop("no hay tasa USD del %s; créala antes de correr" % _day)
 
-# Cliente
+# Cliente, con una cédula ficticia: nueve dígitos que empiezan en 9 no son de
+# nadie (como las pruebas de l10n_ve_contact).
+TEST_VAT = "900015739"
 partner = env["res.partner"].search([("name", "=", "TEST MF")], limit=1)
 if not partner:
     partner = env["res.partner"].create(
-        {"name": "TEST MF", "vat": "29737018", "prefix_vat": "V", "taxpayer_type": "ordinary"}
+        {"name": "TEST MF", "vat": TEST_VAT, "prefix_vat": "V", "taxpayer_type": "ordinary"}
     )
     P("cliente TEST MF creado", partner.id)
-if not partner.vat:
-    partner.vat = "29737018"
+if (partner.prefix_vat, partner.vat) != ("V", TEST_VAT):
+    partner.write({"prefix_vat": "V", "vat": TEST_VAT})
 
 # Impuestos de venta porcentuales por tasa y modo (price_include).
 RATES = {"16": (16.0, 1), "8": (8.0, 2), "LX": (31.0, 3), "EX": (0.0, 0)}
