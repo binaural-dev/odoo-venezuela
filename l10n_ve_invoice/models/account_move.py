@@ -157,6 +157,16 @@ class AccountMove(models.Model):
         # config.discount_product_id, loyalty rewards, display_type
         # 'discount', ...). Those are legitimate price <= 0 lines.
         discount_lines = invoice_lines._get_discount_lines()
+        # A down payment already invoiced is deducted with an
+        # is_downpayment line whose subtotal is negative (quantity -1): the
+        # final invoice of a sale order (`sale`) and the PoS order that
+        # settles a sale order (`pos_sale`). The field comes from `sale`,
+        # which this module does not depend on. A zero subtotal stays
+        # blocked.
+        if "is_downpayment" in invoice_lines._fields:
+            discount_lines |= invoice_lines.filtered(
+                lambda line: line.is_downpayment and line.price_subtotal < 0
+            )
         # 'line_subsection' joined the layout-only family in Odoo 19. It
         # has price_unit = 0 by definition, so leaving it out of the skip
         # list below made any document using a subsection impossible to

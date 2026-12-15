@@ -8,12 +8,12 @@ Adapta el Punto de Venta de Odoo 19 a la operación venezolana: tasa operativa d
 
 ### Requirement: Tasa operativa de la caja calculada desde la tasa registrada
 
-`pos.config` DEBE (MUST) exponer la moneda alterna de la compañía (`foreign_currency_id`, related a `company_id.foreign_currency_id`) y calcular `foreign_rate` y `foreign_inverse_rate` (campo con `digits=(16,15)`) mediante `res.currency.rate.compute_rate` de `l10n_ve_rate` con la fecha del día, quedando como tasa operativa de la sesión.
+`pos.config` DEBE (MUST) exponer `foreign_currency_id` (related a la compañía) y calcular `foreign_rate` y `foreign_inverse_rate` (`digits=(16,15)`) con `res.currency.rate.compute_rate` de `l10n_ve_rate`, para el día de la sesión activa (`pos.session.foreign_rate_date`) o, sin sesión abierta, el día del usuario.
 
 #### Scenario: Carga de la configuración de caja
 
 - **WHEN** se computa `_compute_rate` de una caja cuya compañía tiene moneda alterna con tasa registrada
-- **THEN** `foreign_rate` y `foreign_inverse_rate` toman los valores devueltos por `compute_rate` para esa moneda a la fecha actual
+- **THEN** `foreign_rate` y `foreign_inverse_rate` toman los valores devueltos por `compute_rate` para esa moneda a la fecha actual, o a la del día de la sesión si hay una abierta
 
 ### Requirement: Apertura de sesión exige moneda alterna activa
 
@@ -26,7 +26,7 @@ El sistema DEBE (MUST) impedir abrir la interfaz del PdV (`pos.config._action_to
 
 ### Requirement: Conversión centralizada con tasa completa y redondeo solo del resultado
 
-La conversión entre moneda principal y alterna del PdV DEBE (MUST) hacerse multiplicando el monto por la tasa cruda sin redondear y redondeando únicamente el resultado con `to_currency.round()`. Para principal → alterna se usa `foreign_inverse_rate`; para alterna → principal se usa `foreign_rate`; misma moneda devuelve el monto (redondeado si se pide); sin tasa disponible devuelve `0.0`. Este contrato está implementado en espejo en `pos.config._convert` (backend) y en `PosOrder._convert` del frontend (`static/src/overrides/models/pos_order.js`).
+La conversión del PdV DEBE (MUST) multiplicar el monto por la tasa cruda sin redondear y redondear solo el resultado con `to_currency.round()`: principal → alterna con `foreign_inverse_rate`, alterna → principal con `foreign_rate` y, con una moneda de cobro, las tasas de `tender_currency_rates`. Misma moneda devuelve el monto; sin tasa, `0.0`. El contrato está en espejo en `pos.config._convert` y en `PosOrder._convert` del frontend.
 
 #### Scenario: Conversión de bolívares a divisa
 
@@ -35,13 +35,18 @@ La conversión entre moneda principal y alterna del PdV DEBE (MUST) hacerse mult
 
 #### Scenario: Sin tasa configurada
 
-- **WHEN** ninguna de las dos monedas involucradas es la moneda alterna, o la tasa operativa es cero
+- **WHEN** ninguna de las dos monedas involucradas es la alterna ni una moneda de cobro de la caja, o la tasa operativa es cero
 - **THEN** la conversión devuelve `0.0` (y el frontend registra una advertencia en consola una sola vez)
 
 #### Scenario: Caja sin tasa del día
 
 - **WHEN** `pos.config._compute_rate` se calcula un día sin tasa cargada para la moneda alterna
 - **THEN** llama a `compute_rate` con `raise_if_not_found=False` y no lanza error (la configuración de la caja sigue accesible, aunque `l10n_ve_rate.compute_rate` lance `UserError` por defecto)
+
+#### Scenario: Bolívares y una moneda de cobro
+
+- **WHEN** se convierte entre la moneda principal y una moneda de cobro de los métodos de la caja con tasa del día
+- **THEN** la conversión no da `0.0`: usa la tasa de esa moneda en `tender_currency_rates`
 
 ### Requirement: Facturación obligatoria de toda orden del PdV
 
@@ -129,7 +134,7 @@ Cuando el monto local de una línea de pago cambia (`setAmount`), el sistema DEB
 
 ### Requirement: Captura de monto en divisa con liquidación exacta del adeudado
 
-Cuando el cajero teclea el monto en divisa (`set_foreign_amount`), el sistema DEBE (MUST): si el monto en divisa cubre el adeudado en divisa (comparación con la precisión de la moneda alterna vía `comp`/`isZero`), fijar el `amount` local EXACTAMENTE al restante local (más el sobrepago convertido, si existe), absorbiendo el ruido de redondeo cambiario; si es un pago parcial, aplicar la conversión matemática estricta `foreignToLocal`. El adeudado en divisa se deriva del restante LOCAL antes de esta línea, convertido una sola vez.
+Cuando el cajero teclea el monto en divisa (`set_foreign_amount`), el sistema DEBE (MUST): si el monto en divisa cubre el adeudado en divisa (mismo signo e igual o mayor magnitud; comparación con la precisión de la moneda alterna vía `comp`/`isZero`), fijar el `amount` local EXACTAMENTE al restante local (más el sobrepago convertido, si existe), absorbiendo el ruido de redondeo cambiario; si es un pago parcial, aplicar la conversión matemática estricta `foreignToLocal`. El adeudado en divisa se deriva del restante LOCAL antes de esta línea, convertido una sola vez. Con la orden ya sobrepagada, ese adeudado es el vuelto por entregar, de signo contrario al total: un monto en divisa del otro signo es un pago nuevo y DEBE (MUST) valer su conversión estricta.
 
 #### Scenario: Pago que cubre el total
 
@@ -141,16 +146,26 @@ Cuando el cajero teclea el monto en divisa (`set_foreign_amount`), el sistema DE
 - **WHEN** el monto en divisa tecleado es menor al adeudado
 - **THEN** el `amount` local es la conversión estricta del monto tecleado
 
+#### Scenario: Pago en divisa con la orden ya sobrepagada
+
+- **WHEN** la orden tiene 12,77 $ de vuelto pendiente y el cajero teclea 20,50 en otra línea en divisa
+- **THEN** la línea vale 20,50 $ y su conversión en bolívares, en positivo
+
+#### Scenario: Salida mayor que el vuelto pendiente
+
+- **WHEN** la orden tiene 12,77 $ de vuelto pendiente y el cajero teclea -20,00 en otra línea en divisa
+- **THEN** la línea vale el vuelto local exacto más los 7,23 $ restantes convertidos, todo en negativo
+
 ### Requirement: Línea de pago en divisa precargada y editada en divisa
 
-En la pantalla de pago, al agregar una línea con un método `is_foreign_currency` y con adeudado local distinto de cero, el sistema DEBE (MUST) precargar la línea con el adeudado local convertido a divisa (`set_foreign_amount`) y poblar el buffer numérico con `formatForeignCurrency(..., false)` (formato de locale; nunca `toFixed`, que rompe el parseo en `es_VE`). Para los métodos NO `is_foreign_currency` solo se reformatea el buffer que ya llenó el core con `formatCurrency(..., false)`.
+En la pantalla de pago, al agregar una línea con un método `is_foreign_currency` y con adeudado local distinto de cero, el sistema DEBE (MUST) precargar la línea con el adeudado local convertido a divisa (`set_foreign_amount`) y poblar el buffer numérico con ese monto en el separador decimal del locale y sin separador de miles (nunca `toFixed`, que rompe el parseo en `es_VE`). Para los métodos NO `is_foreign_currency` solo se reformatea, de la misma forma, el buffer que ya llenó el core. Si la orden ya está sobrepagada (adeudado local en cero), el core propone el vuelto y el buffer DEBE (MUST) quedar con ese vuelto en la moneda en que se teclea: en divisa para los métodos `is_foreign_currency` y en la moneda de la caja para los demás, con el mismo formato.
 
 `updateSelectedPaymentline` se reescribe SOLO para los métodos `is_foreign_currency` (cualquier otro método delega íntegramente en `super()`), y antes de todo, si todas las líneas de pago están marcadas `paid`, agrega una línea nueva con el PRIMER método de la caja. En esa rama en divisa el monto tecleado pasa por `set_foreign_amount`, y el guard de máximo tiene esta forma exacta: solo actúa si ningún método de la caja es de tipo `cash`, y compara el monto TECLEADO EN DIVISA contra el límite en MONEDA LOCAL (`remainingDue + amount de la propia línea`) con la precisión de la moneda local (`pos.currency.comp`); al dispararse fija la línea en cero, repone en el buffer la magnitud del adeudado LOCAL con `toString()` (separador decimal punto) y muestra `showMaxValueError()`. Es decir el guard mezcla monedas: con la moneda local más débil que la divisa, un sobrepago real en divisa normalmente no lo dispara.
 
 #### Scenario: Agregar método en divisa
 
 - **WHEN** el cajero pulsa un método de pago marcado `is_foreign_currency` con adeudado pendiente
-- **THEN** la línea nace con el adeudado expresado en divisa y el buffer muestra ese valor con el separador decimal del locale
+- **THEN** la línea nace con el adeudado expresado en divisa y el buffer queda con ese valor, con el separador decimal del locale y sin separador de miles
 
 #### Scenario: Monto mayor al límite local sin efectivo configurado
 
@@ -161,6 +176,16 @@ En la pantalla de pago, al agregar una línea con un método `is_foreign_currenc
 
 - **WHEN** el adeudado son 675 Bs (1 divisa) y el cajero teclea 10 en la línea en divisa, sin método de efectivo en la caja
 - **THEN** el guard no se dispara (10 no supera 675) y `set_foreign_amount` procesa el monto por su rama de "cubre el adeudado" con el sobrepago convertido
+
+#### Scenario: Segunda línea en divisa con la orden ya sobrepagada
+
+- **WHEN** una orden de 11.249,43 Bs tiene un pago de 25 $, el cajero agrega otra línea en divisa, que nace en -12,77 $, y pulsa +50
+- **THEN** la línea queda en 37,23 $ y su conversión en bolívares
+
+#### Scenario: Línea en Bs con la orden ya sobrepagada
+
+- **WHEN** el cajero agrega una línea en bolívares, que nace en -11.746,14, y pulsa borrar
+- **THEN** la línea queda en -11.746,1
 
 ### Requirement: Validación de orden sin líneas de pago en cero
 
@@ -173,21 +198,96 @@ Al validar la orden, el sistema DEBE (MUST) rechazar la validación con un diál
 
 ### Requirement: Consulta de pagos de la orden original en reembolsos
 
-En un reembolso, la pantalla de pago DEBE (MUST) ofrecer el botón "View Payments Origin", que consulta por RPC `pos.order.get_payments_order_refund` con las órdenes origen de las líneas reembolsadas y muestra en un popup los pagos originales con método y monto alterno.
+En un reembolso, la pantalla de pago DEBE (MUST) ofrecer el botón "View Payments Origin", que consulta por RPC `pos.order.get_payments_order_refund` con las órdenes origen de las líneas reembolsadas y muestra en un popup los pagos originales con método y monto alterno. El monto alterno DEBE (MUST) ser el `foreign_amount` guardado del pago o, si el pago no tiene uno, el que resulta de la tasa de la orden (`_amount_to_foreign`); nunca el monto local con el símbolo de la divisa. Si el pago se cobró en una moneda de cobro (`tender_currency_id`: EUR, o Bs. en la caja USD) distinta de la alterna de la compañía, la etiqueta DEBE (MUST) mostrar además lo cobrado en esa moneda (`tender_amount`), que es la moneda en que se teclea su método, y DEBE (MUST) ponerlo primero, antes del monto local y del alterno, igual que la línea de pago del reembolso; la referencia del pago, si tiene, queda junto al método y no entre los montos. Al elegir un pago, el reembolso DEBE (MUST) recibir una línea con el mismo método y el monto de ese pago en la moneda en que se teclea el método (la de cobro, la alterna o la de la caja), sin devolver más de lo que falta.
 
 #### Scenario: Reembolso con orden origen
 
 - **WHEN** el cajero abre la pantalla de pago de un reembolso y pulsa el botón
-- **THEN** se listan los pagos de la orden original (método, etiqueta y monto en divisa o local)
+- **THEN** se listan los pagos de la orden original (método, etiqueta y monto alterno)
+
+#### Scenario: Pago de unos Bs. que vale 0,00 en divisas
+
+- **WHEN** el cajero abre "View Payments Origin" en el reembolso de una venta pagada con una línea de 3,51 Bs. (o con un vuelto de 3,51 Bs.) a 924,3534 Bs./$
+- **THEN** esa línea muestra $ 0,00, no $ 3,51
+
+#### Scenario: Pago guardado sin monto alterno
+
+- **WHEN** el cajero abre "View Payments Origin" y un pago de la orden original no tiene `foreign_amount` (bundle anterior o pago del backend)
+- **THEN** la línea muestra el monto local convertido con la tasa de su orden
+- **AND** si esa orden tampoco tiene tasa, muestra 0,00
+
+#### Scenario: Pago cobrado en una moneda de cobro
+
+- **WHEN** el cajero abre "View Payments Origin" en el reembolso de una venta de la caja Bs. con 5,00 € en Efectivo EUR (5.058,66 Bs., $ 5,47)
+- **THEN** la línea muestra «Efectivo EUR 5,00 € / 5.058,66 Bs.F / $ 5,47»: lo cobrado primero, luego los Bs. y el alterno
+- **AND** un pago de 200,00 € (203.479,69 Bs., $ 217,17) se lee «Efectivo EUR 200,00 € / 203.479,69 Bs.F / $ 217,17»
+- **AND** ese pago registrado desde el backend con la referencia «REF 203» se lee «Efectivo EUR REF 203 200,00 € / 203.479,69 Bs.F / $ 217,17»
+- **AND** en la caja USD, un pago en Efectivo Bs. (USD) de 332,77 Bs. muestra «332,77 Bs. / $ 0,36 / $ 0,36» tras el método
+
+#### Scenario: Pago en una moneda de cobro sin lo cobrado guardado
+
+- **WHEN** un pago de la orden original tiene moneda de cobro pero `tender_amount` en 0 (se sincronizó sin tasa del día de esa moneda, desde un bundle anterior o encolado sin conexión)
+- **THEN** la línea muestra solo los Bs. y el alterno
+
+#### Scenario: Elegir un pago lo replica en el reembolso
+
+- **WHEN** en la caja Bs. el cajero elige el pago Efectivo $ de $ 11,95 de una venta con el IGTF saldado en Efectivo Bs.
+- **THEN** el reembolso recibe una línea Efectivo $ de -$ 11,95 y queda por devolver el IGTF en Bs.
+- **AND** al elegir después el pago Efectivo Bs. de 331,33 Bs., el reembolso queda saldado y «Validar» se habilita
+
+#### Scenario: El orden de los pagos no cambia el resultado
+
+- **WHEN** el cajero elige primero el pago Efectivo Bs. y después el Efectivo $
+- **THEN** las líneas son -331,33 Bs. y -$ 11,95 y el IGTF devuelto es el cobrado
+
+#### Scenario: Caja USD con el IGTF pagado en Bs.
+
+- **WHEN** en la caja USD el cajero elige el pago Efectivo $ (USD) de $ 11,95 y el Efectivo Bs. (USD) de 332,77 Bs.
+- **THEN** las líneas son -$ 11,95 y -332,77 Bs. ($ -0,36) y el reembolso queda saldado
+
+#### Scenario: Pago en una moneda de cobro
+
+- **WHEN** el pago elegido se cobró en EUR
+- **THEN** la línea toma los euros cobrados (`tender_amount`), no el alterno en $
+
+#### Scenario: Reembolso parcial
+
+- **WHEN** el reembolso devuelve menos de lo que vale el pago elegido
+- **THEN** la línea toma lo que falta por devolver, no el pago completo
+
+#### Scenario: Diferencia de un céntimo
+
+- **WHEN** lo que falta por devolver en la moneda del método difiere del pago original en un céntimo por redondeo
+- **THEN** la línea toma lo que falta y el reembolso queda saldado
+
+#### Scenario: Método que no está en la caja
+
+- **WHEN** el pago elegido es de un método que la caja del reembolso no tiene
+- **THEN** se avisa y no se agrega ninguna línea
+
+#### Scenario: Vuelto de la venta
+
+- **WHEN** el pago elegido es el vuelto de la venta
+- **THEN** se avisa que el vuelto no se devuelve y no se agrega ninguna línea
+
+#### Scenario: Cerrar el popup sin elegir
+
+- **WHEN** el cajero cierra el popup sin elegir un pago
+- **THEN** el reembolso queda igual
 
 ### Requirement: Botón de reembolso total en la pantalla de órdenes
 
-La pantalla de tickets DEBE (MUST) incluir el botón "Reembolso total", que fija como cantidad a reembolsar de cada línea la cantidad aún reembolsable (`qty - refundedQty`), omitiendo las líneas ya vinculadas a una orden de reembolso destino y las que no tienen cantidad reembolsable.
+La pantalla de tickets DEBE (MUST) incluir el botón "Reembolso total", que fija como cantidad a reembolsar de cada línea la cantidad aún reembolsable (`qty - refundedQty`), omitiendo las líneas ya vinculadas a una orden de reembolso destino y las que no tienen cantidad reembolsable. Si la orden cobrada no tiene línea seleccionada, el botón DEBE (MUST) seleccionar la primera, para que el core cree el reembolso de una orden de un solo producto.
 
 #### Scenario: Orden parcialmente reembolsada
 
 - **WHEN** el cajero pulsa "Reembolso total" sobre una orden con una línea ya parcialmente reembolsada
 - **THEN** esa línea queda marcada con la cantidad restante por reembolsar y las demás con su cantidad completa
+
+#### Scenario: Orden de un solo producto recién cobrada
+
+- **WHEN** el cajero cobra una orden de un solo producto, abre «Orders» con esa orden ya seleccionada y pulsa "Reembolso total" y luego "Refund"
+- **THEN** se crea el reembolso y se abre su pantalla de pago
 
 ### Requirement: La factura del PdV hereda la tasa de la orden
 
@@ -230,23 +330,36 @@ Durante el cierre de sesión, el sistema DEBE (MUST) acumular `foreign_amount` d
 
 ### Requirement: Cross moves de compensación para métodos en divisa
 
-Al cerrar la sesión (`action_pos_session_close` → `_validate_cross_move`), por cada método de pago que pase `_is_cross_move_eligible` —`is_foreign_currency`, tipo distinto de `pay_later`, `cross_account_journal` y `cross_journal` presentes Y una cuenta transitoria resoluble— el sistema DEBE (MUST) crear en `cross_account_journal` asientos EN BORRADOR (`state="draft"`) que trasladan el saldo de la cuenta transitoria del método hacia la cuenta real del `cross_journal`, con `foreign_debit`/`foreign_credit`, `not_foreign_recalculate = True`, la tasa del pago (`foreign_rate`, también en el encabezado junto con `foreign_currency_id`) y una referencia (`ref`) que identifica sesión/orden/pago; el número secuencial (`name`) se deja vacío para que lo asigne el diario al contabilizar. Un método sin alguno de los dos diarios se omite en silencio (change `l10n-ve-pos-cross-move-accounts-check` de `l10n_ve_pos`: la sesión no abre si al cruce le faltan sus cuentas; en el cierre, una transitoria que falte omite el cruce con un aviso en el log y una cuenta de las líneas de pago que falte da un error legible).
-
-La cuenta transitoria la resuelve `_get_cross_transitory_account`: para `cash`, `journal_id.default_account_id`; para el resto, `outstanding_account_id` o, si está vacía, `journal_id.default_account_id`; y como último recurso, en ambos casos, `company_id.account_default_pos_receivable_account_id`. La cuenta real la resuelve `_get_cross_real_account` con la `payment_account_id` de las líneas de método de pago entrantes o salientes del `cross_journal` según el signo. Existe además una variante `use_suspense=True` (usada desde fuera, p. ej. `binaural_pos_close` para cash in/out) que drena `journal_id.suspense_account_id` hacia `cross_journal.suspense_account_id` invirtiendo el sentido del asiento.
+Al cerrar la sesión (`_validate_cross_move`), por cada método que pase `_is_cross_move_eligible` (`is_foreign_currency` o una moneda de cobro, tipo distinto de `pay_later`, sus dos diarios de cruce y una transitoria resoluble), el sistema DEBE (MUST) crear en `cross_account_journal` asientos en borrador que pasan el saldo de la transitoria del método a la cuenta real del `cross_journal`, con `foreign_debit`/`foreign_credit`, `not_foreign_recalculate` y una `ref` de sesión, orden o pago.
 
 #### Scenario: Método en divisa completo
 
 - **WHEN** se cierra una sesión con pagos de un método `is_foreign_currency` con ambos diarios configurados
-- **THEN** se crean asientos borrador en `cross_account_journal` que acreditan la cuenta transitoria y debitan la cuenta real del `cross_journal` (o a la inversa para montos negativos)
+- **THEN** se crean asientos borrador en `cross_account_journal` que acreditan la cuenta transitoria y debitan la cuenta real del `cross_journal` (o a la inversa para montos negativos), con la tasa del pago y `foreign_currency_id` también en el encabezado, sin `name`: lo asigna el diario al contabilizar
 
 #### Scenario: Configuración incompleta
 
 - **WHEN** al método le falta `cross_account_journal` o `cross_journal`
-- **THEN** no se crea ningún cross move para ese método y el cierre no falla
+- **THEN** no se crea ningún cross move para ese método y el cierre no falla (un método con moneda de cobro no se puede guardar así)
+
+#### Scenario: Cuentas faltantes
+
+- **WHEN** a un método con sus dos diarios le falta alguna cuenta que usa su cruce
+- **THEN** la sesión no abre (change `l10n-ve-pos-cross-move-accounts-check`); en una sesión abierta antes, al cerrar, una transitoria que falte omite el cruce con un aviso en el log y una cuenta de las líneas de pago que falte da un error legible
+
+#### Scenario: Cuentas del cruce
+
+- **WHEN** se arma el cruce de un método
+- **THEN** la transitoria es la que resuelve `_get_cross_transitory_account` (efectivo: `journal_id.default_account_id`; el resto: `outstanding_account_id` o la del diario; en ambos, como último recurso, la cuenta por cobrar del PdV de la compañía) y la real la `payment_account_id` de las líneas de pago entrantes o salientes del `cross_journal`, según el signo; con `use_suspense=True` el asiento va entre las cuentas transitorias de los dos diarios, con el sentido invertido
+
+#### Scenario: Método con moneda de cobro
+
+- **WHEN** se cierra una sesión con pagos de un método con moneda de cobro y sus dos diarios
+- **THEN** su cruce se crea como el de un método en divisa y la línea del diario real lleva como `amount_currency` lo cobrado en esa moneda
 
 ### Requirement: Granularidad del cross move según split_transactions
 
-La granularidad de los cross moves DEBE (MUST) seguir el flag nativo `split_transactions` del método: con `split_transactions` verdadero se crea un asiento por cada `pos.payment` (referenciando orden y pago); con falso, un único asiento por método y sesión con el neto de todos sus pagos, sin crear nada si el neto es cero. Si el partner de un pago pertenece a otra compañía, se omite del encabezado del asiento (las líneas lo conservan).
+La granularidad de los cross moves DEBE (MUST) seguir el flag nativo `split_transactions` del método: verdadero, un asiento por cada `pos.payment` (con su orden y pago en la referencia); falso, un único asiento por método y sesión con una pata de entradas y otra de salidas, cada una con el neto de sus pagos, y ninguno si los netos en la caja, la alterna y la moneda de cobro son todos cero. Si el partner de un pago es de otra compañía, se omite del encabezado.
 
 #### Scenario: Método identificando cliente
 
@@ -255,8 +368,28 @@ La granularidad de los cross moves DEBE (MUST) seguir el flag nativo `split_tran
 
 #### Scenario: Neto cero combinado
 
-- **WHEN** el método no divide transacciones y las ventas y devoluciones del método se anulan entre sí
+- **WHEN** el método no divide transacciones y las ventas y devoluciones del método se anulan entre sí en la caja, en la alterna y en la moneda de cobro
 - **THEN** no se crea ningún asiento para ese método
+
+#### Scenario: Venta y devolución en divisa a tasas distintas
+
+- **WHEN** el método no divide transacciones y la sesión tiene una venta de 40 a 50 por unidad y una devolución de 60 a 10 (neto −20 en la caja y +1.400 en la alterna)
+- **THEN** se crea un asiento con dos pares de líneas, la venta y la devolución, cada línea con saldo y `amount_currency` del mismo signo, y el diario real recibe −20 y +1.400
+
+#### Scenario: Venta y reembolso en euros a tasas distintas
+
+- **WHEN** el método en EUR no divide transacciones y la sesión tiene una venta de 20 € por 1.000 Bs y un reembolso de 25 € por 750 Bs
+- **THEN** se crea un asiento con dos pares de líneas y la caja real en EUR recibe −250 Bs con +5 € en `amount_currency`, sin que el cierre choque con `account_move_line_check_amount_currency_balance_sign`
+
+#### Scenario: Neto cero en la caja con divisas de diferencia
+
+- **WHEN** las ventas y reembolsos del método suman cero en la caja pero no en la alterna o en euros
+- **THEN** se crea el asiento y la diferencia en esa moneda pasa al diario real
+
+#### Scenario: Tasa de cada pata
+
+- **WHEN** el reembolso de la sesión se valoró a la tasa de su venta original y la venta a la del día
+- **THEN** las líneas de cada pata se arman con la tasa de sus pagos; es informativa, porque la línea guardada toma la del asiento y sus montos alternos son los de sus pagos
 
 ### Requirement: Reescritura de totales de las órdenes al cerrar la sesión
 
@@ -321,12 +454,22 @@ La carga de listas de precios al PdV (`product.pricelist._load_pos_data_domain`)
 
 ### Requirement: Monedas cargadas al PdV restringidas y ordenadas
 
-El loader de `res.currency` DEBE (MUST) restringir las monedas enviadas al PdV a la moneda de la compañía, la moneda de la caja y la moneda alterna (`_load_pos_data_domain`), exponer `inverse_rate` entre los campos y devolver la lista con la moneda de la compañía en primera posición (`_load_pos_data_read`).
+El loader de `res.currency` DEBE (MUST) restringir las monedas a la de la compañía, la de la caja, la alterna y las de cobro de sus métodos, exponer `inverse_rate`, devolver la de la compañía primero, cargarlas sin el filtro por `write_date` y servir su `rate` del día de la sesión (la alterna, con la tasa exacta de la caja).
 
 #### Scenario: Compañía con moneda alterna
 
 - **WHEN** se abre una caja de una compañía con moneda alterna configurada
 - **THEN** al frontend llegan únicamente esas monedas, con la de la compañía primero
+
+#### Scenario: Caja con un método en una moneda de cobro
+
+- **WHEN** la caja tiene un método con moneda de cobro EUR
+- **THEN** el EUR también llega al frontend, después de la moneda de la compañía
+
+#### Scenario: Tasa nueva con la caja en caché
+
+- **WHEN** la caja tiene caché de una carga anterior y se registra una tasa nueva, sin cambiar la moneda
+- **THEN** la carga limitada trae la moneda igual, con el `rate` del día de la sesión
 
 ### Requirement: Permisos para cambiar cantidad y precio en la caja
 
@@ -537,7 +680,12 @@ El recibo y las pantallas del PdV DEBE (MUST) exponer los totales alternos: `exp
 
 ### Requirement: Reporte de métodos de pago del PdV
 
-El wizard `pos.payment.report` DEBE (MUST) generar el reporte `l10n_ve_pos.payment_report_pos` filtrado por rango de fechas (convertido a la zona horaria del usuario), cajas, categorías de producto y nivel de categorías (1er nivel, 2do nivel o ambos), mostrando por método de pago y por categoría los montos en moneda principal y en moneda alterna con su porcentaje sobre el total.
+El wizard `pos.payment.report` DEBE (MUST) generar el reporte `l10n_ve_pos.payment_report_pos` filtrado por rango de fechas (convertido a la zona horaria del usuario), cajas, categorías de producto y nivel de categorías (1er nivel, 2do nivel o ambos), mostrando por método de pago y por categoría los montos en moneda principal y en moneda alterna con su porcentaje sobre el total. El formulario del wizard (`l10n_ve_pos.pos_payment_report`) DEBE (MUST) mostrar las cajas (`pos_config_ids`) con `mode="list"` y NO DEBE (MUST NOT) usar `mode="tree"`, que en Odoo 19 hace que el cliente web busque una vista `tree` inexistente y el menú *Punto de venta > Reportes > Reporte de pagos* no abra.
+
+#### Scenario: Apertura del wizard desde el menú
+
+- **WHEN** el usuario entra a *Punto de venta > Reportes > Reporte de pagos*
+- **THEN** el formulario abre con la lista de cajas y permite agregar cajas, sin el error «No se encontró ninguna vista predeterminada de tipo 'tree'»
 
 #### Scenario: Generación del reporte
 
@@ -590,6 +738,7 @@ El módulo DEBE (MUST) definir el grupo `l10n_ve_pos.group_authorized_discount_p
 
 - **WHEN** se actualiza `l10n_ve_pos` en una base con cajas creadas antes
 - **THEN** todas quedan con "Permitir crear productos" apagado hasta que se encienda en Ajustes
+
 ### Requirement: Stock actual al abrir la caja con "Mostrar solamente los productos disponibles"
 
 Con el flag activo, `pos.session.load_data` DEBE (MUST) cargar `product.template` y `product.product` sin el filtro por `write_date` de la carga incremental, porque un movimiento de stock no lo cambia: una sesión nueva o la entrada desde el backend traen el stock actual aunque la caja tenga caché. F5 con la sesión abierta no consulta al servidor: para eso lo recomendado es "Volver a cargar datos" → "Limitado".
@@ -608,3 +757,578 @@ Con el flag activo, `pos.session.load_data` DEBE (MUST) cargar `product.template
 
 - **WHEN** la compañía no activa el flag y la caja abre con caché
 - **THEN** la carga incremental conserva el filtro por `write_date` del core y solo reenvía los productos modificados
+
+### Requirement: El cross move se fecha en el día del usuario
+
+`_create_cross_move` DEBE (MUST) fechar el asiento en el día del usuario (`fields.Date.context_today`) cuando recibe un Datetime en UTC (`stop_at` de la sesión o `create_date` del pago), y no truncarlo al día UTC. Desde las 8 pm de Caracas el día UTC ya es el siguiente, todavía sin tasa, y `l10n_ve_accountant` detenía el cierre de la sesión.
+
+#### Scenario: Cierre a las 8:30 pm de Caracas con un método que no identifica cliente
+
+- **WHEN** la sesión se cierra con `stop_at` a las 00:30 UTC del día siguiente y solo hay tasa del día del usuario
+- **THEN** el cross move del método se crea con la fecha del día del usuario, sin pedir la tasa del día UTC
+
+#### Scenario: Pago registrado a las 8:30 pm de Caracas con un método que identifica cliente
+
+- **WHEN** el pago se registró a las 00:30 UTC del día siguiente y solo hay tasa del día del usuario
+- **THEN** el cross move de ese pago se crea con la fecha del día del usuario
+
+### Requirement: Método de pago en una tercera moneda de cobro
+
+Un método de pago DEBE (MUST) poder declararse en una tercera moneda de cobro (`tender_currency_id`), distinta de la moneda de la compañía. No DEBE (MUST) combinarse con `is_foreign_currency` ni con un método de crédito y DEBE (MUST) tener sus dos diarios de cruce, el real en esa moneda. Lo que depende de la caja lo DEBE (MUST) validar cada caja del método (`pos.config._get_tender_currency_error`): aquí, solo una caja en la moneda de la compañía y sin la alterna.
+
+#### Scenario: Moneda de cobro igual a la de la compañía o a la alterna
+
+- **WHEN** se le pone a un método como moneda de cobro la moneda de la compañía, o se agrega a una caja en la moneda de la compañía un método con la alterna como moneda de cobro
+- **THEN** se rechaza con un error de validación: en esa caja la alterna se cobra con `is_foreign_currency`
+
+#### Scenario: Método sin caja con la alterna
+
+- **WHEN** se crea un método con la alterna como moneda de cobro que todavía no está en ninguna caja
+- **THEN** se acepta, y lo valida cada caja a la que se agregue
+
+#### Scenario: Método en divisa con moneda de cobro
+
+- **WHEN** un método tiene a la vez `is_foreign_currency` y una moneda de cobro
+- **THEN** se rechaza con un error de validación
+
+#### Scenario: Diario de cruce en otra moneda
+
+- **WHEN** el diario de cruce de un método con moneda de cobro no está en esa moneda
+- **THEN** se rechaza con un error de validación
+
+#### Scenario: Método sin diarios de cruce
+
+- **WHEN** a un método con moneda de cobro le falta el diario de cruce o el diario de la cuenta de cruce
+- **THEN** se rechaza con un error de validación: sin ellos el cruce se omitiría y los euros no llegarían a la caja real
+
+#### Scenario: Caja en otra moneda
+
+- **WHEN** se agrega un método con moneda de cobro a una caja cuya moneda no es la de la compañía, o se le pone la moneda de cobro a un método de esa caja, y ningún módulo extiende el gancho
+- **THEN** se rechaza con un error de validación
+
+### Requirement: Conversión con la tasa del día de la moneda de cobro
+
+El motor de conversión (`pos.config._get_pos_conversion_rate` y su espejo `_getPosConversionRate`) DEBE (MUST) convertir entre la moneda de cobro y la caja con las tasas de `tender_currency_rates` (`compute_rate` a la fecha del usuario, moneda → caja la grande y caja → moneda la chica), y entre la moneda de cobro y la alterna pasando por la caja sin redondear la tasa. Los pares sin moneda de cobro NO DEBEN (MUST NOT) cambiar. Sin tasa del día la conversión DEBE (MUST) dar 0.
+
+#### Scenario: Euros a bolívares
+
+- **WHEN** la tasa del día del EUR es 1.003,8765 Bs y se convierten 100 €
+- **THEN** el resultado es 100.387,65 Bs
+
+#### Scenario: Euros a dólares
+
+- **WHEN** se convierte de EUR a USD
+- **THEN** la tasa es la del EUR → Bs multiplicada por la de Bs → USD, sin redondear
+
+#### Scenario: Sin tasa del día
+
+- **WHEN** el EUR no tiene tasa en la fecha del usuario
+- **THEN** la conversión da 0 y el PdV no agrega la línea del método, con un aviso
+
+### Requirement: La moneda de cobro llega al PdV
+
+El PdV DEBE (MUST) cargar las monedas de cobro de sus métodos, y `res.currency` DEBE (MUST) cargarse completo en cada carga, sin el filtro por `write_date`.
+
+#### Scenario: Moneda de cobro agregada después de la última carga
+
+- **WHEN** la caja tiene datos en caché y se agrega un método en EUR
+- **THEN** la próxima carga trae el EUR
+
+### Requirement: Cobro tecleado en la moneda de cobro
+
+Al pagar con un método con moneda de cobro, el PdV DEBE (MUST) proponer lo adeudado en esa moneda y tomar lo tecleado en ella, redondeado a esa moneda. Si es justo lo propuesto, la línea DEBE (MUST) valer en la caja exactamente el restante; si es más, lo tecleado por la tasa, con el signo del restante; si es menos, la conversión de lo tecleado. El pago DEBE (MUST) guardar lo cobrado en `tender_amount` con la moneda del método, y su `foreign_amount` se deriva del monto en la caja.
+
+#### Scenario: Pago exacto en euros
+
+- **WHEN** la venta es de 8.500 Bs y el cajero cobra los 8,47 € propuestos
+- **THEN** la línea vale 8.500 Bs, no queda restante y se puede validar
+
+#### Scenario: Pago de más en euros
+
+- **WHEN** la venta es de 8.500 Bs y el cajero teclea 10 €
+- **THEN** la línea vale los 10 € convertidos y el vuelto sale en Bs
+
+#### Scenario: Excedente sobre lo adeudado redondeado
+
+- **WHEN** la venta es de 18.560 Bs con el € a 1.004,9565776200 Bs (se proponen 18,47 €) y el cajero teclea 25 €
+- **THEN** la línea vale 25.123,91 Bs y el vuelto 6.563,91 Bs, no 25.122,37 y 6.562,37 (excedente medido contra 18,47 €)
+
+#### Scenario: Reembolso con excedente
+
+- **WHEN** un reembolso de una venta cobrada a 1.000 Bs/€ debe 8 € y el cajero teclea 10 €
+- **THEN** la línea vale -10.000 Bs, a la tasa original
+
+#### Scenario: Pago parcial en euros
+
+- **WHEN** la venta es de 17.000 Bs y el cajero teclea 5 €
+- **THEN** la línea vale la conversión de 5 € y el restante sigue en Bs, en USD y en euros
+
+#### Scenario: Línea y recibo en la moneda de cobro
+
+- **WHEN** se agrega una línea del método en EUR
+- **THEN** la línea muestra "€ X / Bs Y" y el recibo muestra los euros junto al nombre del método
+
+#### Scenario: Recibo de un pago anterior a un cambio del método
+
+- **WHEN** después de cobrar en EUR se cambia o se quita la moneda de cobro del método y se reimprime el recibo
+- **THEN** el recibo muestra la moneda y el monto con que se cobró, guardados en el pago
+
+### Requirement: Cobro desde el backend en la moneda de cobro
+
+Un pago con un método con moneda de cobro registrado desde el backend (`pos.make.payment`) DEBE (MUST) quedar con la moneda del método y su monto en esa moneda, igual que uno sincronizado desde el PdV: a la tasa del día de la caja, o en un reembolso a la de los cobros originales. Sin tasa del día de esa moneda, el cobro desde el backend DEBE (MUST) rechazarse con el aviso del PdV.
+
+#### Scenario: Cobro de una orden desde el backend
+
+- **WHEN** se cobra desde el backend una orden de 100.387,65 Bs con el método en EUR, a 1.003,8765 Bs/€
+- **THEN** el pago queda con moneda EUR y 100 €, y su cajón y su cruce los cuentan
+
+#### Scenario: Reembolso desde el backend
+
+- **WHEN** la venta se cobró con 80 € y se reembolsa entera desde el backend con el método en EUR
+- **THEN** el pago del reembolso queda en −80 €, aunque la tasa del día sea otra
+
+#### Scenario: Cobro desde el backend sin tasa del día
+
+- **WHEN** el EUR no tiene tasa del día y se cobra desde el backend una orden con el método en EUR
+- **THEN** se rechaza con el mismo aviso del PdV y la orden sigue sin pagos; los demás métodos se cobran igual
+
+#### Scenario: Orden sincronizada sin tasa del día
+
+- **WHEN** llega al servidor una orden de un PdV con un bundle anterior, pagada en EUR sin `tender_amount` y sin tasa del día del EUR
+- **THEN** se sincroniza igual, con 0 € en el pago y un aviso en el log del servidor
+
+### Requirement: Reembolso a la tasa con la que se cobró la moneda de cobro
+
+El reembolso de una orden pagada en una moneda de cobro DEBE (MUST) convertir esa moneda con la tasa con la que se cobraron en ella los pagos de las órdenes originales de todas sus líneas (`get_refund_tender_rates`), no con la del día, en el PdV y en el backend.
+
+#### Scenario: Reembolso desde el backend de una venta de otro día
+
+- **WHEN** una venta se cobró con 24,29 € a 1.399,75 Bs/€ y hoy el € vale 1.003,8765 Bs, y su reembolso se paga desde el backend con el método en EUR
+- **THEN** el pago del reembolso queda en −24,29 € y no en −33,87 €
+
+#### Scenario: Reembolso de un pago en euros
+
+- **WHEN** la venta original se cobró a 1.000 Bs/€ y hoy el € vale 1.003,8765 Bs
+- **THEN** reembolsar 8.000 Bs con el método en EUR devuelve 8 €
+
+#### Scenario: Reembolso con líneas de dos ventas
+
+- **WHEN** un reembolso armado fuera del PdV (`sync_from_ui` del core rechaza uno de varias órdenes) tiene líneas de dos ventas cobradas con 80 € y con 50 € a tasas distintas, y se paga entero desde el backend con el método en EUR
+- **THEN** devuelve 130 €, a la tasa de las dos ventas, y no 120 € a la de la primera
+
+### Requirement: El cruce de la moneda de cobro lleva lo cobrado en esa moneda
+
+Un método con moneda de cobro y sus dos diarios de cruce DEBE (MUST) cruzar como un método en divisa, y la línea del diario real DEBE (MUST) llevar como `amount_currency` lo cobrado en esa moneda (`tender_amount`), con el debe/haber en la moneda de la compañía y los montos alternos de los pagos. Sin `currency_amount`, DEBE (MUST) convertir el debe/haber, que está en la moneda de la compañía, a la tasa del día de la caja.
+
+#### Scenario: Venta en efectivo en euros
+
+- **WHEN** se cierra una sesión con una venta de 116 USD pagada con 100 € en el efectivo en EUR
+- **THEN** el cruce lleva 116 en la transitoria del método y en la de la caja en EUR, con `amount_currency` de 100 € en esta última
+
+#### Scenario: Método sin moneda de cobro
+
+- **WHEN** se cruza un método en la alterna
+- **THEN** su cruce no cambia y no recibe el argumento nuevo
+
+#### Scenario: Llamador sin el monto en la moneda de cobro
+
+- **WHEN** un módulo crea el cruce de un método con moneda de cobro sin pasar `currency_amount`
+- **THEN** la línea del diario real lleva la conversión del debe/haber desde la moneda de la compañía a la tasa del día de la caja, no el debe/haber como si fuera esa moneda
+
+### Requirement: El efectivo de la caja es el de su moneda
+
+La apertura de una sesión DEBE (MUST) rechazarse si el primer método de efectivo de la caja tiene moneda de cobro: en ese método el core registra el vuelto y el arqueo.
+
+#### Scenario: Efectivo en euros primero en la lista
+
+- **WHEN** el método en EUR es el primer método de efectivo de la caja
+- **THEN** no se puede abrir la sesión y el mensaje pide moverlo después del efectivo de la caja
+
+### Requirement: La línea transitoria del cruce en la moneda del diario del método
+
+Si el llamador pasa `transitory_amount_currency` y el diario del método tiene moneda, la línea transitoria del cruce DEBE (MUST) ir en esa moneda y con ese monto, con el signo de su debe/haber, para que la transitoria quede en cero también en ella. Sin él, la línea DEBE (MUST) seguir en la moneda de la compañía. En el cruce combinado, cada pata DEBE (MUST) llevar el suyo y el neto en esa moneda cuenta para no crear el asiento.
+
+#### Scenario: Diario transitorio en la alterna
+
+- **WHEN** se cruzan 100 € (116 de la caja) de un método cuyo diario está en la alterna, pasando `transitory_amount_currency` = 116
+- **THEN** la línea transitoria va en la alterna con `amount_currency` 116 y la del diario real con 100 €, las dos con el mismo debe/haber en la moneda de la compañía
+
+#### Scenario: Sin el monto en la moneda del diario
+
+- **WHEN** se cruza el mismo método sin `transitory_amount_currency`
+- **THEN** la línea transitoria va en la moneda de la compañía, como siempre
+
+#### Scenario: Cruce combinado con venta y reembolso
+
+- **WHEN** el cruce combinado de ese método tiene una venta (116) y un reembolso (−58) en la moneda del diario
+- **THEN** cada pata lleva su línea transitoria en esa moneda con su monto
+
+### Requirement: La sesión trabaja con la tasa del día de su apertura
+
+Al abrir la sesión (`_set_opening_control_data`: caja y kiosko) el sistema DEBE (MUST) guardar en `pos.session.foreign_rate_date` el día del usuario, y la caja DEBE (MUST) usar la tasa de ese día hasta cerrarse. Una corrección de la tasa de ese mismo día entra al recargar los datos; la de otro día, nunca.
+
+#### Scenario: Sesión que pasa la medianoche
+
+- **WHEN** la sesión se abrió el día 1 con tasa 40 y el día 2, ya con tasa 41, se recargan los datos
+- **THEN** la caja, su conversión y la moneda que recibe el PdV siguen con la tasa 40
+
+#### Scenario: Sesión nueva del día siguiente
+
+- **WHEN** el día 2 se abre una sesión nueva
+- **THEN** trabaja con la tasa 41 del día 2
+
+#### Scenario: Corrección de la tasa del mismo día
+
+- **WHEN** con la sesión del día 1 abierta se corrige la tasa del día 1 a 40,5
+- **THEN** al recargar los datos la caja trabaja con 40,5
+
+### Requirement: Día de la tasa de la caja para las conversiones
+
+`pos.session._get_rate_date()` y `pos.config._get_pos_rate_date()` DEBEN (MUST) devolver el día de la tasa de la sesión activa o, sin sesión abierta, el día del usuario. Toda conversión de montos de la caja con la tasa nativa de Odoo DEBE (MUST) usar ese día, no el de hoy.
+
+#### Scenario: Caja con sesión de ayer
+
+- **WHEN** la sesión de la caja se abrió ayer y hoy se pide el día de la tasa
+- **THEN** se obtiene el día de ayer, el de la sesión
+
+#### Scenario: Asiento del cierre después de medianoche
+
+- **WHEN** la sesión abierta el día 1 (tasa 40) se cierra el día 2 (tasa 41)
+- **THEN** el asiento de la sesión, fechado el día 2, lleva la tasa 40
+
+### Requirement: Tasas de las monedas de cobro del día de la sesión
+
+`pos.config.tender_currency_rates` DEBE (MUST) calcularse con el día de la tasa de la caja (`_get_pos_rate_date`), y `check_opening_rate` DEBE (MUST) comparar también las tasas de cobro que tiene cargadas el navegador.
+
+#### Scenario: EUR de una sesión de ayer
+
+- **WHEN** la sesión se abrió ayer con el EUR a 1,10 y hoy está a 1,16
+- **THEN** la caja sigue con 1,10
+
+#### Scenario: Tasa de cobro vieja en el navegador
+
+- **WHEN** el navegador tiene una tasa de cobro del EUR que no es la de la sesión
+- **THEN** la caja no abre y recarga los datos
+
+### Requirement: La caja no abre sin la tasa del día
+
+El sistema NO DEBE (MUST NOT) abrir una sesión cuando la moneda alterna no tiene tasa para el día del usuario: `set_opening_control` lanza un `UserError` y el popup de apertura muestra "Sin tasa del día" sin llamarlo.
+
+#### Scenario: Apertura sin tasa del día
+
+- **WHEN** se confirma la apertura y la moneda alterna no tiene tasa del día
+- **THEN** la sesión sigue en "Control de apertura", sin día de tasa, y se avisa que falta la tasa
+
+### Requirement: La caja no abre con una tasa cargada que no es la de la sesión
+
+Antes de confirmar la apertura el PdV DEBE (MUST) mandar a `pos.session.check_opening_rate` la tasa de la caja y el `rate` de cada moneda cargados. Si alguno no es el de la sesión NO DEBE (MUST NOT) abrir: avisa "Tasa desactualizada" y recarga los datos. Sin conexión NO DEBE (MUST NOT) abrir, porque no puede comparar las tasas: avisa como el core que la caja no se abre sin conexión. Lo que se registra al abrir va en `_beforeOpeningSession`, después del chequeo.
+
+#### Scenario: Caja cargada la noche anterior
+
+- **WHEN** la caja se cargó el día 1 (tasa 40) y se confirma la apertura el día 2 (tasa 41) sin recargar
+- **THEN** la sesión no abre, se avisa la tasa del día y el PdV recarga los datos completos
+
+#### Scenario: Moneda con la tasa de una carga anterior
+
+- **WHEN** la tasa de la caja es la del día pero el `rate` de la moneda alterna cargado es de otro día
+- **THEN** la sesión no abre y el PdV recarga los datos
+
+#### Scenario: Tasa cargada al día
+
+- **WHEN** las tasas cargadas son las de la sesión
+- **THEN** la sesión abre como siempre
+
+#### Scenario: Tasa vieja con órdenes pagadas sin enviar
+
+- **WHEN** la tasa cargada es vieja y el equipo tiene órdenes pagadas sin sincronizar
+- **THEN** la sesión abre para enviarlas y el PdV recarga los datos enseguida
+
+#### Scenario: Apertura sin conexión
+
+- **WHEN** el chequeo de la tasa no llega al servidor (`ConnectionLostError`), aunque la conexión vuelva enseguida
+- **THEN** la sesión no abre, se avisa que la caja no se abre sin conexión y no se ejecuta `_beforeOpeningSession`
+
+#### Scenario: Registro de apertura de otros módulos
+
+- **WHEN** la sesión no abre por la tasa
+- **THEN** no se ejecuta `_beforeOpeningSession` y nada queda registrado
+
+#### Scenario: Kiosko sin tasa del día
+
+- **WHEN** se abre el kiosko (`action_open_wizard`) sin tasa del día
+- **THEN** se lanza el error y no queda sesión
+
+### Requirement: Aviso de sesión de un día anterior
+
+Con la sesión abierta un día anterior al de hoy, el PdV DEBE (MUST) avisar que la sesión cobra con la tasa del día en que se abrió y que se cierre para usar la de hoy, al cargar el PdV y al cobrar, sin bloquear la venta.
+
+#### Scenario: Cobro después de medianoche
+
+- **WHEN** la sesión se abrió ayer y el cajero va a cobrar
+- **THEN** ve el aviso como notificación y la venta sigue con la tasa de la sesión
+
+#### Scenario: Equipo que abrió la sesión sin recargar
+
+- **WHEN** el cajero abre la sesión con el popup y vende sin recargar hasta después de medianoche
+- **THEN** el navegador tiene el día de la tasa (lo lee al abrir) y el aviso sale al cobrar
+
+### Requirement: Diarios obligatorios para un método en moneda alterna
+
+Un método de pago con `is_foreign_currency` DEBE (MUST) tener Diario de Cruce de Cuentas (`cross_account_journal`) y Diario afectado de banco o efectivo (`cross_journal`) al activar la moneda alterna o editar alguno de esos diarios.
+
+#### Scenario: Falta uno o ambos diarios
+
+- **WHEN** se marca moneda alterna en un método nuevo o existente sin uno o ambos diarios de cruce
+- **THEN** el formulario exige los dos campos y el servidor rechaza el guardado con un mensaje que indica los diarios requeridos
+
+#### Scenario: Se borra un diario
+
+- **WHEN** se intenta quitar uno de los diarios de cruce de un método que mantiene la moneda alterna marcada
+- **THEN** se rechaza el guardado
+
+#### Scenario: Ambos diarios configurados
+
+- **WHEN** se guarda un método en moneda alterna con ambos diarios de cruce y las demás validaciones satisfechas
+- **THEN** el método se guarda, incluso sin una caja asignada
+
+#### Scenario: Método sin moneda alterna
+
+- **WHEN** se guarda un método sin moneda alterna ni moneda de cobro
+- **THEN** puede guardarse sin diarios de cruce
+
+#### Scenario: Método antiguo sin diarios de cruce
+
+- **WHEN** ya existía un método en moneda alterna al que le faltaba un diario de cruce
+- **THEN** la actualización conserva el registro. Si el operador abre su formulario para editarlo, los campos obligatorios solicitan completar los diarios al guardar
+- **AND** mientras el método siga incompleto, su cruce se omite al cerrar la sesión
+
+### Requirement: Cuentas transitorias distintas en los dos diarios del cruce
+
+Un método de pago (`pos.payment.method`) en moneda alterna (`is_foreign_currency`) o con moneda de cobro (`tender_currency_id`) NO DEBE (MUST NOT) quedar con su diario (`journal_id`) y su diario afectado (`cross_journal`) en la misma cuenta transitoria (`suspense_account_id`), ni al guardar el método ni al cambiar la transitoria de uno de sus diarios.
+
+#### Scenario: Misma transitoria al guardar el método
+
+- **WHEN** se guarda un método en moneda alterna cuyo diario y diario afectado tienen la misma cuenta transitoria, por ejemplo la que Odoo pone por defecto a todos los diarios de la compañía
+- **THEN** se rechaza con un error de validación que nombra los dos diarios, el método y la cuenta, y pide una cuenta transitoria para cada diario
+
+#### Scenario: Método con moneda de cobro
+
+- **WHEN** se guarda un método con moneda de cobro (p. ej. EUR) cuyo diario transitorio y cuya caja real en EUR tienen la misma cuenta transitoria
+- **THEN** se rechaza con el mismo error
+
+#### Scenario: Misma transitoria al editar el diario
+
+- **WHEN** en el diario afectado de un método en moneda alterna se pone la cuenta transitoria que ya tiene el diario del método, o al revés
+- **THEN** se rechaza al guardar el diario, con el mismo error
+
+#### Scenario: Transitorias distintas
+
+- **WHEN** el diario y el diario afectado de un método en moneda alterna tienen cada uno su cuenta transitoria
+- **THEN** el método y los diarios se guardan
+
+#### Scenario: Diario sin cuenta transitoria
+
+- **WHEN** un método en moneda alterna tiene sus dos diarios de cruce, pero su diario no tiene cuenta transitoria
+- **THEN** la regla de transitorias distintas permite guardarlo. La validación de apertura aplica a los métodos que resulten elegibles para cruce
+
+#### Scenario: Método sin cruce
+
+- **WHEN** un método que no es de moneda alterna ni tiene moneda de cobro tiene un diario afectado con la misma cuenta transitoria que su diario
+- **THEN** se guarda: ese método no hace cruce
+
+#### Scenario: Método guardado antes de la regla
+
+- **WHEN** un método en moneda alterna quedó guardado con las dos transitorias iguales antes de esta regla y no se edita
+- **THEN** se sigue usando, y el cruce de su venta en efectivo se crea sin efecto contable
+- **AND** si se le cambia un diario, la moneda alterna o la moneda de cobro, se rechaza hasta separar las transitorias
+
+### Requirement: Diario del método en la moneda de sus cajas al guardar el método
+
+Un método de pago (`pos.payment.method`) NO DEBE (MUST NOT) guardarse con un diario cuya moneda es distinta de la moneda de alguna de sus cajas (`config_ids`). Un diario sin moneda DEBE (MUST) aceptarse, porque trabaja en la moneda de la compañía. Es la regla del core (`pos.config._check_currencies`), que hasta ahora solo se revisaba al guardar la caja o al abrir la sesión. Un método sin caja DEBE (MUST) guardarse con un diario en cualquier moneda.
+
+#### Scenario: Diario en otra moneda que la caja
+
+- **WHEN** a un método de una caja en Bs se le pone un diario en USD
+- **THEN** se rechaza al guardar el método, con un error que nombra el diario, el método, la caja y las dos monedas
+- **AND** ya no hace falta abrir la caja para ver el error
+
+#### Scenario: Caja agregada desde el método
+
+- **WHEN** desde el formulario del método se le agrega una caja en Bs a un método con diario en USD
+- **THEN** se rechaza con el mismo error
+
+#### Scenario: Diario en la moneda de la caja
+
+- **WHEN** el diario del método está en la moneda de cada una de sus cajas, también un método con moneda de cobro en EUR con su diario transitorio en USD en una caja en USD (`binaural_pos_multicurrency`)
+- **THEN** se guarda
+
+#### Scenario: Diario sin moneda
+
+- **WHEN** el diario del método no tiene moneda
+- **THEN** se guarda en cualquier caja: en una caja en la moneda de la compañía es el cobro en esa moneda, y en una caja en otra moneda (`binaural_pos_multicurrency`) también
+
+#### Scenario: Método sin caja
+
+- **WHEN** se guarda un método sin caja con un diario en cualquier moneda, también uno en moneda alterna o con moneda de cobro
+- **THEN** se guarda, y se valida cuando se le agregue una caja, desde el método o desde la caja
+
+### Requirement: Creación concurrente de sesiones
+
+`create` de `pos.session` DEBE (MUST), para las cajas de los vals que no sean `rescue`, modificar la fila de la caja (UPDATE no-op) antes de crear la sesión, de modo que dos creaciones concurrentes se serialicen. Aplica a todos los caminos (`open_ui`, el asistente de `pos_self_order`, otros). NO DEBE (MUST NOT) usar un bloqueo sin escritura (`FOR UPDATE`).
+
+#### Scenario: Caja sin sesión
+
+- **WHEN** un cajero abre una caja sin sesión actual
+- **THEN** se crea exactamente una sesión abierta
+
+#### Scenario: Caja con sesión
+
+- **WHEN** se abre otra vez una caja que ya tiene sesión abierta
+- **THEN** no se crea otra sesión y se entra a la existente
+
+#### Scenario: Apertura simultánea
+
+- **WHEN** dos cajeros abren la misma caja a la vez desde la interfaz
+- **THEN** la segunda transacción se reintenta sola, ve la sesión de la primera y no queda un duplicado; la interfaz no muestra ningún error
+- **AND** vale para el botón «Abrir caja registradora», que no pasa por la ruta `/pos/ui` del núcleo (esa ya bloquea con `FOR UPDATE NOWAIT`)
+
+#### Scenario: Creación concurrente fuera de una petición con reintento
+
+- **WHEN** dos creaciones concurrentes de sesión para la misma caja vienen de un cron o del shell
+- **THEN** la segunda falla por serialización en vez de crear un duplicado (sin reintento automático, el error sí se ve)
+
+### Requirement: Opción por caja para exigir el vuelto en cero
+
+El modelo `pos.config` DEBE (MUST) disponer del campo booleano `require_zero_change`, desactivado por defecto, editable desde los Ajustes del Punto de Venta (sección Pagos) mediante el campo relacionado `res.config.settings.pos_require_zero_change`.
+
+#### Scenario: Caja nueva
+
+- **WHEN** se crea una caja del Punto de Venta
+- **THEN** `require_zero_change` queda desactivado
+
+#### Scenario: Activar la opción desde Ajustes
+
+- **WHEN** un usuario marca «Exigir vuelto en cero para validar» en los Ajustes del Punto de Venta y guarda
+- **THEN** la caja seleccionada queda con `require_zero_change = True`
+
+### Requirement: La exigencia de vuelto en cero llega al frontend
+
+El campo `require_zero_change` DEBE (MUST) cargarse en el frontend del Punto de Venta. Si el core devuelve la lista vacía en `pos.config._load_pos_data_fields` (todos los campos), se respeta; si otro módulo devuelve una lista explícita, se agrega `require_zero_change` una sola vez.
+
+#### Scenario: Otro módulo define una lista explícita de campos
+
+- **WHEN** un módulo instalado devuelve una lista explícita de campos de `pos.config`
+- **THEN** la lista incluye `require_zero_change` sin duplicarlo
+
+### Requirement: Validar solo con el pedido cuadrado
+
+Con `require_zero_change` activo, el botón **Validar** de la pantalla de pago DEBE (MUST) permanecer deshabilitado mientras el vuelto del pedido sea distinto de cero según el redondeo de la moneda, además de las condiciones que ya exige el core (pedido pagado). Con la opción desactivada, el comportamiento es el del core.
+
+#### Scenario: Opción desactivada (valor por defecto)
+
+- **WHEN** la opción está desactivada y el cajero cobra 20,00 por un pedido de 10,00
+- **THEN** **Validar** está habilitado y el pedido se puede validar con vuelto, como en el core
+
+#### Scenario: Opción activa con vuelto distinto de cero
+
+- **WHEN** la opción está activa y el cajero cobra 20,00 por un pedido de 10,00
+- **THEN** **Validar** queda deshabilitado mientras haya 10,00 de vuelto pendiente
+
+#### Scenario: Opción activa y monto exacto cobrado
+
+- **WHEN** la opción está activa y el cajero cobra exactamente 10,00 por un pedido de 10,00
+- **THEN** **Validar** está habilitado
+
+#### Scenario: Opción activa y vuelto registrado
+
+- **WHEN** la opción está activa, el cajero cobra 20,00 por un pedido de 10,00 y registra el vuelto con una línea de pago de -10,00
+- **THEN** el vuelto queda en cero y **Validar** se habilita
+
+#### Scenario: Opción activa con saldo restante
+
+- **WHEN** la opción está activa y el pedido todavía tiene saldo restante
+- **THEN** **Validar** sigue deshabilitado, como en el core
+
+#### Scenario: Reembolso con vuelto pendiente
+
+- **WHEN** la opción está activa y en un reembolso se devuelve más de lo que corresponde, dejando vuelto pendiente
+- **THEN** **Validar** queda deshabilitado igual que en una venta, hasta que el vuelto quede en cero
+
+### Requirement: Bloqueo de la validación por teclado con vuelto pendiente
+
+Con `require_zero_change` activo y vuelto pendiente, cualquier intento de validar el pedido que no pase por el botón (teclado, acceso directo o una llamada a `validateOrder` desde otro módulo) DEBE (MUST) cortarse en `OrderPaymentValidation.askBeforeValidation`, antes de modificar el pedido, mostrando un aviso al cajero.
+
+#### Scenario: Validación por teclado con vuelto pendiente
+
+- **WHEN** la opción está activa, hay vuelto pendiente y el cajero intenta validar con el teclado o un acceso directo
+- **THEN** se muestra el aviso «Vuelto pendiente» indicando que debe cobrar el monto exacto o registrar cómo se dará el vuelto, y el pedido no se valida
+
+#### Scenario: Validación por teclado sin vuelto pendiente
+
+- **WHEN** la opción está activa, el vuelto es cero y el cajero valida con el teclado
+- **THEN** no se muestra el aviso y la validación continúa con el flujo del core
+
+### Requirement: Absorción del módulo binaural_pos_orden_cuadrada
+
+Al actualizar a `19.0.1.32.8`, `l10n_ve_pos` DEBE (MUST) quedarse con lo que era de `binaural_pos_orden_cuadrada`, que deja de existir en `integra-addons`, y quitar el registro de ese módulo, sin perder el valor de `require_zero_change` de cada caja.
+
+#### Scenario: Base con el módulo anterior instalado y la opción activa
+
+- **WHEN** se actualiza `l10n_ve_pos` en una base con `binaural_pos_orden_cuadrada` instalado y una caja con la opción activa
+- **THEN** la caja conserva la opción activa, los Ajustes la muestran una sola vez y el módulo anterior ya no aparece instalado
+
+#### Scenario: Base sin el módulo anterior
+
+- **WHEN** se actualiza `l10n_ve_pos` en una base que nunca tuvo `binaural_pos_orden_cuadrada`
+- **THEN** la opción queda disponible y desactivada en todas las cajas
+
+### Requirement: Botones de suma rápida sobre el monto propuesto
+
+En la pantalla de pago, los botones +10/+20/+50 DEBEN (MUST) sumar su valor al monto propuesto de la línea, en la
+moneda en que se teclea (la de la caja, la divisa o la moneda de cobro), sin importar el tamaño del monto ni los
+separadores del idioma. Para eso, el monto propuesto DEBE (MUST) cargarse en el teclado con el separador decimal del
+idioma y sin separador de miles.
+
+#### Scenario: Suma sobre un pago en Bs de más de mil
+
+- **WHEN** el idioma es `es_VE`, la línea en Bs se propone en 11.249,43 y el cajero pulsa +50
+- **THEN** la línea queda en 11.299,43
+
+#### Scenario: Suma sobre un pago en divisa de más de mil
+
+- **WHEN** el idioma es `es_VE`, la línea en divisa se propone en 1.234,56 y el cajero pulsa +10
+- **THEN** la línea queda en 1.244,56 en divisa
+
+#### Scenario: Teclear y borrar después de la propuesta
+
+- **WHEN** la línea se propone en 11.249,43 y el cajero teclea una cifra, o pulsa borrar
+- **THEN** la cifra reemplaza el monto propuesto, y borrar quita su última cifra (11.249,4)
+
+### Requirement: El reembolso conserva la posición fiscal de la venta
+
+Una orden de reembolso creada desde la pantalla de órdenes del PdV DEBE (MUST) quedar con la posición fiscal de la orden que reembolsa, o sin posición fiscal si esa orden no tenía, y su nota de crédito con la misma. NO DEBE (MUST NOT) tomar la posición fiscal por defecto de la caja ni la del cliente, ni al crearla ni si se vuelve a asignar el cliente antes de validarla. Elegir el cliente en una venta DEBE (MUST) seguir calculando su posición fiscal.
+
+#### Scenario: Venta Fiscal en una caja con Operativo por defecto
+
+- **WHEN** el cajero reembolsa una venta con posición Fiscal en una caja cuya posición por defecto es Operativo, y la orden destino está vacía y sin cliente
+- **THEN** el reembolso y su nota de crédito quedan con posición Fiscal, sin que el cajero la cambie
+
+#### Scenario: Venta Operativa
+
+- **WHEN** el cajero reembolsa una venta con posición Operativo
+- **THEN** el reembolso y su nota de crédito quedan con posición Operativo, aunque la caja tenga otra por defecto
+
+#### Scenario: Cliente con posición fiscal propia
+
+- **WHEN** el cliente de la venta tiene una posición fiscal distinta a la de la venta
+- **THEN** el reembolso queda con la de la venta
+
+#### Scenario: Venta sin posición fiscal
+
+- **WHEN** el cajero reembolsa una venta sin posición fiscal en una caja que tiene una por defecto
+- **THEN** el reembolso queda sin posición fiscal
+
+#### Scenario: Cliente reasignado durante el pago del reembolso
+
+- **WHEN** otro módulo vuelve a asignar el cliente de un reembolso abierto, como hace el «Cambio» de Sitef al guardar el teléfono
+- **THEN** el reembolso conserva la posición fiscal de la venta y su total no cambia
