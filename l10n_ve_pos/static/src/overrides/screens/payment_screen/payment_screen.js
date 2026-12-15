@@ -117,6 +117,23 @@ patch(PaymentScreen.prototype, {
       return result;
     }
 
+    // Orden ya sobrepagada: remainingDue vale 0 y el core propone el vuelto, que
+    // deja en el teclado en la moneda de la caja y con toString(). La línea ya
+    // nació con su equivalente en divisa (setAmount): solo falta el teclado, en
+    // la moneda en que se teclea.
+    if (
+      result && localDueBefore === 0 &&
+      tenderLine?.payment_method_id === method && tenderLine.getAmount?.()
+    ) {
+      setBufferAmount(
+        this.numberBuffer,
+        method.is_foreign_currency
+          ? this.env.utils.formatForeignCurrency(tenderLine.get_foreign_amount(), false)
+          : this.env.utils.formatCurrency(tenderLine.getAmount(), false)
+      );
+      return result;
+    }
+
     if (method?.is_foreign_currency && localDueBefore !== 0) {
       const line = this.selectedPaymentLine;
       const order = this.currentOrder;
