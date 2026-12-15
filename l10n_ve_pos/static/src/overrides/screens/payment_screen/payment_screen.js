@@ -464,7 +464,10 @@ patch(PaymentScreen.prototype, {
       currency.comp(Math.abs(prefilled) - Math.abs(original), currency.rounding) === GT
     ) {
       this.updateSelectedPaymentline(prefilled < 0 ? -Math.abs(original) : Math.abs(original));
-      this.numberBuffer.set(format(this._paymentOriginInputAmounts(payment, line).prefilled));
+      setBufferAmount(
+        this.numberBuffer,
+        format(this._paymentOriginInputAmounts(payment, line).prefilled)
+      );
     }
     return true;
   },
