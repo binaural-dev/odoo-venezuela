@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
-from odoo.tests import tagged
+from odoo.exceptions import UserError
+from odoo.tests import Form, tagged
 from odoo import Command
 
 from .common import StockAccountTestCommon
@@ -67,6 +68,32 @@ class TestCancelInvoiceFromPicking(StockAccountTestCommon):
         picking.move_ids.write({"quantity": qty, "picked": True})
         picking.button_validate()
         return picking
+
+    def _create_sale_order_two_guides(self, qty=22.0, first_qty=10.0):
+        """Confirm an order of `qty` and deliver it in two guides: the first
+        one for `first_qty` (creating a backorder) and the backorder for the rest."""
+        so = self.env["sale.order"].create({
+            "partner_id": self.partner.id,
+            "document": "dispatch_guide",
+            "order_line": [Command.create({
+                "product_id": self.product.id,
+                "product_uom_qty": qty,
+                "price_unit": 100.0,
+            })],
+        })
+        so.action_confirm()
+
+        first_picking = so.picking_ids
+        first_picking.move_ids.write({"quantity": first_qty, "picked": True})
+        action = first_picking.button_validate()
+        Form.from_action(self.env, action).save().process()
+        self.assertEqual(first_picking.state, "done")
+
+        second_picking = so.picking_ids - first_picking
+        second_picking.move_ids.write({"quantity": qty - first_qty, "picked": True})
+        second_picking.button_validate()
+        self.assertEqual(second_picking.state, "done")
+        return first_picking, second_picking
 
     def _post(self, invoice):
         # l10n_ve_accountant wraps action_post behind a confirmation wizard
@@ -248,3 +275,90 @@ class TestCancelInvoiceFromPicking(StockAccountTestCommon):
         self.assertEqual(picking.state_guide_dispatch, "invoiced")
         self.assertEqual(line.qty_invoiced, 22.0)
         self.assertEqual(picking.sale_id.invoice_status, "invoiced")
+
+    def test_button_draft_blocked_when_guide_was_reinvoiced(self):
+        """Cancelling invoice A, re-invoicing the guide (B) and resetting A to
+        draft would leave two active invoices on the guide and count the
+        delivery twice: it must be blocked."""
+        picking = self._create_sale_order(qty=22.0)
+        line = picking.sale_id.order_line
+        invoice_a = picking.create_invoice()
+        self._post(invoice_a)
+        invoice_a.button_cancel()
+        invoice_b = picking.create_invoice()
+        self.assertEqual(line.qty_invoiced, 22.0)
+
+        with self.assertRaises(UserError):
+            invoice_a.button_draft()
+
+        self.assertEqual(invoice_a.state, "cancel")
+        self.assertEqual(invoice_b.state, "draft")
+        self.assertEqual(picking.state_guide_dispatch, "invoiced")
+        self.assertEqual(line.qty_invoiced, 22.0)
+        self.assertEqual(picking.invoice_count, 1)
+
+    def test_create_invoice_per_guide_adds_only_its_delivery(self):
+        """Each guide of the same order adds only what it delivered to qty_invoiced."""
+        first_picking, second_picking = self._create_sale_order_two_guides()
+        line = first_picking.sale_id.order_line
+
+        first_picking.create_invoice()
+        self.assertEqual(line.qty_invoiced, 10.0)
+
+        second_picking.create_invoice()
+        self.assertEqual(line.qty_invoiced, 22.0)
+
+    def test_cancel_invoice_of_one_of_two_guides(self):
+        """Cancelling the invoice of one guide subtracts only that guide's
+        quantity and leaves the other guide's invoice untouched."""
+        first_picking, second_picking = self._create_sale_order_two_guides()
+        line = first_picking.sale_id.order_line
+        first_invoice = first_picking.create_invoice()
+        self._post(first_invoice)
+        second_invoice = second_picking.create_invoice()
+        self._post(second_invoice)
+
+        first_invoice.button_cancel()
+
+        self.assertEqual(line.qty_invoiced, 12.0)
+        self.assertEqual(first_picking.state_guide_dispatch, "to_invoice")
+        self.assertEqual(second_picking.state_guide_dispatch, "invoiced")
+
+        second_invoice.button_cancel()
+
+        self.assertEqual(line.qty_invoiced, 0.0)
+        self.assertEqual(second_picking.state_guide_dispatch, "to_invoice")
+
+    def test_cancel_invoice_without_from_picking_does_not_revert(self):
+        """An invoice linked to the guide but not created from it (no
+        `from_picking`, as in `action_create_multi_invoice_for_multi_transfer`)
+        never added qty_invoiced, so cancelling it must not subtract it."""
+        picking = self._create_sale_order(qty=22.0)
+        line = picking.sale_id.order_line
+        invoice = picking.create_invoice()
+        self._post(invoice)
+        other_invoice = invoice.copy({
+            "transfer_ids": [Command.set(picking.ids)],
+            "from_picking": False,
+        })
+
+        other_invoice.button_cancel()
+
+        self.assertEqual(picking.state_guide_dispatch, "invoiced")
+        self.assertEqual(line.qty_invoiced, 22.0)
+
+    def test_cancel_credit_note_does_not_revert(self):
+        """A credit note that inherits the guide link from the reversed
+        invoice must not revert the guide nor qty_invoiced when cancelled."""
+        picking = self._create_sale_order(qty=22.0)
+        line = picking.sale_id.order_line
+        invoice = picking.create_invoice()
+        self._post(invoice)
+        credit_note = invoice._reverse_moves([{"ref": "Test reversal"}])
+        credit_note.transfer_ids = [Command.set(picking.ids)]
+        self.assertEqual(credit_note.move_type, "out_refund")
+
+        credit_note.button_cancel()
+
+        self.assertEqual(picking.state_guide_dispatch, "invoiced")
+        self.assertEqual(line.qty_invoiced, 22.0)

@@ -21,19 +21,38 @@ class AccountMove(models.Model):
             list_guide_number = [picking.guide_number for picking in record.picking_ids]
             record.guide_number = "/".join(list_guide_number)
 
+    def _has_picking_invoicing_effects(self):
+        """Whether this move is one whose creation set the guide to 'invoiced'
+        and bumped `sale.order.line.qty_invoiced` by hand.
+
+        Only customer invoices created from the guide (`create_invoice` /
+        `create_multi_invoice`, both with `from_picking=True`) do it on the
+        dispatch-guide flow. Invoices from
+        `action_create_multi_invoice_for_multi_transfer` (no `from_picking`),
+        vendor bills and credit notes are left out, so cancelling them never
+        subtracts quantities they never added.
+        """
+        self.ensure_one()
+        return bool(
+            self.transfer_ids
+            and self.from_picking
+            and self.move_type == "out_invoice"
+        )
+
     def _get_picking_revert_data(self):
         """Capture linked pickings and invoiced quantities per product before
         the move is cancelled or unlinked (only for moves not yet cancelled)."""
         revert_data = []
         for move in self:
-            if move.transfer_ids and move.state != "cancel":
-                qty_by_product = {}
-                for line in move.invoice_line_ids:
-                    if line.product_id:
-                        qty_by_product[line.product_id.id] = (
-                            qty_by_product.get(line.product_id.id, 0.0) + line.quantity
-                        )
-                revert_data.append((move.id, move.transfer_ids, qty_by_product))
+            if move.state == "cancel" or not move._has_picking_invoicing_effects():
+                continue
+            qty_by_product = {}
+            for line in move.invoice_line_ids:
+                if line.product_id:
+                    qty_by_product[line.product_id.id] = (
+                        qty_by_product.get(line.product_id.id, 0.0) + line.quantity
+                    )
+            revert_data.append((move.id, move.transfer_ids, qty_by_product))
         return revert_data
 
     def _apply_picking_revert(self, revert_data):
@@ -41,10 +60,7 @@ class AccountMove(models.Model):
         moves that were just cancelled or deleted."""
         for move_id, pickings, qty_by_product in revert_data:
             pickings._revert_guide_dispatch_state(move_id)
-            pickings._revert_order_sale_invoiced(
-                cancelled_invoice=move_id,
-                cancelled_qty_by_product=qty_by_product,
-            )
+            pickings._revert_order_sale_invoiced(move_id, qty_by_product)
 
     def button_cancel(self):
         """Revert the dispatch-guide invoicing state created by `create_invoice`.
@@ -52,9 +68,8 @@ class AccountMove(models.Model):
         `stock.picking.create_invoice()` sets `state_guide_dispatch` and bumps
         `sale.order.line.qty_invoiced` by hand when the invoice is created, outside
         Odoo's native invoicing flow. Cancelling the invoice never undoes that on
-        its own (nothing is wired to listen for it), which leaves the guide stuck
-        as "Invoiced" and the sale order permanently "Fully Invoiced" with no way
-        to re-invoice the delivery. Mirror the creation-time side effects here.
+        its own, which leaves the guide stuck as "Invoiced" and the sale order
+        "Fully Invoiced" with no way to re-invoice the delivery.
         """
         revert_data = self._get_picking_revert_data()
         res = super().button_cancel()
@@ -63,18 +78,33 @@ class AccountMove(models.Model):
 
     def button_draft(self):
         """Re-apply dispatch-guide and sale-order invoicing state when a
-        cancelled picking-linked invoice is reset to draft.
+        cancelled guide invoice is reset to draft.
 
-        Cancelling a picking-linked invoice reverts `state_guide_dispatch` and
-        `qty_invoiced`. If that cancelled invoice is later reset to draft so it
-        can be posted again, it becomes an active invoice on the picking once
-        more and must restore the invoiced state to prevent duplicate billing.
+        If the guide already has another active customer invoice (it was
+        re-invoiced after the cancellation), resetting this one would leave two
+        active invoices on the same guide and count the delivery twice, so it is
+        blocked: the guide has to be invoiced again from the guide itself.
         """
-        pickings_per_move = [
-            move.transfer_ids
-            for move in self
-            if move.transfer_ids and move.state == "cancel"
-        ]
+        cancelled_guide_moves = self.filtered(
+            lambda move: move.state == "cancel" and move._has_picking_invoicing_effects()
+        )
+        for move in cancelled_guide_moves:
+            for picking in move.transfer_ids:
+                other_moves_reset = (cancelled_guide_moves - move).filtered(
+                    lambda other: picking in other.transfer_ids
+                )
+                if other_moves_reset or picking._get_remaining_valid_invoices(move.id):
+                    raise UserError(
+                        _(
+                            "The invoice %(invoice)s cannot be reset to draft because "
+                            "the dispatch guide %(guide)s already has another active "
+                            "invoice. Cancel that invoice first or keep invoicing from "
+                            "the dispatch guide.",
+                            invoice=move.display_name,
+                            guide=picking.display_name,
+                        )
+                    )
+        pickings_per_move = [move.transfer_ids for move in cancelled_guide_moves]
         res = super().button_draft()
         for pickings in pickings_per_move:
             pickings._reapply_guide_invoicing_state()
