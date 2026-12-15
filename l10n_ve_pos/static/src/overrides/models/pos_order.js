@@ -28,6 +28,28 @@ patch(PosOrder.prototype, {
       // SENIAT: toda orden del PoS debe emitir factura, incluyendo notas de crédito.
       this.to_invoice = true;
   },
+  /**
+   * Checks whether the POS config requires an exact/zero-change order and
+   * the current order still has pending change to return.
+   *
+   * @returns {boolean}
+   */
+  hasPendingChange() {
+      if (!this.config?.require_zero_change) {
+          return false;
+      }
+      return Boolean(this.currency ? !this.currency.isZero(this.change) : this.change);
+  },
+  /**
+   * Core PaymentScreenValidate toggles `highlight`/`disabled` based on this
+   * method. When `require_zero_change` is enabled, keep Validate disabled
+   * until remaining due and pending change are both zero.
+   *
+   * @returns {boolean}
+   */
+  canBeValidated() {
+      return super.canBeValidated(...arguments) && !this.hasPendingChange();
+  },
  get_foreign_currency(){
         return this.config.foreign_currency_id;
     },

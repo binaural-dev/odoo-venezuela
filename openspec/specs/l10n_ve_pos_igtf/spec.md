@@ -383,7 +383,7 @@ redondeo de la moneda, sin exigir igualdad.
 
 - **GIVEN** la nota de crédito de un reembolso del PdV, con `reversed_entry_id`, que el core deja en `payment_state = 'reversed'` aunque se salda con el asiento de pago con IGTF
 - **WHEN** se recomputa `compute_bi_igtf`
-- **THEN** `_igtf_compute_applies()` devuelve verdadero y la NC queda con la base y el tope del IGTF del asiento conciliado
+- **THEN** `_igtf_base_is_computable()` devuelve verdadero y la NC queda con la base y el tope del IGTF del asiento conciliado
 - **AND** una NC que no es del PdV en el mismo estado no se calcula
 
 #### Scenario: Todo el IGTF en una línea

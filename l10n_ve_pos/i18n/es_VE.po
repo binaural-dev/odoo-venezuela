@@ -1486,3 +1486,32 @@ msgstr ""
 "%(journal_currency)s, pero el punto de venta %(pos)s trabaja en "
 "%(pos_currency)s. El diario de un método de pago debe estar en la moneda de "
 "su punto de venta."
+
+#. module: l10n_ve_pos
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_pos_config__require_zero_change
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_res_config_settings__pos_require_zero_change
+msgid "Require Zero Change to Validate"
+msgstr "Exigir vuelto en cero para validar"
+
+#. module: l10n_ve_pos
+#: model:ir.model.fields,help:l10n_ve_pos.field_pos_config__require_zero_change
+#: model:ir.model.fields,help:l10n_ve_pos.field_res_config_settings__pos_require_zero_change
+msgid "When enabled, the Validate button in Point of Sale is only enabled when the order has zero remaining due and zero pending change."
+msgstr "Al activarse, el botón Validar en el Punto de Venta solo se habilita cuando el pedido queda sin saldo restante ni vuelto pendiente."
+
+#. module: l10n_ve_pos
+#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.pos_config_view_form_inherit
+msgid "Only enable the Validate button when the order has zero remaining due and zero pending change (after recording how change is given)."
+msgstr "Solo habilita el botón Validar cuando el pedido queda sin saldo restante ni vuelto pendiente (luego de marcar cómo se dará el vuelto)."
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/utils/order_payment_validation.js:0
+msgid "Pending change"
+msgstr "Vuelto pendiente"
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/utils/order_payment_validation.js:0
+msgid "You must pay the exact amount or record how the change will be given before validating the order."
+msgstr "Debe cobrar el monto exacto o marcar cómo se dará el vuelto antes de validar el pedido."

@@ -7,10 +7,11 @@
     "author": "binaural-dev",
     "website": "https://binauraldev.com/",
     "category": "Accounting/Localizations/Account Chart",
-    "version": "19.0.1.1.3",
+    "version": "19.0.1.1.4",
     "depends": [
         "base",
         "web",
+        "base_import",
         "account",
         "account_accountant",
         "account_reports",

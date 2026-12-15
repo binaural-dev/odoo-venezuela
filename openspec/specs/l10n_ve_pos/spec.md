@@ -134,7 +134,7 @@ Cuando el monto local de una línea de pago cambia (`setAmount`), el sistema DEB
 
 ### Requirement: Captura de monto en divisa con liquidación exacta del adeudado
 
-Cuando el cajero teclea el monto en divisa (`set_foreign_amount`), el sistema DEBE (MUST): si el monto en divisa cubre el adeudado en divisa (comparación con la precisión de la moneda alterna vía `comp`/`isZero`), fijar el `amount` local EXACTAMENTE al restante local (más el sobrepago convertido, si existe), absorbiendo el ruido de redondeo cambiario; si es un pago parcial, aplicar la conversión matemática estricta `foreignToLocal`. El adeudado en divisa se deriva del restante LOCAL antes de esta línea, convertido una sola vez.
+Cuando el cajero teclea el monto en divisa (`set_foreign_amount`), el sistema DEBE (MUST): si el monto en divisa cubre el adeudado en divisa (mismo signo e igual o mayor magnitud; comparación con la precisión de la moneda alterna vía `comp`/`isZero`), fijar el `amount` local EXACTAMENTE al restante local (más el sobrepago convertido, si existe), absorbiendo el ruido de redondeo cambiario; si es un pago parcial, aplicar la conversión matemática estricta `foreignToLocal`. El adeudado en divisa se deriva del restante LOCAL antes de esta línea, convertido una sola vez. Con la orden ya sobrepagada, ese adeudado es el vuelto por entregar, de signo contrario al total: un monto en divisa del otro signo es un pago nuevo y DEBE (MUST) valer su conversión estricta.
 
 #### Scenario: Pago que cubre el total
 
@@ -146,16 +146,26 @@ Cuando el cajero teclea el monto en divisa (`set_foreign_amount`), el sistema DE
 - **WHEN** el monto en divisa tecleado es menor al adeudado
 - **THEN** el `amount` local es la conversión estricta del monto tecleado
 
+#### Scenario: Pago en divisa con la orden ya sobrepagada
+
+- **WHEN** la orden tiene 12,77 $ de vuelto pendiente y el cajero teclea 20,50 en otra línea en divisa
+- **THEN** la línea vale 20,50 $ y su conversión en bolívares, en positivo
+
+#### Scenario: Salida mayor que el vuelto pendiente
+
+- **WHEN** la orden tiene 12,77 $ de vuelto pendiente y el cajero teclea -20,00 en otra línea en divisa
+- **THEN** la línea vale el vuelto local exacto más los 7,23 $ restantes convertidos, todo en negativo
+
 ### Requirement: Línea de pago en divisa precargada y editada en divisa
 
-En la pantalla de pago, al agregar una línea con un método `is_foreign_currency` y con adeudado local distinto de cero, el sistema DEBE (MUST) precargar la línea con el adeudado local convertido a divisa (`set_foreign_amount`) y poblar el buffer numérico con `formatForeignCurrency(..., false)` (formato de locale; nunca `toFixed`, que rompe el parseo en `es_VE`). Para los métodos NO `is_foreign_currency` solo se reformatea el buffer que ya llenó el core con `formatCurrency(..., false)`.
+En la pantalla de pago, al agregar una línea con un método `is_foreign_currency` y con adeudado local distinto de cero, el sistema DEBE (MUST) precargar la línea con el adeudado local convertido a divisa (`set_foreign_amount`) y poblar el buffer numérico con ese monto en el separador decimal del locale y sin separador de miles (nunca `toFixed`, que rompe el parseo en `es_VE`). Para los métodos NO `is_foreign_currency` solo se reformatea, de la misma forma, el buffer que ya llenó el core. Si la orden ya está sobrepagada (adeudado local en cero), el core propone el vuelto y el buffer DEBE (MUST) quedar con ese vuelto en la moneda en que se teclea: en divisa para los métodos `is_foreign_currency` y en la moneda de la caja para los demás, con el mismo formato.
 
 `updateSelectedPaymentline` se reescribe SOLO para los métodos `is_foreign_currency` (cualquier otro método delega íntegramente en `super()`), y antes de todo, si todas las líneas de pago están marcadas `paid`, agrega una línea nueva con el PRIMER método de la caja. En esa rama en divisa el monto tecleado pasa por `set_foreign_amount`, y el guard de máximo tiene esta forma exacta: solo actúa si ningún método de la caja es de tipo `cash`, y compara el monto TECLEADO EN DIVISA contra el límite en MONEDA LOCAL (`remainingDue + amount de la propia línea`) con la precisión de la moneda local (`pos.currency.comp`); al dispararse fija la línea en cero, repone en el buffer la magnitud del adeudado LOCAL con `toString()` (separador decimal punto) y muestra `showMaxValueError()`. Es decir el guard mezcla monedas: con la moneda local más débil que la divisa, un sobrepago real en divisa normalmente no lo dispara.
 
 #### Scenario: Agregar método en divisa
 
 - **WHEN** el cajero pulsa un método de pago marcado `is_foreign_currency` con adeudado pendiente
-- **THEN** la línea nace con el adeudado expresado en divisa y el buffer muestra ese valor con el separador decimal del locale
+- **THEN** la línea nace con el adeudado expresado en divisa y el buffer queda con ese valor, con el separador decimal del locale y sin separador de miles
 
 #### Scenario: Monto mayor al límite local sin efectivo configurado
 
@@ -166,6 +176,16 @@ En la pantalla de pago, al agregar una línea con un método `is_foreign_currenc
 
 - **WHEN** el adeudado son 675 Bs (1 divisa) y el cajero teclea 10 en la línea en divisa, sin método de efectivo en la caja
 - **THEN** el guard no se dispara (10 no supera 675) y `set_foreign_amount` procesa el monto por su rama de "cubre el adeudado" con el sobrepago convertido
+
+#### Scenario: Segunda línea en divisa con la orden ya sobrepagada
+
+- **WHEN** una orden de 11.249,43 Bs tiene un pago de 25 $, el cajero agrega otra línea en divisa, que nace en -12,77 $, y pulsa +50
+- **THEN** la línea queda en 37,23 $ y su conversión en bolívares
+
+#### Scenario: Línea en Bs con la orden ya sobrepagada
+
+- **WHEN** el cajero agrega una línea en bolívares, que nace en -11.746,14, y pulsa borrar
+- **THEN** la línea queda en -11.746,1
 
 ### Requirement: Validación de orden sin líneas de pago en cero
 
@@ -1136,3 +1156,135 @@ Un método de pago (`pos.payment.method`) NO DEBE (MUST NOT) guardarse con un di
 
 - **WHEN** se guarda un método sin caja con un diario en cualquier moneda, también uno en moneda alterna o con moneda de cobro
 - **THEN** se guarda, y se valida cuando se le agregue una caja, desde el método o desde la caja
+
+### Requirement: Creación concurrente de sesiones
+
+`create` de `pos.session` DEBE (MUST), para las cajas de los vals que no sean `rescue`, modificar la fila de la caja (UPDATE no-op) antes de crear la sesión, de modo que dos creaciones concurrentes se serialicen. Aplica a todos los caminos (`open_ui`, el asistente de `pos_self_order`, otros). NO DEBE (MUST NOT) usar un bloqueo sin escritura (`FOR UPDATE`).
+
+#### Scenario: Caja sin sesión
+
+- **WHEN** un cajero abre una caja sin sesión actual
+- **THEN** se crea exactamente una sesión abierta
+
+#### Scenario: Caja con sesión
+
+- **WHEN** se abre otra vez una caja que ya tiene sesión abierta
+- **THEN** no se crea otra sesión y se entra a la existente
+
+#### Scenario: Apertura simultánea
+
+- **WHEN** dos cajeros abren la misma caja a la vez desde la interfaz
+- **THEN** la segunda transacción se reintenta sola, ve la sesión de la primera y no queda un duplicado; la interfaz no muestra ningún error
+- **AND** vale para el botón «Abrir caja registradora», que no pasa por la ruta `/pos/ui` del núcleo (esa ya bloquea con `FOR UPDATE NOWAIT`)
+
+#### Scenario: Creación concurrente fuera de una petición con reintento
+
+- **WHEN** dos creaciones concurrentes de sesión para la misma caja vienen de un cron o del shell
+- **THEN** la segunda falla por serialización en vez de crear un duplicado (sin reintento automático, el error sí se ve)
+
+### Requirement: Opción por caja para exigir el vuelto en cero
+
+El modelo `pos.config` DEBE (MUST) disponer del campo booleano `require_zero_change`, desactivado por defecto, editable desde los Ajustes del Punto de Venta (sección Pagos) mediante el campo relacionado `res.config.settings.pos_require_zero_change`.
+
+#### Scenario: Caja nueva
+
+- **WHEN** se crea una caja del Punto de Venta
+- **THEN** `require_zero_change` queda desactivado
+
+#### Scenario: Activar la opción desde Ajustes
+
+- **WHEN** un usuario marca «Exigir vuelto en cero para validar» en los Ajustes del Punto de Venta y guarda
+- **THEN** la caja seleccionada queda con `require_zero_change = True`
+
+### Requirement: La exigencia de vuelto en cero llega al frontend
+
+El campo `require_zero_change` DEBE (MUST) cargarse en el frontend del Punto de Venta. Si el core devuelve la lista vacía en `pos.config._load_pos_data_fields` (todos los campos), se respeta; si otro módulo devuelve una lista explícita, se agrega `require_zero_change` una sola vez.
+
+#### Scenario: Otro módulo define una lista explícita de campos
+
+- **WHEN** un módulo instalado devuelve una lista explícita de campos de `pos.config`
+- **THEN** la lista incluye `require_zero_change` sin duplicarlo
+
+### Requirement: Validar solo con el pedido cuadrado
+
+Con `require_zero_change` activo, el botón **Validar** de la pantalla de pago DEBE (MUST) permanecer deshabilitado mientras el vuelto del pedido sea distinto de cero según el redondeo de la moneda, además de las condiciones que ya exige el core (pedido pagado). Con la opción desactivada, el comportamiento es el del core.
+
+#### Scenario: Opción desactivada (valor por defecto)
+
+- **WHEN** la opción está desactivada y el cajero cobra 20,00 por un pedido de 10,00
+- **THEN** **Validar** está habilitado y el pedido se puede validar con vuelto, como en el core
+
+#### Scenario: Opción activa con vuelto distinto de cero
+
+- **WHEN** la opción está activa y el cajero cobra 20,00 por un pedido de 10,00
+- **THEN** **Validar** queda deshabilitado mientras haya 10,00 de vuelto pendiente
+
+#### Scenario: Opción activa y monto exacto cobrado
+
+- **WHEN** la opción está activa y el cajero cobra exactamente 10,00 por un pedido de 10,00
+- **THEN** **Validar** está habilitado
+
+#### Scenario: Opción activa y vuelto registrado
+
+- **WHEN** la opción está activa, el cajero cobra 20,00 por un pedido de 10,00 y registra el vuelto con una línea de pago de -10,00
+- **THEN** el vuelto queda en cero y **Validar** se habilita
+
+#### Scenario: Opción activa con saldo restante
+
+- **WHEN** la opción está activa y el pedido todavía tiene saldo restante
+- **THEN** **Validar** sigue deshabilitado, como en el core
+
+#### Scenario: Reembolso con vuelto pendiente
+
+- **WHEN** la opción está activa y en un reembolso se devuelve más de lo que corresponde, dejando vuelto pendiente
+- **THEN** **Validar** queda deshabilitado igual que en una venta, hasta que el vuelto quede en cero
+
+### Requirement: Bloqueo de la validación por teclado con vuelto pendiente
+
+Con `require_zero_change` activo y vuelto pendiente, cualquier intento de validar el pedido que no pase por el botón (teclado, acceso directo o una llamada a `validateOrder` desde otro módulo) DEBE (MUST) cortarse en `OrderPaymentValidation.askBeforeValidation`, antes de modificar el pedido, mostrando un aviso al cajero.
+
+#### Scenario: Validación por teclado con vuelto pendiente
+
+- **WHEN** la opción está activa, hay vuelto pendiente y el cajero intenta validar con el teclado o un acceso directo
+- **THEN** se muestra el aviso «Vuelto pendiente» indicando que debe cobrar el monto exacto o registrar cómo se dará el vuelto, y el pedido no se valida
+
+#### Scenario: Validación por teclado sin vuelto pendiente
+
+- **WHEN** la opción está activa, el vuelto es cero y el cajero valida con el teclado
+- **THEN** no se muestra el aviso y la validación continúa con el flujo del core
+
+### Requirement: Absorción del módulo binaural_pos_orden_cuadrada
+
+Al actualizar a `19.0.1.35.1`, `l10n_ve_pos` DEBE (MUST) quedarse con lo que era de `binaural_pos_orden_cuadrada`, que deja de existir en `integra-addons`, y quitar el registro de ese módulo, sin perder el valor de `require_zero_change` de cada caja.
+
+#### Scenario: Base con el módulo anterior instalado y la opción activa
+
+- **WHEN** se actualiza `l10n_ve_pos` en una base con `binaural_pos_orden_cuadrada` instalado y una caja con la opción activa
+- **THEN** la caja conserva la opción activa, los Ajustes la muestran una sola vez y el módulo anterior ya no aparece instalado
+
+#### Scenario: Base sin el módulo anterior
+
+- **WHEN** se actualiza `l10n_ve_pos` en una base que nunca tuvo `binaural_pos_orden_cuadrada`
+- **THEN** la opción queda disponible y desactivada en todas las cajas
+
+### Requirement: Botones de suma rápida sobre el monto propuesto
+
+En la pantalla de pago, los botones +10/+20/+50 DEBEN (MUST) sumar su valor al monto propuesto de la línea, en la
+moneda en que se teclea (la de la caja, la divisa o la moneda de cobro), sin importar el tamaño del monto ni los
+separadores del idioma. Para eso, el monto propuesto DEBE (MUST) cargarse en el teclado con el separador decimal del
+idioma y sin separador de miles.
+
+#### Scenario: Suma sobre un pago en Bs de más de mil
+
+- **WHEN** el idioma es `es_VE`, la línea en Bs se propone en 11.249,43 y el cajero pulsa +50
+- **THEN** la línea queda en 11.299,43
+
+#### Scenario: Suma sobre un pago en divisa de más de mil
+
+- **WHEN** el idioma es `es_VE`, la línea en divisa se propone en 1.234,56 y el cajero pulsa +10
+- **THEN** la línea queda en 1.244,56 en divisa
+
+#### Scenario: Teclear y borrar después de la propuesta
+
+- **WHEN** la línea se propone en 11.249,43 y el cajero teclea una cifra, o pulsa borrar
+- **THEN** la cifra reemplaza el monto propuesto, y borrar quita su última cifra (11.249,4)

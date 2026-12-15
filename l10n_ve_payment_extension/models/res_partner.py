@@ -1,6 +1,13 @@
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 
+from ..utils.utils_public_entity import (
+    STAMP_BASE_SELECTION,
+    check_advance_percentage,
+    check_social_resp_rate,
+    check_stamp_rate,
+)
+
 
 class ResPartner(models.Model):
     _inherit = "res.partner"
@@ -28,10 +35,115 @@ class ResPartner(models.Model):
         "economic.activity", "Default Economic Activity", store=True, tracking=True
     )
 
+    # Retentions that a public entity applies to the payments it makes to
+    # its contractors (customer side: the entity is the withholding agent).
+    is_public_entity = fields.Boolean(
+        string="Public Contracting Entity",
+        tracking=True,
+        help="Public body that hires through public contracts and withholds the stamp tax"
+        " (1x1000) and/or the social responsibility commitment from its payments.",
+    )
+    is_stamp_agent = fields.Boolean(
+        string="Stamp Tax (1x1000) Withholding Agent",
+        tracking=True,
+    )
+    stamp_state_id = fields.Many2one(
+        "res.country.state",
+        string="Stamp Tax Jurisdiction",
+        tracking=True,
+        help="State whose stamp tax law the entity applies.",
+    )
+    stamp_rate = fields.Float(
+        string="Stamp Tax Rate (per thousand)",
+        digits=(16, 2),
+        compute="_compute_stamp_retention_defaults",
+        store=True,
+        readonly=False,
+        tracking=True,
+        help="Proposed from the company default; it can also be changed on each invoice.",
+    )
+    stamp_base = fields.Selection(
+        STAMP_BASE_SELECTION,
+        string="Stamp Tax Base",
+        compute="_compute_stamp_retention_defaults",
+        store=True,
+        readonly=False,
+        tracking=True,
+        help="Amount of the invoice on which the stamp tax is calculated. Proposed from the"
+        " company default; it can also be changed on each invoice.",
+    )
+    withholds_social_resp = fields.Boolean(
+        string="Withholds Social Responsibility",
+        tracking=True,
+    )
+    social_resp_rate = fields.Float(
+        string="Social Responsibility Percentage",
+        digits=(16, 2),
+        compute="_compute_social_resp_retention_defaults",
+        store=True,
+        readonly=False,
+        tracking=True,
+        help="Percentage set by the contract (1% to 5%) applied on the taxable base. It can"
+        " also be changed on each invoice.",
+    )
+    contract_advance_percentage = fields.Float(
+        string="Contract Advance Percentage",
+        digits=(16, 2),
+        tracking=True,
+        help="Advance agreed in the contract, as a percentage of the taxable base. Each"
+        " invoice proposes this percentage of its taxable base as amortized advance.",
+    )
+
     is_current_company_partner = fields.Boolean(
         compute='_compute_is_current_company_partner',
         string="Is Current Company Partner",
     )
+
+    @api.depends("is_stamp_agent")
+    def _compute_stamp_retention_defaults(self):
+        """Propose the company defaults when the contact becomes a stamp tax
+        agent; a value already set on the contact is kept."""
+        company = self.env.company
+        for partner in self:
+            if partner.is_stamp_agent:
+                partner.stamp_rate = partner.stamp_rate or company.stamp_default_rate
+                partner.stamp_base = partner.stamp_base or company.stamp_default_base
+            else:
+                partner.stamp_rate = partner.stamp_rate
+                partner.stamp_base = partner.stamp_base
+
+    @api.depends("withholds_social_resp")
+    def _compute_social_resp_retention_defaults(self):
+        """Propose the company default percentage when the contact starts
+        withholding social responsibility; a value already set is kept."""
+        company = self.env.company
+        for partner in self:
+            if partner.withholds_social_resp:
+                partner.social_resp_rate = (
+                    partner.social_resp_rate or company.social_resp_default_rate
+                )
+            else:
+                partner.social_resp_rate = partner.social_resp_rate
+
+    @api.constrains(
+        "is_public_entity",
+        "is_stamp_agent",
+        "stamp_rate",
+        "withholds_social_resp",
+        "social_resp_rate",
+        "contract_advance_percentage",
+    )
+    def _check_public_entity_retention_rates(self):
+        """Same limits as the company defaults, only for the retentions the
+        contact actually applies: hidden values of a contact that is not a
+        public entity are not used, so they are not checked."""
+        for partner in self.filtered("is_public_entity"):
+            where = _("Contact %s", partner.display_name)
+            if partner.is_stamp_agent:
+                check_stamp_rate(partner.stamp_rate, where)
+            if partner.withholds_social_resp:
+                check_social_resp_rate(partner.social_resp_rate, where)
+            check_advance_percentage(partner.contract_advance_percentage, where)
 
     def _compute_is_current_company_partner(self):
         company_partner_ids = self.env['res.company'].search([]).mapped('partner_id.id')

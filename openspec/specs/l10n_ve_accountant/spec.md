@@ -1096,3 +1096,125 @@ El reporte Detalle de ventas (`account.invoices.details`) DEBE (MUST) poder impr
 - **GIVEN** un asiento contable (sin `tax_totals`) y una factura en el mismo recordset, el asiento primero
 - **WHEN** se calcula `detailed_amounts` sobre el lote
 - **THEN** el asiento queda con `detailed_amounts` vacío y la factura se calcula igual
+
+### Requirement: La unidad tributaria es global
+
+El modelo `tax.unit` NO DEBE (MUST NOT) tener compañía: no define `company_id`
+y cada unidad tributaria es visible y utilizable desde cualquier compañía,
+porque la UT es un valor nacional publicado por el SENIAT. La migración
+19.0.1.1.4 (19.0.1.0.55 en `maintenance-19.0`) DEBE (MUST) quitar la compañía
+de las unidades tributarias existentes (deja `company_id` en `NULL` y sin
+`NOT NULL` antes de que el ORM elimine la columna). Su versión DEBE (MUST) ser
+mayor que la de `l10n_ve_accountant` ya instalada en las bases de la línea
+19.0, para que la actualización la ejecute.
+
+#### Scenario: Otra compañía ve la unidad tributaria
+
+- **GIVEN** una unidad tributaria creada con la compañía A activa
+- **WHEN** se buscan unidades tributarias con la compañía B como única compañía permitida
+- **THEN** la unidad tributaria aparece en el resultado
+
+#### Scenario: Base con unidades tributarias de una compañía
+
+- **GIVEN** una base con `l10n_ve_accountant` 19.0.1.1.3 o anterior y unidades tributarias que tienen `company_id`
+- **WHEN** se actualiza `l10n_ve_accountant`
+- **THEN** las unidades tributarias quedan sin compañía y conservan su valor, fecha y estado
+
+### Requirement: La tarifa de la factura solo cambia con el cliente
+
+Una factura que ya tiene tarifa DEBE (MUST) conservarla al cambiar el diario o la compañía; la tarifa solo DEBE (MUST) recalcularse cuando cambia el cliente, o cuando la tarifa pertenece a una compañía que no es la de la factura ni una de sus padres. La tarifa y la factura DEBEN (MUST) tener la misma divisa, por lo que la moneda y los precios de las líneas no cambian al cambiar el diario.
+
+#### Scenario: Cambio de diario en una factura creada desde un pedido en USD
+
+- **WHEN** una factura en borrador con tarifa USD cambia a un diario sin moneda de otra sucursal, y el cliente web envía también `company_id` y `currency_id`
+- **THEN** la tarifa, la moneda (USD) y los precios de las líneas no cambian y el guardado no falla
+
+#### Scenario: Cambio de cliente
+
+- **WHEN** se cambia el cliente de la factura
+- **THEN** la tarifa se recalcula con la del nuevo cliente
+
+#### Scenario: Cambio de cliente y luego de diario
+
+- **WHEN** en la misma transacción se cambia el cliente y después el diario
+- **THEN** el cambio de diario conserva la tarifa vigente
+
+#### Scenario: Tarifa de una compañía no emparentada
+
+- **WHEN** la tarifa de la factura pertenece a una compañía que no es la de la factura ni una de sus padres
+- **THEN** la tarifa se recalcula
+
+### Requirement: El diario de la factura se muestra siempre
+
+El campo Diario de la factura DEBE (MUST) mostrarse siempre (`show_journal` verdadero), aunque la compañía tenga un solo diario adecuado para el tipo de documento, porque define la serie, el libro fiscal y la numeración.
+
+#### Scenario: Factura nueva con un solo diario
+
+- **GIVEN** una compañía con un solo diario de ventas
+- **WHEN** se abre el formulario de una factura de cliente nueva
+- **THEN** el diario se muestra y se puede asignar
+
+#### Scenario: Factura guardada con un solo diario
+
+- **GIVEN** una compañía con un solo diario de compras
+- **WHEN** se guarda una factura de proveedor
+- **THEN** la factura guardada sigue mostrando el diario
+
+### Requirement: La importación de facturas valida la tasa de cambio
+
+Al importar facturas desde el asistente de importación, la Tasa de cambio (`invoice_currency_rate`) DEBE (MUST) ser una tasa registrada, y si no lo es, la importación DEBE bloquearse. En una factura en la moneda de la compañía la tasa debe ser 1. En otra moneda debe coincidir con la tasa registrada en la fecha de la factura. También DEBE existir una tasa registrada en esa fecha para la moneda de la factura y para la moneda alterna de la compañía. Una celda de tasa vacía se toma como la tasa registrada.
+
+#### Scenario: Factura en la moneda de la compañía con tasa distinta de 1
+
+- **GIVEN** un archivo con una factura en Bs y la Tasa de cambio 349,9272
+- **WHEN** se pulsa Probar o Importar en el asistente
+- **THEN** aparece el aviso «La Tasa de cambio (349.9272) debe ser 1…» y no se crea ninguna factura
+
+#### Scenario: Factura en otra moneda con una tasa que no es la registrada
+
+- **GIVEN** una factura en USD con una tasa que no corresponde a la registrada en su fecha
+- **WHEN** se importa
+- **THEN** el aviso muestra la tasa registrada y no se crea ninguna factura
+
+#### Scenario: Compañía en USD y factura en Bs con una tasa cercana a la registrada
+
+- **GIVEN** una compañía en USD con Bs como moneda alterna y la tasa 349,9272 registrada en la fecha de la factura
+- **WHEN** se importa una factura en Bs con la Tasa de cambio 349,90
+- **THEN** la importación se bloquea: la tasa y su inversa deben coincidir con las registradas con la precisión «Tasa», sea cual sea la moneda de la compañía
+
+#### Scenario: Falta la tasa del día
+
+- **GIVEN** una factura cuya fecha no tiene tasa registrada para su moneda o para la moneda alterna
+- **WHEN** se importa
+- **THEN** el aviso pide registrar la tasa y no se crea ninguna factura
+
+#### Scenario: Varias facturas y una sola con problema
+
+- **GIVEN** un archivo con dos facturas y solo la primera con la tasa mal
+- **WHEN** se pulsa Probar
+- **THEN** el aviso señala solo la fila de la primera, y no se importa ninguna
+
+#### Scenario: Celda vacía o sin columna
+
+- **WHEN** la columna de tasa está vacía o no existe
+- **THEN** la factura toma la tasa registrada (1 en la moneda de la compañía)
+
+### Requirement: El asistente de importación no ofrece los campos de moneda alterna calculados
+
+En facturas y sus líneas, el asistente de importación NO DEBE (MUST NOT) ofrecer:
+- los campos `foreign_*`, salvo `foreign_debit_adjustment` y `foreign_credit_adjustment`;
+- `manually_set_rate`, `last_foreign_rate` y `not_foreign_recalculate`;
+- los `l10n_ve_exchange_foreign_*`.
+
+Esos campos se calculan a partir de los montos nativos o solo los asigna el código.
+
+#### Scenario: Columna de un campo alterno calculado
+
+- **GIVEN** un archivo con la columna `invoice_line_ids/foreign_price`
+- **WHEN** se carga en el asistente
+- **THEN** la columna queda sin campo asociado, y la factura importada tiene los montos alternos calculados
+
+#### Scenario: Otros modelos
+
+- **WHEN** se importa un modelo distinto de facturas y apuntes
+- **THEN** sus campos `foreign_*` se siguen ofreciendo

@@ -8,6 +8,7 @@ existe). Las cuotas de depreciacion (tasa manual) no se recalculan.
 
 from datetime import date
 
+from ._statement_compat import MISMATCH_MSG, statement_field_mismatch
 from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 
@@ -275,6 +276,8 @@ class TestEntryDeferredRate(TransactionCase):
 
     def test_bank_statement_line_requires_exact_rate_on_create(self):
         StLine = self.env["account.bank.statement.line"]
+        if statement_field_mismatch(self.env):
+            self.skipTest(MISMATCH_MSG)
         ok = StLine.create(
             {
                 "date": FRIDAY,

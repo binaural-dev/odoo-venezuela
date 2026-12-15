@@ -5,6 +5,7 @@ from odoo.tools import float_compare
 
 from odoo import fields, Command
 import logging
+from .form_helpers import set_payment_amount
 
 _logger = logging.getLogger(__name__)
 
@@ -477,7 +478,7 @@ class IGTFTestCommonPurchaseBook(TransactionCase):
             pay_form.payment_date = fields.Date.today()
             pay_form.foreign_currency_id = self.currency_usd
             pay_form.save()
-            pay_form.amount = payment_amount
+            set_payment_amount(pay_form, payment_amount)
 
         payment_register_wiz_2 = pay_form.record
 
