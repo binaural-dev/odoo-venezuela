@@ -156,6 +156,10 @@ class TestBranchChartTemplateDefaults(TransactionCase):
             ("model", "=", "account.account"),
             ("name", "=like", f"{root.id}\\_%"),
         ]).unlink()
+        # A migrated chart whose codes differ from the template: the re-link by code of
+        # ti-15416 finds nothing, so the branch must take the defaults of the root.
+        for index, account in enumerate(self.env["account.account"].browse(defaults.values()).with_company(root)):
+            account.code = f"99990{index}1"
         branch = self.env["res.company"].create({"name": "Migrated branch", "parent_id": root.id})
         with self.assertLogs(LOGGER, "WARNING"):
             self.env.cr.precommit.run()

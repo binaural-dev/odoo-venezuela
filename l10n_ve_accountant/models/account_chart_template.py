@@ -26,6 +26,11 @@ class AccountChartTemplate(models.AbstractModel):
         the template (custom or migrated chart) has no such xmlid and the branch
         creation fails. For the branches only, when that xmlid is missing the
         branch takes the default the root company already has.
+
+        It complements ``_pre_load_data`` (ti-15416), which runs first and re-links
+        the missing xmlids of the root by account code. This step only acts on the
+        xmlids that could not be re-linked (e.g. a migrated chart whose codes differ
+        from the template): instead of failing, the branch takes the root defaults.
         """
         company = company or self.env.company
         if not company.parent_id:
