@@ -129,7 +129,7 @@ class TestCreditNoteBillingUser(StockAccountTestCommon):
         credit = self.env["account.move"].browse(action["res_id"]).with_user(self.billing_user)
         self.assertNotIn("transfer_ids", credit.fields_get(["transfer_ids"]))
         with self.assertRaises(AccessError):
-            credit.transfer_ids
+            credit.read(["transfer_ids"])
 
     def test_copy_link_does_not_change_audit_data(self):
         copy = self.invoice.with_user(self.billing_user).copy()
