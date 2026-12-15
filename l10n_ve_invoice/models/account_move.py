@@ -15,7 +15,11 @@ class AccountMove(models.Model):
     _inherit = "account.move"
 
     correlative = fields.Char(
-        "Control Number", copy=False, help="Sequence control number"
+        "Control Number",
+        copy=False,
+        help="Control number assigned by the authorised printer. Leave it empty "
+        "on vendor bills issued by a fiscal machine or fiscal printer: they "
+        "have no control number.",
     )
     declaration_unique_of_customs = fields.Char(
         "Declaration unique of customs", copy=False
@@ -582,52 +586,67 @@ class AccountMove(models.Model):
                         )
                     )
 
-            if move.correlative and not move.is_contingency:
-                base_domain = [
-                    ("id", "!=", move.id),
-                    ("company_id", "=", move.company_id.id),
-                    ("correlative", "=", move.correlative),
-                    ("state", "=", "posted"),
-                ]
-
-                if move.move_type in ("out_invoice", "out_refund"):
-                    repeated_moves = AccountMove.search(
-                        base_domain
-                        + [("move_type", "in", ("out_invoice", "out_refund"))],
-                        limit=1,
-                    )
-                elif move.move_type in ("in_invoice", "in_refund"):
-                    repeated_moves = move._get_repeated_vendor_bill()
-                else:
-                    repeated_moves = AccountMove
-
-                if repeated_moves:
-                    move._raise_repeated_correlative(repeated_moves)
-
-    @api.constrains("name")
-    def _check_vendor_correlative_on_name(self):
-        """A vendor bill is a duplicate only when the invoice number matches too,
-        so the check also runs when the invoice number changes. It is kept apart
-        from ``_check_correlative`` so that the contingency rules do not run
-        every time the number of a draft is assigned."""
-        for move in self:
             if (
                 move.correlative
                 and not move.is_contingency
-                and move.move_type in ("in_invoice", "in_refund")
+                and move.move_type in ("out_invoice", "out_refund")
             ):
-                repeated_move = move._get_repeated_vendor_bill()
-                if repeated_move:
-                    move._raise_repeated_correlative(repeated_move)
+                repeated_moves = AccountMove.search(
+                    [
+                        ("id", "!=", move.id),
+                        ("company_id", "=", move.company_id.id),
+                        ("correlative", "=", move.correlative),
+                        ("state", "=", "posted"),
+                        ("move_type", "in", ("out_invoice", "out_refund")),
+                    ],
+                    limit=1,
+                )
+                if repeated_moves:
+                    move._raise_repeated_correlative(repeated_moves)
+
+        self._check_vendor_duplicates()
+
+    @api.constrains("name")
+    def _check_vendor_correlative_on_name(self):
+        """A vendor bill without control number (fiscal machine) is told
+        apart by its invoice number, so the check also runs when the number
+        changes. It is kept apart from ``_check_correlative`` so that the
+        contingency rules do not run every time the number of a draft is
+        assigned."""
+        self.filtered(lambda move: not move.correlative)._check_vendor_duplicates()
+
+    def _get_vendor_duplicate_key(self):
+        """Return the ``(field, value)`` that identifies this vendor document
+        among the posted ones of the same vendor, or ``None`` when it does not
+        apply.
+
+        - With a control number (free form, digital printer or the vendor's
+          contingency forms), the control number identifies the document: it
+          is assigned by an authorised printer and is never repeated for the
+          same vendor.
+        - Fiscal machine documents have no control number (Providencia
+          SNAT/2011/00071): the field is left empty and the document is
+          identified by the invoice number (``name``) the machine assigned.
+          Drafts without number (``/``) are numbered by the sequence when
+          posted and cannot repeat.
+        """
+        self.ensure_one()
+        if self.is_contingency or self.move_type not in ("in_invoice", "in_refund"):
+            return None
+        if self.correlative:
+            return ("correlative", self.correlative)
+        if self.name and self.name != "/":
+            return ("name", self.name)
+        return None
 
     def _get_repeated_vendor_bill(self):
         """Return a posted vendor document that duplicates this one, if any.
 
-        The control number of a vendor bill is assigned by the vendor's own
-        numbering, and fiscal-machine bills can repeat it across different
-        bills of the same vendor. A document is only a duplicate when the
-        vendor, the invoice number (``name``) and the control number all
-        match. Only posted documents count, so drafts and cancelled ones
+        A document with control number is a duplicate of another of the same
+        vendor with the same control number, whatever its invoice number. A
+        document without control number is a duplicate of another of the
+        same vendor, also without control number, with the same invoice
+        number. Only posted documents count, so drafts and cancelled ones
         never block.
 
         The vendor numbers its invoices regardless of which branch receives
@@ -637,20 +656,38 @@ class AccountMove(models.Model):
         the others, and the duplicate would go unnoticed.
         """
         self.ensure_one()
-        return self.env["account.move"].sudo().search(
-            [
-                ("id", "!=", self.id),
-                ("company_id", "child_of", self.company_id.root_id.id),
-                ("correlative", "=", self.correlative),
-                ("state", "=", "posted"),
-                ("move_type", "in", ("in_invoice", "in_refund")),
-                ("commercial_partner_id", "=", self.commercial_partner_id.id),
-                ("name", "=", self.name),
-            ],
-            limit=1,
-        )
+        key = self._get_vendor_duplicate_key()
+        if not key:
+            return self.browse()
+        field_name, value = key
+        domain = [
+            ("id", "!=", self.id),
+            ("company_id", "child_of", self.company_id.root_id.id),
+            ("state", "=", "posted"),
+            ("move_type", "in", ("in_invoice", "in_refund")),
+            ("commercial_partner_id", "=", self.commercial_partner_id.id),
+            (field_name, "=", value),
+        ]
+        if field_name == "name":
+            domain += ["|", ("correlative", "=", False), ("correlative", "=", "")]
+        return self.env["account.move"].sudo().search(domain, limit=1)
+
+    def _check_vendor_duplicates(self):
+        for move in self:
+            repeated_move = move._get_repeated_vendor_bill()
+            if repeated_move:
+                move._raise_repeated_correlative(repeated_move)
 
     def _raise_repeated_correlative(self, repeated_move):
+        if not self.correlative:
+            raise ValidationError(
+                _(
+                    "The invoice number %(number)s of this vendor, without control "
+                    "number, is already registered in the confirmed document %(invoice)s.",
+                    number=self.name,
+                    invoice=repeated_move.name,
+                )
+            )
         raise ValidationError(
             _(
                 "The control number %(correlative)s is already in use "
@@ -667,28 +704,17 @@ class AccountMove(models.Model):
         number is written, so bills created as drafts and confirmed later
         skipped the check. It runs before the posting so that this message,
         and not the database unique index, is the one the user gets. Documents
-        confirmed together are compared against each other too. Drafts without
-        an invoice number (``/``) are numbered by the sequence at posting and
-        cannot repeat.
+        confirmed together are compared against each other too.
         """
         batch = {}
         for move in self:
-            if (
-                move.is_contingency
-                or not move.correlative
-                or move.name in (False, "/")
-                or move.move_type not in ("in_invoice", "in_refund")
-            ):
+            key = move._get_vendor_duplicate_key()
+            if not key:
                 continue
             repeated_move = move._get_repeated_vendor_bill()
             if not repeated_move:
-                key = (
-                    move.company_id.root_id.id,
-                    move.commercial_partner_id.id,
-                    move.name,
-                    move.correlative,
-                )
-                repeated_move = batch.setdefault(key, move)
+                batch_key = (move.company_id.root_id.id, move.commercial_partner_id.id, *key)
+                repeated_move = batch.setdefault(batch_key, move)
                 if repeated_move == move:
                     continue
             move._raise_repeated_correlative(repeated_move)

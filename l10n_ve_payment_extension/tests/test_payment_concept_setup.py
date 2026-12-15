@@ -1,4 +1,4 @@
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 from odoo import fields, Command
 from odoo.exceptions import UserError, ValidationError
 from datetime import date, timedelta
@@ -553,27 +553,23 @@ class TestWizardIslrBranches(RetentionTestCommon):
         with self.assertRaises(ValidationError):
             wiz._get_retention_islr_excel_rows([], 0)
 
-    def test_03_get_retention_islr_excel_row_no_concept_match(self):
-        partner_no_match = self.env["res.partner"].create({
-            "name": "No Match Partner",
-            "vat": "J999",
-            "property_account_receivable_id": self.acc_receivable.id,
-            "property_account_payable_id": self.acc_payable.id,
-            "taxpayer_type": "formal",
-            "type_person_id": self.env.ref(
-                "l10n_ve_payment_extension.type_person_five_l10n_ve_payment_extension"
-            ).id,
-        })
+    def _islr_excel_row_for_new_invoice(self, partner, correlative=None):
+        """Post a vendor bill with an ISLR retention and return its row of the
+        ISLR file. ``correlative`` False clears the control number, as in a
+        fiscal machine vendor bill."""
         invoice = self._create_invoice_islr(
-            500, partner_no_match,
+            500, partner,
             "in_invoice", self.purchase_journal,
         )
+        if correlative is not None:
+            with Form(invoice) as inv_form:
+                inv_form.correlative = correlative
         invoice.action_post()
         ret = self.env["account.retention"].create({
             "type_retention": "islr",
             "type": "in_invoice",
             "company_id": self.company.id,
-            "partner_id": partner_no_match.id,
+            "partner_id": partner.id,
             "date": fields.Date.today(),
             "date_accounting": fields.Date.today(),
             "retention_line_ids": [Command.create({
@@ -594,5 +590,28 @@ class TestWizardIslrBranches(RetentionTestCommon):
             "date_start": date.today().replace(day=1),
             "date_end": date.today(),
         })
-        row = wiz._get_retention_islr_excel_row(1, ret.retention_line_ids[0], True)
+        return wiz._get_retention_islr_excel_row(1, ret.retention_line_ids[0], True)
+
+    def _partner_without_concept_match(self):
+        return self.env["res.partner"].create({
+            "name": "No Match Partner",
+            "vat": "J999",
+            "property_account_receivable_id": self.acc_receivable.id,
+            "property_account_payable_id": self.acc_payable.id,
+            "taxpayer_type": "formal",
+            "type_person_id": self.env.ref(
+                "l10n_ve_payment_extension.type_person_five_l10n_ve_payment_extension"
+            ).id,
+        })
+
+    def test_03_get_retention_islr_excel_row_no_concept_match(self):
+        row = self._islr_excel_row_for_new_invoice(self._partner_without_concept_match())
         self.assertEqual(row["Código Concepto"], "")
+
+    def test_04_islr_excel_row_of_a_bill_without_control_number(self):
+        """Fiscal machine vendor bills have no control number: the ISLR file
+        is generated with the column blank instead of failing."""
+        row = self._islr_excel_row_for_new_invoice(
+            self._partner_without_concept_match(), correlative=False
+        )
+        self.assertEqual(row["Control Número"], "")
