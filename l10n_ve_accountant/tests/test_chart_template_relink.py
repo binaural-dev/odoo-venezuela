@@ -46,6 +46,9 @@ class TestChartTemplateRelink(TransactionCase):
         self.env.cr.precommit.run()
         return branch
 
+    def _branch_receivable_default(self, branch):
+        return self.env["ir.default"]._get("res.partner", "property_account_receivable_id", company_id=branch.id)
+
     def _assert_relinked(self):
         imd = self._imd()
         self.assertEqual(len(imd), 1)
@@ -102,9 +105,11 @@ class TestChartTemplateRelink(TransactionCase):
     def test_06_different_code_not_relinked(self):
         self.recv.sudo().with_company(self.root).code = "9999999"
         self._imd().unlink()
-        with self.assertLogs(LOGGER, level="WARNING") as logs, self.assertRaises(ValueError):
-            self._create_branch()
+        with self.assertLogs(LOGGER, level="WARNING") as logs:
+            branch = self._create_branch()
         self.assertTrue(any(self.recv_xmlid in line for line in logs.output))
+        # Sin re-enlace posible, la sucursal hereda el default de la raíz (ta-84815): ya no falla el core.
+        self.assertEqual(self._branch_receivable_default(branch), self.recv.id)
         self.assertFalse(self._imd())
 
     def test_07_idempotent(self):
@@ -139,16 +144,18 @@ class TestChartTemplateRelink(TransactionCase):
         self.assertEqual(params, ["self", "template_code", "company", "template_data", "data"])
 
     def test_10_orphan_without_account_with_code(self):
-        """xmlid huérfano y ninguna cuenta con ese código: warning y falla normal del core."""
+        """xmlid huérfano y ninguna cuenta con ese código: warning y la sucursal hereda el default de la raíz."""
         self.recv.sudo().with_company(self.root).code = "9999999"
         imd = self._imd()
         self.env.cr.execute("UPDATE ir_model_data SET res_id = 999999999 WHERE id = %s", [imd.id])
         imd.invalidate_recordset()
         self.env["ir.model.data"].invalidate_model()
         self.env.registry.clear_cache()
-        with self.assertLogs(LOGGER, level="WARNING") as logs, self.assertRaises(ValueError):
-            self._create_branch()
+        with self.assertLogs(LOGGER, level="WARNING") as logs:
+            branch = self._create_branch()
         self.assertTrue(any(self.recv_xmlid in line for line in logs.output))
+        # Sin re-enlace posible, la sucursal hereda el default de la raíz (ta-84815): ya no falla el core.
+        self.assertEqual(self._branch_receivable_default(branch), self.recv.id)
 
     def test_11_several_non_exact_matches_not_guessed(self):
         """Varias coincidencias `{code}0*` sin la exacta: se avisa y no se adivina."""
@@ -156,9 +163,11 @@ class TestChartTemplateRelink(TransactionCase):
         self.recv.sudo().with_company(self.root).code = "11220010"
         Account.create({"name": "Relink extra", "code": "112200100", "account_type": "asset_receivable"})
         self._imd().unlink()
-        with self.assertLogs(LOGGER, level="WARNING") as logs, self.assertRaises(ValueError):
-            self._create_branch()
+        with self.assertLogs(LOGGER, level="WARNING") as logs:
+            branch = self._create_branch()
         self.assertTrue(any(self.recv_xmlid in line for line in logs.output))
+        # Sin re-enlace posible, la sucursal hereda el default de la raíz (ta-84815): ya no falla el core.
+        self.assertEqual(self._branch_receivable_default(branch), self.recv.id)
         self.assertFalse(self._imd())
 
     def test_12_res_company_account_xmlid(self):

@@ -20,6 +20,7 @@ from . import test_credit_limit_scope
 from . import test_reversal_foreign_rate
 from . import test_invoice_price_unit_pricelist
 from . import test_partner_id_domain
+from . import test_branch_chart_template_defaults
 from . import test_totals_footer_assets
 from . import test_server_date_vs_user_tz
 from . import test_rate_date_user_tz
