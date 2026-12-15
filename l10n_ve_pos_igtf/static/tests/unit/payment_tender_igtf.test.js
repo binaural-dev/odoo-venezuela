@@ -247,6 +247,29 @@ describe("l10n_ve_pos_igtf: lo tecleado con el IGTF sumado", () => {
         expect(line.amount).toBe(108.16);
     });
 
+    test("el IGTF propio se pide con la propia línea como excluida (tarea 88203)", () => {
+        // En una caja de otra moneda el gancho en Bs. (binaural_pos_multicurrency)
+        // calcula la base de la línea excluida sobre lo que dejan las demás.
+        const calls = [];
+        const line = makeLineAtRate(36.5, {
+            base: { sign: 1, remainingBase: 105, unpaidIgtf: 0 },
+            extra: {
+                _igtfLineAmount: (payment, base, excludeLine) => {
+                    calls.push({ payment, base, excludeLine });
+                    return 3.16;
+                },
+            },
+        });
+        line.set_foreign_amount(2.97);
+        expect(line.amount).toBe(108.16);
+        expect(calls.length > 0).toBe(true);
+        for (const call of calls) {
+            expect(call.payment).toBe(line);
+            expect(call.base).toBe(105);
+            expect(call.excludeLine).toBe(line);
+        }
+    });
+
     test("en EUR, el total con IGTF tecleado vale la base más el IGTF exactos", () => {
         const currency = { round: round2 };
         const rates = { toTender: 1 / BS_PER_EUR, toLocal: BS_PER_EUR };

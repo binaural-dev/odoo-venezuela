@@ -59,7 +59,7 @@ function dueWithOwnIgtf(line) {
   const ownIgtf =
     remainingBase > 0
       ? typeof order._igtfLineAmount === "function"
-        ? order._igtfLineAmount(line, remainingBase)
+        ? order._igtfLineAmount(line, remainingBase, line)
         : order.compute_igtf_amount(remainingBase)
       : 0;
   if (!(ownIgtf > 0)) {
@@ -89,6 +89,7 @@ patch(PosPayment.prototype, {
     super.setup(...arguments);
     this.igtf_amount = this.igtf_amount || 0
     this.foreign_igtf_amount = this.foreign_igtf_amount || 0
+    this.company_igtf_amount = this.company_igtf_amount || 0
   },
   set_include_igtf(value) {
     this.include_igtf = value
@@ -98,6 +99,10 @@ patch(PosPayment.prototype, {
   },
   set_foreign_igtf_amount(amount) {
     this.foreign_igtf_amount = amount
+  },
+  // IGTF de la línea en la moneda de la compañía (Bs.); 0 = no calculado.
+  set_company_igtf_amount(amount) {
+    this.company_igtf_amount = amount
   },
   set_foreign_amount(amount) {
     // El clamp "cubre lo que se debe" de l10n_ve_pos no conoce el recargo
@@ -187,12 +192,14 @@ patch(PosPayment.prototype, {
     this.include_igtf = json.include_igtf || false;
     this.igtf_amount = json.igtf_amount || 0;
     this.foreign_igtf_amount = json.foreign_igtf_amount || 0;
+    this.company_igtf_amount = json.company_igtf_amount || 0;
   },
   export_as_JSON() {
     let res = super.export_as_JSON();
     res["include_igtf"] = this.include_igtf;
     res["igtf_amount"] = this.igtf_amount;
     res["foreign_igtf_amount"] = this.foreign_igtf_amount;
+    res["company_igtf_amount"] = this.company_igtf_amount || 0;
     return res
   },
 });
