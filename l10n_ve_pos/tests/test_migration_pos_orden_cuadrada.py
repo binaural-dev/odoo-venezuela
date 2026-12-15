@@ -6,7 +6,7 @@ from odoo.tests import TransactionCase, tagged
 _SCRIPT = os.path.join(
     os.path.dirname(os.path.dirname(__file__)),
     "migrations",
-    "19.0.1.35.1",
+    "19.0.1.35.2",
     "pre-10-absorb_pos_orden_cuadrada.py",
 )
 _ABSORBED = "binaural_pos_orden_cuadrada"
@@ -22,7 +22,7 @@ def _load_script():
 
 @tagged("post_install", "-at_install", "bin", "l10n_ve_pos")
 class TestMigrationPosOrdenCuadrada(TransactionCase):
-    """19.0.1.35.1 absorbs binaural_pos_orden_cuadrada."""
+    """19.0.1.35.2 absorbs binaural_pos_orden_cuadrada."""
 
     def _external_ids(self, module):
         self.env.flush_all()
