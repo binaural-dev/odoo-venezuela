@@ -1096,3 +1096,50 @@ El reporte Detalle de ventas (`account.invoices.details`) DEBE (MUST) poder impr
 - **GIVEN** un asiento contable (sin `tax_totals`) y una factura en el mismo recordset, el asiento primero
 - **WHEN** se calcula `detailed_amounts` sobre el lote
 - **THEN** el asiento queda con `detailed_amounts` vacío y la factura se calcula igual
+
+### Requirement: La unidad tributaria es global
+
+El modelo `tax.unit` NO DEBE (MUST NOT) tener compañía: no define `company_id`
+y cada unidad tributaria es visible y utilizable desde cualquier compañía,
+porque la UT es un valor nacional publicado por el SENIAT. La migración
+19.0.1.1.4 (19.0.1.0.55 en `maintenance-19.0`) DEBE (MUST) quitar la compañía
+de las unidades tributarias existentes (deja `company_id` en `NULL` y sin
+`NOT NULL` antes de que el ORM elimine la columna). Su versión DEBE (MUST) ser
+mayor que la de `l10n_ve_accountant` ya instalada en las bases de la línea
+19.0, para que la actualización la ejecute.
+
+#### Scenario: Otra compañía ve la unidad tributaria
+
+- **GIVEN** una unidad tributaria creada con la compañía A activa
+- **WHEN** se buscan unidades tributarias con la compañía B como única compañía permitida
+- **THEN** la unidad tributaria aparece en el resultado
+
+#### Scenario: Base con unidades tributarias de una compañía
+
+- **GIVEN** una base con `l10n_ve_accountant` 19.0.1.1.3 o anterior y unidades tributarias que tienen `company_id`
+- **WHEN** se actualiza `l10n_ve_accountant`
+- **THEN** las unidades tributarias quedan sin compañía y conservan su valor, fecha y estado
+
+### Requirement: La tarifa de la factura solo cambia con el cliente
+
+Una factura que ya tiene tarifa DEBE (MUST) conservarla al cambiar el diario o la compañía; la tarifa solo DEBE (MUST) recalcularse cuando cambia el cliente, o cuando la tarifa pertenece a una compañía que no es la de la factura ni una de sus padres. La tarifa y la factura DEBEN (MUST) tener la misma divisa, por lo que la moneda y los precios de las líneas no cambian al cambiar el diario.
+
+#### Scenario: Cambio de diario en una factura creada desde un pedido en USD
+
+- **WHEN** una factura en borrador con tarifa USD cambia a un diario sin moneda de otra sucursal, y el cliente web envía también `company_id` y `currency_id`
+- **THEN** la tarifa, la moneda (USD) y los precios de las líneas no cambian y el guardado no falla
+
+#### Scenario: Cambio de cliente
+
+- **WHEN** se cambia el cliente de la factura
+- **THEN** la tarifa se recalcula con la del nuevo cliente
+
+#### Scenario: Cambio de cliente y luego de diario
+
+- **WHEN** en la misma transacción se cambia el cliente y después el diario
+- **THEN** el cambio de diario conserva la tarifa vigente
+
+#### Scenario: Tarifa de una compañía no emparentada
+
+- **WHEN** la tarifa de la factura pertenece a una compañía que no es la de la factura ni una de sus padres
+- **THEN** la tarifa se recalcula

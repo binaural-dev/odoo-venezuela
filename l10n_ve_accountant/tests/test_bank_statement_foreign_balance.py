@@ -8,6 +8,7 @@ not in $.
 """
 from datetime import timedelta
 
+from ._statement_compat import MISMATCH_MSG, statement_field_mismatch
 from odoo import fields
 from odoo.tests import Form, TransactionCase, tagged
 
@@ -16,6 +17,8 @@ from odoo.tests import Form, TransactionCase, tagged
 class TestBankStatementForeignBalance(TransactionCase):
     def setUp(self):
         super().setUp()
+        if statement_field_mismatch(self.env):
+            self.skipTest(MISMATCH_MSG)
         # The journal items tab requires account.group_account_readonly
         self.env.user.write({"group_ids": [
             (4, self.env.ref("account.group_account_readonly").id),

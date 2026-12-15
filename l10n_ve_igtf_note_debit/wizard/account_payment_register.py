@@ -1,5 +1,6 @@
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
+from odoo.tools.misc import clean_context
 
 
 class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
@@ -75,6 +76,22 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
             wizard.igtf_note_debit_internal_amount_write = True
             wizard.amount = wizard.amount_without_difference
             wizard.last_computed_amount = wizard.amount
+
+    def _igtf_total_to_pay(self, principal, igtf):
+        """With the IGTF charged separately (ND), the payment covers only the principal."""
+        self.ensure_one()
+        if self.igtf_note_debit_mode == "debit_note" and not self.igtf_note_debit_include_in_payment:
+            return principal
+        return super()._igtf_total_to_pay(principal, igtf)
+
+    def _igtf_split_total(self, amount):
+        """With the ND and 'Include IGTF in the payment' unchecked, the wizard amount
+        is already the pure PRINCIPAL of the invoice (the IGTF goes separately, in the ND): there is
+        nothing to separate, the IGTF is principal x %."""
+        self.ensure_one()
+        if self.igtf_note_debit_mode == "debit_note" and not self.igtf_note_debit_include_in_payment:
+            return amount, self._igtf_for_principal(amount)
+        return super()._igtf_split_total(amount)
 
     # Ver nota en `_compute_amount` sobre por qué hace falta esta bandera:
     # el write de `amount` de arriba retrigger este `_onchange_amount`
@@ -186,6 +203,21 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
                 "invoice separately."
             ))
 
+    def _igtf_redo_payment_with_cross(self, payment, invoice, payment_lines):
+        """Undoes the native reconciliation of the payment with the invoice and applies it through the IGTF cross
+        (`js_assign_outstanding_line`): the principal closes the debt and the IGTF goes out with its ND in Bs."""
+        if not (payment_lines.matched_debit_ids | payment_lines.matched_credit_ids):
+            return False
+        if len(invoice.line_ids.filtered(
+                lambda l: l.account_type in ("asset_receivable", "liability_payable"))) != 1:
+            return False  # the IGTF cross does not yet support invoices with several installments
+        payment_lines.remove_move_reconcile()
+        line = payment_lines.filtered(lambda l: not l.reconciled)[:1]
+        if not line:
+            return False
+        invoice.with_context(clean_context(self.env.context)).js_assign_outstanding_line(line.id)
+        return True
+
     def _create_payments(self):
         self._check_igtf_note_debit_group_payment()
 
@@ -225,6 +257,17 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
             
             payment_total_base = payment.move_id.amount_total_signed
             payment_residual_base = reconcilable_lines.amount_residual
+
+            # The typed amount includes the IGTF (principal + IGTF): the invoice only receives the
+            # principal and the IGTF goes to the ND. If the native reconciliation ate the whole payment on
+            # the invoice (the total does not exceed the debt) nothing is left to charge the ND: the
+            # payment is reapplied through the IGTF cross, which separates the IGTF from the principal.
+            if (
+                self.igtf_note_debit_include_in_payment
+                and company_currency.is_zero(payment_residual_base)
+                and self._igtf_redo_payment_with_cross(payment, invoice, reconcilable_lines)
+            ):
+                continue
 
             # `payment.igtf_amount` (calculado por la base con
             # `indexed_default`) respeta si el pago es indexado o no, pero

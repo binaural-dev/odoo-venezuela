@@ -11,6 +11,11 @@
 				<separator/>
 				<filter string="Customer Retention" name="filter_type_customer" domain="[('type','=','out_invoice')]"/>
 				<filter string="Supplier Retention" name="filter_type_supplier" domain="[('type','=','in_invoice')]"/>
+				<separator/>
+				<filter string="IVA" name="filter_retention_iva" domain="[('type_retention','=','iva')]"/>
+				<filter string="Stamp Tax 1x1000" name="filter_retention_stamp" domain="[('type_retention','=','stamp')]"/>
+				<filter string="Social Responsibility" name="filter_retention_social_resp" domain="[('type_retention','=','social_resp')]"/>
+				<filter string="Retention Type" name="group_type_retention" context="{'group_by': 'type_retention'}"/>
 			</search>
 		</field>
 	</record>
@@ -37,6 +42,7 @@
 				<field name="retention_amount" sum="Total Retention Amount"/>
 				<field name="state_show"/>
 				<field name="type_show" optional="hide"/>
+				<field name="type_retention" optional="show"/>
 				<!-- Invisible fields -->
 				<field name="type" column_invisible="True"/>
 				<field name="state" column_invisible="True"/>
@@ -47,6 +53,6 @@
 		<field name="name">Retention Line Report</field>
 		<field name="res_model">retention.line.report</field>
 		<field name="view_mode">list</field>
-		<field name="context">{"search_default_filter_type_supplier": 1}</field>
+		<field name="context">{"search_default_filter_type_supplier": 1, "search_default_filter_retention_iva": 1}</field>
 	</record>
 </odoo>
