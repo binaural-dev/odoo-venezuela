@@ -2198,3 +2198,35 @@ msgid ""
 "is posted."
 msgstr ""
 "No hay tasa para la fecha %(date)s; se calculará al publicar el asiento."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/account_move_import.py:0
+msgid ""
+"There is no rate registered for %(currency)s on %(date)s (invoice date). "
+"Register it before importing."
+msgstr ""
+"No hay tasa registrada para %(currency)s el %(date)s (fecha de la factura). "
+"Regístrela antes de importar."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/account_move_import.py:0
+msgid ""
+"The Currency Rate (%(rate)s) must be 1 for accounting records in the company "
+"currency (%(currency)s). Leave the column empty or set it to 1."
+msgstr ""
+"La Tasa de cambio (%(rate)s) debe ser 1 para los registros contables en la "
+"moneda de la compañía (%(currency)s). Deje la columna vacía o use 1."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/account_move_import.py:0
+msgid ""
+"The Currency Rate (%(rate)s) does not match the rate registered for "
+"%(currency)s on %(date)s: %(expected)s (1 %(currency)s = %(inverse)s "
+"%(company_currency)s). Leave the column empty to use the registered rate."
+msgstr ""
+"La Tasa de cambio (%(rate)s) no corresponde con la registrada para "
+"%(currency)s el %(date)s: %(expected)s (1 %(currency)s = %(inverse)s "
+"%(company_currency)s). Deje la columna vacía para usar la tasa registrada."
