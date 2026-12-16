@@ -334,6 +334,22 @@ class AccountPayment(models.Model):
     def _check_date_not_in_future(self):
         self._l10n_ve_check_payment_date_not_in_future("date")
 
+    def _l10n_ve_has_writeoff_lines(self):
+        """A zero-amount payment that carries a non-zero write-off line is not
+        empty: it settles a residual against the write-off account (e.g. the
+        cent left over by the rounding of a withholding, paid from the
+        register wizard with "Mark as fully paid"), so it may be confirmed.
+        """
+        self.ensure_one()
+        if not self.move_id:
+            return False
+        writeoff_lines = self._seek_for_lines()[2]
+        return any(
+            not line.currency_id.is_zero(line.amount_currency)
+            or not line.company_currency_id.is_zero(line.balance)
+            for line in writeoff_lines
+        )
+
     def action_post(self):
         """Block confirming a bank payment that would end up with no
         outstanding account and therefore no journal entry -- core silently
@@ -358,7 +374,10 @@ class AccountPayment(models.Model):
         # y debe poder cerrar la sesión: se exime con el contexto from_pos.
         if not self.env.context.get("from_pos"):
             for payment in self:
-                if payment.currency_id.is_zero(payment.amount):
+                if (
+                    payment.currency_id.is_zero(payment.amount)
+                    and not payment._l10n_ve_has_writeoff_lines()
+                ):
                     raise UserError(
                         _(
                             "You cannot confirm a payment with an amount of 0.0. "
