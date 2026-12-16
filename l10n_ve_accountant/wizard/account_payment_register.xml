@@ -50,30 +50,33 @@
                 <div role="alert" class="alert alert-warning" name="l10n_ve_review_date_alert" invisible="not l10n_ve_review_date_message">
                     <field name="l10n_ve_review_date_message" class="fw-bold"/>
                 </div>
-                <!-- Dentro de un div: un <group> suelto bajo <form> antes del grupo principal corre los
-                     xpath posicionales de otros módulos (//form/group/group[1] de l10n_ve_igtf). -->
-                <div name="l10n_ve_review_block" invisible="not l10n_ve_review_needed">
-                <group string="Review before creating the payment" name="l10n_ve_review">
-                    <group>
-                        <field name="l10n_ve_review_posted_date"/>
-                        <field name="l10n_ve_review_amount"/>
-                        <field name="l10n_ve_exchange_native" invisible="not l10n_ve_exchange_native"/>
-                        <field name="l10n_ve_exchange_foreign" invisible="not l10n_ve_exchange_foreign"/>
+            </xpath>
+            <!-- La revisión va debajo de los campos nativos, justo antes de los botones. Dentro de un div: un
+                 <group> suelto bajo <form> corre los xpath posicionales de otros módulos (//form/group/group[1]
+                 de l10n_ve_igtf). -->
+            <xpath expr="//form/footer" position="before">
+                <div name="l10n_ve_review_block" class="mt-3" invisible="not l10n_ve_review_needed">
+                    <group string="Review before creating the payment" name="l10n_ve_review">
+                        <group>
+                            <field name="l10n_ve_review_posted_date"/>
+                            <field name="l10n_ve_review_amount"/>
+                            <field name="l10n_ve_exchange_native" invisible="not l10n_ve_exchange_native"/>
+                            <field name="l10n_ve_exchange_foreign" invisible="not l10n_ve_exchange_foreign"/>
+                        </group>
+                        <group>
+                            <field name="l10n_ve_exchange_document" invisible="not l10n_ve_exchange_document"/>
+                            <field name="l10n_ve_exchange_journal_id" options="{'no_open': True}" invisible="not l10n_ve_exchange_journal_id"/>
+                            <field name="l10n_ve_exchange_date" invisible="not l10n_ve_exchange_date"/>
+                        </group>
                     </group>
-                    <group>
-                        <field name="l10n_ve_exchange_document" invisible="not l10n_ve_exchange_document"/>
-                        <field name="l10n_ve_exchange_journal_id" options="{'no_open': True}" invisible="not l10n_ve_exchange_journal_id"/>
-                        <field name="l10n_ve_exchange_date" invisible="not l10n_ve_exchange_date"/>
-                    </group>
-                    <div colspan="2" class="text-muted">
+                    <div class="text-muted small mb-2">
                         A positive amount is a gain and a negative one a loss. It is the result of creating this
                         payment; nothing has been saved yet.
                     </div>
-                    <div colspan="2" class="d-flex align-items-center gap-2">
-                        <field name="l10n_ve_review_acknowledged" nolabel="1"/>
-                        <label for="l10n_ve_review_acknowledged" class="fw-bold"/>
+                    <div class="d-flex align-items-center gap-2">
+                        <field name="l10n_ve_review_acknowledged" nolabel="1" class="mb-0"/>
+                        <label for="l10n_ve_review_acknowledged" class="fw-bold mb-0"/>
                     </div>
-                </group>
                 </div>
             </xpath>
             <xpath expr="//field[@name='payment_date']" position="after">
@@ -128,8 +131,8 @@
                     nothing has been saved yet.
                 </div>
                 <div class="d-flex align-items-center gap-2 mt-2">
-                    <field name="acknowledged" nolabel="1"/>
-                    <label for="acknowledged" class="fw-bold"/>
+                    <field name="acknowledged" nolabel="1" class="mb-0"/>
+                    <label for="acknowledged" class="fw-bold mb-0"/>
                 </div>
                 <footer>
                     <button name="action_apply" string="Apply" type="object" class="btn-primary" data-hotkey="q"/>

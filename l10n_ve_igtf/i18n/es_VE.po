@@ -1157,3 +1157,13 @@ msgstr "Vista previa: fechas movidas (ajuste de conversión)"
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__preview_shifts_historic
 msgid "Preview: moved dates (historic)"
 msgstr "Vista previa: fechas movidas (histórico)"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,help:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__alternate_currency_id
+msgid "Foreign currency for the company"
+msgstr "Moneda alterna de la compañía"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__alternate_currency_id
+msgid "Foreign Currency"
+msgstr "Moneda alterna"

@@ -22,6 +22,7 @@ TA-88008 pide avisar ambos ANTES de guardar, con los montos exactos, sin bloquea
 - **«Agregar» en la factura** y **conciliación bancaria** (enterprise): el widget llama a `l10n_ve_assign_outstanding_reviewed` y el selector de apuntes a `l10n_ve_set_line_reviewed`. Con diferencial devuelven `l10n_ve.exchange.review.wizard`; sin él, cruzan directo como antes.
 - **Cruce de anticipos en Bs** (`l10n_ve_igtf`, `revalorize_advance_wizard`, solo en Mixto): vista previa por opción en modo preview (nombres PREVIEW, sin asientos de diferencial, `lock_timeout` de 1 s) y casilla de confirmación. En Activo y Desactivado el anticipo se aplica directo desde «Agregar», con la revisión de arriba.
 - **Fechas movidas:** un gancho en `_get_accounting_date` anota, durante el ensayo o la vista previa, cada fecha que Odoo mueve por período bloqueado o por la secuencia del diario; las revisiones avisan las que quedan en un asiento creado, con diario, fecha original, fecha real y motivo, y exigen la casilla aunque no haya diferencial.
+- **Ubicación y traducciones:** en el wizard de pago la revisión va debajo de los campos nativos, antes de los botones, y la casilla queda alineada con su texto en las tres revisiones; todo texto nuevo del cambio tiene su traducción es_VE, verificada contra la plantilla de la base.
 - **Concurrencia:** el ensayo vive en un savepoint de la misma transacción; los bloqueos de fila se liberan al deshacer. La vista previa de anticipos usa `lock_timeout` para no esperar a otros usuarios.
 - Traducciones es_VE de todos los textos nuevos.
 
