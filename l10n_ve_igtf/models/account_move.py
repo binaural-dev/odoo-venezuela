@@ -394,10 +394,7 @@ class AccountMove(models.Model):
             self.company_id, self.partner_id, is_customer, need_account=not advance_line,
         )
         if not advance_line:
-            if is_customer: # O usa tu lógica de partner_type
-                advance_line = self.partner_id.default_advance_customer_account_id
-            else:
-                advance_line = self.partner_id.default_advance_supplier_account_id
+            advance_line = self.partner_id._get_advance_account(is_customer, self.company_id)
         
         advance_val = False
         counter_part_val = False
@@ -899,10 +896,7 @@ class AccountMove(models.Model):
 
         if not advance_line:
             
-            if is_customer: # use your partner_type logic
-                advance_line = self.partner_id.default_advance_customer_account_id
-            else:
-                advance_line = self.partner_id.default_advance_supplier_account_id
+            advance_line = self.partner_id._get_advance_account(is_customer, self.company_id)
                 
 
         original_advance_lines = payment_move.line_ids.filtered(
@@ -1415,7 +1409,9 @@ class AccountMove(models.Model):
                         new_f_debit = current_f_debit + igtf_line.foreign_debit
                         new_f_credit = current_f_credit + igtf_line.foreign_credit
                     
-                    advance_account = payment_move.partner_id.default_advance_customer_account_id.id if current_credit > 0 else  payment_move.partner_id.default_advance_supplier_account_id.id
+                    advance_account = payment_move.partner_id._get_advance_account(
+                        current_credit > 0, payment_move.company_id
+                    ).id
                     
                     line_vals = {
                         'debit': new_debit,
