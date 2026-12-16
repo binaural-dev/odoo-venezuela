@@ -81,14 +81,14 @@ class AccountPaymentAndIgtf(models.Model):
 
 
     @api.depends(
-        "partner_id", "partner_type",  "is_advance_payment"
+        "partner_id", "partner_type",  "is_advance_payment", "company_id"
     )
     def _compute_destination_account_id(self):
 
         for payment in self:
             if payment.partner_id:
-                customer_account = payment.partner_id.default_advance_customer_account_id.id
-                supplier_account = payment.partner_id.default_advance_supplier_account_id.id
+                customer_account = payment.partner_id._get_advance_account(True, payment.company_id).id
+                supplier_account = payment.partner_id._get_advance_account(False, payment.company_id).id
 
                 if payment.is_advance_payment:
                     if payment.partner_type == "customer" and customer_account:
@@ -229,11 +229,9 @@ class AccountPaymentAndIgtf(models.Model):
         
     def _create_igtf_moves_in_payments(self, vals, write_off_line_vals = False):
         
-        igtf_account = (
-            self.partner_id.default_advance_customer_account_id.id
-            if self.partner_type == "customer"
-            else  self.partner_id.default_advance_supplier_account_id.id
-        )
+        igtf_account = self.partner_id._get_advance_account(
+            self.partner_type == "customer", self.company_id
+        ).id
         if self.env.context.get("from_pos", False):
             return
 
