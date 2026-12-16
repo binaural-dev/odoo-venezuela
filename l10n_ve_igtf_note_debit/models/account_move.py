@@ -420,10 +420,7 @@ class AccountMove(models.Model):
             self.company_id, self.partner_id, is_customer, need_account=not advance_line,
         )
         if not advance_line:
-            advance_line = (
-                self.partner_id.default_advance_customer_account_id if is_customer
-                else self.partner_id.default_advance_supplier_account_id
-            )
+            advance_line = self.partner_id._get_advance_account(is_customer, self.company_id)
 
         if is_customer:
             name_rp, name_adv = "CUENTA POR COBRAR CLIENTE", "ANTICIPO/CLIENTE"
