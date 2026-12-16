@@ -713,21 +713,6 @@ msgstr "¿Es cuenta de anticipo?"
 
 
 #. module: l10n_ve_igtf
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_company__revalorize_payments_vef
-msgid "Keep historic alternate amount by default (obsolete)"
-msgstr "Conservar monto alterno histórico por defecto (obsoleto)"
-
-#. module: l10n_ve_igtf
-#: model:ir.model.fields,help:l10n_ve_igtf.field_res_company__revalorize_payments_vef
-msgid ""
-"Obsolete (ticket 88205): replaced by the alternate currency conversion "
-"adjustment. Kept only for the migration."
-msgstr ""
-"Obsoleto (ticket 88205): lo reemplaza el Ajuste de Conversión de moneda "
-"alterna. Se conserva solo para la migración."
-
-
-#. module: l10n_ve_igtf
 #: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.view_form_move_inherited_binaural_advance_payment
 msgid "You have"
 msgstr "Tiene"

@@ -1,5 +1,6 @@
 from odoo import fields, models, api, _
 from odoo.exceptions import UserError, ValidationError
+from odoo.tools.sql import column_exists, create_column
 
 # Account types allowed for the IGTF rounding difference (profit and loss accounts).
 IGTF_ROUNDING_ACCOUNT_TYPES = ["income", "income_other", "expense", "expense_direct_cost"]
@@ -7,6 +8,28 @@ IGTF_ROUNDING_ACCOUNT_TYPES = ["income", "income_other", "expense", "expense_dir
 
 class ResCompany(models.Model):
     _inherit = "res.company"
+
+    def _auto_init(self):
+        """Ticket 88205: the first time the column of `revalorize_alter_mode` is created, each company takes
+        the mode equivalent to the old check `revalorize_payments_vef` (checked = payments kept the historic
+        alternate amount -> Active; unchecked = rate of the later date -> Disabled).
+
+        It does not depend on the module version: it runs on the update that creates the column, whatever
+        version the database comes from, and never again (it does not overwrite what the user chooses later).
+        Without the old column (new install) the ORM creates the column with its default (Disabled).
+        The old column is dropped by Odoo at the end of that update, because the field no longer exists."""
+        cr = self.env.cr
+        if (not column_exists(cr, "res_company", "revalorize_alter_mode")
+                and column_exists(cr, "res_company", "revalorize_payments_vef")):
+            create_column(cr, "res_company", "revalorize_alter_mode", "varchar")
+            cr.execute(
+                """
+                UPDATE res_company
+                   SET revalorize_alter_mode = CASE WHEN COALESCE(revalorize_payments_vef, false)
+                                                    THEN 'active' ELSE 'inactive' END
+                """
+            )
+        return super()._auto_init()
 
     customer_account_igtf_id = fields.Many2one(
         "account.account", domain=[("account_type", "=", "liability_current"),], copy=False
@@ -37,13 +60,6 @@ class ResCompany(models.Model):
         string="Advance Supplier Account",
         domain = [('account_type', '=', 'asset_current'),("is_advance_account", "=", True),('reconcile','=',True)],
         help="Account used for advance payments to suppliers",copy=False
-    )
-
-    revalorize_payments_vef = fields.Boolean(
-        string="Keep historic alternate amount by default (obsolete)",
-        copy=False, default=False,
-        help="Obsolete (ticket 88205): replaced by the alternate currency conversion adjustment. "
-             "Kept only for the migration.",
     )
 
     revalorize_alter_mode = fields.Selection(

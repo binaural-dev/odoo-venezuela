@@ -1,6 +1,3 @@
-import importlib.util
-import os
-
 from odoo import Command
 from odoo.tests import Form, tagged
 
@@ -70,23 +67,52 @@ class TestRevalorizeAlterConfig(CurrencyFixtureCommon):
             self.company.invalidate_recordset()
             self.assertEqual(self.company.revalorize_alter_mode, mode)
 
-    def test_05_migration_maps_old_check(self):
-        """Check anterior marcado (conservaba el monto alterno histórico) -> Activo; desmarcado -> Desactivado.
-        El pago conserva su check."""
-        path = os.path.join(os.path.dirname(__file__), "..", "migrations", "19.0.1.2.42", "post-migration.py")
-        spec = importlib.util.spec_from_file_location("post_migration_88205", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+    def _recreate_mode_column(self, old_values=None):
+        """Simula el update desde una base sin el campo nuevo: borra la columna del modo y, si se pasa
+        `old_values` ({compañía: valor}), crea la columna del check anterior con esos valores; luego corre
+        el `_auto_init` del modelo como lo hace el update del módulo."""
+        cr = self.env.cr
+        self.env.flush_all()
+        cr.execute("ALTER TABLE res_company DROP COLUMN revalorize_alter_mode")
+        cr.execute("ALTER TABLE res_company DROP COLUMN IF EXISTS revalorize_payments_vef")
+        if old_values is not None:
+            cr.execute("ALTER TABLE res_company ADD COLUMN revalorize_payments_vef boolean")
+            for company, value in old_values.items():
+                cr.execute("UPDATE res_company SET revalorize_payments_vef = %s WHERE id = %s", (value, company.id))
+        self._run_auto_init()
+
+    def _run_auto_init(self):
+        """Lo que hace el update del módulo con el modelo (`_auto_init` + `init`)."""
+        self.env.registry.init_models(self.env.cr, ["res.company"], {"module": "l10n_ve_igtf"}, install=False)
+        self.env.invalidate_all()
+
+    def test_05_auto_init_maps_old_check(self):
+        """Check anterior marcado (conservaba el monto alterno histórico) -> Activo; desmarcado o vacío ->
+        Desactivado. El pago conserva su check."""
         other = self.env["res.company"].create({"name": "Compañía 2 (88205)"})
-        self.company.revalorize_payments_vef = True
-        other.revalorize_payments_vef = False
+        third = self.env["res.company"].create({"name": "Compañía 3 (88205)"})
         payment = self._form().save()
         keep = payment.keep_alter_value_vef
-        module.migrate(self.env.cr, "19.0.1.2.27")
-        self.env.invalidate_all()
+        self._recreate_mode_column({self.company: True, other: False, third: None})
         self.assertEqual(self.company.revalorize_alter_mode, "active")
         self.assertEqual(other.revalorize_alter_mode, "inactive")
+        self.assertEqual(third.revalorize_alter_mode, "inactive")
         self.assertEqual(payment.keep_alter_value_vef, keep)
+
+    def test_05b_auto_init_runs_only_once(self):
+        """Con la columna ya creada, otro update no pisa lo que eligió el usuario."""
+        self._recreate_mode_column({self.company: True})
+        self.company.revalorize_alter_mode = "mixed"
+        self.env.flush_all()
+        self._run_auto_init()
+        self.assertEqual(self.company.revalorize_alter_mode, "mixed")
+
+    def test_05c_auto_init_without_old_column_uses_default(self):
+        """Instalación nueva (sin el check anterior): todas las compañías quedan en Desactivado."""
+        other = self.env["res.company"].create({"name": "Compañía 2 (88205)"})
+        self._recreate_mode_column()
+        self.assertEqual(self.company.revalorize_alter_mode, "inactive")
+        self.assertEqual(other.revalorize_alter_mode, "inactive")
 
     def test_06_settings_need_accounting_rights(self):
         user = self.env["res.users"].create({
