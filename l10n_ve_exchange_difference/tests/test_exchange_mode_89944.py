@@ -1,7 +1,9 @@
 from lxml import etree
 
+from odoo import Command, fields
 from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
+from odoo.tools.misc import format_date
 
 from .common import ExchangeNoteCommon
 
@@ -20,6 +22,53 @@ class TestExchangeMode89944(ExchangeNoteCommon):
     diferencial es de 400 Bs."""
 
     _correlative = 0
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # Fechas a las que Odoo puede mover la nota (fin de mes del cruce, o del primer mes abierto
+        # después de un bloqueo al 30/09): la tasa se busca solo para la fecha exacta.
+        existing = set(cls.usd.rate_ids.mapped("name"))
+        cls.usd.write({"rate_ids": [
+            Command.create({"name": day, "company_rate": 1 / cls.rate_payment_date})
+            for day in map(fields.Date.to_date, ("2026-01-31", "2026-08-31", "2026-10-01", "2026-10-31", "2026-12-31"))
+            if day not in existing
+        ]})
+        # EUR para tener los dos diferenciales a la vez: 100 EUR valen 5.000 Bs (125 USD) el 01/01 y
+        # 4.000 Bs (111,11 USD) el 01/08. Nativo: 1.000 Bs; alterno: 13,89 USD.
+        cls.eur = cls.env.ref("base.EUR")
+        cls.eur.write({"active": True, "rate_ids": [
+            Command.create({"name": day, "company_rate": 1 / rate})
+            for day, rate in (("2026-01-01", 50.0), ("2026-08-01", 40.0), ("2026-08-31", 40.0),
+                              ("2026-10-01", 40.0), ("2026-10-31", 40.0), ("2026-12-31", 40.0),
+                              (fields.Date.today(), 40.0))
+        ]})
+        eur_account = cls.env["account.account"].create({
+            "name": "Banco EUR 89944", "code": "BEUR89944", "account_type": "asset_cash", "currency_id": cls.eur.id,
+        })
+        methods = {}
+        for direction in ("in", "out"):
+            methods["%sbound_payment_method_line_ids" % direction] = [Command.clear(), Command.create({
+                "name": "Manual",
+                "payment_method_id": cls.env.ref("account.account_payment_method_manual_%s" % direction).id,
+                "payment_account_id": eur_account.id,
+            })]
+        cls.eur_bank_journal = cls.env["account.journal"].create({
+            "name": "Banco EUR 89944", "type": "bank", "code": "BE899", "currency_id": cls.eur.id,
+            "company_id": cls.company.id, "default_account_id": eur_account.id, **methods,
+        })
+        # La NC de diferencial de proveedor exige la secuencia de notas de crédito del diario de compras.
+        if not cls.purchase_journal.refund_sequence_id:
+            cls.purchase_journal.write({
+                "refund_sequence": True,
+                "refund_sequence_id": cls.env["ir.sequence"].create({
+                    "name": "NC Compras Prueba 89944",
+                    "code": "l10n.ve.exchange.purchase.refund.test",
+                    "company_id": cls.company.id,
+                    "prefix": "NCPROV/%(year)s/",
+                    "padding": 4,
+                }).id,
+            })
 
     # --- Helpers -----------------------------------------------------------------------------
 
@@ -118,6 +167,23 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         self.assertFalse(self._exchange_entries(invoice), "Con nota no debe haber asiento automático.")
         return notes
 
+    def _set_document_date(self, move, document_date):
+        """Fecha del documento (`invoice_date_display`, la fiscal); `invoice_date` es la de la tasa."""
+        with Form(move) as move_form:
+            move_form.invoice_date_display = document_date
+        return move
+
+    def _native_accounting_date(self, move_type, journal, base_date):
+        """Fecha que Odoo le daría en este momento a un documento de `move_type` en `journal` con
+        fecha `base_date` (`_get_accounting_date`: período bloqueado y secuencia del diario). Se
+        calcula antes de pagar: después, la nota ya cuenta en la secuencia del diario."""
+        product = self.company.l10n_ve_exchange_note_product_id
+        taxes = product.supplier_taxes_id if move_type.startswith("in_") else product.taxes_id
+        temp = self.env["account.move"].new({
+            "move_type": move_type, "journal_id": journal.id, "company_id": self.company.id,
+        })
+        return temp._get_accounting_date(fields.Date.to_date(base_date), bool(taxes))
+
     def _assert_entry(self, invoice):
         self.assertFalse(self._notes(invoice), "Con asiento contable no debe emitirse ninguna nota.")
         self.assertTrue(self._exchange_entries(invoice), "Debió crearse el asiento automático de diferencial.")
@@ -206,12 +272,15 @@ class TestExchangeMode89944(ExchangeNoteCommon):
     # --- Proveedores ---------------------------------------------------------------------------
 
     def test_vendor_gain_note_is_credit_note(self):
-        bill = self._create_bill("2026-01-01")
+        bill = self._set_document_date(self._create_bill("2026-01-01"), "2026-01-01")
+        expected_date = self._native_accounting_date("in_refund", bill.journal_id, "2026-08-01")
         self._pay(bill, "2026-08-01", mode="note")
         note = self._assert_note(bill, "in_refund", 400.0, self.acc_exchange_gain)
         self.assertEqual(note.reversed_entry_id, bill)
         self.assertEqual(note.journal_id, bill.journal_id)
-        self.assertEqual(str(note.date), "2026-08-01", "La nota lleva la fecha del pago.")
+        self.assertEqual(str(note.invoice_date_display), "2026-08-01", "La nota lleva la fecha del cruce (la más reciente).")
+        self.assertEqual(note.date, expected_date)
+        self.assertTrue(note.name.startswith("NCPROV/"), "La NC se numera con la secuencia de notas de crédito.")
         self._assert_closed(bill)
 
     def test_vendor_loss_note_is_debit_note(self):
@@ -233,6 +302,190 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         self._pay(bill, "2026-01-15", mode="entry")
         self._assert_entry(bill)
         self._assert_closed(bill)
+
+    # --- Fecha de la nota: la del diferencial nativo -----------------------------------------------
+
+    def test_customer_note_never_before_invoice(self):
+        """Pago anterior a la factura: como el asiento de diferencial, la nota va con la fecha más
+        reciente del cruce (la de la factura)."""
+        invoice = self._set_document_date(self._create_invoice("2026-08-01"), "2026-08-01")
+        self._pay(invoice, "2026-01-15", mode="note")
+        note = self._assert_note(invoice, "out_invoice", 400.0, self.acc_exchange_gain)
+        self.assertEqual(str(note.invoice_date_display), "2026-08-01")
+        self.assertEqual(str(note.date), "2026-08-01")
+
+    def test_vendor_note_never_before_bill(self):
+        """Caso 4 de QA: factura de proveedor posterior al pago. La nota no queda antes de su factura."""
+        bill = self._set_document_date(self._create_bill("2026-08-01"), "2026-08-01")
+        expected_date = self._native_accounting_date("in_invoice", bill.journal_id, "2026-08-01")
+        self._pay(bill, "2026-01-15", mode="note")
+        note = self._assert_note(bill, "in_invoice", 400.0, self.acc_exchange_loss)
+        self.assertEqual(str(note.invoice_date_display), "2026-08-01")
+        self.assertEqual(note.date, expected_date)
+        self.assertGreaterEqual(str(note.date), "2026-08-01")
+        self._assert_closed(bill)
+
+    def test_customer_note_moved_by_sale_lock_date(self):
+        invoice = self._post(self._set_document_date(self._create_invoice("2026-01-01"), "2026-01-01"))
+        self.company.sale_lock_date = "2026-09-30"
+        expected_date = self._native_accounting_date("out_refund", invoice.journal_id, "2026-08-01")
+        self._pay(invoice, "2026-08-01", mode="note")
+        note = self._assert_note(invoice, "out_refund", 400.0, self.acc_exchange_loss)
+        self.assertGreater(str(note.date), "2026-09-30", "La nota no puede quedar en el período bloqueado.")
+        self.assertEqual(note.date, expected_date)
+        self.assertEqual(note.invoice_date_display, note.date, "En clientes la fecha de la nota es la contable.")
+        self._assert_closed(invoice)
+
+    def test_vendor_note_moved_by_purchase_lock_date(self):
+        """La revisión avisa que la nota se mueve por el bloqueo del diario de compras."""
+        bill = self._post(self._set_document_date(self._create_bill("2026-01-01"), "2026-01-01"))
+        self.company.purchase_lock_date = "2026-09-30"
+        expected_date = self._native_accounting_date("in_refund", bill.journal_id, "2026-08-01")
+        self.company.l10n_ve_exchange_use_nd_nc_vendor = True  # la nota es el valor por defecto
+        wizard = self._payment_wizard(bill, "2026-08-01")
+        wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+        shown_message = wizard.l10n_ve_review_date_message or ""
+        self._create_payments_reviewed(wizard, "note")
+        self.env.invalidate_all()
+        note = self._assert_note(bill, "in_refund", 400.0, self.acc_exchange_gain)
+        self.assertGreater(str(note.date), "2026-09-30", "La nota no puede quedar en el período bloqueado.")
+        self.assertEqual(note.date, expected_date)
+        self.assertEqual(str(note.invoice_date_display), "2026-08-01", "La fecha del proveedor no se mueve.")
+        self.assertIn(bill.journal_id.display_name, shown_message)
+        self.assertIn(format_date(self.env, note.date), shown_message)
+        self._assert_closed(bill)
+
+    # --- La revisión anuncia lo que se crea ------------------------------------------------------
+
+    def _eur_document(self, move_type):
+        """Factura de cliente o de proveedor de 100 EUR del 01/01, publicada."""
+        is_vendor = move_type == "in_invoice"
+        with Form(self.env["account.move"].with_context(default_move_type=move_type)) as move_form:
+            move_form.partner_id = self.partner
+            move_form.invoice_date = "2026-01-01"
+            move_form.journal_id = self.purchase_journal if is_vendor else self.sale_journal
+            move_form.currency_id = self.eur
+            if is_vendor:
+                TestExchangeMode89944._correlative += 1
+                move_form.correlative = "00-89944-E%03d" % TestExchangeMode89944._correlative
+                if not move_form._get_modifier("name", "invisible"):
+                    move_form.name = "FAC-89944-E%03d" % TestExchangeMode89944._correlative
+        move = move_form.save()
+        with Form(move) as move_form:
+            with move_form.invoice_line_ids.new() as line:
+                line.product_id = self.sale_product
+                line.quantity = 1
+                line.price_unit = 100.0
+        return self._post(self._set_document_date(move, "2026-01-01"))
+
+    def _review_and_pay(self, document, mode):
+        """Paga 100 EUR el 01/08 por la revisión: devuelve lo que anunció la revisión."""
+        with Form.from_action(self.env, document.action_register_payment()) as pay_form:
+            pay_form.journal_id = self.eur_bank_journal
+            pay_form.payment_date = "2026-08-01"
+        wizard = pay_form.record
+        wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+        if wizard.l10n_ve_exchange_mode != mode:
+            with Form(wizard) as review:
+                review.l10n_ve_exchange_mode = mode
+            wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+        shown = {
+            "native": wizard.l10n_ve_exchange_native,
+            "foreign": wizard.l10n_ve_exchange_foreign,
+            "date": wizard.l10n_ve_exchange_date,
+            "journal": wizard.l10n_ve_exchange_journal_id,
+            "message": wizard.l10n_ve_exchange_message or "",
+            "shifts": wizard.l10n_ve_review_date_message or "",
+        }
+        self._create_payments_reviewed(wizard, mode)
+        self.env.invalidate_all()
+        return shown
+
+    def _exchange_amounts(self, entry):
+        accounts = self.company.income_currency_exchange_account_id | self.company.expense_currency_exchange_account_id
+        lines = entry.line_ids.filtered(lambda l: l.account_id in accounts)
+        return (sum(lines.mapped("credit")) - sum(lines.mapped("debit")),
+                sum(lines.mapped("foreign_credit")) - sum(lines.mapped("foreign_debit")))
+
+    def _assert_review_matches_note(self, document, shown, sign):
+        """Con nota: la revisión muestra el monto, la fecha y el diario de la nota, que lleva solo el
+        nativo. El alterno sale aparte, en un asiento cuyo diario y fecha avisa el mensaje."""
+        note = self._notes(document)
+        self.assertEqual(len(note), 1)
+        self.assertFalse(sum(note.line_ids.mapped("foreign_debit")) or sum(note.line_ids.mapped("foreign_credit")),
+                         "La nota no lleva el diferencial alterno.")
+        self.assertAlmostEqual(note.amount_total_signed, sign * 1000.0, places=2)
+        self.assertAlmostEqual(shown["native"], note.amount_total_signed, places=2)
+        self.assertEqual(shown["date"], note.date)
+        self.assertEqual(shown["journal"], note.journal_id)
+        entry = self._exchange_entries(document)
+        self.assertEqual(len(entry), 1, "El diferencial alterno va en su propio asiento.")
+        native, foreign = self._exchange_amounts(entry)
+        self.assertAlmostEqual(native, 0.0, places=2, msg="El asiento alterno no repite el nativo de la nota.")
+        self.assertAlmostEqual(foreign, sign * 13.89, places=2)
+        self.assertAlmostEqual(shown["foreign"], foreign, places=2)
+        self.assertIn(entry.journal_id.display_name, shown["message"])
+        self.assertIn(format_date(self.env, entry.date), shown["message"])
+        return note
+
+    def _assert_review_matches_entry(self, document, shown, sign):
+        self.assertFalse(self._notes(document))
+        entry = self._exchange_entries(document)
+        self.assertEqual(len(entry), 1)
+        native, foreign = self._exchange_amounts(entry)
+        self.assertAlmostEqual(native, sign * 1000.0, places=2)
+        self.assertAlmostEqual(shown["native"], native, places=2)
+        self.assertAlmostEqual(shown["foreign"], foreign, places=2)
+        self.assertEqual(shown["date"], entry.date)
+        self.assertEqual(shown["journal"], entry.journal_id)
+        self.assertNotIn("recorded apart", shown["message"])
+
+    def test_review_matches_customer_note(self):
+        invoice = self._eur_document("out_invoice")
+        self._assert_review_matches_note(invoice, self._review_and_pay(invoice, "note"), -1)
+        self._assert_closed(invoice)
+
+    def test_review_matches_customer_note_moved_by_lock(self):
+        invoice = self._eur_document("out_invoice")
+        self.company.sale_lock_date = "2026-09-30"
+        shown = self._review_and_pay(invoice, "note")
+        note = self._assert_review_matches_note(invoice, shown, -1)
+        self.assertGreater(str(note.date), "2026-09-30")
+        self.assertIn(note.journal_id.display_name, shown["shifts"])
+        self.assertIn(format_date(self.env, note.date), shown["shifts"])
+
+    def test_review_matches_customer_entry(self):
+        invoice = self._eur_document("out_invoice")
+        self._assert_review_matches_entry(invoice, self._review_and_pay(invoice, "entry"), -1)
+
+    def test_review_matches_vendor_note(self):
+        bill = self._eur_document("in_invoice")
+        shown = self._review_and_pay(bill, "note")
+        note = self._assert_review_matches_note(bill, shown, 1)
+        if note.date != note.invoice_date_display:
+            self.assertIn(format_date(self.env, note.date), shown["shifts"])
+        self._assert_closed(bill)
+
+    def test_review_matches_vendor_note_moved_by_lock(self):
+        bill = self._eur_document("in_invoice")
+        self.company.purchase_lock_date = "2026-09-30"
+        shown = self._review_and_pay(bill, "note")
+        note = self._assert_review_matches_note(bill, shown, 1)
+        self.assertGreater(str(note.date), "2026-09-30")
+        self.assertIn(note.journal_id.display_name, shown["shifts"])
+        self.assertIn(format_date(self.env, note.date), shown["shifts"])
+
+    def test_review_matches_vendor_entry(self):
+        bill = self._eur_document("in_invoice")
+        self._assert_review_matches_entry(bill, self._review_and_pay(bill, "entry"), 1)
+
+    def test_vendor_credit_note_requires_refund_sequence(self):
+        self.purchase_journal.refund_sequence_id = False
+        bill = self._create_bill("2026-01-01")
+        with self.assertRaisesRegex(UserError, "Refund Sequence"):
+            self._pay(bill, "2026-08-01", mode="note")
+        self.assertFalse(self._notes(bill))
+        self.assertEqual(bill.payment_state, "not_paid")
 
     def test_vendor_note_number_completed_after_posting(self):
         bill = self._create_bill("2026-01-01")

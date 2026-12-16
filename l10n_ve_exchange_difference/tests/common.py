@@ -64,6 +64,12 @@ class ExchangeNoteCommon(TransactionCase):
                     "name": "2026-08-01",
                     "company_rate": 1 / cls.rate_payment_date,
                 }),
+                # Fin de mes del 01/08: con la fecha fiscal de la factura en su fecha, Odoo lleva ahí
+                # el asiento de diferencial cuando la secuencia del diario reinicia por período.
+                Command.create({
+                    "name": "2026-08-31",
+                    "company_rate": 1 / cls.rate_payment_date,
+                }),
                 # The rate is looked up ONLY for the exact date (`compute_rate` no longer uses the
                 # nearest or the previous one): today (default date of invoices and payments
                 # when the test sets no other) and 2006-01-01 (test entries with a very
@@ -472,6 +478,8 @@ class ExchangeNoteCommon(TransactionCase):
         with Form(self.env["account.move"].with_context(default_move_type="out_invoice")) as inv_form:
             inv_form.partner_id = self.partner
             inv_form.invoice_date = invoice_date
+            # Fecha fiscal del documento = su fecha, como la carga el usuario (si no, queda en hoy).
+            inv_form.invoice_date_display = invoice_date
             # `journal_id` ANTES que `currency_id`: el onchange del diario
             # reasigna la moneda a la del propio diario (VEF, la de la
             # compañía) si se hace en el orden contrario, pisando el USD.
@@ -493,6 +501,8 @@ class ExchangeNoteCommon(TransactionCase):
         with Form(self.env["account.move"].with_context(default_move_type="out_invoice")) as inv_form:
             inv_form.partner_id = self.partner
             inv_form.invoice_date = invoice_date
+            # Fecha fiscal del documento = su fecha, como la carga el usuario (si no, queda en hoy).
+            inv_form.invoice_date_display = invoice_date
             inv_form.journal_id = self.sale_journal
         invoice = inv_form.save()
         self.assertEqual(invoice.currency_id, self.company.currency_id)
