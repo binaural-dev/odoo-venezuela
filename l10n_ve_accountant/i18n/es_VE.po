@@ -72,12 +72,12 @@ msgid "<strong>Contabilizado por</strong>"
 msgstr ""
 
 #. module: l10n_ve_accountant
-#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.binaural_accountant_inherit_report_payment_receipt_document
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.payment_receipt_body
 msgid "<strong>Cuenta Emisora: </strong>"
 msgstr ""
 
 #. module: l10n_ve_accountant
-#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.binaural_accountant_inherit_report_payment_receipt_document
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.payment_receipt_body
 msgid "<strong>Cuenta Receptora: </strong>"
 msgstr ""
 
@@ -199,6 +199,7 @@ msgstr ""
 
 #. module: l10n_ve_accountant
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.move_action_post_alert_wizard
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_exchange_review_wizard_form
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -229,6 +230,7 @@ msgstr "Empresas"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_invoices_details__company_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__company_id
 msgid "Company"
 msgstr "Compañia"
 
@@ -311,6 +313,8 @@ msgstr "Crear un cliente"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_invoices_details__create_uid
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__create_uid
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_payment_lock_confirm__create_uid
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_move_action_post_alert_wizard__create_uid
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_payment_report__create_uid
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_tax_unit__create_uid
@@ -319,6 +323,8 @@ msgstr "Creado por"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_invoices_details__create_date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__create_date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_payment_lock_confirm__create_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_move_action_post_alert_wizard__create_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_payment_report__create_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_tax_unit__create_date
@@ -327,6 +333,7 @@ msgstr "Creado en"
 
 #. module: l10n_ve_accountant
 #: model:ir.model,name:l10n_ve_accountant.model_res_currency
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__company_currency_id
 msgid "Currency"
 msgstr "Moneda"
 
@@ -400,19 +407,26 @@ msgstr "Descuento"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_bank_statement_line__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_chart_template__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_invoice_report__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_invoices_details__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_journal__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_move__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_move_line__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_move_reversal__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_multicurrency_revaluation_wizard__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_partial_reconcile__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_method_line__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_term__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_tax__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_payment_date_check_mixin__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_payment_lock_confirm__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_move_action_post_alert_wizard__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_payment_report__display_name
-#: model:ir.model.fields,field_description:l10n_ve_accountant.field_purchase_order_line__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_product_template__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_report_l10n_ve_accountant_account_related_report_call__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_report_l10n_ve_accountant_account_report_call__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_report_l10n_ve_accountant_financial_all_payments__display_name
@@ -421,7 +435,6 @@ msgstr "Descuento"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_res_config_settings__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_res_currency__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_res_partner__display_name
-#: model:ir.model.fields,field_description:l10n_ve_accountant.field_sale_order_line__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_tax_unit__display_name
 msgid "Display Name"
 msgstr "Nombre en pantalla"
@@ -524,7 +537,7 @@ msgid "Financial Document"
 msgstr "Documento financiero"
 
 #. module: l10n_ve_accountant
-#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.binaural_accountant_inherit_report_payment_receipt_document
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.payment_receipt_footer
 msgid "Firma Autorizada"
 msgstr ""
 
@@ -564,6 +577,7 @@ msgstr "Ajuste de crédito alterno"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_move_line__foreign_currency_id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment__foreign_currency_id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__foreign_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__alternate_currency_id
 msgid "Foreign Currency"
 msgstr "Moneda alterna"
 
@@ -758,19 +772,26 @@ msgstr "Ocultar alícuota reducida"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_bank_statement_line__id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_chart_template__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_invoice_report__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_invoices_details__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_journal__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_move__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_move_line__id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_move_reversal__id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_multicurrency_revaluation_wizard__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_partial_reconcile__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment__id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_method_line__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_term__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_tax__id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_payment_date_check_mixin__id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_payment_lock_confirm__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_move_action_post_alert_wizard__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_payment_report__id
-#: model:ir.model.fields,field_description:l10n_ve_accountant.field_purchase_order_line__id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_product_template__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_report_l10n_ve_accountant_account_related_report_call__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_report_l10n_ve_accountant_account_report_call__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_report_l10n_ve_accountant_financial_all_payments__id
@@ -779,7 +800,6 @@ msgstr "Ocultar alícuota reducida"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_res_config_settings__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_res_currency__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_res_partner__id
-#: model:ir.model.fields,field_description:l10n_ve_accountant.field_sale_order_line__id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_tax_unit__id
 msgid "ID"
 msgstr ""
@@ -857,6 +877,7 @@ msgstr ""
 
 #. module: l10n_ve_accountant
 #: model:ir.model,name:l10n_ve_accountant.model_account_journal
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__journal_id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_payment_report__journal_id
 msgid "Journal"
 msgstr "Diario"
@@ -872,7 +893,7 @@ msgid "Journal Item"
 msgstr "Apunte contable"
 
 #. module: l10n_ve_accountant
-#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.binaural_accountant_inherit_report_payment_receipt_document
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.payment_receipt_body
 msgid "La cantidad de"
 msgstr ""
 
@@ -884,6 +905,8 @@ msgstr "Ultima tasa"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_invoices_details__write_uid
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__write_uid
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_payment_lock_confirm__write_uid
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_move_action_post_alert_wizard__write_uid
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_payment_report__write_uid
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_tax_unit__write_uid
@@ -892,6 +915,8 @@ msgstr "Última actualización por"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_invoices_details__write_date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__write_date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_payment_lock_confirm__write_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_move_action_post_alert_wizard__write_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_payment_report__write_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_tax_unit__write_date
@@ -920,6 +945,7 @@ msgid "Monto"
 msgstr ""
 
 #. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__move_id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_move_action_post_alert_wizard__move_id
 msgid "Move"
 msgstr "Movimiento"
@@ -1090,12 +1116,14 @@ msgid "Partner Order Limit"
 msgstr "Limite para la venta (Presupuesto)"
 
 #. module: l10n_ve_accountant
-#: model:ir.model,name:l10n_ve_accountant.model_account_payment_register
+#. odoo-python
 #: code:addons/l10n_ve_accountant/wizard/payment_register_review.py:0
+#: model:ir.model,name:l10n_ve_accountant.model_account_payment_register
 msgid "Pay"
 msgstr "Pagar"
 
 #. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_payment_lock_confirm__payment_ids
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.report_account_invoices_details
 msgid "Payment"
 msgstr "Pago"
@@ -1511,6 +1539,7 @@ msgstr "Estos productos debe tener un solo impuesto."
 #. odoo-python
 #: code:addons/l10n_ve_accountant/models/account_move.py:0
 #: code:addons/l10n_ve_accountant/static/src/components/tax_totals/tax_totals.xml:0
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.l10n_ve_accountant_view_invoice_tree_inherit
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.report_account_invoices_details
 msgid "Total"
 msgstr ""
@@ -1812,7 +1841,6 @@ msgstr ""
 #. module: l10n_ve_accountant
 #. odoo-python
 #: code:addons/l10n_ve_accountant/models/product_template.py:0
-#, python-format
 msgid ""
 "- %s: No tax is assigned and the company has no default fiscal "
 "configuration."
@@ -1820,11 +1848,9 @@ msgstr ""
 "- %s: No tiene impuesto asignado y la compañía no tiene "
 "configuración fiscal predeterminada."
 
-
 #. module: l10n_ve_accountant
 #. odoo-python
 #: code:addons/l10n_ve_accountant/models/product_template.py:0
-#, python-format
 msgid ""
 "- %s: Has %s taxes assigned (exactly one tax is required due to local fiscal"
 " policies)."
@@ -1835,7 +1861,6 @@ msgstr ""
 #. module: l10n_ve_accountant
 #. odoo-python
 #: code:addons/l10n_ve_accountant/models/product_template.py:0
-#, python-format
 msgid ""
 "Fiscal inconsistencies were found in product: '%s':\n"
 "\n"
@@ -1846,7 +1871,6 @@ msgstr ""
 #. module: l10n_ve_accountant
 #. odoo-python
 #: code:addons/l10n_ve_accountant/models/product_template.py:0
-#, python-format
 msgid "Product '%s':"
 msgstr "Producto '%s':"
 
@@ -2165,6 +2189,7 @@ msgstr ""
 "documento original %(origin)s (%(origin_date)s)."
 
 #. module: l10n_ve_accountant
+#. odoo-python
 #: code:addons/l10n_ve_accountant/models/account_payment.py:0
 msgid ""
 "You cannot confirm a payment with an amount of 0.0. If the payment was "
@@ -2245,16 +2270,19 @@ msgid "The exchange difference could not be calculated right now (another user m
 msgstr "No se pudo calcular el diferencial cambiario en este momento (puede que otro usuario esté trabajando con los mismos documentos). Se revisará de nuevo al aplicar."
 
 #. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment__l10n_ve_posting_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_posting_date
 msgid "Posting date"
 msgstr "Fecha de publicación"
 
 #. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_account_payment__l10n_ve_posting_date
 #: model:ir.model.fields,help:l10n_ve_accountant.field_account_payment_register__l10n_ve_posting_date
 msgid "Date on which the payment will be posted. It differs from the payment date when that date falls in a locked period."
 msgstr "Fecha en que se publicará el pago. Es distinta de la fecha del pago cuando esa fecha cae en un período bloqueado."
 
 #. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment__l10n_ve_date_message
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_date_message
 msgid "L10N Ve Date Message"
 msgstr "Aviso de fecha"
@@ -2286,11 +2314,13 @@ msgstr "El pago se publicará el"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_exchange_native
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__native
 msgid "Exchange difference (company currency)"
 msgstr "Diferencial cambiario (moneda de la compañía)"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_exchange_foreign
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__foreign
 msgid "Exchange difference (alternate currency)"
 msgstr "Diferencial cambiario (moneda alterna)"
 
@@ -2322,12 +2352,14 @@ msgstr "El período está bloqueado (%(lock_dates)s): el pago se publicará el %
 
 #. module: l10n_ve_accountant
 #. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/exchange_review_wizard.py:0
 #: code:addons/l10n_ve_accountant/wizard/payment_register_review.py:0
 msgid "Debit/credit note"
 msgstr "Nota de débito/crédito"
 
 #. module: l10n_ve_accountant
 #. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/exchange_review_wizard.py:0
 #: code:addons/l10n_ve_accountant/wizard/payment_register_review.py:0
 msgid "Journal entry"
 msgstr "Asiento contable"
@@ -2376,6 +2408,7 @@ msgstr " y "
 
 #. module: l10n_ve_accountant
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_account_payment_register_form_l10n_ve_review
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_exchange_review_wizard_form
 msgid "The result changed since it was shown: review it again."
 msgstr "El resultado cambió desde que se mostró: revíselo de nuevo."
 
@@ -2606,3 +2639,13 @@ msgstr "Apunte contable"
 #: code:addons/l10n_ve_accountant/static/src/components/exchange_review/bank_rec_review.js:0
 msgid "Search: Journal Items to Match"
 msgstr "Buscar: apuntes contables por conciliar"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
+msgid ""
+"The debit/credit note only carries the native amount; the alternate amount "
+"is recorded apart in a journal entry of %(journal)s dated %(date)s."
+msgstr ""
+"La nota de débito/crédito lleva solo el monto nativo; el alterno se registra "
+"aparte en un asiento de %(journal)s con fecha %(date)s."

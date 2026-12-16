@@ -22,3 +22,11 @@
 - [x] 4.1 Campo opcional en la revisión de «Pagar» y «Agregar» (una factura de proveedor con nota)
 - [x] 4.2 Aviso en la factura de origen, botón en la nota y asistente para asignarlo
 - [x] 4.3 Pruebas y traducciones es_VE
+
+## 5. Fecha de la nota, secuencia de NC de proveedor y traducciones (QA)
+
+- [x] 5.1 Nota fechada como el diferencial: fecha del cruce y `_get_accounting_date` del diario de la nota (bloqueo y secuencia)
+- [x] 5.2 NC de proveedor: exige la secuencia de notas de crédito del diario de compras
+- [x] 5.3 Traducciones es_VE de la revisión de «Pagar» y «Agregar» (`l10n_ve_accountant`)
+- [x] 5.4 Pruebas con `Form`: pago anterior a la factura, bloqueo de ventas y compras, diario sin secuencia, traducciones
+- [x] 5.5 La revisión muestra fecha y diario de la nota y avisa el asiento del alterno aparte (`l10n_ve_accountant`)

@@ -33,7 +33,8 @@ contra el residual de diferencial, cuando la conciliación de una factura de
 cliente en moneda extranjera contra un pago con tasa distinta deja un residual
 positivo (lado de crédito) que representa una ganancia cambiaria.
 
-La ND SHALL estar fechada el día del pago, no el día de la conciliación, y
+La ND SHALL estar fechada como el diferencial (ver «Fecha de la nota de
+diferencial»), no el día de la conciliación, y
 SHALL incluir una línea de producto configurada en la compañía. Su numeración
 (y la de cualquier ND/NC de este módulo, incluidas las reversiones) SHALL
 recalcular también `payment_reference` en el mismo paso -- asignar `name`
@@ -49,7 +50,7 @@ dependencia, lo dejaría vacío para siempre en cualquier ND/NC de este módulo.
 - **THEN** se genera una Nota de Débito con:
   - `move_type = 'out_invoice'`
   - `debit_origin_id = <id de la factura>`
-  - `date = 2026-08-01` (día del pago, no hoy)
+  - `date = 2026-08-01` (la fecha más reciente del cruce, no hoy)
   - `journal_id = <diario dedicado con is_debit=True>`
   - `name = <secuencia dedicada NDDIFT/2026/0001>`
 - **AND** la línea de la ND incluye `product_id = <producto configurado>`
@@ -649,7 +650,7 @@ Se logra con:
 
 ### Requirement: Un pago con fecha futura se rechaza antes de la conciliación
 
-Un pago (`account.payment`) o un asistente de registrar pago con fecha posterior a hoy NO PUEDE (MUST NOT) guardarse (ver `l10n_ve_accountant`, ticket #15682), por lo que nunca llega a la conciliación ni genera ND/NC de diferencial con fecha futura. La exención `l10n_ve_skip_future_date_check` de `action_post()` sigue vigente para las notas de diferencial: su fecha es la del pago, que ya no puede ser futura.
+Un pago (`account.payment`) o un asistente de registrar pago con fecha posterior a hoy NO PUEDE (MUST NOT) guardarse (ver `l10n_ve_accountant`, ticket #15682), por lo que nunca llega a la conciliación ni genera ND/NC de diferencial con fecha futura. La exención `l10n_ve_skip_future_date_check` de `action_post()` sigue vigente para las notas de diferencial: su fecha es la del cruce, que ya no puede ser futura.
 
 #### Scenario: Pago con fecha futura sobre factura en divisa
 
@@ -717,6 +718,47 @@ se les registra el asiento.
 
 - **GIVEN** la compañía valida que el contacto permita la nota y el contacto no la permite
 - **THEN** la opción de nota no está disponible y se usa el asiento contable
+
+### Requirement: Fecha de la nota de diferencial
+
+La nota de diferencial (cliente o proveedor, ND o NC, con pago normal o
+anticipo) SHALL fecharse como el asiento de diferencial. La base SHALL ser la
+fecha del cruce: la más reciente de los dos documentos, con las facturas a su
+fecha de factura (`invoice_date_display`), así que la nota nunca queda antes de
+su factura ni del pago. La fecha contable SHALL salir de `_get_accounting_date`
+del tipo y del diario de la nota, la regla de Odoo (`journal.accounting_date`):
+si la base cae en un período bloqueado, se lleva al primer período abierto
+según la secuencia del diario, y en compras se mueve además según esa
+secuencia, como una factura de proveedor. En clientes la fecha de la nota es la
+contable; en proveedores la fecha de factura queda en la del cruce y solo la
+contable se mueve. La revisión del TA-88008 SHALL avisar el movimiento.
+
+#### Scenario: Pago anterior a la factura
+
+- **GIVEN** una factura de cliente o de proveedor del 2026-08-01 pagada con fecha 2026-01-15
+- **WHEN** se elige la nota
+- **THEN** la nota lleva fecha de factura 2026-08-01, nunca la del pago
+
+#### Scenario: Período bloqueado
+
+- **GIVEN** el período de ventas o de compras bloqueado al 2026-09-30 y un cruce del 2026-08-01
+- **WHEN** se elige la nota
+- **THEN** la fecha contable de la nota es posterior al 2026-09-30 (la que da `_get_accounting_date`)
+- **AND** la revisión del pago avisa que la fecha del diario de la nota se mueve por el bloqueo
+
+#### Scenario: La revisión anuncia lo que se crea
+
+- **GIVEN** un cruce con diferencial nativo y alterno, con nota o con asiento, con o sin fecha movida
+- **THEN** la revisión muestra el monto nativo, el alterno, la fecha y el diario del documento que se crea
+- **AND** con nota, la nota lleva solo el monto nativo (0 en la moneda alterna) y el alterno sale aparte en su asiento, cuyo diario y fecha avisa el mensaje
+- **AND** si la fecha de la nota se mueve, el aviso de fechas movidas nombra su diario y la fecha con que queda
+
+#### Scenario: NC de proveedor sin secuencia de notas de crédito
+
+- **GIVEN** un diario de compras sin secuencia de notas de crédito (`refund_sequence_id`)
+- **WHEN** el cruce de una factura de proveedor deja una ganancia y se elige la nota
+- **THEN** se lanza `UserError` pidiendo configurar la secuencia de NC del diario, como en clientes
+- **AND** no se registra el pago ni se crea la nota
 
 ### Requirement: Número de control de la nota de diferencial de proveedor
 
