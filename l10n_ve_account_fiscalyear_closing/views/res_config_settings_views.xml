@@ -1,0 +1,24 @@
+<odoo>
+
+    <record id="res_config_settings_view_form_fiscalyear_closing" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.fiscalyear.closing</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="account.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//block[@id='accounting_reports']" position="inside">
+                <setting
+                    id="closing_result_account"
+                    string="Fiscal Year Closing"
+                    help="Account that receives the profit or loss in the automatic fiscal year closing."
+                    groups="account.group_account_manager"
+                >
+                    <div class="row mt-2">
+                        <label for="closing_result_account_id" class="col-lg-4 o_light_label"/>
+                        <field name="closing_result_account_id" options="{'no_create': True}"/>
+                    </div>
+                </setting>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

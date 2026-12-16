@@ -1,0 +1,607 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* l10n_ve_account_fiscalyear_closing
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 19.0+e-20260828\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-08-30 21:43+0000\n"
+"PO-Revision-Date: 2026-08-30 21:43+0000\n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: \n"
+"Plural-Forms: \n"
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model,name:l10n_ve_account_fiscalyear_closing.model_account_fiscalyear_closing_abstract
+msgid "Account fiscalyear closing abstract"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model,name:l10n_ve_account_fiscalyear_closing.model_account_fiscalyear_closing_unbalanced_move
+msgid "Account fiscalyear closing unbalanced move"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model,name:l10n_ve_account_fiscalyear_closing.model_account_fiscalyear_closing_unbalanced_move_line
+msgid "Account fiscalyear closing unbalanced move line"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__company_id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_abstract__company_id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_template__company_id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__company_id
+msgid "Company"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_abstract__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_config__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_config_template__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_mapping__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_unbalanced_move__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_unbalanced_move_line__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard_line__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_reset_wizard__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_res_company__display_name
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_res_config_settings__display_name
+msgid "Display Name"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model,name:l10n_ve_account_fiscalyear_closing.model_account_fiscalyear_closing
+msgid "Fiscal year closing"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model,name:l10n_ve_account_fiscalyear_closing.model_account_fiscalyear_closing_config
+msgid "Fiscal year closing configuration"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model,name:l10n_ve_account_fiscalyear_closing.model_account_fiscalyear_closing_config_template
+msgid "Fiscal year closing configuration template"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model,name:l10n_ve_account_fiscalyear_closing.model_account_fiscalyear_closing_mapping
+msgid "Fiscal year closing mapping"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_unbalanced_move_line__foreign_credit
+msgid "Foreign Credit"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_unbalanced_move_line__foreign_debit
+msgid "Foreign Debit"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_abstract__id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_config__id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_config_template__id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_mapping__id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_unbalanced_move__id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_unbalanced_move_line__id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard_line__id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_reset_wizard__id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_res_company__id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_res_config_settings__id
+msgid "ID"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_config__l_map
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscal_year_closing_inherit_binaural
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscal_year_closing_template_inherit_binaural
+msgid "Load Accounts"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_config_template__l_map
+msgid "Load accounts"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid ""
+"No account of type 'Current Year Earnings' (equity_unaffected) found "
+"configured for company %(company)s. Configure the chart of accounts before "
+"performing the fiscal closing."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid ""
+"No fiscal closing entries were generated for %(company)s between "
+"%(start)s and %(end)s: none of the mapped accounts had a balance to close "
+"in that period. Check the account mappings and the period dates before "
+"calculating again."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_unbalanced_move__foreign_currency_rate
+msgid "Rate"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__result_amount
+msgid "Result"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "Se encontraron uno o más movimientos sin asentar: \n"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__result_account_id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__result_account_id
+msgid "Result Account"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__result_account_id
+msgid "Account that receives the profit or loss of the period. If empty, the first 'Current Year Earnings' account of the company is used."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscal_year_closing_inherit_binaural
+msgid "First 'Current Year Earnings' account"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "The result account %(account)s must be of type 'Current Year Earnings'."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "The result account %(account)s does not belong to the company %(company)s."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__lock_on_post
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__lock_on_post
+msgid "Lock Period on Post"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__lock_on_post
+msgid "When posting, set the company's lock date for everyone to the end date of the closing. Resetting the closing to draft restores the previous lock date."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__lock_date_before_post
+msgid "Lock Date Before Post"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__lock_date_before_post
+msgid "Company lock date for everyone before this closing locked the period. It is restored when the closing is reset to draft."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__lock_date_set
+msgid "Lock Date Set by Closing"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing__lock_date_set
+msgid "Lock date this closing set when it was posted. Empty if the closing did not change the lock date."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model,name:l10n_ve_account_fiscalyear_closing.model_account_fiscalyear_closing_reset_wizard
+msgid "Reset Fiscal Year Closing to Draft"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_reset_wizard__closing_id
+msgid "Closing"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_reset_wizard__reason
+msgid "Reason"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:res.groups,name:l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset
+msgid "Reset Fiscal Year Closings to Draft"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:res.groups,comment:l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset
+msgid "Can take a calculated or posted fiscal year closing back to draft. Accounting administrators have it."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscal_year_closing_inherit_binaural
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_reset_wizard_form
+msgid "Reset to Draft"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_reset_wizard_form
+msgid "Reset Closing to Draft"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_reset_wizard_form
+msgid "The posted moves of the closing will be cancelled (they are kept for audit) and the lock date the closing set will be restored."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_reset_wizard_form
+msgid "Why does this closing have to be redone?"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_reset_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_auto_wizard_form
+msgid "Discard"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "A posted closing cannot be cancelled. Use 'Reset to Draft' instead."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "You are not allowed to reset fiscal year closings to draft."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "Only calculated or posted closings can be reset to draft. %(closing)s is neither."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "The closing %(later)s is posted and comes after %(closing)s. Reset it to draft first."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "The company has a hard lock date (%(date)s) that covers the moves of %(closing)s. A hard lock date cannot be removed, so the closing cannot be reset to draft."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "The lock date for everyone (%(date)s) covers the moves of %(closing)s and was not set by this closing. Move the lock date back before %(first_date)s and try again."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "Write the reason for resetting the closing to draft."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "Closing reset to draft. Reason: %(reason)s"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "Lock date for everyone restored to %(date)s."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "none"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "%(count)s closing moves against %(account)s."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard_line__account_id
+msgid "Account"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.res_config_settings_view_form_fiscalyear_closing
+msgid "Account that receives the profit or loss in the automatic fiscal year closing."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.actions.act_window,name:l10n_ve_account_fiscalyear_closing.action_account_fiscalyear_closing_auto_wizard
+#: model:ir.model,name:l10n_ve_account_fiscalyear_closing.model_account_fiscalyear_closing_auto_wizard
+#: model:ir.ui.menu,name:l10n_ve_account_fiscalyear_closing.menu_account_fiscalyear_closing_auto
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_auto_wizard_form
+msgid "Automatic Fiscal Year Closing"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model,name:l10n_ve_account_fiscalyear_closing.model_account_fiscalyear_closing_auto_wizard_line
+msgid "Automatic Fiscal Year Closing Preview Line"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard_line__balance
+msgid "Balance"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard_line__foreign_balance
+msgid "Balance (Foreign Currency)"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__can_generate
+msgid "Can Generate"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__check_html
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_auto_wizard_form
+msgid "Checks"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/wizard/account_fiscalyear_closing_auto_wizard.py:0
+msgid "Choose the result account, or set a default one in Accounting settings."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard_line__closing_credit
+msgid "Closing Credit"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard_line__closing_debit
+msgid "Closing Debit"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__journal_id
+msgid "Closing Journal"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_auto_wizard_form
+msgid "Closing Move"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_res_company__closing_result_account_id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_res_config_settings__closing_result_account_id
+msgid "Closing Result Account"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__currency_id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard_line__currency_id
+msgid "Currency"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_res_company__closing_result_account_id
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_res_config_settings__closing_result_account_id
+msgid "Default account that receives the profit or loss of the period in the automatic fiscal year closing."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/wizard/account_fiscalyear_closing_auto_wizard.py:0
+msgid "Everything is ready to generate the closing."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__date_start
+msgid "First day of the period. Defaults to the day after the last closing, or to the start of the last finished fiscal year."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.res_config_settings_view_form_fiscalyear_closing
+msgid "Fiscal Year Closing"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/wizard/account_fiscalyear_closing_auto_wizard.py:0
+msgid "Fiscal Year Closing %(year)s"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_auto_wizard_form
+msgid "Fiscal Year Closing <year>"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__foreign_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard_line__foreign_currency_id
+msgid "Foreign Currency"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__date_start
+msgid "From"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_auto_wizard_form
+msgid "Generate Closing"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__journal_id
+msgid "If empty, the journal 'Fiscal Year Closing <year>' is used, and created if it does not exist."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__result_amount
+msgid "Income minus costs and expenses. Positive: profit. Negative: loss."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__date_end
+msgid "Last day of the period, 12 months after the start at most."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "Loss of the period"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_auto_wizard_form
+msgid "Move Preview"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/wizard/account_fiscalyear_closing_auto_wizard.py:0
+msgid "No income or expense account has a posted balance in the period."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_auto_wizard_form
+msgid "Period"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__post
+msgid "Post on Generate"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__post
+msgid "Post the closing right after calculating it. If unchecked, it stays Calculated for review."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__line_ids
+msgid "Preview"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "Profit of the period"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/models/account_fiscalyear_closing.py:0
+msgid "Remaining balance in the closed accounts: %(amount)s"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__result_foreign
+msgid "Result (Foreign Currency)"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_auto_wizard_form
+msgid "Result of the Period (posted entries only)"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/wizard/account_fiscalyear_closing_auto_wizard.py:0
+msgid "Set the start and end dates of the period."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/wizard/account_fiscalyear_closing_auto_wizard.py:0
+msgid "The closing %(closing)s already covers part of this period. Cancel it first."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/wizard/account_fiscalyear_closing_auto_wizard.py:0
+msgid "The closing cannot be generated:"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_auto_wizard_form
+msgid "The difference between debit and credit goes to the result account, in both currencies, in the same closing."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/wizard/account_fiscalyear_closing_auto_wizard.py:0
+msgid "The end date must be after the start date."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/wizard/account_fiscalyear_closing_auto_wizard.py:0
+msgid "The period cannot be longer than 12 months."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/wizard/account_fiscalyear_closing_auto_wizard.py:0
+msgid "The period is already locked: the lock date is %(date)s."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/wizard/account_fiscalyear_closing_auto_wizard.py:0
+msgid "There are %(count)s draft entries in the period. Post or delete them first."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__date_end
+msgid "To"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_fiscalyear_closing.account_fiscalyear_closing_auto_wizard_form
+msgid "Total"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,help:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard__lock_on_post
+msgid "When posting, set the company's lock date for everyone to the end of the period."
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#: model:ir.model.fields,field_description:l10n_ve_account_fiscalyear_closing.field_account_fiscalyear_closing_auto_wizard_line__wizard_id
+msgid "Wizard"
+msgstr ""
+
+#. module: l10n_ve_account_fiscalyear_closing
+#. odoo-python
+#: code:addons/l10n_ve_account_fiscalyear_closing/wizard/account_fiscalyear_closing_auto_wizard.py:0
+msgid "There is no %(currency)s rate on %(date)s. Load it first: the closing moves are posted on that date."
+msgstr ""

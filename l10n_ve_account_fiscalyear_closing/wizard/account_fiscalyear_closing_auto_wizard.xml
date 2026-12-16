@@ -1,0 +1,73 @@
+<odoo>
+
+    <record id="account_fiscalyear_closing_auto_wizard_form" model="ir.ui.view">
+        <field name="name">account.fiscalyear.closing.auto.wizard.form</field>
+        <field name="model">account.fiscalyear.closing.auto.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Automatic Fiscal Year Closing">
+                <field name="currency_id" invisible="1"/>
+                <field name="foreign_currency_id" invisible="1"/>
+                <field name="can_generate" invisible="1"/>
+                <group>
+                    <group string="Period">
+                        <field name="company_id" groups="base.group_multi_company" options="{'no_create': True}"/>
+                        <field name="date_start"/>
+                        <field name="date_end"/>
+                    </group>
+                    <group string="Closing Move">
+                        <field name="result_account_id" options="{'no_create': True}"/>
+                        <field name="journal_id" options="{'no_create': True}" placeholder="Fiscal Year Closing &lt;year&gt;"/>
+                        <field name="post"/>
+                        <field name="lock_on_post" invisible="not post"/>
+                    </group>
+                </group>
+                <group>
+                    <group string="Result of the Period (posted entries only)">
+                        <field name="result_amount" decoration-success="result_amount &gt;= 0" decoration-danger="result_amount &lt; 0"/>
+                        <field name="result_foreign" invisible="not foreign_currency_id"/>
+                    </group>
+                </group>
+                <notebook>
+                    <page string="Checks" name="checks">
+                        <field name="check_html" nolabel="1" readonly="1"/>
+                    </page>
+                    <page string="Move Preview" name="preview">
+                        <field name="line_ids" readonly="1" nolabel="1">
+                            <list>
+                                <field name="currency_id" column_invisible="1"/>
+                                <field name="foreign_currency_id" column_invisible="1"/>
+                                <field name="account_id"/>
+                                <field name="balance" sum="Total"/>
+                                <field name="foreign_balance" sum="Total" optional="show"/>
+                                <field name="closing_debit" sum="Total"/>
+                                <field name="closing_credit" sum="Total"/>
+                            </list>
+                        </field>
+                        <p class="text-muted">The difference between debit and credit goes to the result account, in both currencies, in the same closing.</p>
+                    </page>
+                </notebook>
+                <footer>
+                    <button name="action_generate" type="object" string="Generate Closing" class="btn-primary" invisible="not can_generate" data-hotkey="q"/>
+                    <button string="Discard" special="cancel" data-hotkey="x"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_account_fiscalyear_closing_auto_wizard" model="ir.actions.act_window">
+        <field name="name">Automatic Fiscal Year Closing</field>
+        <field name="res_model">account.fiscalyear.closing.auto.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <menuitem
+        id="menu_account_fiscalyear_closing_auto"
+        name="Automatic Fiscal Year Closing"
+        parent="account.menu_finance_entries"
+        action="action_account_fiscalyear_closing_auto_wizard"
+        sequence="91"
+        groups="account.group_account_manager"
+    />
+
+</odoo>
