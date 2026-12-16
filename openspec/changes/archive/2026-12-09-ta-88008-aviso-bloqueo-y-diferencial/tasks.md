@@ -20,3 +20,5 @@
 - [x] 3.3 Traducciones es_VE y versiones de manifest
 - [x] 3.4 Change archivado y delta aplicado a `openspec/specs/`
 - [x] 3.5 Aviso de fechas movidas (bloqueo y secuencia) en todas las revisiones, con pruebas
+- [x] 3.6 Revisión del wizard de pago debajo de los campos nativos y casilla alineada con su texto (pago, «Agregar», anticipos), verificado en el navegador
+- [x] 3.7 Traducciones es_VE de todos los textos nuevos frente a la base del #1733 (60 en accountant, 30 en igtf), cargadas con `--i18n-overwrite`
