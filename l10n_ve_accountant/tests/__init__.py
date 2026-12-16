@@ -41,3 +41,4 @@ from . import test_show_journal_always
 from . import test_import_invoice_currency_rate
 from . import test_entry_foreign_balance
 from . import test_usd_bill_single_save
+from . import test_archived_tax_support_access
