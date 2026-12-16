@@ -706,6 +706,10 @@ class AccountMoveLine(models.Model):
                 continue
             if move.env.cr.cache.get(('_real_portion_distributed', move.id)):
                 continue
+            # The move's own `_sync_dynamic_lines` is running: it distributes
+            # at the end, with the entry complete.
+            if move.id in move.env.cr.cache.get('_dynamic_lines_in_progress', ()):
+                continue
 
             cc = move.company_currency_id
             product_lines = lines.filtered(
