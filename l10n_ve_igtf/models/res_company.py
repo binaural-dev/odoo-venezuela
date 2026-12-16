@@ -40,23 +40,25 @@ class ResCompany(models.Model):
     )
 
     revalorize_payments_vef = fields.Boolean(
+        string="Keep historic alternate amount by default (obsolete)",
         copy=False, default=False,
-        help="Obsoleto (ticket 88205): lo reemplaza revalorize_alter_mode. Se conserva solo para migrar.",
+        help="Obsolete (ticket 88205): replaced by the alternate currency conversion adjustment. "
+             "Kept only for the migration.",
     )
 
     revalorize_alter_mode = fields.Selection(
-        [("active", "Activo"), ("inactive", "Desactivado"), ("mixed", "Mixto")],
-        string="Ajuste de Conversión de moneda alterna",
+        [("active", "Active"), ("inactive", "Disabled"), ("mixed", "Mixed")],
+        string="Alternate currency conversion adjustment",
         default="inactive",
         required=True,
         copy=False,
-        help="Define cómo se valora en la moneda alterna un anticipo en Bs al aplicarlo en una factura en otra moneda. "
-             "Los Bs del anticipo no cambian: lo que cambia es su equivalente en la moneda alterna.\n"
-             "- Activo: siempre histórico (el monto alterno del día del anticipo, sin ajustar nada).\n"
-             "- Desactivado: siempre a la tasa de la fecha mayor entre la factura y el anticipo (Ajuste de "
-             "Conversión).\n"
-             "- Mixto: nace histórico (según el check «Conservar monto alterno histórico» del pago) y el usuario "
-             "puede cambiarlo al aplicar el anticipo.",
+        help="Defines the alternate currency value of an advance in Bs when it is applied to an invoice in another "
+             "currency. The Bs of the advance never change: only their alternate currency equivalent does.\n"
+             "- Active: always historic (the alternate amount of the advance date, nothing is adjusted).\n"
+             "- Disabled: always at the rate of the later date between the invoice and the advance (conversion "
+             "adjustment).\n"
+             "- Mixed: starts as set by the payment check «Keep historic alternate amount» and the user can change "
+             "it when applying the advance.",
     )
 
     not_show_igtf_sale_order = fields.Boolean(default=False)

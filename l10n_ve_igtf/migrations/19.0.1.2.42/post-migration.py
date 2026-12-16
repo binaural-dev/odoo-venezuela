@@ -9,7 +9,8 @@ What: copia el check anterior (res_company.revalorize_payments_vef) a la lista n
 Why: Activo y Desactivado conservan el sentido del check anterior, así que nada cambia para lo ya registrado
     ni para el comportamiento por defecto de cada compañía. El pago conserva su check (keep_alter_value_vef).
 
-If it does not run: todas las compañías quedan en Activo (valor por defecto).
+If it does not run: todas las compañías quedan en Desactivado (valor por defecto) y las que tenían el check
+    marcado pasan a revalorizar en vez de conservar el histórico.
 
 How to revert: revalorize_payments_vef = (revalorize_alter_mode = 'active').
 """
