@@ -189,6 +189,15 @@ La pantalla de tickets DEBE (MUST) incluir el botón "Reembolso total", que fija
 - **WHEN** el cajero pulsa "Reembolso total" sobre una orden con una línea ya parcialmente reembolsada
 - **THEN** esa línea queda marcada con la cantidad restante por reembolsar y las demás con su cantidad completa
 
+### Requirement: El precio unitario alterno de la línea del PdV se guarda sin redondear
+
+`pos.order.line.setUnitPrice` (JS) DEBE (MUST) guardar `foreign_price` con la conversión completa del precio unitario (o el propio precio si la orden está en la moneda alterna), porque la factura lo copia y lo multiplica por la cantidad. La precisión «Foreign Product Price» DEBE (MUST) usarse solo para mostrarlo (`get_foreign_unit_price`).
+
+#### Scenario: Venta de muchas unidades
+
+- **WHEN** se vende una línea cuyo precio alterno tiene más decimales que «Foreign Product Price»
+- **THEN** la línea guarda el precio completo, y la factura suma lo que cobró el PdV
+
 ### Requirement: La factura del PdV hereda la tasa de la orden
 
 La factura generada por una orden del PdV DEBE (MUST) crearse con `foreign_rate` y `foreign_inverse_rate` iguales a `foreign_currency_rate` de la orden y `manually_set_rate = True` (`_prepare_invoice_vals`), y cada línea de factura recibir el `foreign_price` de su línea de orden (`_get_invoice_lines_values`), de modo que `l10n_ve_accountant` no recalcule la tasa con la del día.

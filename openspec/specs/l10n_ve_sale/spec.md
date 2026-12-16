@@ -153,7 +153,7 @@ La orden DEBE (MUST) calcular `amount_untaxed_total_signed` y `amount_total_sign
 
 ### Requirement: Precio y subtotal alterno por línea
 
-Cada línea (`sale.order.line`) DEBE (MUST) calcular `foreign_price`: si la moneda de la línea es la de la compañía, convierte `price_unit` a la moneda alterna a la fecha de la orden; si la moneda de la línea ya es la alterna, `foreign_price = price_unit`; con una tercera moneda, convierte desde esa moneda a la alterna. El `foreign_subtotal` DEBE (MUST) ser `foreign_price * (1 - discount/100) * product_uom_qty` en la moneda alterna.
+Cada línea (`sale.order.line`) DEBE (MUST) calcular `foreign_price`: si la moneda de la línea es la de la compañía, convierte `price_unit` a la moneda alterna a la fecha de la orden; si la moneda de la línea ya es la alterna, `foreign_price = price_unit`; con una tercera moneda, convierte desde esa moneda a la alterna (`res.currency._l10n_ve_foreign_price`). `foreign_price` DEBE (MUST) guardarse sin redondear: «Foreign Product Price» solo fija los decimales que se muestran (`min_display_digits`). El `foreign_subtotal` DEBE (MUST) aplicar descuento, cantidad e impuestos sobre `foreign_price` en la moneda alterna (`account.tax._l10n_ve_foreign_amounts`), con el mismo criterio que la línea de factura.
 
 #### Scenario: Línea en moneda de la compañía
 
@@ -169,6 +169,16 @@ Cada línea (`sale.order.line`) DEBE (MUST) calcular `foreign_price`: si la mone
 
 - **WHEN** una línea tiene descuento y cantidad
 - **THEN** `foreign_subtotal` aplica el descuento sobre `foreign_price` y multiplica por la cantidad
+
+#### Scenario: Precio unitario pequeño con «Foreign Product Price» en 2
+
+- **WHEN** una línea de 0,0567 VES con tasa 50 se calcula con «Foreign Product Price» en 2
+- **THEN** `foreign_price` guarda 0,001134 y no 0,00 (`test_08`)
+
+#### Scenario: Base alterna de la orden igual a la de su factura con IVA incluido
+
+- **WHEN** una orden en VES con IVA incluido se factura
+- **THEN** `foreign_untaxed_total` y `foreign_total_billed` de la orden coinciden con la base y el total alternos de la factura (`test_09`)
 
 ### Requirement: Recalculo de precio unitario al cambiar la moneda de la orden
 
