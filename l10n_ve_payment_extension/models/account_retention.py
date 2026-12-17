@@ -1,5 +1,6 @@
 from odoo import api, models, fields, Command, _
 import re
+import pytz
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_is_zero, float_compare
 from odoo.addons.account.models.account_move import BYPASS_LOCK_CHECK
@@ -103,6 +104,12 @@ class AccountRetention(models.Model):
         "Voucher Date",
         help="Date of issuance of the withholding voucher by the external party.",
         default=fields.Date.context_today,
+    )
+    confirmation_datetime = fields.Datetime(
+        "Confirmation Date and Time",
+        readonly=True,
+        copy=False,
+        help="Moment (UTC) in which the retention was confirmed (state changed to Issued).",
     )
     date_accounting = fields.Date(
         "Accounting Date",
@@ -613,7 +620,18 @@ class AccountRetention(models.Model):
                 self.set_voucher_number_in_invoice(move_ids, retention)
 
         self._reconcile_all_payments()
-        self.write({"state": "emitted"})
+        self.write({"state": "emitted", "confirmation_datetime": fields.Datetime.now()})
+
+    def _get_confirmation_time_display(self):
+        """Confirmation time as HH:MM:SS in Venezuela time (America/Caracas).
+
+        Empty for retentions confirmed before the field existed.
+        """
+        self.ensure_one()
+        if not self.confirmation_datetime:
+            return ""
+        utc_dt = pytz.utc.localize(self.confirmation_datetime)
+        return utc_dt.astimezone(pytz.timezone("America/Caracas")).strftime("%H:%M:%S")
 
     def _check_duplicate_retention_lines(self):
         """
