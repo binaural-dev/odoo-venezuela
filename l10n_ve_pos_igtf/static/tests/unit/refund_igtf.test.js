@@ -14,7 +14,8 @@ import { makeCurrency } from "@l10n_ve_pos/../tests/unit/utils";
 const RATE = 925.5;
 const ORIGIN = 7;
 const round = (value) => roundPrecision(value, 0.01);
-const remainingDue = Object.getOwnPropertyDescriptor(PosOrder.prototype, "remainingDue").get;
+const remainingDue = (order) =>
+    Object.getOwnPropertyDescriptor(PosOrder.prototype, "remainingDue").get.call(order);
 
 function makeRefund(lineAmounts, origin, payments = []) {
     const proto = PosOrder.prototype;
@@ -119,7 +120,7 @@ describe("l10n_ve_pos_igtf: IGTF de un reembolso", () => {
         expect(order.foreign_igtf_amount).toBe(-0.16);
         expect([eur.include_igtf, eur.igtf_amount, eur.foreign_igtf_amount]).toEqual([true, -151.11, -0.16]);
         expect([Boolean(bs.include_igtf), bs.igtf_amount]).toEqual([false, 0]);
-        expect(remainingDue.call(order)).toBe(0);
+        expect(remainingDue(order)).toBe(0);
     });
 
     test("venta en $ reembolsada en Bs: el reembolso es base + IGTF (tarea 87717)", () => {
@@ -133,18 +134,18 @@ describe("l10n_ve_pos_igtf: IGTF de un reembolso", () => {
         order.update_igtf();
 
         expect(order.igtf_amount).toBe(-331.3);
-        expect(remainingDue.call(order)).toBe(-11374.5);
+        expect(remainingDue(order)).toBe(-11374.5);
         expect(order.get_total_with_igtf()).toBe(-11374.5);
         expect(order.get_foreign_total_with_igtf()).toBe(-12.29);
         expect(order.hasRefundIgtf()).toBe(true);
 
         const bs = makePayment(order, -11043.2);
         order.update_igtf();
-        expect(remainingDue.call(order)).toBe(-331.3);
+        expect(remainingDue(order)).toBe(-331.3);
 
         bs.amount = -11374.5;
         order.update_igtf();
-        expect(remainingDue.call(order)).toBe(0);
+        expect(remainingDue(order)).toBe(0);
         expect([bs.include_igtf, bs.igtf_amount, bs.foreign_igtf_amount]).toEqual([true, -331.3, -0.36]);
     });
 
@@ -212,7 +213,7 @@ describe("l10n_ve_pos_igtf: IGTF de un reembolso", () => {
 
         expect(usd.amount).toBe(-5036.98);
         expect(usd.igtf_amount).toBe(-151.11);
-        expect(remainingDue.call(order)).toBe(0);
+        expect(remainingDue(order)).toBe(0);
     });
 
     test("sin el IGTF de la venta el reembolso lo calcula con sus líneas, como antes", () => {

@@ -93,6 +93,26 @@ patch(PosPayment.prototype, {
         : dueN;
       const typed = this.currency.round(requested);
       const requestedN = this.currency.round(sign * requested);
+      if (requestedN < 0) {
+        const paidByOthers = order.get_paymentlines().reduce(
+          (sum, line) => (line === this ? sum : sum + (line.amount || 0)),
+          0
+        );
+        const changeN = order._igtfRoundLocal(
+          sign * (paidByOthers - order.totalDue - (order.igtf_amount || 0))
+        );
+        if (
+          changeN > 0 &&
+          this._igtfCompare(
+            -requestedN,
+            this.currency.round(this._localToPaymentCurrency(changeN))
+          ) === EQ
+        ) {
+          this.amount = order._igtfRoundLocal(-sign * changeN);
+          this._stampForeignAmount(typed);
+          return;
+        }
+      }
       const dueShownN = this._igtfShownDue(sign, dueN);
       const fullShownN = this._igtfShownDue(sign, fullN);
       const panelShownN = this._igtfPanelTotal(order, sign, remainingBase, unpaidIgtf);
