@@ -660,18 +660,32 @@ class AccountMoveLine(models.Model):
         the entry unbalanced (ticket 14906). foreign_inverse_rate is the
         factor from company to alterno currency, so the adjustment is
         divided by it, the same rate _inverse_amount_currency uses.
+
+        The line keeps its side: a credit line (e.g. the bank line of a
+        vendor payment) stays a credit even when the amount was typed in the
+        debit adjustment column, and the value is moved to the matching
+        adjustment so the alterno amount lands on the same side as the
+        company currency amount and the entry balances in both currencies.
         """
         for line in self:
             rate = line.foreign_inverse_rate
             if line.move_id.is_invoice(True) or not rate:
                 continue
-            if line.foreign_debit_adjustment:
-                foreign_balance = abs(line.foreign_debit_adjustment)
-            elif line.foreign_credit_adjustment:
-                foreign_balance = -abs(line.foreign_credit_adjustment)
-            else:
+            debit_adjustment = abs(line.foreign_debit_adjustment or 0.0)
+            credit_adjustment = abs(line.foreign_credit_adjustment or 0.0)
+            if not debit_adjustment and not credit_adjustment:
                 continue
-            line.balance = line.company_id.currency_id.round(foreign_balance / rate)
+            company_currency = line.company_id.currency_id
+            side = company_currency.compare_amounts(line.balance, 0.0)
+            is_credit = side < 0 if side else not debit_adjustment
+            if is_credit:
+                amount = credit_adjustment or debit_adjustment
+            else:
+                amount = debit_adjustment or credit_adjustment
+            line.foreign_debit_adjustment = 0.0 if is_credit else amount
+            line.foreign_credit_adjustment = amount if is_credit else 0.0
+            balance = company_currency.round(amount / rate)
+            line.balance = -balance if is_credit else balance
 
     @api.depends('currency_rate', 'balance')
     def _compute_amount_currency(self):
