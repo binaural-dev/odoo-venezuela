@@ -65,6 +65,15 @@ class StockQuantityHistoryInh(models.TransientModel):
         context = {"to_date": inventory_datetime, "allowed_company_ids": [company.id]}
         if warehouse_search_id:
             context["location"] = warehouse_search_id.id
+            # avg_cost/total_value (stock_account._compute_value) solo prorratean
+            # por almacén completo si "warehouse_id" viaja en el contexto (el
+            # core pisa "location" internamente con todas las ubicaciones
+            # valoradas de la compañía, así que ese prorrateo no depende de la
+            # ubicación elegida en sí). warehouse_search_id es una stock.location
+            # (puede ser una sub-ubicación, ver T34); su campo warehouse_id
+            # (stored, soporta hijas) resuelve el almacén al que pertenece.
+            if warehouse_search_id.warehouse_id:
+                context["warehouse_id"] = warehouse_search_id.warehouse_id.id
             domain = Domain.AND([domain, [("qty_available", "!=", 0)]])
         products = self.env["product.product"].with_context(**context)
         product_ids = products.search(domain)
@@ -100,10 +109,12 @@ class StockQuantityHistoryInh(models.TransientModel):
             if except_product and is_zero:
                 continue
             # Costo/valor de la fila: avg_cost (promedio nativo, context-aware
-            # con to_date) por la cantidad ya filtrada por almacén, nunca
-            # total_value/qty_available (total_value sigue siendo el de toda
-            # la compañía aunque haya "location" en el contexto) ni el costo
-            # de reserva que el core da para cantidad 0 (sería el de HOY).
+            # con to_date y, con almacén elegido, con "warehouse_id" para que
+            # el core prorratee total_value por almacén -- "location" solo no
+            # alcanza, el core lo pisa con todas las ubicaciones valoradas de
+            # la compañía) por la cantidad ya filtrada por almacén, nunca
+            # total_value/qty_available directo ni el costo de reserva que el
+            # core da para cantidad 0 (sería el de HOY).
             unit_cost = 0.0 if is_zero else prod["avg_cost"]
             prod["unit_cost"] = float_round(
                 unit_cost, precision_rounding=currency_rounding
