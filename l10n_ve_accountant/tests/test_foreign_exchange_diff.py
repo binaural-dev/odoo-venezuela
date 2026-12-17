@@ -864,6 +864,16 @@ class TestForeignExchangeDiff(ForeignExchangeDiffMixin, TransactionCase):
             self.assertEqual(line.debit, 0.0, "The standalone entry must never touch the VEF ledger")
             self.assertEqual(line.credit, 0.0)
 
+    def test_alt_currency_exclusion_only_applies_to_the_native_slice(self):
+        """An invoice in the alternate currency stays out of the slice injected into core's native entry, but not
+        out of the net of both lines (it is zero by itself when both are exact, the remainder is real)."""
+        move = self._create_invoice(100.0, currency=self.currency_usd, booking_ves_per_usd=40.0)
+        line = move.line_ids.filtered(lambda l: l.account_type == "asset_receivable")
+        self.assertFalse(line._alt_exchange_diff_currency(line), "USD rate source: no alternate on the native slice")
+        self.assertEqual(line._alt_exchange_diff_currency(), self.currency_usd, "The net is never excluded")
+        self.company.l10n_ve_use_foreign_exchange_diff = False
+        self.assertFalse(line._alt_exchange_diff_currency(), "Toggle off: nothing")
+
     def test_native_case_reversed_automatically_via_core(self):
         """The injected alternate amounts ride along with core's own
         reversal mechanism (`account.partial.reconcile.exchange_move_id`)
@@ -1170,7 +1180,9 @@ class TestForeignExchangeDiff(ForeignExchangeDiffMixin, TransactionCase):
 
     def test_payments_widget_standalone_case_shows_amount_and_hides_unreconcile(self):
         """End-to-end via the real `invoice_payments_widget`: the row shows
-        the real 0.5 amount, no real partial, currency hardcoded to VEF.
+        the real 0.5 amount, no real partial, in the ALTERNATE currency
+        (core hardcodes the company currency on `is_exchange` rows; the
+        override of `_compute_payments_widget_reconciled_info` restores it).
         Ver openspec: design-notes.md § _get_all_reconciled_invoice_partials
         """
         move = self._create_invoice(100.0, booking_ves_per_usd=40.0)
@@ -1185,7 +1197,8 @@ class TestForeignExchangeDiff(ForeignExchangeDiffMixin, TransactionCase):
         rows = [r for r in widget['content'] if r.get('move_id') == entry.id]
         self.assertEqual(len(rows), 1)
         row = rows[0]
-        self.assertEqual(row['currency_id'], self.currency_vef.id)
+        self.assertEqual(row['currency_id'], entry.foreign_currency_id.id)
+        self.assertNotEqual(row['currency_id'], self.currency_vef.id)
         self.assertAlmostEqual(row['amount'], 0.5, places=6)
         self.assertFalse(row['partial_id'])
 

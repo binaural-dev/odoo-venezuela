@@ -278,7 +278,7 @@
                             A los efectos de lo previsto en el <strong>Art. 25</strong> de la Ley de
                             Impuesto al Valor Agregado se expresa el monto total
                             de la factura en <strong><span t-out="o.currency_id.name"/></strong> calculado a la tasa de cambio
-                            establecida por BCV de 1<span t-out="o.currency_id.name"/> <span t-out="o.currency_id.symbol"/> por <strong><t t-out="o.company_currency_rate" t-options='{"widget": "monetary", "display_currency": o.env["res.currency"].browse(int(%(base.VEF)s))}'/></strong>
+                            establecida por BCV de 1<span t-out="o.currency_id.name"/> <span t-out="o.currency_id.symbol"/> por <strong><t t-out="o.foreign_rate if (o.foreign_rate and o.currency_id == o.foreign_currency_id) else o.company_currency_rate" t-options='{"widget": "float", "precision": 4}'/> <t t-out="o.env['res.currency'].browse(int(%(base.VEF)s)).symbol"/></strong>
                         </span>
                     </div>
                     
