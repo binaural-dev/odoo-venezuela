@@ -2381,6 +2381,18 @@ class TestExchangeNoteReversal(ExchangeNoteCommon):
             ],
         })
 
+        # The wizard opens with the payment date of "today" in the accountant's time zone, which
+        # is not always the server's date (around midnight UTC they differ). Without a rate for
+        # that day the wizard raises "no rate assigned" before the scenario starts.
+        existing_dates = {str(d) for d in self.usd.rate_ids.mapped("name")}
+        today_dates = {
+            str(fields.Date.today()),
+            str(fields.Date.context_today(self.env["account.move"].with_user(accountant))),
+        } - existing_dates
+        self.usd.write({"rate_ids": [
+            Command.create({"name": day, "company_rate": 1 / 38.0}) for day in sorted(today_dates)
+        ]})
+
         invoice = self._create_invoice("2008-01-01", journal=journal_without_nc_sequence)
         invoice.with_context(move_action_post_alert=True).action_post()
         self.assertFalse(

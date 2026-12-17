@@ -10,8 +10,26 @@
                 <attribute name="invisible">not is_igtf or not igtf_note_debit_include_in_payment</attribute>
             </xpath>
 
+            <!-- Con el IGTF cobrado aparte (ND) el monto del asistente ya es el importe puro:
+                 queda la etiqueta de siempre. Con el IGTF incluido se muestran Importe /
+                 Monto IGTF / Total a pagar, igual que en el flujo en línea. -->
             <xpath expr="//field[@name='amount_without_difference']" position="attributes">
                 <attribute name="invisible">not is_igtf or not igtf_note_debit_include_in_payment</attribute>
+            </xpath>
+            <xpath expr="//label[@name='igtf_importe_label']" position="attributes">
+                <attribute name="invisible">not is_igtf or not igtf_note_debit_include_in_payment</attribute>
+            </xpath>
+            <xpath expr="//div[@name='igtf_importe_div']" position="attributes">
+                <attribute name="invisible">not is_igtf or not igtf_note_debit_include_in_payment</attribute>
+            </xpath>
+            <xpath expr="//label[@name='igtf_total_label']" position="attributes">
+                <attribute name="invisible">not is_igtf or not igtf_note_debit_include_in_payment</attribute>
+            </xpath>
+            <xpath expr="//label[@for='amount'][not(@name)]" position="attributes">
+                <attribute name="invisible">is_igtf and igtf_note_debit_include_in_payment</attribute>
+            </xpath>
+            <xpath expr="//div[@name='amount_div']//field[@name='amount']" position="attributes">
+                <attribute name="readonly">not can_edit_wizard or can_group_payments or (is_igtf and igtf_note_debit_include_in_payment)</attribute>
             </xpath>
 
             <xpath expr="//field[@name='igtf_percentage']" position="after">

@@ -16,6 +16,7 @@ from . import test_no_foreign_currency_page
 from . import test_payment_zero_amount
 from . import test_payment_future_date
 from . import test_draft_keeps_posted_rate
+from . import test_draft_residual_after_line_write
 from . import test_credit_limit_scope
 from . import test_reversal_foreign_rate
 from . import test_invoice_price_unit_pricelist
@@ -29,3 +30,4 @@ from . import test_alternate_totals_block
 from . import test_payment_printed_reports
 from . import test_multicurrency_revaluation
 from . import test_cash_basis_foreign
+from . import test_show_journal_always

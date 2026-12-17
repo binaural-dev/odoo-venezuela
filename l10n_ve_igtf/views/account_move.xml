@@ -15,6 +15,8 @@
                 <field name="origin_payment_advanced_payment_id" readonly="1" />
             </xpath>
 
+            <!-- Avisos de pendientes ubicados por su condicion y no por posicion: otros modulos
+                 (binaural_purchase, l10n_ve_sale) agregan avisos alert-info antes (ticket 16602). -->
             <xpath expr="//div[hasclass('alert', 'alert-info') and contains(@invisible, 'invoice_has_outstanding') and contains(@invisible, &quot;move_type not in ('out_invoice', 'out_receipt')&quot;)]" position="replace">
                 <div groups="account.group_account_invoice,account.group_account_readonly"
                         class="alert alert-info" role="alert"
