@@ -2467,11 +2467,6 @@ msgid "Go back and change the date"
 msgstr "Volver y cambiar la fecha"
 
 #. module: l10n_ve_accountant
-#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__acknowledged
-msgid "I understand that an exchange difference will be recorded"
-msgstr "Entiendo que se registrará un diferencial cambiario"
-
-#. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__key
 msgid "Key"
 msgstr "Clave"
