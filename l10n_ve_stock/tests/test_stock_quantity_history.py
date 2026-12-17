@@ -169,3 +169,132 @@ class TestStockQuantityHistoryExceptZero(TransactionCase):
         product_ids = [prod["id"] for prod in data["product_ids"]]
         self.assertIn(product.id, product_ids)
         self.assertNotIn(product_without_stock.id, product_ids)
+
+
+@tagged("post_install", "-at_install", "l10n_ve_stock")
+class TestStockQuantityHistoryWarehouseFilter(TransactionCase):
+    """Cubre la tarea 90215: filtro de productos por almacén (qty_available != 0),
+    incluyendo negativos, igual en pantalla (open_at_date) y PDF (generate_report)."""
+
+    def _create_warehouse_with_products(self):
+        warehouse = self.env["stock.warehouse"].create({"name": "T90215 WH", "code": "T90215"})
+        product_with_stock = self.env["product.product"].create({
+            "name": "T90215 With Stock",
+            "type": "consu",
+            "is_storable": True,
+        })
+        product_without_stock = self.env["product.product"].create({
+            "name": "T90215 Without Stock",
+            "type": "consu",
+            "is_storable": True,
+        })
+        product_negative = self.env["product.product"].create({
+            "name": "T90215 Negative Stock",
+            "type": "consu",
+            "is_storable": True,
+        })
+        self.env["stock.quant"]._update_available_quantity(
+            product_with_stock, warehouse.lot_stock_id, 5.0
+        )
+        self.env["stock.quant"]._update_available_quantity(
+            product_negative, warehouse.lot_stock_id, -3.0
+        )
+        return warehouse, product_with_stock, product_without_stock, product_negative
+
+    def test_open_at_date_without_warehouse_passes_no_location(self):
+        # Sin almacén elegido, no debe pasarse la clave "location" al core
+        # (si se pasa el recordset vacío, el core intenta resolverlo como id
+        # y rompe el cálculo de qty_available: queda todo en 0).
+        wizard = self.env["stock.quantity.history"].create({})
+        result = wizard.open_at_date()
+        self.assertNotIn("location", result["context"])
+
+    def test_open_at_date_with_warehouse_filters_zero_and_keeps_negative(self):
+        warehouse, product_with_stock, product_without_stock, product_negative = (
+            self._create_warehouse_with_products()
+        )
+        wizard = self.env["stock.quantity.history"].create({
+            "warehouse_search_id": warehouse.lot_stock_id.id,
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+        })
+        result = wizard.open_at_date()
+        self.assertEqual(result["context"]["location"], warehouse.lot_stock_id.id)
+        products = self.env["product.product"].with_context(**result["context"]).search(
+            result["domain"]
+        )
+        self.assertIn(product_with_stock, products)
+        self.assertIn(product_negative, products)
+        self.assertNotIn(product_without_stock, products)
+
+    def test_generate_report_with_warehouse_filters_zero_and_keeps_negative(self):
+        warehouse, product_with_stock, product_without_stock, product_negative = (
+            self._create_warehouse_with_products()
+        )
+        wizard = self.env["stock.quantity.history"].create({
+            "warehouse_search_id": warehouse.lot_stock_id.id,
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+            "except_products_at_zero": False,
+        })
+        report_class = type(self.env["ir.actions.report"])
+        with patch.object(
+            report_class, "report_action", lambda report, docids, data=None, config=True: data
+        ):
+            data = wizard.generate_report()
+        products_by_id = {prod["id"]: prod for prod in data["product_ids"]}
+        self.assertIn(product_with_stock.id, products_by_id)
+        self.assertIn(product_negative.id, products_by_id)
+        self.assertEqual(products_by_id[product_negative.id]["qty_available"], -3.0)
+        self.assertNotIn(product_without_stock.id, products_by_id)
+
+    def test_generate_report_without_warehouse_returns_all_storable_products(self):
+        product_a = self.env["product.product"].create({
+            "name": "T90215 No WH A",
+            "type": "consu",
+            "is_storable": True,
+        })
+        product_b = self.env["product.product"].create({
+            "name": "T90215 No WH B",
+            "type": "consu",
+            "is_storable": True,
+        })
+        wizard = self.env["stock.quantity.history"].create({
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+            "except_products_at_zero": False,
+        })
+        report_class = type(self.env["ir.actions.report"])
+        with patch.object(
+            report_class, "report_action", lambda report, docids, data=None, config=True: data
+        ):
+            data = wizard.generate_report()
+        product_ids = [prod["id"] for prod in data["product_ids"]]
+        self.assertIn(product_a.id, product_ids)
+        self.assertIn(product_b.id, product_ids)
+
+    def test_except_products_at_zero_without_warehouse_keeps_negative(self):
+        product_zero = self.env["product.product"].create({
+            "name": "T90215 Zero No WH",
+            "type": "consu",
+            "is_storable": True,
+        })
+        product_negative = self.env["product.product"].create({
+            "name": "T90215 Negative No WH",
+            "type": "consu",
+            "is_storable": True,
+        })
+        other_warehouse = self.env["stock.warehouse"].search([], limit=1)
+        self.env["stock.quant"]._update_available_quantity(
+            product_negative, other_warehouse.lot_stock_id, -4.0
+        )
+        wizard = self.env["stock.quantity.history"].create({
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+            "except_products_at_zero": True,
+        })
+        report_class = type(self.env["ir.actions.report"])
+        with patch.object(
+            report_class, "report_action", lambda report, docids, data=None, config=True: data
+        ):
+            data = wizard.generate_report()
+        products_by_id = {prod["id"]: prod for prod in data["product_ids"]}
+        self.assertNotIn(product_zero.id, products_by_id)
+        self.assertIn(product_negative.id, products_by_id)
+        self.assertEqual(products_by_id[product_negative.id]["qty_available"], -4.0)
