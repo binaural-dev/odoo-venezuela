@@ -710,6 +710,45 @@ class TestStockQuantityHistoryValuation(TransactionCase):
         data = self._report_data(wizard)
         self.assertEqual(data["company_vat"], "J123456789")
 
+    def test_total_cost_uses_total_value_not_rounded_unit_times_qty(self):
+        # Tarea 85214, José 17/12: con la harina de trigo (MP-001) el reporte
+        # daba 593.965,44 Bs contra 593.961,43 Bs esperado (Existencias) --
+        # redondear el costo unitario a 2 decimales ANTES de multiplicarlo
+        # por una cantidad grande amplifica el redondeo. Mockeamos
+        # product.product.read() para forzar un total_value "exacto" (el
+        # que ya trae Existencias) cuya división por una cantidad grande
+        # tiene muchos decimales, y comprobamos que total_cost sale de
+        # total_value directo, no de round(total_value/qty, 2) * qty.
+        product = self._create_avco_product("T85214 Redondeo")
+        self.env["stock.quant"]._update_available_quantity(
+            product, self.warehouse.lot_stock_id, 100000.0
+        )
+        wizard = self.env["stock.quantity.history"].create({
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+        })
+
+        real_read = type(self.env["product.product"]).read
+        exact_total_value = 593961.43
+
+        def fake_read(self_products, fields=None, load="_classic_read"):
+            result = real_read(self_products, fields=fields, load=load)
+            for row in result:
+                if row["id"] == product.id:
+                    row["total_value"] = exact_total_value
+                    row["qty_available"] = 100000.0
+            return result
+
+        with patch.object(type(self.env["product.product"]), "read", fake_read):
+            data = self._report_data(wizard)
+        row = {prod["id"]: prod for prod in data["product_ids"]}[product.id]
+        self.assertAlmostEqual(row["total_cost"], exact_total_value, places=2)
+
+        # Si el bug (redondear el costo unitario antes de multiplicar)
+        # siguiera presente, el total daría distinto.
+        buggy_unit_cost = round(exact_total_value / 100000.0, 2)
+        buggy_total = round(buggy_unit_cost * 100000.0, 2)
+        self.assertNotEqual(buggy_total, exact_total_value)
+
     def test_rif_without_prefix_vat_field(self):
         # Sin l10n_ve_contact no hay prefix_vat: la guarda debe usar solo el vat.
         company = self.env.company
