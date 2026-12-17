@@ -1061,11 +1061,6 @@ msgid "Exchange difference (company currency)"
 msgstr "Diferencial cambiario (moneda de la compañía)"
 
 #. module: l10n_ve_igtf
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__exchange_acknowledged
-msgid "I understand that an exchange difference will be recorded"
-msgstr "Entiendo que se registrará un diferencial cambiario"
-
-#. module: l10n_ve_igtf
 #. odoo-python
 #: code:addons/l10n_ve_igtf/wizard/revalorize_advance_wizard.py:0
 msgid "Journal entry"

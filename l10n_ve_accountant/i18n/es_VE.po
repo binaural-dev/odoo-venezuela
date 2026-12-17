@@ -2434,11 +2434,6 @@ msgid "Go back and change the date"
 msgstr "Volver y cambiar la fecha"
 
 #. module: l10n_ve_accountant
-#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__acknowledged
-msgid "I understand that an exchange difference will be recorded"
-msgstr "Entiendo que se registrará un diferencial cambiario"
-
-#. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__key
 msgid "Key"
 msgstr "Clave"
@@ -2575,6 +2570,8 @@ msgstr "Apunte contable"
 msgid "Search: Journal Items to Match"
 msgstr "Buscar: apuntes contables por conciliar"
 
+#. module: l10n_ve_accountant
+#. odoo-python
 #: code:addons/l10n_ve_accountant/models/account_move_import.py:0
 msgid ""
 "There is no rate registered for %(currency)s on %(date)s (invoice date). "
