@@ -533,7 +533,7 @@ class AccountMoveLine(models.Model):
             self._l10n_ve_exchange_check_refund_sequence(journal, is_vendor)
             move_type = 'in_refund' if is_vendor else 'out_refund'
         else:
-            # ND: en el diario «Es débito» del tipo del lado (compras o ventas),
+            # ND: en el diario «Débito» del tipo del lado (compras o ventas),
             # nunca en el de la factura. En proveedores su número es el del proveedor.
             journal = company._l10n_ve_exchange_check_debit_journal('vendor' if is_vendor else 'customer')
             move_type = 'in_invoice' if is_vendor else 'out_invoice'
@@ -1015,7 +1015,7 @@ class AccountMoveLine(models.Model):
     ):
         """Nota de diferencial de proveedor (TA-89944), publicada al momento
         como la de cliente: ND (`in_invoice` con `debit_origin_id`) si hay
-        pérdida, en el diario de compras «Es débito», y NC (`in_refund`) si
+        pérdida, en el diario de compras «Débito», y NC (`in_refund`) si
         hay ganancia, en el diario de la factura con su secuencia de NC. En Bs
         y con 0 en la moneda alterna. El número de factura y el de control del
         proveedor se completan después en la nota.

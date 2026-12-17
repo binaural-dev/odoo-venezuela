@@ -658,7 +658,7 @@ class AccountMove(models.Model):
         for move, default_values in zip(self, default_values_list):
             if move.l10n_ve_exchange_diff_entry and move.move_type in ('in_invoice', 'in_refund'):
                 # Nota de proveedor (TA-89944): se enlaza a la original. Revertir
-                # una NC da una ND, que va al diario de compras «Es débito», como
+                # una NC da una ND, que va al diario de compras «Débito», como
                 # toda ND de diferencial; revertir una ND da una NC en su mismo
                 # diario, que debe numerar aparte sus NC.
                 default_values.update({

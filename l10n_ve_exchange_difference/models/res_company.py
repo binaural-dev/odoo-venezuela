@@ -74,7 +74,7 @@ class ResCompany(models.Model):
 
     def _l10n_ve_exchange_debit_journal(self, side='customer'):
         """Diario de las ND de diferencial de `side`: el de la compañía con
-        «Es débito» (`is_debit`) y del tipo del lado, ventas en clientes y
+        «Débito» (`is_debit`) y del tipo del lado, ventas en clientes y
         compras en proveedores, como el asistente de nota de débito de la
         localización. Nunca el diario de la factura, que numera facturas.
 
