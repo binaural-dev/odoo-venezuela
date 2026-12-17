@@ -68,13 +68,14 @@ class ResCompany(models.Model):
         default="inactive",
         required=True,
         copy=False,
-        help="Defines the alternate currency value of an advance in Bs when it is applied to an invoice in another "
-             "currency. The Bs of the advance never change: only their alternate currency equivalent does.\n"
-             "- Active: always historic (the alternate amount of the advance date, nothing is adjusted).\n"
-             "- Disabled: always at the rate of the later date between the invoice and the advance (conversion "
-             "adjustment).\n"
-             "- Mixed: starts as set by the payment check «Keep historic alternate amount» and the user can change "
-             "it when applying the advance.",
+        help="Defines how new advances in Bs are registered, through the payment check «Keep historic alternate "
+             "amount». When an advance is applied to an invoice in another currency, that payment check rules: "
+             "checked = historic alternate amount, unchecked = rate of the later date between the invoice and the "
+             "advance. The Bs of the advance never change.\n"
+             "- Active: new advances are registered with the check marked (historic).\n"
+             "- Disabled: new advances are registered with the check unmarked (conversion adjustment).\n"
+             "- Mixed: the user chooses when applying the advance; the payment check is the proposed option.\n"
+             "Changing this setting does not change the advances already registered.",
     )
 
     not_show_igtf_sale_order = fields.Boolean(default=False)

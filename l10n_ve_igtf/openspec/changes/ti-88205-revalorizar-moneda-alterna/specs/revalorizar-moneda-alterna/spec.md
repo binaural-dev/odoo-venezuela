@@ -74,13 +74,20 @@ Desactivado se aplica directo. Un anticipo en USD o un crédito que no es antici
 ### Requirement: Los anticipos son estáticos en Bs
 
 El monto en Bs de un anticipo SHALL NOT cambiar con la tasa; solo su equivalente alterno. Desaplicar SHALL restaurar los
-montos originales y un cambio de configuración SHALL NOT recalcular aplicaciones ya hechas.
+montos originales y un cambio de configuración SHALL NOT recalcular aplicaciones ya hechas ni cambiar los anticipos ya
+registrados: la configuración solo define con qué valor nace el check de los anticipos nuevos, y al aplicar manda el
+check del pago (también en los anticipos registrados antes de la tarea con el check cambiado a mano).
 
 #### Scenario: Casos 31 y 35-37 — Estático, desaplicar y cambio de configuración
 
 - **THEN** El anticipo se muestra siempre por 10.000,00 Bs; al desaplicar la factura vuelve a 20.000,00 Bs y 21,64 USD y se reversa la diferencia alterna; un cambio de configuración no recalcula lo ya aplicado.
 
-#### Scenario: Casos 32, 33, 34 y 36 — Reglas por confirmar
+#### Scenario: Caso 36 — Cambio de configuración antes de aplicar
+
+- **WHEN** un anticipo se registra con un modo y la compañía cambia a otro antes de aplicarlo
+- **THEN** Se aplica según el check con el que quedó el pago: uno registrado en Mixto con histórico y aplicado ya en Desactivado aplica 11,25 USD; uno registrado en Desactivado y aplicado ya en Activo aplica 10,82 USD. Los anticipos nuevos nacen con el check del modo vigente.
+
+#### Scenario: Casos 32, 33 y 34 — Reglas por confirmar
 
 - **THEN** Siguen pendientes de definición con Andreina; hoy la diferencia (0,43 USD) la registra el diferencial alterno existente y en Bs no se genera diferencia.
 

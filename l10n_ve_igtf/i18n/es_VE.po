@@ -933,15 +933,17 @@ msgstr "Conservar monto alterno histórico"
 #: model:ir.model.fields,help:l10n_ve_igtf.field_res_company__revalorize_alter_mode
 #: model:ir.model.fields,help:l10n_ve_igtf.field_res_config_settings__revalorize_alter_mode
 msgid ""
-"Defines the alternate currency value of an advance in Bs when it is applied to an invoice in another currency. The Bs of the advance never change: only their alternate currency equivalent does.\n"
-"- Active: always historic (the alternate amount of the advance date, nothing is adjusted).\n"
-"- Disabled: always at the rate of the later date between the invoice and the advance (conversion adjustment).\n"
-"- Mixed: starts as set by the payment check «Keep historic alternate amount» and the user can change it when applying the advance."
+"Defines how new advances in Bs are registered, through the payment check «Keep historic alternate amount». When an advance is applied to an invoice in another currency, that payment check rules: checked = historic alternate amount, unchecked = rate of the later date between the invoice and the advance. The Bs of the advance never change.\n"
+"- Active: new advances are registered with the check marked (historic).\n"
+"- Disabled: new advances are registered with the check unmarked (conversion adjustment).\n"
+"- Mixed: the user chooses when applying the advance; the payment check is the proposed option.\n"
+"Changing this setting does not change the advances already registered."
 msgstr ""
-"Define cómo se valora en la moneda alterna un anticipo en Bs al aplicarlo en una factura en otra moneda. Los Bs del anticipo no cambian: lo que cambia es su equivalente en la moneda alterna.\n"
-"- Activo: siempre histórico (el monto alterno de la fecha del anticipo, sin ajustar nada).\n"
-"- Desactivado: siempre a la tasa de la fecha mayor entre la factura y el anticipo (Ajuste de Conversión).\n"
-"- Mixto: nace según el check «Conservar monto alterno histórico» del pago y el usuario puede cambiarlo al aplicar el anticipo."
+"Define cómo se registran los anticipos nuevos en Bs, mediante el check «Conservar monto alterno histórico» del pago. Al aplicar un anticipo en una factura en otra moneda manda ese check del pago: marcado = monto alterno histórico, desmarcado = tasa de la fecha mayor entre la factura y el anticipo. Los Bs del anticipo no cambian.\n"
+"- Activo: los anticipos nuevos se registran con el check marcado (histórico).\n"
+"- Desactivado: los anticipos nuevos se registran con el check desmarcado (Ajuste de Conversión).\n"
+"- Mixto: el usuario elige al aplicar el anticipo; el check del pago es la opción propuesta.\n"
+"Cambiar esta configuración no cambia los anticipos ya registrados."
 
 #. module: l10n_ve_igtf
 #: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__res_company__revalorize_alter_mode__active
@@ -960,8 +962,8 @@ msgstr "Mixto"
 
 #. module: l10n_ve_igtf
 #: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.res_config_settings_l10n_ve_igtf
-msgid "Active: advances in Bs are applied at the historic alternate amount. Disabled: at the rate of the later date between invoice and advance. Mixed: the user chooses when applying the advance. The Bs of the advance never change."
-msgstr "Activo: los anticipos en Bs se aplican con el monto alterno histórico. Desactivado: a la tasa de la fecha mayor entre factura y anticipo. Mixto: el usuario elige al aplicar el anticipo. Los Bs del anticipo no cambian."
+msgid "Active: new advances in Bs are registered at the historic alternate amount. Disabled: at the rate of the later date between invoice and advance. Mixed: the user chooses when applying the advance. Advances already registered keep their own check. The Bs of the advance never change."
+msgstr "Activo: los anticipos nuevos en Bs se registran con el monto alterno histórico. Desactivado: a la tasa de la fecha mayor entre factura y anticipo. Mixto: el usuario elige al aplicar el anticipo. Los anticipos ya registrados conservan su propio check. Los Bs del anticipo no cambian."
 
 #. module: l10n_ve_igtf
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__amount_bs

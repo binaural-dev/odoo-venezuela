@@ -328,14 +328,49 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         self.assertFalse(self._advance_line(payment).reconciled)
         self.assertAlmostEqual(abs(self._advance_line(payment).amount_residual), 10000.0, 2)
 
-    def test_36_config_change_before_applying_uses_current_mode(self):
-        """Anticipo creado en Mixto (histórico); se cambia a Desactivado y luego se aplica: sin wizard y con la
-        tasa mayor (configuración vigente al aplicar)."""
+    def test_36_config_change_before_applying_keeps_payment_check(self):
+        """Anticipo creado en Mixto con el check marcado (histórico); se cambia a Desactivado y luego se aplica:
+        sin wizard y con el histórico, porque al aplicar manda el check del pago, no la compañía."""
         payment = self._advance("mixed", revalorize=False)
+        self.assertTrue(payment.keep_alter_value_vef)
         self.company.revalorize_alter_mode = "inactive"
-        content = self._widget_line(self._invoice_bs(), payment)
+        invoice = self._invoice_bs()
+        content = self._widget_line(invoice, payment)
+        self.assertFalse(content["revalorize_wizard"])
+        self.assertAlmostEqual(content["amount"], 11.25, 2)
+        cross = self._apply(invoice, payment)
+        self.assertAlmostEqual(invoice.amount_residual, 10.39, 2)
+        self._assert_cross_entry(cross, 10.82, D_ADV)
+
+    def test_36b_old_advance_keeps_its_result_after_switching_to_active(self):
+        """Anticipo registrado con la compañía en Desactivado (check desmarcado); la compañía pasa a Activo antes de
+        aplicarlo: se sigue aplicando revalorizado, como cuando se registró. Solo los anticipos nuevos nacen con
+        el check marcado."""
+        payment = self._advance("inactive")
+        self.assertFalse(payment.keep_alter_value_vef)
+        self.company.revalorize_alter_mode = "active"
+        invoice = self._invoice_bs()
+        content = self._widget_line(invoice, payment)
         self.assertFalse(content["revalorize_wizard"])
         self.assertAlmostEqual(content["amount"], 10.82, 2)
+        cross = self._apply(invoice, payment)
+        self._assert_cross_entry(cross, 10.82, D_INV)
+        new_payment = self._advance("active")
+        self.assertTrue(new_payment.keep_alter_value_vef, "Los anticipos nuevos nacen con el check de la compañía")
+
+    def test_36c_manual_check_against_company_default_is_respected(self):
+        """Anticipo con el check cambiado a mano respecto del valor por defecto de la compañía (registros previos
+        a la tarea): al aplicarlo manda el check del pago, en Activo y en Desactivado."""
+        cases = (("inactive", True, 11.25, 10.39, D_ADV), ("active", False, 10.82, 10.82, D_INV))
+        for mode, keep, offered, residual, date in cases:
+            with self.subTest(mode=mode):
+                payment = self._advance(mode)
+                payment.keep_alter_value_vef = keep  # como lo dejó un usuario antes de la tarea
+                invoice = self._invoice_bs()
+                self.assertAlmostEqual(self._widget_line(invoice, payment)["amount"], offered, 2)
+                cross = self._apply(invoice, payment)
+                self.assertAlmostEqual(invoice.amount_residual, residual, 2)
+                self._assert_cross_entry(cross, 10.82, date)
 
     def test_37_config_change_after_applying_keeps_application(self):
         payment = self._advance("inactive")
