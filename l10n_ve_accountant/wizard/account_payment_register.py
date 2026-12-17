@@ -1,6 +1,6 @@
 from collections import defaultdict
 from odoo import api, fields, models, _
-from odoo.tools.float_utils import float_round
+from odoo.tools.float_utils import float_compare, float_round
 
 import logging
 _logger = logging.getLogger(__name__)
@@ -94,6 +94,9 @@ class AccountPaymentRegister(models.TransientModel):
                 custom_rate=self.foreign_rate,
             ), False
         elif self.source_currency_id == comp_curr and self.currency_id != comp_curr:
+            foreign_residual = self._get_foreign_residual_to_full_reconcile(batch_result)
+            if foreign_residual is not None:
+                return foreign_residual, False
             residual_amount = 0.0
             for aml in batch_result['lines']:
                 conversion_date = self.payment_date \
@@ -112,14 +115,71 @@ class AccountPaymentRegister(models.TransientModel):
                 custom_rate=self.foreign_inverse_rate,
             ), False
 
+    def _get_foreign_residual_to_full_reconcile(self, batch_result):
+        """Alterno residual of the lines to pay when the wizard pays them in
+        the alterno currency at their own rate, or None otherwise.
+
+        The invoice computes its alterno amount line by line (and its taxes
+        on the alterno base), so it can differ by a few cents from its
+        company currency total times the rate (ticket 14906: 179.224,72 Bs
+        against 200,000 x 896,1225 = 179.224,50 Bs). Using the latter as the
+        full amount left those cents unpaid in the alterno currency even
+        after a write-off. When the payment uses another rate the difference
+        is an exchange one, so the company currency conversion is kept. The
+        alterno residual is only used while it still converts back to the
+        same company currency residual, so the company side stays settled.
+        """
+        if self.currency_id != self.company_id.currency_foreign_id or not self.foreign_inverse_rate:
+            return None
+        lines = batch_result['lines']
+        if not lines or any(
+            float_compare(line.foreign_inverse_rate, self.foreign_inverse_rate, precision_digits=4)
+            for line in lines
+        ):
+            return None
+        foreign_residual = abs(sum(lines.mapped('foreign_amount_residual')))
+        company_residual = abs(sum(lines.mapped('amount_residual')))
+        comp_curr = self.company_id.currency_id
+        if comp_curr.compare_amounts(foreign_residual / self.foreign_inverse_rate, company_residual):
+            return None
+        return foreign_residual
+
     def _create_payment_vals_from_wizard(self, batch_result):
         payment_vals = super()._create_payment_vals_from_wizard(batch_result)
         payment_vals.update({
             "foreign_rate": self.foreign_rate,
             "foreign_inverse_rate": self.foreign_inverse_rate,
         })
-       
+        self._settle_write_off_company_balance(batch_result, payment_vals)
         return payment_vals
+
+    def _settle_write_off_company_balance(self, batch_result, payment_vals):
+        """Give the write-off line the company currency amount that closes the
+        lines being paid.
+
+        Core converts the write-off on its own, so with three decimals a
+        179.224,00 Bs payment plus a 0,72 Bs write-off could add up to
+        199,999 + 0,000 against a 200,000 invoice and leave it partially
+        paid. When the wizard paid the alterno residual of the invoice, the
+        write-off takes whatever company amount the liquidity line leaves.
+        """
+        write_off_lines = payment_vals.get('write_off_line_vals') or []
+        if (
+            self.payment_difference_handling != 'reconcile'
+            or self.early_payment_discount_mode
+            or self.writeoff_is_exchange_account
+            or len(write_off_lines) != 1
+            or self._get_foreign_residual_to_full_reconcile(batch_result) is None
+        ):
+            return
+        comp_curr = self.company_id.currency_id
+        liquidity_balance = abs(self.currency_id._convert(
+            abs(self.amount), comp_curr, self.company_id, self.payment_date,
+            custom_rate=self.foreign_rate,
+        ))
+        company_residual = abs(sum(batch_result['lines'].mapped('amount_residual')))
+        sign = 1 if self.payment_type == 'inbound' else -1
+        write_off_lines[0]['balance'] = sign * comp_curr.round(company_residual - liquidity_balance)
 
 
    
