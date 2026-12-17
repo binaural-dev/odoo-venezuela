@@ -186,3 +186,35 @@ class TestDraftResidualAfterLineWrite(TransactionCase):
         })
         move = self._as_new_request(move)
         self._assert_still_unpaid(move, expected_total=174.0)
+
+
+@tagged("post_install", "-at_install", "l10n_ve_accountant_draft_residual")
+class TestDraftResidualWithCreditLimit(TestDraftResidualAfterLineWrite):
+    """
+    Con el límite de crédito de la compañía activo, el formulario de un
+    borrador de cliente calcula el aviso de crédito leyendo `tax_totals` en
+    cada refresco (`_compute_partner_credit_warning`). Si nuestro cálculo de
+    `tax_totals` lee montos almacenados pendientes de recalcular, el recálculo
+    de `_compute_amount` ocurre dentro de `tax_totals`: el borrador se ve con
+    saldo 0 y «Pagado» al agregar una línea, y el guardado escribe ese estado
+    (H-05, tarea 89429).
+    """
+
+    allow_inherited_tests_method = True
+
+    def setUp(self):
+        super().setUp()
+        self.company.account_use_credit_limit = True
+
+    def test_line_added_from_form_shows_draft_unpaid(self):
+        move = self._draft_invoice_with_form()
+        move = self._as_new_request(move)
+
+        with Form(move) as form:
+            with form.invoice_line_ids.new() as line:
+                line.product_id = self.product
+                line.price_unit = 50.0
+            self.assertEqual(form.payment_state, "not_paid")
+            self.assertAlmostEqual(form.amount_residual, 174.0, places=2)
+
+        self._assert_still_unpaid(move, expected_total=174.0)
