@@ -1083,3 +1083,58 @@ msgstr "nota(s) de diferencial cambiario de esta factura están pendientes de n�
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_note_correlative_wizard_line__invoice_date
 msgid "Date"
 msgstr "Fecha"
+
+#. module: l10n_ve_exchange_difference
+#. odoo-python
+#: code:addons/l10n_ve_exchange_difference/models/res_company.py:0
+msgid ""
+"Configure a purchase journal with 'Is Debit' enabled before registering the "
+"exchange difference of a vendor bill as a Debit Note -- a Debit Note must "
+"never be recorded in the bill's own journal."
+msgstr "Configure un diario de compras con «Es débito» activado antes de registrar como Nota de Débito el diferencial cambiario de una factura de proveedor: una Nota de Débito nunca debe registrarse en el diario de la propia factura."
+
+#. module: l10n_ve_exchange_difference
+#. odoo-python
+#: code:addons/l10n_ve_exchange_difference/models/res_company.py:0
+msgid ""
+"The vendor Exchange Difference Debit Note journal (%(journal)s) is missing: "
+"%(missing)s."
+msgstr "Al diario de Notas de Débito de diferencial cambiario de proveedores (%(journal)s) le falta: %(missing)s."
+
+#. module: l10n_ve_exchange_difference
+#. odoo-python
+#: code:addons/l10n_ve_exchange_difference/models/res_company.py:0
+msgid ""
+"With 'Use Debit/Credit Notes for Vendor Bill Exchange Difference' enabled, "
+"configure: %(missing)s."
+msgstr "Con «Usar Notas de Débito/Crédito para el diferencial cambiario de facturas de proveedor» activado, configure: %(missing)s."
+
+#. module: l10n_ve_exchange_difference
+#. odoo-python
+#: code:addons/l10n_ve_exchange_difference/models/res_company.py:0
+msgid "a %(type)s journal with 'Is Debit' enabled"
+msgstr "un diario de %(type)s con «Es débito» activado"
+
+#. module: l10n_ve_exchange_difference
+#. odoo-python
+#: code:addons/l10n_ve_exchange_difference/models/res_company.py:0
+msgid "its dedicated Exchange Difference Debit Note sequence"
+msgstr "su secuencia propia de Notas de Débito de diferencial cambiario"
+
+#. module: l10n_ve_exchange_difference
+#. odoo-python
+#: code:addons/l10n_ve_exchange_difference/models/res_company.py:0
+msgid "its own 'Refund Sequence' (Credit Note sequence)"
+msgstr "su propia «Secuencia de reembolso» (secuencia de Notas de Crédito)"
+
+#. module: l10n_ve_exchange_difference
+#. odoo-python
+#: code:addons/l10n_ve_exchange_difference/models/res_company.py:0
+msgid "purchase"
+msgstr "compras"
+
+#. module: l10n_ve_exchange_difference
+#. odoo-python
+#: code:addons/l10n_ve_exchange_difference/models/res_company.py:0
+msgid "sale"
+msgstr "ventas"

@@ -18,11 +18,29 @@ para clientes (`l10n_ve_exchange_use_nd_nc`) o para proveedores
 
 En proveedores la ND (`in_invoice` con `debit_origin_id`) se emite con pérdida y
 la NC (`in_refund`, `reversed_entry_id` puesto después de cerrarla) con
-ganancia, publicadas al momento en el diario de compras de la factura, con su
-numeración nativa, en Bs y con 0 en la moneda alterna. El número de factura
+ganancia, publicadas al momento, en Bs y con 0 en la moneda alterna. El número de factura
 del proveedor (`name`) se completa después en la nota publicada, y el número de
 control con el asistente del requisito «Número de control de la nota de
 diferencial de proveedor». Al romper la conciliación se revierten como las de cliente.
+
+Diario de cada nota: toda ND de diferencial SHALL ir al diario de la compañía
+con «Es débito» (`is_debit`) del tipo del lado, ventas en clientes y compras en
+proveedores (`res.company._l10n_ve_exchange_debit_journal(side)`, la misma
+regla del asistente de nota de débito de la localización), nunca al diario de la
+factura. Un diario «Es débito» del otro tipo no sirve. Toda NC SHALL ir al
+diario de la factura, numerada con su secuencia de notas de crédito. La
+reversión de una NC (que es una ND) SHALL ir al diario «Es débito» de su tipo, y
+la de una ND (que es una NC) a su mismo diario.
+
+Lo que SHALL tener el diario de ND: en clientes, su secuencia propia de ND
+(`l10n_ve_exchange_debit_note_sequence_id`, exigida al emitir) y su secuencia de
+NC (`refund_sequence_id`, exigida al guardar los ajustes y al revertir). En
+proveedores el número lo da el proveedor, así que no lleva secuencia de ND, pero
+SHALL numerar aparte sus NC (`refund_sequence`, exigida al ofrecer la nota, al
+emitir, al guardar los ajustes y al revertir). Si falta el diario o algo de lo
+anterior: la revisión no ofrece la nota; guardar los ajustes con la nota activa
+para ese lado lanza `ValidationError` que dice qué falta; y la creación de la
+nota lanza `UserError` sin guardar nada.
 
 El asiento misceláneo y cualquier otro documento siguen el comportamiento nativo
 de Odoo. El asiento genérico nativo se etiqueta con
@@ -56,7 +74,7 @@ cambiar. Si cambia la opción, al confirmar SHALL ensayarse otra vez y mostrarse
 el nuevo resultado sin guardar nada.
 
 La opción de nota SHALL estar disponible solo con el producto y la tarifa de la
-nota configurados (y en clientes el diario de ND con su secuencia), y con al
+nota configurados, el diario de ND de su tipo completo (ver «Diario de cada nota»), y con al
 menos un contacto que la permita cuando la compañía lo valida. En un lote la
 elección vale para todas las facturas; a los contactos que no permiten la nota
 se les registra el asiento.
@@ -124,6 +142,20 @@ contable se mueve. La revisión del TA-88008 SHALL avisar el movimiento.
 - **WHEN** el cruce de una factura de proveedor deja una ganancia y se elige la nota
 - **THEN** se lanza `UserError` pidiendo configurar la secuencia de NC del diario, como en clientes
 - **AND** no se registra el pago ni se crea la nota
+
+#### Scenario: ND de proveedor en el diario de compras «Es débito»
+
+- **GIVEN** un diario de compras con «Es débito» y secuencia de NC
+- **WHEN** el cruce de una factura de proveedor deja una pérdida y se elige la nota
+- **THEN** la ND se publica en ese diario, no en el de la factura, y su reversión al desconciliar queda en el mismo diario
+- **AND** la NC de una ganancia queda en el diario de la factura, y su reversión (una ND) va al diario de compras «Es débito»
+
+#### Scenario: Sin diario de compras «Es débito»
+
+- **GIVEN** la compañía solo tiene un diario «Es débito» de ventas, o el de compras no numera aparte sus NC
+- **WHEN** se paga una factura de proveedor con diferencial
+- **THEN** la revisión no ofrece la nota y registra el asiento
+- **AND** guardar los ajustes con la nota de proveedor activa lanza `ValidationError` que dice qué falta
 
 ### Requirement: Número de control de la nota de diferencial de proveedor
 

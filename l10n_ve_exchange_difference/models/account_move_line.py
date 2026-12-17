@@ -532,13 +532,11 @@ class AccountMoveLine(models.Model):
             journal = invoice.journal_id
             self._l10n_ve_exchange_check_refund_sequence(journal, is_vendor)
             move_type = 'in_refund' if is_vendor else 'out_refund'
-        elif is_vendor:
-            # ND de proveedor: en el diario de compras de la factura; su número es el del proveedor.
-            journal = invoice.journal_id
-            move_type = 'in_invoice'
         else:
-            journal = self._l10n_ve_exchange_customer_debit_journal(company)
-            move_type = 'out_invoice'
+            # ND: en el diario «Es débito» del tipo del lado (compras o ventas),
+            # nunca en el de la factura. En proveedores su número es el del proveedor.
+            journal = company._l10n_ve_exchange_check_debit_journal('vendor' if is_vendor else 'customer')
+            move_type = 'in_invoice' if is_vendor else 'out_invoice'
         taxes = (product.supplier_taxes_id if is_vendor else product.taxes_id).filtered_domain(
             self.env['account.tax']._check_company_domain(company)
         )
@@ -591,11 +589,7 @@ class AccountMoveLine(models.Model):
         `refund_sequence_id` que usa `_compute_name_by_sequence` de este módulo.
         En proveedores, la de notas de crédito del diario (`refund_sequence`),
         y la `refund_sequence_id` si el diario numera con `od_journal_sequence`."""
-        if is_vendor:
-            ok = journal.refund_sequence and (journal.refund_sequence_id or not journal.sequence_id)
-        else:
-            ok = bool(journal.refund_sequence_id)
-        if not ok:
+        if not journal._l10n_ve_exchange_has_refund_sequence('vendor' if is_vendor else 'customer'):
             raise UserError(_(
                 "Configure a dedicated 'Refund Sequence' (Credit Note "
                 "sequence) on journal %(journal)s before reconciling "
@@ -605,28 +599,6 @@ class AccountMoveLine(models.Model):
                 "journal's own sequence.",
                 journal=journal.display_name,
             ))
-
-    def _l10n_ve_exchange_customer_debit_journal(self, company):
-        """Diario de las ND de diferencial de clientes: uno de venta con «Es
-        débito» y su secuencia de ND. Nunca el diario de la factura, que
-        numera facturas. `sudo()`: la regla de compañías filtra por las
-        permitidas del usuario, no por la de la factura (cron, otra
-        sucursal); es una búsqueda de solo lectura de configuración."""
-        journal = self.env['account.journal'].sudo().search([
-            ('company_id', '=', company.id),
-            ('is_debit', '=', True),
-            ('type', '=', 'sale'),
-        ], order='id', limit=1)
-        if not journal or not journal.l10n_ve_exchange_debit_note_sequence_id:
-            raise UserError(_(
-                "Configure a sale journal with 'Is Debit' enabled and "
-                "its dedicated Exchange Difference Debit Note sequence "
-                "assigned before reconciling foreign-currency invoices "
-                "with the exchange difference Debit/Credit Note mode "
-                "enabled -- a Debit Note must never be numbered with "
-                "the invoice journal's own sequence."
-            ))
-        return journal
 
     def _create_exchange_difference_note(self, invoice, payment, residual, invoice_line=None):
         """Settles the exchange difference (exact `residual` amount, in
@@ -845,7 +817,8 @@ class AccountMoveLine(models.Model):
         with self.env['account.move']._disable_recursion({}, 'skip_invoice_sync', target=False):
             if is_vendor:
                 note = self._l10n_ve_create_vendor_exchange_note(
-                    invoice, payment, invoice_line, company, line_vals, note_dates, is_credit_note)
+                    invoice, payment, invoice_line, company, line_vals, note_dates, is_credit_note,
+                    plan['journal'])
             elif not is_credit_note:
                 # `with_company(company)` -- `company` es
                 # `invoice.company_id` (fijado explícito más arriba,
@@ -1038,13 +1011,14 @@ class AccountMoveLine(models.Model):
         return note
 
     def _l10n_ve_create_vendor_exchange_note(
-        self, invoice, payment, invoice_line, company, line_vals, note_dates, is_credit_note,
+        self, invoice, payment, invoice_line, company, line_vals, note_dates, is_credit_note, journal,
     ):
         """Nota de diferencial de proveedor (TA-89944), publicada al momento
         como la de cliente: ND (`in_invoice` con `debit_origin_id`) si hay
-        pérdida, NC (`in_refund`) si hay ganancia, en el diario de compras de
-        la factura, en Bs y con 0 en la moneda alterna. El número de factura y
-        el de control del proveedor se completan después en la nota.
+        pérdida, en el diario de compras «Es débito», y NC (`in_refund`) si
+        hay ganancia, en el diario de la factura con su secuencia de NC. En Bs
+        y con 0 en la moneda alterna. El número de factura y el de control del
+        proveedor se completan después en la nota.
 
         La NC se enlaza a la factura (`reversed_entry_id`) después de cerrarla,
         como la de cliente, para que `_post` no la concilie por su cuenta."""
@@ -1054,7 +1028,7 @@ class AccountMoveLine(models.Model):
             'invoice_date': note_dates['invoice_date'],
             'date': note_dates['date'],
             'currency_id': company.currency_id.id,
-            'journal_id': invoice.journal_id.id,
+            'journal_id': journal.id,
             'invoice_origin': invoice.name,
             'invoice_line_ids': [Command.create(line_vals)],
             'l10n_ve_exchange_diff_entry': True,
