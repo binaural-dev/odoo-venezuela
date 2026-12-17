@@ -270,6 +270,68 @@ class TestStockQuantityHistoryWarehouseFilter(TransactionCase):
         self.assertIn(product_a.id, product_ids)
         self.assertIn(product_b.id, product_ids)
 
+    def test_open_at_date_includes_child_locations(self):
+        # El dominio del core (_get_domain_locations_new) ya incluye las
+        # ubicaciones hijas del almacén (PL/Stock/MP, PT, ME, etc.); este
+        # test fija ese comportamiento para que un regreso lo rompa.
+        warehouse = self.env["stock.warehouse"].create({"name": "T90215 WH Child", "code": "T90215C"})
+        child_location = self.env["stock.location"].create({
+            "name": "T90215 Child Location",
+            "location_id": warehouse.lot_stock_id.id,
+            "usage": "internal",
+        })
+        product_in_parent = self.env["product.product"].create({
+            "name": "T90215 Parent Stock",
+            "type": "consu",
+            "is_storable": True,
+        })
+        product_in_child = self.env["product.product"].create({
+            "name": "T90215 Child Stock",
+            "type": "consu",
+            "is_storable": True,
+        })
+        product_in_both = self.env["product.product"].create({
+            "name": "T90215 Parent and Child Stock",
+            "type": "consu",
+            "is_storable": True,
+        })
+        self.env["stock.quant"]._update_available_quantity(
+            product_in_parent, warehouse.lot_stock_id, 4.0
+        )
+        self.env["stock.quant"]._update_available_quantity(
+            product_in_child, child_location, 6.0
+        )
+        self.env["stock.quant"]._update_available_quantity(
+            product_in_both, warehouse.lot_stock_id, 2.0
+        )
+        self.env["stock.quant"]._update_available_quantity(
+            product_in_both, child_location, 3.0
+        )
+        wizard = self.env["stock.quantity.history"].create({
+            "warehouse_search_id": warehouse.lot_stock_id.id,
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+            "except_products_at_zero": False,
+        })
+
+        result = wizard.open_at_date()
+        products = self.env["product.product"].with_context(**result["context"]).search(
+            result["domain"]
+        )
+        self.assertIn(product_in_parent, products)
+        self.assertIn(product_in_child, products)
+        self.assertIn(product_in_both, products)
+
+        report_class = type(self.env["ir.actions.report"])
+        with patch.object(
+            report_class, "report_action", lambda report, docids, data=None, config=True: data
+        ):
+            data = wizard.generate_report()
+        products_by_id = {prod["id"]: prod for prod in data["product_ids"]}
+        self.assertIn(product_in_parent.id, products_by_id)
+        self.assertIn(product_in_child.id, products_by_id)
+        self.assertIn(product_in_both.id, products_by_id)
+        self.assertEqual(products_by_id[product_in_both.id]["qty_available"], 5.0)
+
     def test_except_products_at_zero_without_warehouse_keeps_negative(self):
         product_zero = self.env["product.product"].create({
             "name": "T90215 Zero No WH",
