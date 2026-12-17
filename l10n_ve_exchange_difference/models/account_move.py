@@ -404,9 +404,13 @@ class AccountMove(models.Model):
         # de una ND (sale `out_refund`, y sí matcheaba
         # `_is_exchange_credit_note()` porque esa NO excluye
         # `original_id`).
+        # ND de proveedor (`in_invoice`, TA-89944): también con la secuencia
+        # propia de diferencial de su diario de compras «Débito», igual que en
+        # clientes. Las NC de proveedor (`in_refund`) siguen con la numeración
+        # de NC nativa de su diario.
         exchange_moves = self.filtered(
             lambda m: m.l10n_ve_exchange_diff_entry
-            and m.move_type in ('out_invoice', 'out_refund')
+            and m.move_type in ('out_invoice', 'out_refund', 'in_invoice')
         )
         other_moves = self - exchange_moves
         if other_moves:
@@ -419,9 +423,10 @@ class AccountMove(models.Model):
             if move.name and move.name != '/':
                 continue
 
+            is_debit_note = move.move_type in ('out_invoice', 'in_invoice')
             sequence = (
                 move.journal_id.l10n_ve_exchange_debit_note_sequence_id
-                if move.move_type == 'out_invoice'
+                if is_debit_note
                 else move.journal_id.refund_sequence_id
             )
 
@@ -493,7 +498,7 @@ class AccountMove(models.Model):
                     "invoices with the exchange difference Debit/Credit "
                     "Note mode enabled.",
                     journal=move.journal_id.display_name,
-                    kind=_("Debit Notes") if move.move_type == 'out_invoice' else _("Credit Notes"),
+                    kind=_("Debit Notes") if is_debit_note else _("Credit Notes"),
                     date=move.date,
                 ))
 

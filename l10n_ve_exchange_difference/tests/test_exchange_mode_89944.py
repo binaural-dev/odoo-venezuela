@@ -69,8 +69,16 @@ class TestExchangeMode89944(ExchangeNoteCommon):
                     "padding": 4,
                 }).id,
             })
-        # La ND de diferencial de proveedor va al diario de compras «Débito», con su secuencia de NC
-        # para la reversión; nunca al diario de compras de la factura.
+        # La ND de diferencial de proveedor va al diario de compras «Débito», numerada con su secuencia
+        # propia de diferencial (como en clientes) y con su secuencia de NC para la reversión; nunca al
+        # diario de compras de la factura.
+        cls.vendor_debit_note_sequence = cls.env["ir.sequence"].create({
+            "name": "ND diferencial proveedores 89944",
+            "code": "l10n.ve.exchange.vendor.debit.note.test",
+            "company_id": cls.company.id,
+            "prefix": "NDDIFP/%(year)s/",
+            "padding": 4,
+        })
         cls.vendor_debit_journal = cls.env["account.journal"].create({
             "name": "ND Proveedores 89944",
             "type": "purchase",
@@ -78,6 +86,7 @@ class TestExchangeMode89944(ExchangeNoteCommon):
             "company_id": cls.company.id,
             "is_debit": True,
             "refund_sequence": True,
+            "l10n_ve_exchange_debit_note_sequence_id": cls.vendor_debit_note_sequence.id,
         })
 
     # --- Helpers -----------------------------------------------------------------------------
@@ -301,7 +310,24 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         self.assertEqual(note.journal_id, self.vendor_debit_journal,
                          "La ND de proveedor va al diario de compras «Débito», no al de la factura.")
         self.assertNotEqual(note.journal_id, bill.journal_id)
+        self.assertTrue(note.name.startswith("NDDIFP/2026/"),
+                        "La ND de proveedor se numera con la secuencia propia de diferencial: %s" % note.name)
         self._assert_closed(bill)
+
+    def test_vendor_debit_note_requires_its_exchange_sequence(self):
+        """Sin la secuencia propia de diferencial en el diario de compras «Débito»: la revisión no ofrece
+        la nota, los ajustes no se guardan y el error dice qué falta."""
+        self.vendor_debit_journal.l10n_ve_exchange_debit_note_sequence_id = False
+        bill = self._create_bill("2026-08-01")
+        self.assertFalse(self._payment_wizard(bill, "2026-01-15").l10n_ve_exchange_note_available)
+        with self.assertRaisesRegex(UserError, "Exchange Difference Debit Note sequence"):
+            self.company._l10n_ve_exchange_check_debit_journal("vendor")
+        self.company.l10n_ve_exchange_use_nd_nc_vendor = False
+        settings_form = Form(self.env["res.config.settings"].with_company(self.company))
+        settings_form.l10n_ve_exchange_use_nd_nc_vendor = True
+        with self.assertRaises(ValidationError) as error:
+            settings_form.save().execute()
+        self.assertIn("Exchange Difference Debit Note sequence", str(error.exception))
 
     def test_vendor_gain_credit_note_stays_in_bill_journal(self):
         bill = self._create_bill("2026-01-01")

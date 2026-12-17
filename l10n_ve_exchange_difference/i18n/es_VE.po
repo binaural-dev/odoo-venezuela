@@ -213,7 +213,7 @@ msgstr "Nombre en pantalla"
 
 #. module: l10n_ve_exchange_difference
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_journal__l10n_ve_exchange_debit_note_sequence_id
-msgid "Exchange Difference Debit Note Sequence (Customer Invoices)"
+msgid "Exchange Difference Debit Note Sequence"
 msgstr "Secuencia de Nota de Débito de Diferencial Cambiario"
 
 #. module: l10n_ve_exchange_difference
@@ -406,10 +406,12 @@ msgstr "Nota de Débito de Diferencial Cambiario Revertida"
 #. module: l10n_ve_exchange_difference
 #: model:ir.model.fields,help:l10n_ve_exchange_difference.field_account_journal__l10n_ve_exchange_debit_note_sequence_id
 msgid ""
-"Sequence used to number exchange difference Debit Notes. Configure the "
-"prefix, padding, and periodicity from the sequence record itself."
+"Sequence used to number exchange difference Debit Notes, of customers (sale"
+" journal) and of vendors (purchase journal). Configure the prefix, padding,"
+" and periodicity from the sequence record itself."
 msgstr ""
-"Secuencia usada para numerar las Notas de Débito de diferencial cambiario. "
+"Secuencia usada para numerar las Notas de Débito de diferencial cambiario, "
+"de clientes (diario de ventas) y de proveedores (diario de compras). "
 "Configure el prefijo, el relleno (padding) y la periodicidad desde el propio"
 " registro de la secuencia."
 

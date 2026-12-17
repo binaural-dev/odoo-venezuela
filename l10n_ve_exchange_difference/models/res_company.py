@@ -90,15 +90,14 @@ class ResCompany(models.Model):
 
     def _l10n_ve_exchange_debit_journal_missing(self, side, journal):
         """Lo que le falta a `journal` para las ND de diferencial de `side`;
-        lista vacía si está completo. Clientes: la secuencia propia de ND
-        (numera la nota). Proveedores: el número lo pone el proveedor, así que
-        no lleva secuencia de ND. Los dos: la secuencia de NC del diario, que
-        numera la reversión de la ND si se rompe el cruce."""
+        lista vacía si está completo. Clientes y proveedores: la secuencia
+        propia de ND de diferencial (numera la nota) y la secuencia de NC del
+        diario, que numera la reversión de la ND si se rompe el cruce."""
         if not journal:
             return [_("a %(type)s journal with 'Is Debit' enabled",
                       type=_("purchase") if side == 'vendor' else _("sale"))]
         missing = []
-        if side == 'customer' and not journal.l10n_ve_exchange_debit_note_sequence_id:
+        if not journal.l10n_ve_exchange_debit_note_sequence_id:
             missing.append(_("its dedicated Exchange Difference Debit Note sequence"))
         if not journal._l10n_ve_exchange_has_refund_sequence(side):
             missing.append(_("its own 'Refund Sequence' (Credit Note sequence)"))
@@ -140,7 +139,7 @@ class ResCompany(models.Model):
     def _l10n_ve_exchange_note_available(self, side, partners=None):
         """Si se puede ofrecer «Nota de débito/crédito» para `side`
         (`customer` o `vendor`) y los contactos `partners`: producto y tarifa
-        configurados, el diario de ND con su secuencia en clientes, y los
+        configurados, el diario de ND con su secuencia de diferencial, y los
         contactos que la permiten si la compañía lo valida."""
         self.ensure_one()
         if side not in ('customer', 'vendor') or not self._l10n_ve_exchange_note_configured():
