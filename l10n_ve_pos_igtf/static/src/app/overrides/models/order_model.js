@@ -404,6 +404,35 @@ patch(PosOrder.prototype, {
     return remaining;
   },
 
+  /**
+   * Amount left to pay in a foreign currency, IGTF included.
+   *
+   * The core (odoo/odoo@942f41fdd4) starts from totalDue, which excludes the
+   * IGTF, and uses this value to preload the payment lines and to show the
+   * remaining amount. The due is converted once so that rounding the invoice
+   * and the IGTF separately does not add a cent.
+   */
+  getRemainingDueCurrency(currency) {
+    const remaining = super.getRemainingDueCurrency?.(...arguments);
+    const igtf = this._igtfRoundLocal(this.igtf_amount || 0);
+    if (remaining === undefined || igtf === 0) {
+      return remaining;
+    }
+    let paidLocal = 0;
+    let paidCurrency = 0;
+    for (const payment of this.payment_ids) {
+      if (!payment.isDone() || payment.is_change) {
+        continue;
+      }
+      if (payment.currency.id === currency.id && payment.amount_currency) {
+        paidLocal += payment.amount;
+        paidCurrency += payment.amount_currency;
+      }
+    }
+    const dueLocal = this.totalDue + igtf - this.amountPaid + paidLocal;
+    return currency.round(this.convertAmountToCurrency(dueLocal, currency) - paidCurrency);
+  },
+
   // --- 20: change must respect the IGTF-inclusive effective total ---
   //
   // CONVENCIÓN DE SIGNO DEL CORE (pos_order_accounting.js::change): el vuelto

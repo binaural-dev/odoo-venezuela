@@ -162,6 +162,11 @@ Al asignar un concepto de pago a una línea ISLR, el sistema DEBE (MUST) tomar l
 - **WHEN** una línea ISLR de proveedor recibe un concepto que tiene una línea para el tipo de persona del proveedor
 - **THEN** la línea de retención copia `related_pay_from`, `related_percentage_tax_base`, `related_percentage_fees` y `related_amount_subtract_fees` de esa línea de concepto
 
+#### Scenario: El código de concepto sale de la misma línea que da el porcentaje
+
+- **WHEN** una línea ISLR recibe un concepto con una línea para persona natural (código 53, 1 %) y otra para persona jurídica (código 55, 2 %)
+- **THEN** `code` (almacenado) toma el código de la línea de concepto que corresponde al tipo de persona del sujeto, el mismo que da `related_percentage_fees`, y queda vacío si el concepto no tiene línea para ese tipo; el comprobante, el TXT/XML de ISLR, Unidigital y TFHKA envían ese mismo código
+
 #### Scenario: Sujeto sin tipo de persona
 
 - **WHEN** se emite una retención ISLR cuyo partner no tiene tipo de persona

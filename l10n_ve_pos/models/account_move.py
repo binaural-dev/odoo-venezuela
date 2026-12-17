@@ -8,8 +8,11 @@ class AccountMove(models.Model):
     def button_draft(self):
         """
         Validate if the journal entry is linked to a POS session that is still opened
+
+        The sessions are read with ``sudo()``: billing users without the Point of
+        Sale also reset invoices to draft, and the check must hold for them too.
         """
-        pos_session_opened = self.env["pos.session"].search(
+        pos_session_opened = self.env["pos.session"].sudo().search(
             [("state", "=", "opened"), ("company_id", "=", self.env.company.id)]
         )
         for pos_session in pos_session_opened:
@@ -26,4 +29,4 @@ class AccountMove(models.Model):
 class AccountMoveLine(models.Model):
     _inherit = "account.move.line"
 
-    pos_order_line_ids = fields.Many2many("pos.order.line")
+    pos_order_line_ids = fields.Many2many("pos.order.line", copy=False)

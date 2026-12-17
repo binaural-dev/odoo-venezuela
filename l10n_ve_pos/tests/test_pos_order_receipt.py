@@ -134,7 +134,10 @@ class TestPosOrderReceipt(TestPosSessionClosingBase):
 
     def test_change_payment_is_not_a_payment_line(self):
         data = self._order_with_change().order_receipt_generate_data()
-        self.assertEqual(len(data["payments"]), 1)
+        self.assertEqual(
+            [payment["payment_method_data"]["name"] for payment in data["payments"]],
+            ["%s (%s)" % (self.cash_method.name, self.payment_currency.name)],
+        )
 
     def test_change_is_given_in_the_register_currency(self):
         order = self._order_with_change()

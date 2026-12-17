@@ -37,20 +37,22 @@ patch(GeneratePrinterData.prototype, {
   },
 
   generatePaymentData() {
-    const payments = super.generatePaymentData(...arguments);
-    return this.order.payment_ids
-      .map((line, index) =>
-        line.isDifferentCurrency
+    const lines = new Map(this.order.payment_ids.map((line) => [line.id, line]));
+    return super
+      .generatePaymentData(...arguments)
+      .filter((payment) => !lines.get(payment.id).is_change)
+      .map((payment) => {
+        const line = lines.get(payment.id);
+        return line.isDifferentCurrency
           ? {
-              ...payments[index],
+              ...payment,
               payment_method_data: {
                 name: `${line.payment_method_id?.name || ""} (${line.currency.name})`,
               },
               amount: this.formatCurrency(line.getAmount(), line.pos_order_id.currency),
             }
-          : payments[index]
-      )
-      .filter((payment, index) => !this.order.payment_ids[index].is_change);
+          : payment;
+      });
   },
 
   generateReceiptData() {
