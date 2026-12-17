@@ -1091,7 +1091,7 @@ msgid ""
 "Configure a purchase journal with 'Is Debit' enabled before registering the "
 "exchange difference of a vendor bill as a Debit Note -- a Debit Note must "
 "never be recorded in the bill's own journal."
-msgstr "Configure un diario de compras con «Es débito» activado antes de registrar como Nota de Débito el diferencial cambiario de una factura de proveedor: una Nota de Débito nunca debe registrarse en el diario de la propia factura."
+msgstr "Configure un diario de compras con «Débito» activado antes de registrar como Nota de Débito el diferencial cambiario de una factura de proveedor: una Nota de Débito nunca debe registrarse en el diario de la propia factura."
 
 #. module: l10n_ve_exchange_difference
 #. odoo-python
@@ -1113,7 +1113,7 @@ msgstr "Con «Usar Notas de Débito/Crédito para el diferencial cambiario de fa
 #. odoo-python
 #: code:addons/l10n_ve_exchange_difference/models/res_company.py:0
 msgid "a %(type)s journal with 'Is Debit' enabled"
-msgstr "un diario de %(type)s con «Es débito» activado"
+msgstr "un diario de %(type)s con «Débito» activado"
 
 #. module: l10n_ve_exchange_difference
 #. odoo-python
@@ -1125,7 +1125,7 @@ msgstr "su secuencia propia de Notas de Débito de diferencial cambiario"
 #. odoo-python
 #: code:addons/l10n_ve_exchange_difference/models/res_company.py:0
 msgid "its own 'Refund Sequence' (Credit Note sequence)"
-msgstr "su propia «Secuencia de reembolso» (secuencia de Notas de Crédito)"
+msgstr "su «Secuencia de notas de crédito dedicada» activada"
 
 #. module: l10n_ve_exchange_difference
 #. odoo-python

@@ -69,7 +69,7 @@ class TestExchangeMode89944(ExchangeNoteCommon):
                     "padding": 4,
                 }).id,
             })
-        # La ND de diferencial de proveedor va al diario de compras «Es débito», con su secuencia de NC
+        # La ND de diferencial de proveedor va al diario de compras «Débito», con su secuencia de NC
         # para la reversión; nunca al diario de compras de la factura.
         cls.vendor_debit_journal = cls.env["account.journal"].create({
             "name": "ND Proveedores 89944",
@@ -299,7 +299,7 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         note = self._assert_note(bill, "in_invoice", 400.0, self.acc_exchange_loss)
         self.assertEqual(note.debit_origin_id, bill)
         self.assertEqual(note.journal_id, self.vendor_debit_journal,
-                         "La ND de proveedor va al diario de compras «Es débito», no al de la factura.")
+                         "La ND de proveedor va al diario de compras «Débito», no al de la factura.")
         self.assertNotEqual(note.journal_id, bill.journal_id)
         self._assert_closed(bill)
 
@@ -311,7 +311,7 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         self._assert_closed(bill)
 
     def test_customer_debit_note_uses_sale_debit_journal_not_purchase(self):
-        """Cada lado toma el diario «Es débito» de su tipo: la ND de cliente nunca va al de compras."""
+        """Cada lado toma el diario «Débito» de su tipo: la ND de cliente nunca va al de compras."""
         invoice = self._post(self._create_invoice("2026-08-01"))
         self._pay(invoice, "2026-01-15", mode="note")
         note = self._assert_note(invoice, "out_invoice", 400.0, self.acc_exchange_gain)
@@ -319,7 +319,7 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         self.assertEqual(note.journal_id.type, "sale")
 
     def test_vendor_debit_note_without_purchase_debit_journal(self):
-        """Sin diario de compras «Es débito» (un diario de ventas «Es débito» no sirve): la revisión no
+        """Sin diario de compras «Débito» (un diario de ventas «Débito» no sirve): la revisión no
         ofrece la nota y el pago registra el asiento. Si algún camino la pidiera igual, la creación falla
         con el error que dice qué falta."""
         self.vendor_debit_journal.active = False
@@ -594,7 +594,7 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         self.assertEqual(note.reversal_move_ids.move_type, "in_invoice")
         self.assertTrue(note.reversal_move_ids.l10n_ve_exchange_diff_entry)
         self.assertEqual(note.reversal_move_ids.journal_id, self.vendor_debit_journal,
-                         "La reversión de la NC es una ND: va al diario de compras «Es débito».")
+                         "La reversión de la NC es una ND: va al diario de compras «Débito».")
 
     def test_vendor_debit_note_reversed_in_its_journal(self):
         bill = self._create_bill("2026-08-01")

@@ -291,12 +291,12 @@ control con el asistente del requisito «Número de control de la nota de
 diferencial de proveedor». Al romper la conciliación se revierten como las de cliente.
 
 Diario de cada nota: toda ND de diferencial SHALL ir al diario de la compañía
-con «Es débito» (`is_debit`) del tipo del lado, ventas en clientes y compras en
+con «Débito» (`is_debit`) del tipo del lado, ventas en clientes y compras en
 proveedores (`res.company._l10n_ve_exchange_debit_journal(side)`, la misma
 regla del asistente de nota de débito de la localización), nunca al diario de la
-factura. Un diario «Es débito» del otro tipo no sirve. Toda NC SHALL ir al
+factura. Un diario «Débito» del otro tipo no sirve. Toda NC SHALL ir al
 diario de la factura, numerada con su secuencia de notas de crédito. La
-reversión de una NC (que es una ND) SHALL ir al diario «Es débito» de su tipo, y
+reversión de una NC (que es una ND) SHALL ir al diario «Débito» de su tipo, y
 la de una ND (que es una NC) a su mismo diario.
 
 Lo que SHALL tener el diario de ND: en clientes, su secuencia propia de ND
@@ -778,16 +778,16 @@ contable se mueve. La revisión del TA-88008 SHALL avisar el movimiento.
 - **THEN** se lanza `UserError` pidiendo configurar la secuencia de NC del diario, como en clientes
 - **AND** no se registra el pago ni se crea la nota
 
-#### Scenario: ND de proveedor en el diario de compras «Es débito»
+#### Scenario: ND de proveedor en el diario de compras «Débito»
 
-- **GIVEN** un diario de compras con «Es débito» y secuencia de NC
+- **GIVEN** un diario de compras con «Débito» y secuencia de NC
 - **WHEN** el cruce de una factura de proveedor deja una pérdida y se elige la nota
 - **THEN** la ND se publica en ese diario, no en el de la factura, y su reversión al desconciliar queda en el mismo diario
-- **AND** la NC de una ganancia queda en el diario de la factura, y su reversión (una ND) va al diario de compras «Es débito»
+- **AND** la NC de una ganancia queda en el diario de la factura, y su reversión (una ND) va al diario de compras «Débito»
 
-#### Scenario: Sin diario de compras «Es débito»
+#### Scenario: Sin diario de compras «Débito»
 
-- **GIVEN** la compañía solo tiene un diario «Es débito» de ventas, o el de compras no numera aparte sus NC
+- **GIVEN** la compañía solo tiene un diario «Débito» de ventas, o el de compras no numera aparte sus NC
 - **WHEN** se paga una factura de proveedor con diferencial
 - **THEN** la revisión no ofrece la nota y registra el asiento
 - **AND** guardar los ajustes con la nota de proveedor activa lanza `ValidationError` que dice qué falta
