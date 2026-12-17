@@ -673,3 +673,107 @@ class TestAccountant(TransactionCase):
         self.assertAlmostEqual(line.foreign_subtotal, 146.50, places=2)
         self.assertAlmostEqual(line.foreign_price_total, 169.94, places=2)
         
+    # ═══════════════════════════════════════════════════════════════
+    # Ticket 14906 – pago en Bs de una factura en USD: el asistente usa
+    # el pendiente en Bs de la factura (calculado línea por línea, con el
+    # IVA sobre la base en Bs) y no USD x tasa, para no dejar céntimos
+    # pendientes en la moneda alterna (caso factura 056829).
+    # ═══════════════════════════════════════════════════════════════
+
+    RATE_14906 = 896.1225
+
+    def _invoice_14906(self):
+        invoice = self._create_invoice_with_rate(172.41, self.tax_iva16, self.RATE_14906)
+        invoice.with_context(move_action_post_alert=True).action_post()
+        return invoice
+
+    def _bank_journal_vef(self):
+        self.currency_vef.active = True
+        return self.env['account.journal'].create({
+            'name': 'Banco Bs 14906',
+            'code': 'BB146',
+            'type': 'bank',
+            'currency_id': self.currency_vef.id,
+            'company_id': self.company.id,
+        })
+
+    def _register_payment_vef(self, invoice, rate=None):
+        rate = rate or self.RATE_14906
+        wizard = self.env['account.payment.register'].with_context(
+            active_model='account.move', active_ids=invoice.ids,
+        ).create({
+            'journal_id': self._bank_journal_vef().id,
+            'payment_date': invoice.invoice_date,
+            'currency_id': self.currency_vef.id,
+        })
+        wizard.foreign_rate = rate
+        wizard.foreign_inverse_rate = rate
+        return wizard
+
+    def _invoice_foreign_total(self, invoice):
+        return invoice.line_ids.filtered(lambda l: l.display_type == 'payment_term').foreign_debit
+
+    def test_14906_wizard_proposes_invoice_foreign_residual(self):
+        """El monto por defecto en Bs es el pendiente en Bs de la factura."""
+        invoice = self._invoice_14906()
+        invoice_bs = self._invoice_foreign_total(invoice)
+        self.assertNotAlmostEqual(
+            invoice_bs, invoice.amount_total * self.RATE_14906, places=2,
+            msg="Precondición: los Bs de la factura difieren de USD x tasa",
+        )
+
+        wizard = self._register_payment_vef(invoice)
+
+        self._assert_foreign_equal(wizard.amount, invoice_bs, "Monto propuesto en Bs")
+        self.assertFalse(wizard.payment_difference)
+
+    def test_14906_write_off_settles_invoice_in_both_currencies(self):
+        """Pago 0,72 Bs por debajo con no deducible: la factura queda en 0/0."""
+        invoice = self._invoice_14906()
+        invoice_bs = self._invoice_foreign_total(invoice)
+        writeoff_account = self.env['account.account'].create({
+            'name': 'GASTOS NO DEDUCIBLES', 'code': '611499', 'account_type': 'expense',
+        })
+        wizard = self._register_payment_vef(invoice)
+        wizard.amount = invoice_bs - 0.72
+        self._assert_foreign_equal(wizard.payment_difference, 0.72, "Diferencia propuesta")
+        wizard.payment_difference_handling = 'reconcile'
+        wizard.writeoff_account_id = writeoff_account.id
+
+        payment = wizard._create_payments()
+
+        lines = payment.move_id.line_ids
+        self._assert_foreign_equal(
+            sum(lines.mapped('foreign_debit')), sum(lines.mapped('foreign_credit')),
+            "El pago cuadra en Bs")
+        self.assertIn(invoice.payment_state, ('paid', 'in_payment'))
+        self.assertTrue(invoice.currency_id.is_zero(invoice.amount_residual))
+        self._assert_foreign_equal(invoice.foreign_amount_residual, 0.0, "Pendiente en Bs")
+        self._assert_foreign_equal(
+            invoice.tax_totals['foreign_total_residual'], 0.0, "Total por pagar en Bs")
+
+    def test_14906_other_rate_keeps_company_conversion(self):
+        """Con otra tasa la diferencia es cambiaria: se mantiene USD x tasa."""
+        invoice = self._invoice_14906()
+        other_rate = self.RATE_14906 * 1.01
+
+        wizard = self._register_payment_vef(invoice, rate=other_rate)
+
+        self.assertAlmostEqual(wizard.amount, invoice.amount_total * other_rate, delta=0.02)
+
+    def test_14906_total_to_pay_partial_and_unpaid(self):
+        """Total por pagar en Bs: completo sin pagar, el pendiente si es parcial."""
+        invoice = self._invoice_14906()
+        invoice_bs = self._invoice_foreign_total(invoice)
+        self._assert_foreign_equal(
+            invoice.tax_totals['foreign_total_residual'], invoice_bs, "Sin pagar")
+
+        wizard = self._register_payment_vef(invoice)
+        wizard.amount = 100000.00
+        wizard.payment_difference_handling = 'open'
+        wizard._create_payments()
+
+        self.assertEqual(invoice.payment_state, 'partial')
+        self.assertGreater(invoice.foreign_amount_residual, 0.0)
+        self._assert_foreign_equal(
+            invoice.tax_totals['foreign_total_residual'], invoice.foreign_amount_residual, "Parcial")
