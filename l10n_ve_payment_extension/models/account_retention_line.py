@@ -1,4 +1,5 @@
 from odoo import models, fields, api, _
+from odoo.tools import float_compare
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_is_zero
 import logging
@@ -56,7 +57,13 @@ class AccountRetentionLine(models.Model):
         readonly=False,
     )
     invoice_total = fields.Float(string="Total invoiced", digits="Tasa", store=True)
-    iva_amount = fields.Float(string="IVA", digits=(16, 2))
+    iva_amount = fields.Float(
+        string="IVA",
+        digits=(16, 2),
+        compute="_compute_iva_amounts",
+        store=True,
+        readonly=False,
+    )
 
     retention_amount = fields.Float(
         digits="Tasa", compute="_compute_retention_amount", store=True, readonly=False
@@ -129,7 +136,9 @@ class AccountRetentionLine(models.Model):
         string="Foreign taxable income", compute="_compute_amounts", store=True, readonly=False
     )
     foreign_invoice_total = fields.Float(string="Foreign total invoiced")
-    foreign_iva_amount = fields.Float(string="Foreign IVA")
+    foreign_iva_amount = fields.Float(
+        string="Foreign IVA", compute="_compute_iva_amounts", store=True, readonly=False
+    )
     foreign_retention_amount = fields.Float(
         digits="Tasa", compute="_compute_retention_amount", store=True, readonly=False
     )
@@ -293,38 +302,111 @@ class AccountRetentionLine(models.Model):
 
     @api.depends("invoice_amount", "foreign_invoice_amount", "foreign_currency_rate")
     def _compute_amounts(self):
-        # Both fields must be assigned here on every record, or Odoo resets the
-        # untouched one to 0 on recompute. _origin preserves the persisted value.
+        """Keep the taxable income in both currencies at the rate of the line.
+
+        The view only shows the amount in VEF: the foreign one when the company currency is
+        not VEF, the company one otherwise. The other amount follows the edited one (ticket
+        15769: editing the Bs base of an ISLR supplier line left the USD base, and so the USD
+        retention and its payment, computed on the whole invoice subtotal).
+
+        Both fields are assigned on every record from their current value (the one just typed
+        in the form), or Odoo resets the untouched one to 0 on recompute. The other amount is
+        only changed when it no longer matches at the rate, so it keeps its exact value from
+        the invoice.
+        """
         base_currency_is_vef = self.env.company.currency_id == self.env.ref("base.VEF")
         rate_digits = self.env["decimal.precision"].precision_get("Tasa")
         for line in self:
-            if not line._origin:
-                # Brand-new (unsaved) line: there is no persisted value to
-                # restore, so keep whatever the user/onchange just set instead
-                # of collapsing it to 0. Same guard already applied to
-                # retention_amount/foreign_retention_amount in _compute_retention_amount.
-                continue
-            origin_invoice_amount = line._origin.invoice_amount
-            origin_foreign_invoice_amount = line._origin.foreign_invoice_amount
-            if not base_currency_is_vef:
-                if origin_foreign_invoice_amount:
-                    line.invoice_amount = origin_foreign_invoice_amount * (
-                        1 / line.foreign_currency_rate
+            invoice_amount = line.invoice_amount
+            foreign_invoice_amount = line.foreign_invoice_amount
+            rate = line.foreign_currency_rate
+            has_rate = not float_is_zero(rate, precision_digits=rate_digits)
+            if has_rate and not base_currency_is_vef and foreign_invoice_amount:
+                converted = foreign_invoice_amount / rate
+                if line.company_id.currency_id.compare_amounts(invoice_amount, converted):
+                    invoice_amount = converted
+            elif has_rate and base_currency_is_vef and invoice_amount > 0:
+                # foreign_currency_rate is Bs per USD (move.foreign_rate): Bs -> USD divides.
+                converted = invoice_amount / rate
+                foreign_currency = line.foreign_currency_id or line.company_id.currency_foreign_id
+                if foreign_currency.compare_amounts(foreign_invoice_amount, converted):
+                    foreign_invoice_amount = converted
+            line.invoice_amount = invoice_amount
+            line.foreign_invoice_amount = foreign_invoice_amount
+
+    def _get_invoice_iva_tax_group(self):
+        """Return the invoice tax group of the line, by its aliquot, in both currencies.
+
+        Same source as _onchange_move_id / compute_retention_lines_data: one IVA line per
+        tax group of the invoice.
+
+        Returns
+        -------
+        tuple[dict, dict] | None
+            The tax group in the company currency and in the foreign currency, or None.
+        """
+        self.ensure_one()
+        tax_totals = self.move_id.tax_totals
+        if not tax_totals or not tax_totals.get("subtotals"):
+            return None
+        subtotals_name = tax_totals["subtotals"][0]["name"]
+        tax_groups = zip(
+            tax_totals["groups_by_subtotal"].get(subtotals_name, []),
+            tax_totals.get("groups_by_foreign_subtotal", {}).get(subtotals_name, []),
+        )
+        taxes = self.move_id.invoice_line_ids.tax_ids
+        for tax_group, foreign_tax_group in tax_groups:
+            group_taxes = taxes.filtered(
+                lambda t, group=tax_group: t.tax_group_id.id == group["tax_group_id"]
+            )
+            if group_taxes and not float_compare(
+                group_taxes[0].amount, self.aliquot, precision_digits=2
+            ):
+                return tax_group, foreign_tax_group
+        return None
+
+    @api.depends("invoice_amount", "foreign_invoice_amount")
+    def _compute_iva_amounts(self):
+        """Keep the IVA of a supplier IVA retention line in step with its taxable income.
+
+        Editing the base left the IVA, and so the retained amount, computed on the whole
+        tax group of the invoice: the voucher showed a base that did not match the retention
+        (ticket 15769). The IVA is the one of the invoice tax group in proportion to the base
+        of the line, so an untouched base keeps the exact IVA of the invoice. The retained
+        amount follows through _compute_retention_amount.
+
+        Other lines keep their current value (the one just typed in the form), or Odoo
+        resets it to 0 on recompute.
+        """
+        for line in self:
+            iva_amount = line.iva_amount
+            foreign_iva_amount = line.foreign_iva_amount
+            is_supplier_iva = (
+                line.retention_id.type_retention == "iva"
+                and line.retention_id.type == "in_invoice"
+            )
+            groups = line.move_id and is_supplier_iva and line._get_invoice_iva_tax_group()
+            if groups:
+                tax_group, foreign_tax_group = groups
+                group_base = abs(tax_group["tax_group_base_amount"])
+                if group_base:
+                    iva_amount = line.company_id.currency_id.round(
+                        abs(tax_group["tax_group_amount"])
+                        * abs(line.invoice_amount)
+                        / group_base
                     )
-                else:
-                    line.invoice_amount = origin_invoice_amount
-                line.foreign_invoice_amount = origin_foreign_invoice_amount
-            else:
-                if origin_invoice_amount > 0:
-                    # foreign_currency_rate is Bs per USD (move.foreign_rate): Bs -> USD divides.
-                    line.foreign_invoice_amount = (
-                        origin_foreign_invoice_amount
-                        if float_is_zero(line.foreign_currency_rate, precision_digits=rate_digits)
-                        else origin_invoice_amount / line.foreign_currency_rate
+                foreign_group_base = abs(foreign_tax_group["tax_group_base_amount"])
+                if foreign_group_base:
+                    foreign_currency = (
+                        line.foreign_currency_id or line.company_id.currency_foreign_id
                     )
-                else:
-                    line.foreign_invoice_amount = origin_foreign_invoice_amount
-                line.invoice_amount = origin_invoice_amount
+                    foreign_iva_amount = foreign_currency.round(
+                        abs(foreign_tax_group["tax_group_amount"])
+                        * abs(line.foreign_invoice_amount)
+                        / foreign_group_base
+                    )
+            line.iva_amount = iva_amount
+            line.foreign_iva_amount = foreign_iva_amount
 
     @api.onchange(
         "invoice_amount",
