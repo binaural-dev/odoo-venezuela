@@ -3155,6 +3155,84 @@ class TestAccountMoveApiCalls(TransactionCase):
         self.assertEqual(result[0]["baseImponibleImp"], "100.0")
         self.assertEqual(result[0]["valorTotalImp"], "16.0")
 
+    def _create_sale_tax(self, group_name, rate):
+        tax_group = self.env['account.tax.group'].create({
+            'name': group_name,
+            'company_id': self.company.id,
+            'country_id': self.env.ref('base.ve').id,
+        })
+        return self.env['account.tax'].create({
+            'name': f"{group_name} venta",
+            'tax_group_id': tax_group.id,
+            'country_id': self.env.ref('base.ve').id,
+            'company_id': self.company.id,
+            'amount': rate,
+            'amount_type': 'percent',
+            'type_tax_use': 'sale',
+        })
+
+    def test_176d_tax_groups_mapped_by_rate_not_by_name(self):
+        # Tarea 90429: con el plan venezolano en inglés los grupos se llaman
+        # «VAT 0%» y «VAT 8%», y el envío fallaba con «The tax group VAT 0%
+        # has no TFHKA equivalent configured». El código y la alícuota salen
+        # de la alícuota de los impuestos del grupo, no de su nombre.
+        vat0 = self._create_sale_tax("VAT 0%", 0)
+        vat8 = self._create_sale_tax("VAT 8%", 8)
+        inv = self._create_invoice(
+            products=[
+                {"product_id": self.product.id, "price_unit": 100, "tax_ids": [vat8.id]},
+                {"product_id": self.product.id, "price_unit": 40, "tax_ids": [vat0.id]},
+            ],
+            do_post=False,
+        )
+        service = self.env['tfhka.document.service']
+        ctx = service._get_currency_context(inv)
+
+        result = service._prepare_tax_subtotals(inv, inv.currency_id, ctx)
+        by_code = {item["codigoTotalImp"]: item for item in result}
+        self.assertEqual(set(by_code), {"E", "R"})
+        self.assertEqual(by_code["R"]["alicuotaImp"], "8.0")
+        self.assertEqual(by_code["R"]["baseImponibleImp"], "100.0")
+        self.assertEqual(by_code["R"]["valorTotalImp"], "8.0")
+        self.assertEqual(by_code["E"]["alicuotaImp"], "0.0")
+        self.assertEqual(by_code["E"]["baseImponibleImp"], "40.0")
+
+        # El grupo al 0 % cuenta como exento en los totales aunque no se
+        # llame «Exento» ni «IVA 0%».
+        amounts = service._build_amounts(inv, inv.currency_id, ctx)
+        self.assertEqual(amounts["montoExentoTotal"], "40.0")
+        self.assertEqual(amounts["montoGravadoTotal"], "100.0")
+
+    def test_176e_tax_group_rate_from_taxes_wins_over_name(self):
+        # Un grupo renombrado por el cliente se resuelve por sus impuestos;
+        # el nombre solo cuenta cuando el grupo no trae sus impuestos.
+        service = self.env['tfhka.document.service']
+        renamed = {"group_name": "Impuesto general", "involved_tax_ids": self.tax_iva16.ids}
+        self.assertEqual(service._get_tax_group_tfhka_code(renamed), "G")
+        self.assertFalse(service._is_exempt_tax_group(renamed))
+
+        misleading = {"group_name": "Exento", "involved_tax_ids": self.tax_iva16.ids}
+        self.assertEqual(service._get_tax_group_tfhka_code(misleading), "G")
+
+        without_taxes = {"group_name": "IVA 0%"}
+        self.assertEqual(service._get_tax_group_tfhka_code(without_taxes), "E")
+        self.assertTrue(service._is_exempt_tax_group(without_taxes))
+
+    def test_176f_tax_group_with_mixed_rates_falls_back_to_name(self):
+        # Dos alícuotas en un mismo grupo no dan una alícuota única: se usa el
+        # nombre como respaldo y, si tampoco se reconoce, el envío se detiene.
+        vat8 = self._create_sale_tax("VAT 8%", 8)
+        service = self.env['tfhka.document.service']
+        mixed_ids = (self.tax_iva16 | vat8).ids
+
+        self.assertEqual(
+            service._get_tax_group_tfhka_code({"group_name": "IVA 16%", "involved_tax_ids": mixed_ids}),
+            "G",
+        )
+        self.assertIsNone(
+            service._get_tax_group_tfhka_code({"group_name": "Mixto", "involved_tax_ids": mixed_ids})
+        )
+
     def test_177_prepare_detail_lines_unsupported_tax_rate_raises(self):
         tax_group = self.env['account.tax.group'].create({'name': 'IVA Rara'})
         weird_tax = self.env['account.tax'].create({

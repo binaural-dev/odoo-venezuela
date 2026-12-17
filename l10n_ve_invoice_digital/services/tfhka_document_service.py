@@ -12,29 +12,16 @@ _logger = logging.getLogger(__name__)
 # Monedas que Odoo puede tener configuradas para el bolívar.
 VES_CURRENCY_NAMES = ("VEF", "VES")
 
-# Grupos de impuestos que TFHKA reporta como exentos.
-EXEMPT_TAX_GROUPS = ("Exento", "IVA 0%")
-
 # Antigüedad máxima (en días, respecto a hoy) con la que una factura puede
 # digitalizarse. Pasado este límite se rechaza localmente en vez de dejar
 # que TFHKA emita un documento fiscal con una fecha arbitrariamente atrasada
 # (HD-15696).
 TFHKA_MAX_INVOICE_AGE_DAYS = 45
 
-# Mapeo de grupo de impuesto de Odoo -> código/alícuota de TFHKA.
-TFHKA_TAX_CODE = {
-    "IVA 8%": "R",
-    "IVA 16%": "G",
-    "IVA 31%": "A",
-    "Exento": "E",
-    "IVA 0%": "E",
-}
-TFHKA_TAX_RATE = {
-    "IVA 8%": "8.0",
-    "IVA 16%": "16.0",
-    "IVA 31%": "31.0",
-    "Exento": "0.0",
-    "IVA 0%": "0.0",
+# Alícuota del IGTF por el nombre que le da l10n_ve_igtf en ``tax_totals``.
+# El código y la alícuota del IVA salen de la alícuota de sus impuestos (ver
+# ``tfhka.service.base._get_tax_group_tfhka_code``), no del nombre del grupo.
+TFHKA_IGTF_RATE = {
     "3.0 %": "3.0",
 }
 
@@ -776,11 +763,11 @@ class TfhkaDocumentService(models.AbstractModel):
 
         exempt_base = sum(
             group.get(base_key, 0.0) for group in groups
-            if group.get("group_name") in EXEMPT_TAX_GROUPS
+            if self._is_exempt_tax_group(group)
         )
         taxed_base = sum(
             group.get(base_key, 0.0) for group in groups
-            if group.get("group_name") not in EXEMPT_TAX_GROUPS
+            if not self._is_exempt_tax_group(group)
         )
         total_tax = sum(group.get(tax_key, 0.0) for group in groups)
         total_with_tax = tax_totals.get(total_key, 0.0) or 0.0
@@ -938,14 +925,14 @@ class TfhkaDocumentService(models.AbstractModel):
 
         tax_subtotals = []
         for group in self._get_tax_groups(invoice):
-            group_name = group.get("group_name")
-            if group_name not in TFHKA_TAX_CODE:
+            tax_code = self._get_tax_group_tfhka_code(group)
+            if not tax_code:
                 raise TfhkaDataError(
                     _(
                         "The tax group '%(group)s' has no TFHKA equivalent configured. "
                         "Please review the taxes applied to this document."
                     )
-                    % {"group": group_name}
+                    % {"group": group.get("group_name")}
                 )
             base_amount = group.get(base_key, 0.0)
             tax_amount = group.get(tax_key, 0.0)
@@ -967,8 +954,8 @@ class TfhkaDocumentService(models.AbstractModel):
             ):
                 continue
             tax_subtotals.append({
-                "codigoTotalImp": TFHKA_TAX_CODE[group_name],
-                "alicuotaImp": TFHKA_TAX_RATE[group_name],
+                "codigoTotalImp": tax_code,
+                "alicuotaImp": str(round(float(self._get_tax_group_rate(group)), 2)),
                 "baseImponibleImp": str(round(base_amount, 2)),
                 "valorTotalImp": str(round(tax_amount, 2)),
             })
@@ -979,7 +966,7 @@ class TfhkaDocumentService(models.AbstractModel):
                 igtf_base, igtf_amount = self._get_igtf_block(invoice, currency, ctx)
                 tax_subtotals.append({
                     "codigoTotalImp": "IGTF",
-                    "alicuotaImp": TFHKA_TAX_RATE.get(igtf.get("name"), "3.0"),
+                    "alicuotaImp": TFHKA_IGTF_RATE.get(igtf.get("name"), "3.0"),
                     "baseImponibleImp": str(round(igtf_base, 2)),
                     "valorTotalImp": str(round(igtf_amount, 2)),
                 })
