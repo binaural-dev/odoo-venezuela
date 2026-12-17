@@ -13,11 +13,32 @@ class AccountMove(models.Model):
         "stock.picking",
         string="Transfers",
         groups="stock.group_stock_user",
+        copy=False,
     )
     picking_ids = fields.Many2many("stock.picking", column1='account_move_id', column2= 'stock_picking_id', relation='pickings_invoice_rel')
     from_picking = fields.Boolean(string="From Picking", default=False)
 
     
+
+    def copy(self, default=None):
+        """Link the original transfers to the copy whoever makes it.
+
+        ``transfer_ids`` is restricted to ``stock.group_stock_user`` and is not
+        copied natively (``copy=False``): the core ``copy_data`` and the
+        ``create`` of the copy check the field access of the user, so billing
+        users without Inventory could not issue credit or debit notes nor
+        duplicate invoices. The link is written afterwards with a scoped
+        ``sudo()``, before any later posting of the copy, so credit notes
+        always keep reducing the amount invoiced of the transfers. The user
+        still cannot read the field.
+        """
+        new_moves = super().copy(default)
+        if "transfer_ids" not in (default or {}):
+            for move, new_move in zip(self, new_moves):
+                transfers = move.sudo().transfer_ids
+                if transfers:
+                    new_move.sudo().write({"transfer_ids": [Command.set(transfers.ids)]})
+        return new_moves
 
     @api.depends("picking_ids")
     def _compute_guide_number(self):
