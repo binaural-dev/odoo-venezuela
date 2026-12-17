@@ -38,6 +38,35 @@ Los cruces iniciados desde el wizard de pago, el pago múltiple, «Agregar» en 
 - **WHEN** al aplicar el diferencial ya no es el mostrado
 - **THEN** no se guarda y se vuelve a mostrar el nuevo resultado
 
+### Requirement: Módulos que envían a otro sistema durante el ensayo
+
+El ensayo y la vista previa DEBEN (MUST) dejar una marca en el cursor que cualquier módulo consulta con `account.move._l10n_ve_skip_external()` antes de enviar algo a otro sistema (pagos, números fiscales, documentos digitales). Si la marca está, el módulo NO DEBE enviar. Si el ensayo se iba a conservar y algún módulo omitió un envío, se DEBE deshacer y ejecutar de verdad sin la marca. Los documentos del cruce DEBEN (MUST) bloquearse antes del savepoint para que nadie los cambie entre el ensayo y la ejecución real.
+
+#### Scenario: Pago sin nada que avisar con un módulo que envía
+
+- **WHEN** el ensayo no trae revisión y un módulo omitió su envío
+- **THEN** se deshace, se ejecuta de verdad y el módulo envía una sola vez, solo lo que queda guardado
+
+#### Scenario: Revisión y confirmación con un módulo que envía
+
+- **WHEN** el pago, «Agregar» o la conciliación bancaria muestran la revisión y luego se confirma
+- **THEN** ninguno de los ensayos envía y solo la ejecución real envía
+
+#### Scenario: Vista previa de anticipos en Mixto
+
+- **WHEN** se abre el wizard de cruce de anticipos
+- **THEN** la vista previa de las dos opciones no envía nada
+
+#### Scenario: Sin módulos que envían
+
+- **WHEN** ningún módulo consulta la marca
+- **THEN** el ensayo conservado es la ejecución real y no se repite
+
+#### Scenario: Otro usuario cambia los documentos entre el ensayo y la ejecución real
+
+- **WHEN** otro usuario intenta escribir en los mismos documentos mientras se repite el ensayo
+- **THEN** espera hasta el commit; los demás documentos no se bloquean
+
 ### Requirement: Fechas que Odoo mueve en los asientos de un pago o un cruce
 
 Las revisiones del pago (wizard de la factura y pago múltiple), de «Agregar», de la conciliación bancaria y del wizard de anticipos DEBEN (MUST) avisar, antes de guardar, cada asiento cuya fecha mueve Odoo (`_get_accounting_date`), con el diario, la fecha original, la fecha en que se publicará y el motivo: el período bloqueado (con sus fechas de bloqueo) o la secuencia del diario: un asiento de un mes o año anterior al actual va al último día de ese período, y en un diario que no es de ventas un asiento con fecha anterior dentro del período en curso va a hoy (el asiento de diferencial toma siempre la fecha que calcula Odoo estándar). Solo se avisan las fechas que quedan en un asiento creado de verdad; si ninguna se mueve, no hay aviso de fecha.
