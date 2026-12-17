@@ -3,7 +3,7 @@ from odoo.fields import Domain
 from odoo.tools.misc import format_datetime
 import operator as py_operator
 
-from odoo.tools.float_utils import float_round
+from odoo.tools.float_utils import float_round, float_is_zero
 
 import logging
 from datetime import timedelta
@@ -26,7 +26,10 @@ class StockQuantityHistoryInh(models.TransientModel):
 
     warehouse_search_id = fields.Many2one("stock.location")
 
-    except_products_at_zero = fields.Boolean()
+    except_products_at_zero = fields.Boolean(
+        help="No aplica cuando hay un almacén elegido: en ese caso el reporte ya "
+        "excluye los productos en cero por su cuenta.",
+    )
 
     def get_fields_products(self):
         return FIELDSPRODUCTS
@@ -66,6 +69,9 @@ class StockQuantityHistoryInh(models.TransientModel):
         product_ids_a = product_ids._compute_quantities_dict_for_report(
             lot_id=False, owner_id=False, package_id=False, to_date=inventory_datetime
         )
+        rounding_by_product = {
+            product.id: product.uom_id.rounding for product in product_ids
+        }
 
         module_last_cost = self.env["ir.module.module"].search([('name', "ilike", "binaural_last_cost")])
         last_cost_installed = True if module_last_cost.state == "installed" else False
@@ -77,7 +83,9 @@ class StockQuantityHistoryInh(models.TransientModel):
         for prod in product_ids:
             prod["qty_available"] = product_ids_a[prod["id"]]["qty_available"]
             prod["virtual_available"] = product_ids_a[prod["id"]]["virtual_available"]
-            if except_product and prod["qty_available"] == 0:
+            if except_product and float_is_zero(
+                prod["qty_available"], precision_rounding=rounding_by_product[prod["id"]]
+            ):
                 continue
             products_filter.append(prod)
         data = {
