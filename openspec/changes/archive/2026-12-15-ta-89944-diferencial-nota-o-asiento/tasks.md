@@ -31,3 +31,4 @@
 - [x] 5.4 Pruebas con `Form`: pago anterior a la factura, bloqueo de ventas y compras, diario sin secuencia, traducciones
 - [x] 5.5 La revisión muestra fecha y diario de la nota y avisa el asiento del alterno aparte (`l10n_ve_accountant`)
 - [x] 5.6 ND de diferencial en el diario «Débito» de su tipo (ventas o compras), NC en el diario de la factura; validación del diario de ND al ofrecer la nota, al emitir, al guardar los ajustes y al revertir, con pruebas
+- [x] 5.7 La ND de proveedor se numera con la secuencia propia de diferencial de su diario de compras «Débito», como en clientes; se exige al ofrecer la nota, al emitir y al guardar los ajustes

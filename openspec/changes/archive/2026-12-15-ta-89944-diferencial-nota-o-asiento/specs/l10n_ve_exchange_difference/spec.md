@@ -35,9 +35,10 @@ la de una ND (que es una NC) a su mismo diario.
 Lo que SHALL tener el diario de ND: en clientes, su secuencia propia de ND
 (`l10n_ve_exchange_debit_note_sequence_id`, exigida al emitir) y su secuencia de
 NC (`refund_sequence_id`, exigida al guardar los ajustes y al revertir). En
-proveedores el número lo da el proveedor, así que no lleva secuencia de ND, pero
-SHALL numerar aparte sus NC (`refund_sequence`, exigida al ofrecer la nota, al
-emitir, al guardar los ajustes y al revertir). Si falta el diario o algo de lo
+proveedores SHALL tener también su secuencia propia de ND de diferencial, que
+numera la nota igual que en clientes (después se le carga el número de factura
+del proveedor), y SHALL numerar aparte sus NC (`refund_sequence`); las dos se
+exigen al ofrecer la nota, al emitir, al guardar los ajustes y al revertir. Si falta el diario o algo de lo
 anterior: la revisión no ofrece la nota; guardar los ajustes con la nota activa
 para ese lado lanza `ValidationError` que dice qué falta; y la creación de la
 nota lanza `UserError` sin guardar nada.
