@@ -371,13 +371,19 @@ class AccountMove(models.Model):
 
     def _l10n_ve_revalorize_choice(self, payment):
         """True = tasa de la fecha mayor entre factura y anticipo; False = histórico (tasa del día del anticipo).
-        Activo: histórico. Desactivado: tasa mayor. Mixto: lo elegido en el wizard (contexto) o, sin wizard,
-        lo marcado en el pago (check «conservar monto alterno» marcado = histórico)."""
+
+        Al aplicar el anticipo manda el check «Conservar monto alterno histórico» del pago (marcado = histórico).
+        La configuración de la compañía solo define con qué valor nace ese check (Activo marcado, Desactivado
+        desmarcado), así los anticipos registrados antes de cambiarla conservan su resultado. En Mixto, lo elegido
+        en el wizard (contexto) tiene prioridad. Sin pago (anticipo sin registro de pago) se usa la compañía."""
         mode = self.company_id.revalorize_alter_mode
         if mode == "mixed":
             choice = self.env.context.get("l10n_ve_revalorize_choice")
-            return choice == "revalorized" if choice else not payment.keep_alter_value_vef
-        return mode == "inactive"
+            if choice:
+                return choice == "revalorized"
+        if not payment:
+            return mode != "active"
+        return not payment.keep_alter_value_vef
 
     def action_open_revalorize_wizard(self, line_id):
         self.ensure_one()

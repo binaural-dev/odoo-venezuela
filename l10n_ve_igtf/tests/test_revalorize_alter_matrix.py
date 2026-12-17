@@ -1,8 +1,8 @@
 """Tarea 88205, hoja «Matriz Bs a divisa» (M01-M25): cada fila corre con el código real y compara saldo, monto
 aplicado, Bs consumidos, remanente y diferencial en Bs con lo esperado por la matriz.
 
-Reglas que fija la matriz: Activo = siempre histórico; Desactivado = siempre tasa de la fecha mayor; Mixto = elige el
-usuario. Con el saldo menor que el anticipo, los Bs consumidos son proporcionales al monto aplicado. El diferencial es
+Reglas que fija la matriz: Activo = el anticipo nace con el check marcado (histórico); Desactivado = nace desmarcado
+(tasa de la fecha mayor); Mixto = elige el usuario. Al aplicar manda el check del pago. Con el saldo menor que el anticipo, los Bs consumidos son proporcionales al monto aplicado. El diferencial es
 la pérdida (+) o ganancia (-) en Bs de los asientos de diferencial cambiario.
 
 También cubre lo de l10n_ve_accountant que depende del cruce de anticipos: el diferencial alterno aparece en la vista
@@ -179,7 +179,8 @@ class TestRevalorizeAlterMatrix(_Base):
         self.assertAlmostEqual(invoice.amount_residual, 10.82, 2)
 
     def test_m25_config_change_before_applying(self):
-        """El pago dice histórico (marcado) pero manda la configuración vigente al aplicar: Desactivado."""
+        """El pago dice histórico (marcado) y la compañía pasa a Desactivado antes de aplicar: manda el check del
+        pago, se aplica el histórico (igual que M03)."""
         payment = self._advance("mixed", revalorize=False)
         self.assertTrue(payment.keep_alter_value_vef)
         self.company.revalorize_alter_mode = "inactive"
@@ -188,7 +189,7 @@ class TestRevalorizeAlterMatrix(_Base):
         self.assertFalse(content["revalorize_wizard"])
         L = invoice.amount_residual
         self._apply(invoice, payment)
-        self._check("M25", invoice, payment, (10.82, 10.82, 10000.0, 0.0, 0.0), L)
+        self._check("M25", invoice, payment, (10.39, 11.25, 10000.0, 0.0, 398.98), L)
 
     # --- l10n_ve_accountant: el diferencial alterno se ve en conciliados y en el widget de la factura -----------
     def _revalorized_invoice(self):
