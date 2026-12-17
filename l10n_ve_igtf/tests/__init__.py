@@ -45,3 +45,4 @@ from . import test_revalorize_alter_config
 from . import test_revalorize_alter_advance_wizard
 from . import test_revalorize_alter_matrix
 from . import test_payment_register_review_88008
+from . import test_advance_payment_readonly
