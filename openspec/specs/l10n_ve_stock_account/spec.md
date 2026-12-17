@@ -387,3 +387,17 @@ El campo almacenado `qty_invoiced` de `stock.move.line` DEBE (MUST) computarse c
 
 - **WHEN** se publica la factura de una guía ya validada
 - **THEN** `qty_invoiced` de las líneas conserva el valor anterior (típicamente 0) hasta que cambie `product_id` o `picking_id` de la línea
+
+### Requirement: Copia de la factura para usuarios sin Inventario
+
+El campo `transfer_ids` de `account.move` está restringido al grupo `stock.group_stock_user` y no se copia de forma nativa (`copy=False`), porque el `copy_data` y el `create` nativos validan el acceso del usuario al campo. `copy` DEBE (MUST) enlazar a la copia los mismos traslados del original, mediante un `sudo()` acotado a ese enlace y antes de cualquier publicación posterior de la copia, salvo que `default` traiga `transfer_ids`. Así un usuario de Facturación sin Inventario puede emitir una nota de crédito (revertir, y revertir y crear factura), una nota de débito o duplicar una factura sin error de acceso, la copia queda ligada a los mismos traslados que si la hiciera un usuario de Inventario (la nota de crédito sigue restando del monto facturado del traslado) y ese usuario sigue sin poder leer el campo.
+
+#### Scenario: Nota de crédito de un usuario sin Inventario
+
+- **WHEN** un usuario con Facturación y sin Inventario emite una nota de crédito sobre una factura publicada con traslados
+- **THEN** la nota de crédito se crea sin error de acceso con los mismos `transfer_ids` del original y el usuario no puede leer el campo
+
+#### Scenario: Nota de crédito de un usuario con Inventario
+
+- **WHEN** un usuario con Inventario emite una nota de crédito sobre una factura publicada con traslados
+- **THEN** la nota de crédito conserva los traslados de la factura de origen

@@ -28,6 +28,20 @@ El sistema DEBE (MUST) impedir abrir la interfaz del PdV (`pos.config._action_to
 - **WHEN** un cajero intenta abrir la caja y la compañía no tiene moneda alterna configurada o la moneda está archivada
 - **THEN** se lanza un error indicando que la sesión debe tener una moneda alterna activa y la caja no se abre
 
+### Requirement: Una sola sesión abierta por caja ante aperturas simultáneas
+
+El sistema DEBE (MUST) serializar la apertura de la interfaz del PdV de una misma caja (`pos.config._action_to_open_ui`) tomando el bloqueo de escritura de la fila de `pos.config` antes de crear la sesión, de modo que las aperturas simultáneas no creen varias sesiones no cerradas. Las peticiones que esperan fallan por serialización y `odoo.http.retrying` las repite: ven la sesión ya creada y la reutilizan. No se agrega índice único, de modo que no se impide tener otras sesiones por vías distintas de la apertura de la pantalla.
+
+#### Scenario: Cinco cajeros abren la misma caja a la vez
+
+- **WHEN** cinco peticiones de apertura de la misma caja sin sesión abierta llegan al mismo tiempo
+- **THEN** queda una sola sesión no cerrada y las cinco peticiones terminan abriendo el PdV sobre esa sesión
+
+#### Scenario: Caja con sesión abierta
+
+- **WHEN** se abre el PdV de una caja que ya tiene sesión abierta
+- **THEN** se reutiliza esa sesión y no se toma el bloqueo ni se crea otra
+
 ### Requirement: Conversión centralizada con tasa completa y redondeo solo del resultado
 
 La conversión entre moneda principal y alterna del PdV DEBE (MUST) hacerse multiplicando el monto por la tasa cruda sin redondear y redondeando únicamente el resultado con `to_currency.round()`. Para principal → alterna se usa `foreign_inverse_rate`; para alterna → principal se usa `foreign_rate`; misma moneda devuelve el monto (redondeado si se pide); sin tasa disponible devuelve `0.0`. Este contrato está implementado en espejo en `pos.config._convert` (backend) y en `PosOrder._convert` del frontend (`static/src/overrides/models/pos_order.js`).
@@ -573,12 +587,17 @@ El módulo DEBE (MUST) ejecutar el `pre_init_hook` `pre_init_hook` → `reassign
 
 ### Requirement: Bloqueo de pasar a borrador asientos de una sesión abierta
 
-`account.move.button_draft` DEBE (MUST) rechazar con error el paso a borrador de un asiento vinculado a una sesión de PdV aún abierta, salvo que la compañía tenga activo `pos_move_to_draft` (configurable en Binaural Settings).
+`account.move.button_draft` DEBE (MUST) rechazar con error el paso a borrador de un asiento vinculado a una sesión de PdV aún abierta, salvo que la compañía tenga activo `pos_move_to_draft` (configurable en Binaural Settings). Las sesiones abiertas se buscan con `sudo()`, para que la regla aplique igual a un usuario de Facturación sin Punto de Venta y ese usuario pueda pasar a borrador las demás facturas.
 
 #### Scenario: Sesión abierta sin permiso
 
 - **WHEN** un usuario intenta pasar a borrador un asiento relacionado a una sesión en estado `opened` y `pos_move_to_draft` está desactivado
 - **THEN** se lanza un error y el asiento no cambia de estado
+
+#### Scenario: Factura ajena a la caja y usuario sin Punto de Venta
+
+- **WHEN** un usuario con Facturación y sin Punto de Venta pasa a borrador una factura que no es de una sesión abierta
+- **THEN** la factura queda en borrador sin error de acceso
 
 ### Requirement: Bloqueo de romper conciliaciones de una sesión abierta
 
@@ -933,3 +952,12 @@ Con el flag activo, `pos.session.load_data` DEBE (MUST) cargar `product.template
 
 - **WHEN** el pago se registró a las 00:30 UTC del día siguiente y solo hay tasa del día del usuario
 - **THEN** el cross move de ese pago se crea con la fecha del día del usuario
+
+### Requirement: Copia de la factura para usuarios sin Punto de Venta
+
+El campo `pos_order_line_ids` de `account.move.line` NO DEBE (MUST NOT) copiarse (`copy=False`): apunta a `pos.order.line`, que solo leen los grupos del Punto de Venta, y el ORM valida ese acceso al copiar las líneas aunque el campo esté vacío. Así un usuario de Facturación sin Punto de Venta puede emitir una nota de crédito (revertir, y revertir y crear factura) o duplicar una factura. La copia no hereda el vínculo con las líneas de la orden original.
+
+#### Scenario: Nota de crédito de un usuario sin Punto de Venta
+
+- **WHEN** un usuario con Facturación y sin Punto de Venta emite una nota de crédito sobre una factura publicada
+- **THEN** la nota de crédito se crea sin error de acceso, ligada a la factura de origen

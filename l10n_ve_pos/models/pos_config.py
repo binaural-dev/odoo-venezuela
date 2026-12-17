@@ -1,5 +1,6 @@
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
+from odoo.tools import SQL
 
 # Integra 16 tiene varios campos con readonly=True, revisar para migrar
 
@@ -233,7 +234,26 @@ class PosConfig(models.Model):
                 )
             )
 
+    def _lock_config_to_open_session(self):
+        """Serialize the opening of sessions of this config across transactions.
+
+        The native "one open session per config" constraint only counts the
+        sessions this transaction sees, so simultaneous openings each create
+        their own. A no-op ``UPDATE`` takes the row write lock and, under
+        REPEATABLE READ, makes the waiting transactions fail with a
+        serialization error once the first one commits. The request is then
+        retried (``odoo.http.retrying``) with a fresh snapshot, finds the new
+        session and reuses it instead of creating another one.
+        """
+        self.ensure_one()
+        if self.current_session_id:
+            return
+        self.env.execute_query(
+            SQL("UPDATE pos_config SET id = id WHERE id = %s", self.id)
+        )
+
     def _action_to_open_ui(self):
+        self._lock_config_to_open_session()
         res = super()._action_to_open_ui()
         if (
             not self.current_session_id.foreign_currency_id
