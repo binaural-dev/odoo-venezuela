@@ -66,9 +66,6 @@ class StockQuantityHistoryInh(models.TransientModel):
             domain = Domain.AND([domain, [("qty_available", "!=", 0)]])
         products = self.env["product.product"].with_context(**context)
         product_ids = products.search(domain)
-        product_ids_a = product_ids._compute_quantities_dict_for_report(
-            lot_id=False, owner_id=False, package_id=False, to_date=inventory_datetime
-        )
         rounding_by_product = {
             product.id: product.uom_id.rounding for product in product_ids
         }
@@ -81,8 +78,6 @@ class StockQuantityHistoryInh(models.TransientModel):
         product_ids = product_ids.read(fields=FIELDSPRODUCTS)
         products_filter = []
         for prod in product_ids:
-            prod["qty_available"] = product_ids_a[prod["id"]]["qty_available"]
-            prod["virtual_available"] = product_ids_a[prod["id"]]["virtual_available"]
             if except_product and float_is_zero(
                 prod["qty_available"], precision_rounding=rounding_by_product[prod["id"]]
             ):

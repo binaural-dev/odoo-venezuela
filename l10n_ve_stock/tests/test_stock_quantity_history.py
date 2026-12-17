@@ -371,6 +371,65 @@ class TestStockQuantityHistoryWarehouseFilter(TransactionCase):
         self.assertNotIn(product_without_stock.id, screen_product_ids)
         self.assertEqual(screen_product_ids, pdf_product_ids)
 
+    def test_generate_report_does_not_duplicate_quantities(self):
+        # Observación 2 (T34): generate_report() no debe duplicar
+        # qty_available/virtual_available respecto a lo que ya trae el
+        # .read() con el mismo contexto to_date/location (antes se
+        # sobrescribía con _compute_quantities_dict_for_report, que sumaba
+        # los quants actuales más los movimientos, duplicando el total).
+        warehouse = self.env["stock.warehouse"].create({"name": "T90215 WH Dup", "code": "T90215D"})
+        product = self.env["product.product"].create({
+            "name": "T90215 Duplicate Qty",
+            "type": "consu",
+            "is_storable": True,
+        })
+        # Ajuste directo de quant.
+        self.env["stock.quant"]._update_available_quantity(
+            product, warehouse.lot_stock_id, 4.0
+        )
+        # Movimiento real (recepción validada), no solo _update_available_quantity.
+        picking = self.env["stock.picking"].create({
+            "picking_type_id": self.env.ref("stock.picking_type_in").id,
+            "location_id": self.env.ref("stock.stock_location_suppliers").id,
+            "location_dest_id": warehouse.lot_stock_id.id,
+        })
+        self.env["stock.move"].create({
+            "name": product.name,
+            "product_id": product.id,
+            "product_uom_qty": 7.0,
+            "product_uom": product.uom_id.id,
+            "picking_id": picking.id,
+            "location_id": picking.location_id.id,
+            "location_dest_id": picking.location_dest_id.id,
+        })
+        picking.action_confirm()
+        picking.button_validate()
+
+        inventory_datetime = fields.Datetime.now() + timedelta(days=1)
+        wizard = self.env["stock.quantity.history"].create({
+            "warehouse_search_id": warehouse.lot_stock_id.id,
+            "inventory_datetime": inventory_datetime,
+            "except_products_at_zero": False,
+        })
+        report_class = type(self.env["ir.actions.report"])
+        with patch.object(
+            report_class, "report_action", lambda report, docids, data=None, config=True: data
+        ):
+            data = wizard.generate_report()
+        products_by_id = {prod["id"]: prod for prod in data["product_ids"]}
+
+        direct_read = (
+            self.env["product.product"]
+            .with_context(to_date=inventory_datetime, location=warehouse.lot_stock_id.id)
+            .browse(product.id)
+            .read(fields=["qty_available", "virtual_available"])[0]
+        )
+        self.assertEqual(products_by_id[product.id]["qty_available"], direct_read["qty_available"])
+        self.assertEqual(
+            products_by_id[product.id]["virtual_available"], direct_read["virtual_available"]
+        )
+        self.assertEqual(products_by_id[product.id]["qty_available"], 11.0)
+
     def test_except_products_at_zero_without_warehouse_keeps_negative(self):
         product_zero = self.env["product.product"].create({
             "name": "T90215 Zero No WH",
