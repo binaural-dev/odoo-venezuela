@@ -394,7 +394,6 @@ class TestStockQuantityHistoryWarehouseFilter(TransactionCase):
             "location_dest_id": warehouse.lot_stock_id.id,
         })
         self.env["stock.move"].create({
-            "name": product.name,
             "product_id": product.id,
             "product_uom_qty": 7.0,
             "product_uom": product.uom_id.id,
