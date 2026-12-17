@@ -54,6 +54,44 @@ class TestForeignAdjustmentBalance(TransactionCase):
 
         self.assertEqual(line.balance, -self._expected(18270.45))
 
+    def test_debit_column_on_credit_line_stays_credit(self):
+        """Vendor payment MERC/2026/12/0003: the bank line is a credit of
+        347,999 (313.762,00 Bs) after removing the 0,89 Bs write-off line.
+        Typing 313.762,89 Bs in the debit adjustment column must keep the
+        line on the credit side, move the value to the credit adjustment
+        and bring the credit to 348,00, so it balances the payable debit."""
+        rate = 901.6175
+        line = self._new_line(balance=-347.999)
+        line.foreign_inverse_rate = rate
+        line.foreign_debit_adjustment = 313762.89
+
+        line._onchange_foreign_adjustment()
+
+        self.assertEqual(line.foreign_debit_adjustment, 0.0)
+        self.assertEqual(line.foreign_credit_adjustment, 313762.89)
+        self.assertEqual(line.balance, -self.env.company.currency_id.round(313762.89 / rate))
+
+    def test_credit_column_on_credit_line(self):
+        rate = 901.6175
+        line = self._new_line(balance=-347.999)
+        line.foreign_inverse_rate = rate
+        line.foreign_credit_adjustment = 313762.89
+
+        line._onchange_foreign_adjustment()
+
+        self.assertEqual(line.foreign_debit_adjustment, 0.0)
+        self.assertEqual(line.balance, -self.env.company.currency_id.round(313762.89 / rate))
+
+    def test_credit_column_on_debit_line_stays_debit(self):
+        line = self._new_line(balance=self._expected(18270.00))
+        line.foreign_credit_adjustment = 18270.45
+
+        line._onchange_foreign_adjustment()
+
+        self.assertEqual(line.foreign_credit_adjustment, 0.0)
+        self.assertEqual(line.foreign_debit_adjustment, 18270.45)
+        self.assertEqual(line.balance, self._expected(18270.45))
+
     def test_balance_kept_without_adjustment(self):
         line = self._new_line(balance=23.19)
 
