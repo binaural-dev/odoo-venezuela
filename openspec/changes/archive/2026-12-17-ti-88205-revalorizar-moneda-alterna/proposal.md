@@ -21,7 +21,7 @@ lo único que varía es su equivalente alterno.
   - **Desactivado:** el check del anticipo nace desmarcado y oculto → se aplica a la tasa mayor.
   - **Mixto:** el check nace marcado y es editable; al aplicar el anticipo aparece el wizard para cambiar la opción.
 - **Pago:** se reutiliza `keep_alter_value_vef` (el nombre se conserva por migraciones y otros módulos; solo cambia
-  la etiqueta a «Ajuste de Conversión de moneda alterna»). Solo lo usan los anticipos en Bs; un pago que no es anticipo
+  la etiqueta a «Conservar monto alterno histórico», que dice lo que hace). Solo lo usan los anticipos en Bs; un pago que no es anticipo
   nace siempre desmarcado, sin importar la configuración (las retenciones lo fijan por su cuenta). Un pago creado por
   código (app móvil, importaciones) decide su valor al crearse con sus propios datos, sin depender del contexto del
   formulario.
@@ -34,7 +34,9 @@ lo único que varía es su equivalente alterno.
 
 ## Decisiones tomadas
 
-1. **Migración:** check anterior marcado → «Activo»; desmarcado → «Desactivado». Los pagos no se tocan.
+1. **Paso del check anterior, sin script de migración:** `res.company._auto_init` crea la columna del modo y copia el
+   check (marcado → «Activo», desmarcado → «Desactivado»); se elimina `revalorize_payments_vef`. Los pagos no se tocan.
+   Al aplicar un anticipo manda el check del pago, no la compañía: los anticipos ya registrados conservan su resultado.
 2. **Anticipos ya registrados:** sus Bs no cambian; solo se recalcula el alterno al aplicarlos.
 3. **Diferencia histórico vs. tasa mayor (0,43 USD en el caso base):** la registra el diferencial alterno existente
    (EXCH nativo con su alterno o asiento alterno independiente); en Bs no hay diferencia.
@@ -46,6 +48,10 @@ lo único que varía es su equivalente alterno.
   mostraba/aplicaba otro monto (p. ej. 74.995,53 contra 75.000,00 Bs, o una pérdida falsa y un residual al ser el pago
   anterior). Decisión: con la fecha del pago igual o posterior a la factura se usa el saldo en Bs del apunte (la divisa
   no se devalúa); el pago anterior se queda como está (puede dejar residual en el pago y la factura cierra bien).
+
+- **Fecha del asiento de diferencial (`l10n_ve_exchange_difference`):** el asiento lleva siempre la fecha que calcula el
+  nativo; se retira `_l10n_ve_keep_exchange_entry_date`. Se deja en esta tarea porque el diferencial alterno de los
+  anticipos pasa por ese asiento.
 
 ## Pendiente de confirmar con Andreina
 
