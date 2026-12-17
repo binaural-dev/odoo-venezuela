@@ -492,7 +492,22 @@ class TestStockQuantityHistoryValuation(TransactionCase):
             "location_dest_id": location_dest_id,
             "price_unit": price_unit,
         })
+        if location_id == self.supplier_location:
+            # Para AVCO sin orden de compra/factura, _get_value_data (core,
+            # stock_account/models/stock_move.py) nunca lee move.price_unit:
+            # cae al fallback de product.standard_price. Hay que fijarlo antes
+            # de validar para que la entrada quede costeada como el test
+            # espera. disable_auto_revaluation evita crear un product.value
+            # manual fechado "hoy" (_change_standard_price) que contaminaría
+            # el corte histórico de otros tests con to_date futuro.
+            product.sudo().with_context(disable_auto_revaluation=True).standard_price = price_unit
         picking.action_confirm()
+        # button_validate (core, stock/models/stock_picking.py ~1455) solo
+        # autocompleta "quantity" al total pedido si estaba en 0; con reserva
+        # parcial por stock insuficiente queda en lo reservado y la salida
+        # nunca se completa del todo. Forzarla simula la entrega real aunque
+        # exceda el disponible (stock negativo).
+        move.quantity = qty
         picking.button_validate()
         move.sudo().write({"date": date})
         return move
@@ -507,6 +522,17 @@ class TestStockQuantityHistoryValuation(TransactionCase):
             "property_cost_method": "average",
             "property_valuation": "real_time",
         })
+
+    def _alternate_currency(self):
+        # Moneda alterna distinta de la de la compañía (constraint real de
+        # l10n_ve_rate: "foreign" debe ser != a la de la compañía) y activa
+        # (las no-principales suelen venir inactivas en los datos base).
+        currency = self.env.ref("base.USD")
+        if currency == self.env.company.currency_id:
+            currency = self.env.ref("base.EUR")
+        if not currency.active:
+            currency.active = True
+        return currency
 
     def _create_avco_product(self, name="T85214 Harina"):
         return self.env["product.product"].create({
@@ -625,7 +651,11 @@ class TestStockQuantityHistoryValuation(TransactionCase):
     def test_rate_in_header_does_not_change_usd_columns(self):
         # La tasa del encabezado es puramente informativa: cambiarla entre
         # dos corridas no debe tocar ninguna columna Bs/USD del reporte.
-        self.usd = self.env.ref("base.USD")
+        # l10n_ve_rate exige que la moneda alterna sea distinta de la de la
+        # compañía (constraint real): en CI la compañía puede ya estar en
+        # USD, así que se elige dinámicamente. Las monedas no-principales
+        # suelen venir inactivas por defecto.
+        self.usd = self._alternate_currency()
         self.env.company.write({"foreign_currency_id": self.usd.id})
         product = self._create_avco_product("T85214 Tasa")
         self.env["stock.quant"]._update_available_quantity(
@@ -652,7 +682,7 @@ class TestStockQuantityHistoryValuation(TransactionCase):
         self.assertNotEqual(data_before["rate_label"], data_after["rate_label"])
 
     def test_weekend_without_own_rate_uses_last_rate_no_failure(self):
-        self.usd = self.env.ref("base.USD")
+        self.usd = self._alternate_currency()
         self.env.company.write({"foreign_currency_id": self.usd.id})
         friday = fields.Date.today()
         self.env["res.currency.rate"].create({
