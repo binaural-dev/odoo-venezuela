@@ -1,4 +1,5 @@
-from odoo import models, api, fields,Command
+from odoo import models, api, fields, Command, _
+from odoo.exceptions import UserError
 from odoo.tools.misc import formatLang
 import logging
 
@@ -14,6 +15,53 @@ class StockMove(models.Model):
     def _compute_qty_return(self):
         for line in self:
             line.qty_return = sum(line.returned_move_ids.mapped("quantity"))
+
+    def _check_returned_quantity(self, field_name):
+        """Block returns that exceed what the origin move delivered minus what other returns
+        of the same move already took. Moves without an origin move (exchanges, returns
+        created from scratch) are not checked."""
+        for move in self.filtered("origin_returned_move_id"):
+            origin = move.origin_returned_move_id
+            if origin.state != "done":
+                continue
+            others = origin.returned_move_ids.filtered(
+                lambda m: m != move and m.state not in ("draft", "cancel")
+            )
+            already_returned = sum(
+                other.uom_id._compute_quantity(
+                    other.quantity if other.state == "done" else other.product_uom_qty,
+                    origin.uom_id,
+                    rounding_method="HALF-UP",
+                )
+                for other in others
+            )
+            requested = move.uom_id._compute_quantity(
+                move[field_name], origin.uom_id, rounding_method="HALF-UP"
+            )
+            available = origin.quantity - already_returned
+            if origin.uom_id.compare(requested, available) > 0:
+                raise UserError(
+                    _(
+                        "You cannot return %(requested)s %(uom)s of %(product)s from %(picking)s: "
+                        "only %(available)s %(uom)s are left to return (delivered %(delivered)s, "
+                        "already returned %(returned)s).",
+                        requested=requested,
+                        uom=origin.uom_id.display_name,
+                        product=move.product_id.display_name,
+                        picking=origin.picking_id.display_name or origin.display_name,
+                        available=max(available, 0.0),
+                        delivered=origin.quantity,
+                        returned=already_returned,
+                    )
+                )
+
+    def _action_confirm(self, *args, **kwargs):
+        self._check_returned_quantity("product_uom_qty")
+        return super()._action_confirm(*args, **kwargs)
+
+    def _action_done(self, *args, **kwargs):
+        self._check_returned_quantity("quantity")
+        return super()._action_done(*args, **kwargs)
 
 
     def _get_line_values(self, use_foreign_currency=False):
