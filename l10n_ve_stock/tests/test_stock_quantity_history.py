@@ -5,6 +5,8 @@ from unittest.mock import patch
 from odoo import fields
 from odoo.tests import TransactionCase, tagged
 
+from odoo.addons.l10n_ve_stock.wizard.stock_quantity_history import FIELDSPRODUCTS
+
 
 @tagged("post_install", "-at_install", "l10n_ve_stock")
 class TestStockQuantityHistory(TransactionCase):
@@ -457,3 +459,238 @@ class TestStockQuantityHistoryWarehouseFilter(TransactionCase):
         self.assertNotIn(product_zero.id, products_by_id)
         self.assertIn(product_negative.id, products_by_id)
         self.assertEqual(products_by_id[product_negative.id]["qty_available"], -4.0)
+
+
+@tagged("post_install", "-at_install", "l10n_ve_stock")
+class TestStockQuantityHistoryValuation(TransactionCase):
+    """Tarea 85214: costo/valor por fila con avg_cost (no total_value/
+    qty_available), tasa de encabezado informativa y FIELDSPRODUCTS sin
+    crecer entre corridas."""
+
+    def _report_data(self, wizard):
+        report_class = type(self.env["ir.actions.report"])
+        with patch.object(
+            report_class, "report_action", lambda report, docids, data=None, config=True: data
+        ):
+            return wizard.generate_report()
+
+    def _validate_move(self, product, location_id, location_dest_id, qty, price_unit, date):
+        picking_type = self.env.ref(
+            "stock.picking_type_in" if location_id == self.supplier_location else "stock.picking_type_out"
+        )
+        picking = self.env["stock.picking"].create({
+            "picking_type_id": picking_type.id,
+            "location_id": location_id,
+            "location_dest_id": location_dest_id,
+        })
+        move = self.env["stock.move"].create({
+            "product_id": product.id,
+            "product_uom_qty": qty,
+            "product_uom": product.uom_id.id,
+            "picking_id": picking.id,
+            "location_id": location_id,
+            "location_dest_id": location_dest_id,
+            "price_unit": price_unit,
+        })
+        picking.action_confirm()
+        picking.button_validate()
+        move.sudo().write({"date": date})
+        return move
+
+    def setUp(self):
+        super().setUp()
+        self.supplier_location = self.env.ref("stock.stock_location_suppliers").id
+        self.customer_location = self.env.ref("stock.stock_location_customers").id
+        self.warehouse = self.env["stock.warehouse"].search([], limit=1)
+        self.avco_category = self.env["product.category"].create({
+            "name": "T85214 AVCO",
+            "property_cost_method": "average",
+            "property_valuation": "real_time",
+        })
+
+    def _create_avco_product(self, name="T85214 Harina"):
+        return self.env["product.product"].create({
+            "name": name,
+            "type": "consu",
+            "is_storable": True,
+            "categ_id": self.avco_category.id,
+        })
+
+    def test_avg_cost_at_cutoff_not_todays_cost(self):
+        # Caso de la tarea: D1 10kg@100, D2 10kg@150, D3 sale 15kg, D4 (tras
+        # el corte) 10kg@200. Al cierre de D3 el costo AVCO correcto es
+        # 125 Bs/kg y el valor 625 Bs para 5kg -- NO 175/875 (costo de HOY,
+        # que incluiria la entrada D4).
+        product = self._create_avco_product()
+        stock_location = self.warehouse.lot_stock_id.id
+        self._validate_move(product, self.supplier_location, stock_location, 10, 100, "2026-01-01 10:00:00")
+        self._validate_move(product, self.supplier_location, stock_location, 10, 150, "2026-01-02 10:00:00")
+        self._validate_move(product, stock_location, self.customer_location, 15, 0, "2026-01-03 10:00:00")
+        self._validate_move(product, self.supplier_location, stock_location, 10, 200, "2026-01-04 10:00:00")
+
+        wizard = self.env["stock.quantity.history"].create({
+            "inventory_datetime": "2026-01-03 12:00:00",
+            "except_products_at_zero": False,
+        })
+        data = self._report_data(wizard)
+        row = {prod["id"]: prod for prod in data["product_ids"]}[product.id]
+        self.assertEqual(row["qty_available"], 5.0)
+        self.assertAlmostEqual(row["unit_cost"], 125.0, places=2)
+        self.assertAlmostEqual(row["total_cost"], 625.0, places=2)
+
+    def test_foreign_cost_field_absent_in_this_repo(self):
+        # binaural_foreign_cost vive en integra-addons: en esta base el
+        # chequeo por campo debe dar False y el reporte no debe pedir
+        # foreign_avg_cost/foreign_total_value. El camino USD completo
+        # (con el modulo instalado) se prueba del lado de integra-addons.
+        self.assertNotIn("foreign_total_value", self.env["product.product"]._fields)
+        product = self._create_avco_product("T85214 Sin Foreign Cost")
+        self.env["stock.quant"]._update_available_quantity(
+            product, self.warehouse.lot_stock_id, 5.0
+        )
+        wizard = self.env["stock.quantity.history"].create({
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+        })
+        data = self._report_data(wizard)
+        self.assertFalse(data["foreign_cost"])
+        row = {prod["id"]: prod for prod in data["product_ids"]}[product.id]
+        self.assertNotIn("unit_cost_foreign", row)
+
+    def test_warehouse_selected_does_not_inflate_unit_cost(self):
+        # 100kg en la compañia, 10kg en el almacen elegido: el costo unitario
+        # debe seguir siendo el de avg_cost, no total_value_compañia / 10.
+        product = self._create_avco_product("T85214 Multi Almacen")
+        other_warehouse = self.env["stock.warehouse"].create({
+            "name": "T85214 Other WH", "code": "T85214O",
+        })
+        self._validate_move(
+            product, self.supplier_location, other_warehouse.lot_stock_id.id, 90, 10, "2026-01-01 10:00:00"
+        )
+        self._validate_move(
+            product, self.supplier_location, self.warehouse.lot_stock_id.id, 10, 10, "2026-01-01 10:00:00"
+        )
+        wizard = self.env["stock.quantity.history"].create({
+            "warehouse_search_id": self.warehouse.lot_stock_id.id,
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+        })
+        data = self._report_data(wizard)
+        row = {prod["id"]: prod for prod in data["product_ids"]}[product.id]
+        self.assertEqual(row["qty_available"], 10.0)
+        self.assertAlmostEqual(row["unit_cost"], 10.0, places=2)
+        self.assertAlmostEqual(row["total_cost"], 100.0, places=2)
+
+    def test_zero_quantity_row_has_zero_cost_not_todays_cost(self):
+        product = self._create_avco_product("T85214 Cero")
+        self._validate_move(
+            product, self.supplier_location, self.warehouse.lot_stock_id.id, 10, 100, "2026-01-01 10:00:00"
+        )
+        self._validate_move(
+            product, self.warehouse.lot_stock_id.id, self.customer_location, 10, 0, "2026-01-02 10:00:00"
+        )
+        wizard = self.env["stock.quantity.history"].create({
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+        })
+        data = self._report_data(wizard)
+        row = {prod["id"]: prod for prod in data["product_ids"]}[product.id]
+        self.assertEqual(row["qty_available"], 0.0)
+        self.assertEqual(row["unit_cost"], 0.0)
+        self.assertEqual(row["total_cost"], 0.0)
+
+    def test_negative_quantity_positive_cost_negative_value(self):
+        product = self._create_avco_product("T85214 Negativo")
+        self._validate_move(
+            product, self.supplier_location, self.warehouse.lot_stock_id.id, 10, 100, "2026-01-01 10:00:00"
+        )
+        self._validate_move(
+            product, self.warehouse.lot_stock_id.id, self.customer_location, 15, 0, "2026-01-02 10:00:00"
+        )
+        wizard = self.env["stock.quantity.history"].create({
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+        })
+        data = self._report_data(wizard)
+        row = {prod["id"]: prod for prod in data["product_ids"]}[product.id]
+        self.assertEqual(row["qty_available"], -5.0)
+        self.assertGreater(row["unit_cost"], 0.0)
+        self.assertLess(row["total_cost"], 0.0)
+
+    def test_two_runs_same_columns_no_field_growth(self):
+        wizard = self.env["stock.quantity.history"].create({
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+        })
+        initial_len = len(FIELDSPRODUCTS)
+        self._report_data(wizard)
+        self._report_data(wizard)
+        self.assertEqual(len(FIELDSPRODUCTS), initial_len)
+
+    def test_rate_in_header_does_not_change_usd_columns(self):
+        # La tasa del encabezado es puramente informativa: cambiarla entre
+        # dos corridas no debe tocar ninguna columna Bs/USD del reporte.
+        self.usd = self.env.ref("base.USD")
+        self.env.company.write({"foreign_currency_id": self.usd.id})
+        product = self._create_avco_product("T85214 Tasa")
+        self.env["stock.quant"]._update_available_quantity(
+            product, self.warehouse.lot_stock_id, 5.0
+        )
+        rate_date = fields.Date.today()
+        rate = self.env["res.currency.rate"].create({
+            "currency_id": self.usd.id,
+            "company_id": self.env.company.id,
+            "name": rate_date,
+            "rate": 1 / 40.0,
+        })
+        wizard = self.env["stock.quantity.history"].create({
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+        })
+        data_before = self._report_data(wizard)
+        total_before = data_before["total_cost"]
+
+        rate.rate = 1 / 80.0
+        data_after = self._report_data(wizard)
+        total_after = data_after["total_cost"]
+
+        self.assertEqual(total_before, total_after)
+        self.assertNotEqual(data_before["rate_label"], data_after["rate_label"])
+
+    def test_weekend_without_own_rate_uses_last_rate_no_failure(self):
+        self.usd = self.env.ref("base.USD")
+        self.env.company.write({"foreign_currency_id": self.usd.id})
+        friday = fields.Date.today()
+        self.env["res.currency.rate"].create({
+            "currency_id": self.usd.id,
+            "company_id": self.env.company.id,
+            "name": friday,
+            "rate": 1 / 40.0,
+        })
+        weekend = friday + timedelta(days=2)
+        wizard = self.env["stock.quantity.history"].create({
+            "inventory_datetime": fields.Datetime.to_datetime(weekend) + timedelta(hours=12),
+        })
+        data = self._report_data(wizard)
+        self.assertNotEqual(data["rate_label"], "sin tasa registrada")
+
+    def test_rif_with_prefix_vat_field(self):
+        company = self.env.company
+        if "prefix_vat" not in company.partner_id._fields:
+            self.skipTest("l10n_ve_contact no esta instalado en esta base")
+        company.partner_id.prefix_vat = "J"
+        company.vat = "123456789"
+        wizard = self.env["stock.quantity.history"].create({
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+        })
+        data = self._report_data(wizard)
+        self.assertEqual(data["company_vat"], "J123456789")
+
+    def test_rif_without_prefix_vat_field(self):
+        # Sin l10n_ve_contact no hay prefix_vat: la guarda debe usar solo el vat.
+        company = self.env.company
+        company.vat = "123456789"
+        with patch.object(
+            type(company.partner_id), "_fields", {
+                k: v for k, v in type(company.partner_id)._fields.items() if k != "prefix_vat"
+            }
+        ):
+            wizard = self.env["stock.quantity.history"].create({
+                "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+            })
+            data = self._report_data(wizard)
+        self.assertEqual(data["company_vat"], "123456789")
