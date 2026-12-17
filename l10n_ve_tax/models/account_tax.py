@@ -144,7 +144,9 @@ class AccountTax(models.Model):
         foreign_amount_total = res.get("foreign_amount_total", 0.0)
         foreign_amount_residual = foreign_amount_total
         if move and move._name == 'account.move' and move.payment_state in ('partial', 'paid', 'in_payment'):
-            foreign_amount_residual = move.foreign_amount_residual or foreign_amount_total
+            # No `or` fallback: a paid invoice has 0 left in the alterno
+            # currency and must not show its whole total as still to pay.
+            foreign_amount_residual = move.foreign_amount_residual
         res["foreign_total_amount_paid"] = foreign_amount_total - foreign_amount_residual
         res["foreign_total_residual"] = foreign_amount_residual
         res["foreign_formatted_total_residual"] = formatLang(

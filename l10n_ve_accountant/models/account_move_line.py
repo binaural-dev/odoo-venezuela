@@ -649,6 +649,43 @@ class AccountMoveLine(models.Model):
                 else:
                     line.balance = rounded_balance
 
+    @api.onchange("foreign_debit_adjustment", "foreign_credit_adjustment")
+    def _onchange_foreign_adjustment(self):
+        """Rebuild the company currency balance from the alterno adjustment
+        typed on a non-invoice line (e.g. a payment's journal entry).
+
+        The adjustment only fed the alterno amount (_get_foreign_value), so
+        moving a rounding difference into the bank line by typing its
+        alterno amount left its company currency debit/credit untouched and
+        the entry unbalanced (ticket 14906). foreign_inverse_rate is the
+        factor from company to alterno currency, so the adjustment is
+        divided by it, the same rate _inverse_amount_currency uses.
+
+        The line keeps its side: a credit line (e.g. the bank line of a
+        vendor payment) stays a credit even when the amount was typed in the
+        debit adjustment column, and the value is moved to the matching
+        adjustment so the alterno amount lands on the same side as the
+        company currency amount and the entry balances in both currencies.
+        """
+        for line in self:
+            rate = line.foreign_inverse_rate
+            if line.move_id.is_invoice(True) or not rate:
+                continue
+            debit_adjustment = abs(line.foreign_debit_adjustment or 0.0)
+            credit_adjustment = abs(line.foreign_credit_adjustment or 0.0)
+            if not debit_adjustment and not credit_adjustment:
+                continue
+            company_currency = line.company_id.currency_id
+            side = company_currency.compare_amounts(line.balance, 0.0)
+            is_credit = side < 0 if side else not debit_adjustment
+            if is_credit:
+                amount = credit_adjustment or debit_adjustment
+            else:
+                amount = debit_adjustment or credit_adjustment
+            line.foreign_debit_adjustment = 0.0 if is_credit else amount
+            line.foreign_credit_adjustment = amount if is_credit else 0.0
+            balance = company_currency.round(amount / rate)
+            line.balance = -balance if is_credit else balance
 
     @api.depends('currency_rate', 'balance')
     def _compute_amount_currency(self):
