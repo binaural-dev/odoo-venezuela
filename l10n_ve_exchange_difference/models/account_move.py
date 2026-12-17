@@ -657,12 +657,25 @@ class AccountMove(models.Model):
 
         for move, default_values in zip(self, default_values_list):
             if move.l10n_ve_exchange_diff_entry and move.move_type in ('in_invoice', 'in_refund'):
-                # Nota de proveedor (TA-89944): la reversión va en el mismo
-                # diario de compras, con su numeración nativa; solo se enlaza.
+                # Nota de proveedor (TA-89944): se enlaza a la original. Revertir
+                # una NC da una ND, que va al diario de compras «Es débito», como
+                # toda ND de diferencial; revertir una ND da una NC en su mismo
+                # diario, que debe numerar aparte sus NC.
                 default_values.update({
                     'l10n_ve_exchange_diff_entry': True,
                     'l10n_ve_exchange_original_id': move.id,
                 })
+                if move.move_type == 'in_refund':
+                    default_values['journal_id'] = move.company_id._l10n_ve_exchange_check_debit_journal('vendor').id
+                elif not move.journal_id._l10n_ve_exchange_has_refund_sequence('vendor'):
+                    raise UserError(_(
+                        "Configure a dedicated 'Refund Sequence' (Credit "
+                        "Note sequence) on journal %(journal)s before "
+                        "reversing this exchange difference Debit Note "
+                        "-- the reversal must never be numbered with "
+                        "that journal's own main sequence.",
+                        journal=move.journal_id.display_name,
+                    ))
                 continue
             # SIN gate por `move.company_id.l10n_ve_exchange_use_nd_nc`
             # (el estado ACTUAL del toggle) -- ya se corrigió este mismo
@@ -749,11 +762,7 @@ class AccountMove(models.Model):
                     # numerada con el diario de venta normal en vez del
                     # dedicado -- exactamente el bug que este bloque
                     # existe para evitar, solo que por una vía distinta.
-                    debit_journal = self.env['account.journal'].sudo().search([
-                        ('company_id', '=', move.company_id.id),
-                        ('is_debit', '=', True),
-                        ('type', '=', 'sale'),
-                    ], order='id', limit=1)
+                    debit_journal = move.company_id._l10n_ve_exchange_debit_journal('customer')
                     # Explícito acá, no confiar en que
                     # `_compute_name_by_sequence` lo atrape después: si
                     # no se redirige `journal_id`, la reversión hereda

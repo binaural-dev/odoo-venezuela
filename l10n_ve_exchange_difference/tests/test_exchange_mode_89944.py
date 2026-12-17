@@ -1,7 +1,7 @@
 from lxml import etree
 
 from odoo import Command, fields
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests import Form, tagged
 from odoo.tools.misc import format_date
 
@@ -69,6 +69,16 @@ class TestExchangeMode89944(ExchangeNoteCommon):
                     "padding": 4,
                 }).id,
             })
+        # La ND de diferencial de proveedor va al diario de compras «Es débito», con su secuencia de NC
+        # para la reversión; nunca al diario de compras de la factura.
+        cls.vendor_debit_journal = cls.env["account.journal"].create({
+            "name": "ND Proveedores 89944",
+            "type": "purchase",
+            "code": "NDP89",
+            "company_id": cls.company.id,
+            "is_debit": True,
+            "refund_sequence": True,
+        })
 
     # --- Helpers -----------------------------------------------------------------------------
 
@@ -288,8 +298,71 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         self._pay(bill, "2026-01-15", mode="note")
         note = self._assert_note(bill, "in_invoice", 400.0, self.acc_exchange_loss)
         self.assertEqual(note.debit_origin_id, bill)
-        self.assertEqual(note.journal_id, bill.journal_id)
+        self.assertEqual(note.journal_id, self.vendor_debit_journal,
+                         "La ND de proveedor va al diario de compras «Es débito», no al de la factura.")
+        self.assertNotEqual(note.journal_id, bill.journal_id)
         self._assert_closed(bill)
+
+    def test_vendor_gain_credit_note_stays_in_bill_journal(self):
+        bill = self._create_bill("2026-01-01")
+        self._pay(bill, "2026-08-01", mode="note")
+        note = self._assert_note(bill, "in_refund", 400.0, self.acc_exchange_gain)
+        self.assertEqual(note.journal_id, bill.journal_id, "La NC queda en el diario de la factura, con su secuencia de NC.")
+        self._assert_closed(bill)
+
+    def test_customer_debit_note_uses_sale_debit_journal_not_purchase(self):
+        """Cada lado toma el diario «Es débito» de su tipo: la ND de cliente nunca va al de compras."""
+        invoice = self._post(self._create_invoice("2026-08-01"))
+        self._pay(invoice, "2026-01-15", mode="note")
+        note = self._assert_note(invoice, "out_invoice", 400.0, self.acc_exchange_gain)
+        self.assertEqual(note.journal_id, self.debit_note_journal)
+        self.assertEqual(note.journal_id.type, "sale")
+
+    def test_vendor_debit_note_without_purchase_debit_journal(self):
+        """Sin diario de compras «Es débito» (un diario de ventas «Es débito» no sirve): la revisión no
+        ofrece la nota y el pago registra el asiento. Si algún camino la pidiera igual, la creación falla
+        con el error que dice qué falta."""
+        self.vendor_debit_journal.active = False
+        self.assertTrue(self.debit_note_journal.is_debit)
+        bill = self._create_bill("2026-08-01")
+        wizard = self._payment_wizard(bill, "2026-01-15")
+        self.assertFalse(wizard.l10n_ve_exchange_note_available)
+        self.assertEqual(wizard.l10n_ve_exchange_mode, "entry")
+        with self.assertRaisesRegex(UserError, "purchase journal with 'Is Debit'"):
+            self.company._l10n_ve_exchange_check_debit_journal("vendor")
+        self._pay(bill, "2026-01-15")
+        self.assertFalse(self._notes(bill))
+        self._assert_entry(bill)
+        self._assert_closed(bill)
+
+    def test_vendor_setting_requires_purchase_debit_journal(self):
+        """Al guardar los ajustes con la nota de proveedor activa se valida el diario de ND de compras y
+        su secuencia de NC."""
+        self.vendor_debit_journal.active = False
+        def save_with_vendor_note():
+            self.assertFalse(self.company.l10n_ve_exchange_use_nd_nc_vendor)
+            settings_form = Form(self.env["res.config.settings"].with_company(self.company))
+            settings_form.l10n_ve_exchange_use_nd_nc_vendor = True
+            settings_form.save().execute()
+
+        # `assertRaises` (no `assertRaisesRegex`): el de Odoo abre un savepoint y deshace lo escrito.
+        with self.assertRaises(ValidationError) as error:
+            save_with_vendor_note()
+        self.assertIn("purchase journal with 'Is Debit'", str(error.exception))
+        self.vendor_debit_journal.write({"active": True, "refund_sequence": False})
+        with self.assertRaises(ValidationError) as error:
+            save_with_vendor_note()
+        self.assertIn("Refund Sequence", str(error.exception))
+        self.vendor_debit_journal.refund_sequence = True
+        save_with_vendor_note()
+        self.assertTrue(self.company.l10n_ve_exchange_use_nd_nc_vendor)
+
+    def test_vendor_debit_note_journal_requires_refund_sequence(self):
+        self.vendor_debit_journal.refund_sequence = False
+        bill = self._create_bill("2026-08-01")
+        self.assertFalse(self._payment_wizard(bill, "2026-01-15").l10n_ve_exchange_note_available)
+        with self.assertRaisesRegex(UserError, "Refund Sequence"):
+            self.company._l10n_ve_exchange_check_debit_journal("vendor")
 
     def test_vendor_gain_entry(self):
         bill = self._create_bill("2026-01-01")
@@ -317,7 +390,7 @@ class TestExchangeMode89944(ExchangeNoteCommon):
     def test_vendor_note_never_before_bill(self):
         """Caso 4 de QA: factura de proveedor posterior al pago. La nota no queda antes de su factura."""
         bill = self._set_document_date(self._create_bill("2026-08-01"), "2026-08-01")
-        expected_date = self._native_accounting_date("in_invoice", bill.journal_id, "2026-08-01")
+        expected_date = self._native_accounting_date("in_invoice", self.vendor_debit_journal, "2026-08-01")
         self._pay(bill, "2026-01-15", mode="note")
         note = self._assert_note(bill, "in_invoice", 400.0, self.acc_exchange_loss)
         self.assertEqual(str(note.invoice_date_display), "2026-08-01")
@@ -520,6 +593,21 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         self.assertTrue(note.reversal_move_ids, "Al desconciliar el pago, la nota de proveedor se revierte.")
         self.assertEqual(note.reversal_move_ids.move_type, "in_invoice")
         self.assertTrue(note.reversal_move_ids.l10n_ve_exchange_diff_entry)
+        self.assertEqual(note.reversal_move_ids.journal_id, self.vendor_debit_journal,
+                         "La reversión de la NC es una ND: va al diario de compras «Es débito».")
+
+    def test_vendor_debit_note_reversed_in_its_journal(self):
+        bill = self._create_bill("2026-08-01")
+        self._pay(bill, "2026-01-15", mode="note")
+        note = self._notes(bill)
+        self.assertEqual(note.journal_id, self.vendor_debit_journal)
+        payment_line = (self._rp_line(bill).matched_debit_ids.debit_move_id).filtered(
+            lambda l: l.move_id != note)
+        payment_line.move_id.line_ids.remove_move_reconcile()
+        self.env.invalidate_all()
+        reversal = note.reversal_move_ids
+        self.assertEqual(reversal.move_type, "in_refund")
+        self.assertEqual(reversal.journal_id, self.vendor_debit_journal)
 
     # --- Pagos parciales, lote y sin diferencial -------------------------------------------------
 

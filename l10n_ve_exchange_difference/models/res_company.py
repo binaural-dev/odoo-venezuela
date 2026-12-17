@@ -1,5 +1,5 @@
 from odoo import api, fields, models, _
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 
 
 class ResCompany(models.Model):
@@ -72,14 +72,70 @@ class ResCompany(models.Model):
         self.ensure_one()
         return bool(self.l10n_ve_exchange_note_product_id and self.l10n_ve_exchange_note_pricelist_id)
 
-    def _l10n_ve_exchange_debit_journal(self):
-        """Diario de venta dedicado a las notas de débito de clientes."""
+    def _l10n_ve_exchange_debit_journal(self, side='customer'):
+        """Diario de las ND de diferencial de `side`: el de la compañía con
+        «Es débito» (`is_debit`) y del tipo del lado, ventas en clientes y
+        compras en proveedores, como el asistente de nota de débito de la
+        localización. Nunca el diario de la factura, que numera facturas.
+
+        `sudo()`: la regla de compañías filtra por las permitidas del usuario,
+        no por la de la factura (cron, otra sucursal); es una búsqueda de solo
+        lectura de configuración."""
         self.ensure_one()
         return self.env['account.journal'].sudo().search([
             ('company_id', '=', self.id),
             ('is_debit', '=', True),
-            ('type', '=', 'sale'),
+            ('type', '=', 'purchase' if side == 'vendor' else 'sale'),
         ], order='id', limit=1)
+
+    def _l10n_ve_exchange_debit_journal_missing(self, side, journal):
+        """Lo que le falta a `journal` para las ND de diferencial de `side`;
+        lista vacía si está completo. Clientes: la secuencia propia de ND
+        (numera la nota). Proveedores: el número lo pone el proveedor, así que
+        no lleva secuencia de ND. Los dos: la secuencia de NC del diario, que
+        numera la reversión de la ND si se rompe el cruce."""
+        if not journal:
+            return [_("a %(type)s journal with 'Is Debit' enabled",
+                      type=_("purchase") if side == 'vendor' else _("sale"))]
+        missing = []
+        if side == 'customer' and not journal.l10n_ve_exchange_debit_note_sequence_id:
+            missing.append(_("its dedicated Exchange Difference Debit Note sequence"))
+        if not journal._l10n_ve_exchange_has_refund_sequence(side):
+            missing.append(_("its own 'Refund Sequence' (Credit Note sequence)"))
+        return missing
+
+    def _l10n_ve_exchange_check_debit_journal(self, side):
+        """Diario de ND de diferencial de `side` listo para usar, o
+        `UserError` que dice qué falta."""
+        self.ensure_one()
+        journal = self._l10n_ve_exchange_debit_journal(side)
+        if side == 'vendor':
+            missing = self._l10n_ve_exchange_debit_journal_missing(side, journal)
+        else:
+            # Clientes: al emitir la ND solo se exige su secuencia propia; la de
+            # NC se exige al guardar los ajustes y al revertir (`_reverse_moves`).
+            missing = not (journal and journal.l10n_ve_exchange_debit_note_sequence_id)
+        if missing:
+            raise UserError(self._l10n_ve_exchange_debit_journal_message(side, journal, missing))
+        return journal
+
+    def _l10n_ve_exchange_debit_journal_message(self, side, journal, missing):
+        if side == 'vendor':
+            if not journal:
+                return _(
+                    "Configure a purchase journal with 'Is Debit' enabled before registering the "
+                    "exchange difference of a vendor bill as a Debit Note -- a Debit Note must never "
+                    "be recorded in the bill's own journal.")
+            return _(
+                "The vendor Exchange Difference Debit Note journal (%(journal)s) is missing: %(missing)s.",
+                journal=journal.display_name, missing=", ".join(missing))
+        return _(
+            "Configure a sale journal with 'Is Debit' enabled and "
+            "its dedicated Exchange Difference Debit Note sequence "
+            "assigned before reconciling foreign-currency invoices "
+            "with the exchange difference Debit/Credit Note mode "
+            "enabled -- a Debit Note must never be numbered with "
+            "the invoice journal's own sequence.")
 
     def _l10n_ve_exchange_note_available(self, side, partners=None):
         """Si se puede ofrecer «Nota de débito/crédito» para `side`
@@ -89,10 +145,11 @@ class ResCompany(models.Model):
         self.ensure_one()
         if side not in ('customer', 'vendor') or not self._l10n_ve_exchange_note_configured():
             return False
-        if side == 'customer':
-            debit_journal = self._l10n_ve_exchange_debit_journal()
-            if not debit_journal.l10n_ve_exchange_debit_note_sequence_id:
-                return False
+        debit_journal = self._l10n_ve_exchange_debit_journal(side)
+        if side == 'customer' and not debit_journal.l10n_ve_exchange_debit_note_sequence_id:
+            return False
+        if side == 'vendor' and self._l10n_ve_exchange_debit_journal_missing(side, debit_journal):
+            return False
         return self._l10n_ve_exchange_note_allowed_for_any(partners)
 
     def _l10n_ve_exchange_note_allowed_for_any(self, partners=None):
@@ -194,7 +251,7 @@ class ResCompany(models.Model):
                 missing=", ".join(missing),
             ))
 
-    @api.constrains('l10n_ve_exchange_use_nd_nc')
+    @api.constrains('l10n_ve_exchange_use_nd_nc', 'l10n_ve_exchange_use_nd_nc_vendor')
     def _check_l10n_ve_exchange_debit_journal_sequences(self):
         """Con el toggle activado, valida en el momento de GUARDAR la
         compañía que exista un diario dedicado de ND (`is_debit=True`,
@@ -217,13 +274,17 @@ class ResCompany(models.Model):
         `account.journal`). La defensa en profundidad en tiempo real
         (`_reverse_moves`) sigue siendo la última línea, no se retira."""
         for company in self:
+            if company.l10n_ve_exchange_use_nd_nc_vendor:
+                vendor_journal = company._l10n_ve_exchange_debit_journal('vendor')
+                missing = company._l10n_ve_exchange_debit_journal_missing('vendor', vendor_journal)
+                if missing:
+                    raise ValidationError(_(
+                        "With 'Use Debit/Credit Notes for Vendor Bill Exchange Difference' enabled, "
+                        "configure: %(missing)s.",
+                        missing=", ".join(missing) if vendor_journal else missing[0]))
             if not company.l10n_ve_exchange_use_nd_nc:
                 continue
-            debit_journal = self.env['account.journal'].sudo().search([
-                ('company_id', '=', company.id),
-                ('is_debit', '=', True),
-                ('type', '=', 'sale'),
-            ], order='id', limit=1)
+            debit_journal = company._l10n_ve_exchange_debit_journal('customer')
             if not debit_journal or not debit_journal.l10n_ve_exchange_debit_note_sequence_id:
                 # Ya cubierto, con el mismo mensaje, por la defensa en
                 # profundidad de `_create_exchange_difference_note`
