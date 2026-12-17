@@ -904,6 +904,27 @@ Cuando varias líneas comparten un mismo impuesto, su monto de impuesto DEBE (MU
 - **WHEN** se evalúa el widget de pagos de un `account.move` aún sin guardar
 - **THEN** no se lanza ningún error y no se agrega ninguna fila sintética
 
+### Requirement: El diferencial en moneda alterna se muestra en esa moneda en el widget de pagos
+
+Odoo 20 agrupa los asientos de diferencial cambiario del widget de pagos en `exchange_info` y los suma en la moneda de la compañía. El asiento standalone de diferencial en moneda alterna (`l10n_ve_exchange_foreign_source_move_id`) siempre vale 0 en esa moneda, así que ahí se veía «0,00 Bs.F · Ver información sobre el intercambio». `_compute_payments_widget_reconciled_info` DEBE (MUST) sacar sus líneas de cierre de `exchange_info` y ponerlas en un bloque propio, `l10n_ve_foreign_exchange_info`, con:
+
+- `line_ids`: las líneas de cierre (cuenta por cobrar o por pagar) de los asientos standalone vigentes.
+- `exchange_amount`: la suma de `foreign_debit - foreign_credit` de esas líneas, en la moneda alterna. Positivo es ganancia y negativo es pérdida, con la misma convención que `exchange_info`.
+- `exchange_amount_formatted`: el valor absoluto, formateado en la moneda alterna.
+- `label`: «Ganancia por tipo de cambio en moneda alterna» o «Pérdida por tipo de cambio en moneda alterna».
+
+El widget `payment` DEBE (MUST) mostrar ese bloque como un renglón propio, debajo del de la moneda de la compañía, con el mismo ícono que abre los apuntes. El asiento nativo de diferencial (en la moneda de la compañía) se queda en `exchange_info` sin cambios. Un asiento standalone revertido no aparece en ninguno de los dos bloques. En 19 la fila salía en la lista de pagos; en 20 el núcleo ya no lista ahí los diferenciales.
+
+#### Scenario: Factura en Bs pagada en Bs exactos con otra tasa
+
+- **WHEN** una factura en Bs del 10/12 (tasa 938,0864, $12,37) se paga por el mismo monto con un pago del 01/11 (tasa 889,2553, $13,04)
+- **THEN** el widget muestra «$ 0,67 Ganancia por tipo de cambio en moneda alterna» y no muestra el renglón «0,00 Bs.F»
+
+#### Scenario: Diferencial nativo en Bs
+
+- **WHEN** una factura en $ se paga en $ con otra tasa y el núcleo asienta el diferencial en Bs
+- **THEN** el diferencial sigue en `exchange_info` y no hay bloque en moneda alterna
+
 ### Requirement: Sin página "Foreign currency" ni grupo de visibilidad en la factura
 
 El formulario de `account.move` NO DEBE (MUST NOT) incluir la página `foreign_currency` ni el widget `account-tax-foreign-totals-field`, y el grupo `l10n_ve_accountant.group_foreign_currency_view_accountant` NO DEBE (MUST NOT) existir (eliminados por ti-83943: la página era invisible en la práctica y el grupo solo gobernaba su visibilidad). Los montos y la tasa alternos siguen disponibles en las líneas, en las vistas de lista y en `tax_totals` (claves `*_foreign_currency`), que no dependen de esa página. El widget `account-tax-foreign-totals-field` permanece registrado en el frontend pero ningún formulario lo usa.

@@ -1084,6 +1084,26 @@ class AccountRetention(models.Model):
                 elif rec.type_retention == 'municipal' and invoice.municipal_voucher_number:
                     invoice.municipal_voucher_number = False
 
+    def _uncheck_invoice_retention_generation(self):
+        """Unchecks "Generate IVA Retention?" or "Generate ISLR Retention?" on the invoices of these
+        cancelled retentions.
+
+        An invoice keeps the box checked only while another retention of the same type is still active
+        for it: otherwise, resetting the invoice to draft and posting it again would create a new
+        retention that nobody asked for. Municipal retentions have no such box on the invoice.
+        """
+        flag_by_type = {"iva": "generate_iva_retention", "islr": "generate_islr_retention"}
+        for retention in self.filtered(lambda r: r.type_retention in flag_by_type):
+            flag = flag_by_type[retention.type_retention]
+            for invoice in retention.retention_line_ids.move_id.filtered(flag):
+                other_active = invoice._get_all_retentions().filtered(
+                    lambda r: r != retention
+                    and r.type_retention == retention.type_retention
+                    and r.state != "cancel"
+                )
+                if not other_active:
+                    invoice[flag] = False
+
     def _unreconcile_and_draft_payments(self, payments):
         """
         Undo any reconciliation held by the move lines of `payments` and
@@ -1133,6 +1153,7 @@ class AccountRetention(models.Model):
                 rec.retention_line_ids.with_context(bypass_retention_lock=True).write({'payment_id': False})
 
             rec.write({"state": "cancel", "payment_ids": [Command.clear()]})
+            rec._uncheck_invoice_retention_generation()
 
         return True
 

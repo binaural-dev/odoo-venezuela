@@ -331,6 +331,24 @@ traía `{'amount': 0.5, 'currency_id': <VEF>}` (mostraría "0,50 Bs.F"); el
 0.0, 'foreign_credit': 0.5, 'foreign_currency_id': <USD>}` -- mismo monto
 (0.5), moneda corregida a USD ("0,50 $"). DB temporal eliminada al terminar.
 
+## § widget de Pagos en Odoo 20 — bloque propio en moneda alterna
+
+En 20 el núcleo ya no lista las filas `is_exchange` en `content`: las agrupa en `exchange_info` y suma
+el `balance` de sus líneas, en la moneda de la compañía. El asiento standalone vale 0 Bs, así que la
+factura mostraba «0,00 Bs.F · Ver información sobre el intercambio» y el parche JS de arriba ya no
+tenía filas que corregir. Además `l10n_ve_igtf` dejó de reimplementar el compute y llama a `super()`,
+así que el arreglo puede vivir del lado del servidor.
+
+`account.move._compute_payments_widget_reconciled_info` saca de `exchange_info` las líneas de cierre
+de los asientos standalone y arma `l10n_ve_foreign_exchange_info` (`line_ids`, `exchange_amount` en
+moneda alterna con signo positivo para ganancia, `exchange_amount_formatted` y `label`). El parche de
+`AccountPaymentField` solo lo pasa a la plantilla, que agrega un renglón debajo del de la moneda de la
+compañía con el mismo ícono que abre los apuntes (`action_open_exchange_items`). El JS que volvía a
+leer `foreign_debit`/`foreign_credit` se quitó: en 20 ninguna variante del compute produce filas con
+`partial_id === false && is_exchange === true`. Pruebas: `test_payments_widget_standalone_*`,
+`test_payments_widget_native_exchange_stays_in_exchange_info` y
+`test_payments_widget_hides_row_after_standalone_entry_reversed`.
+
 ## § Bug de redondeo reportado en producción (motivó `_foreign_exposure_at_residual`)
 
 Caso real: factura de 133,00 VEF reservada a 8,65, liquidada en un solo

@@ -638,6 +638,20 @@ class AccountMove(models.Model):
                         )
                     )
 
+    def _is_debit_note(self):
+        """Whether the document is a debit note: an invoice issued against
+        another document (``debit_origin_id``), whatever journal it is in.
+
+        The flag «Es débito» of the journal does not tell the document: the
+        exchange difference needs a sales journal marked as debit, and the
+        debit notes issued with the «Debit Note» button stay in the journal
+        of their invoice. Every debit note of the localization (button, IGTF,
+        exchange difference) is created through ``debit_origin_id``. A credit
+        note is never a debit note.
+        """
+        self.ensure_one()
+        return self.move_type in ("out_invoice", "in_invoice") and bool(self.debit_origin_id)
+
     @api.depends("journal_id")
     def _compute_is_debit_journal(self):
         for move in self:

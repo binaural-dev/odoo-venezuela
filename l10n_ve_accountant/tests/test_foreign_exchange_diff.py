@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from lxml import etree
 
+from odoo.addons.account.models.account_move import AccountMove as CoreAccountMove
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import TransactionCase, tagged
 from odoo import fields
@@ -1168,25 +1169,67 @@ class TestForeignExchangeDiff(ForeignExchangeDiffMixin, TransactionCase):
             "A reversed standalone entry must not produce a synthetic row anymore",
         )
 
-    def test_payments_widget_standalone_case_goes_to_exchange_info(self):
-        """End-to-end via the real `invoice_payments_widget`: Odoo 20 groups
-        every exchange partial in `exchange_info` instead of listing it as a
-        payment row, so the standalone entry shows there, with no
-        "Unreconcile" row of its own.
-        Ver openspec: design-notes.md § _get_all_reconciled_invoice_partials
+    def test_payments_widget_standalone_loss_goes_to_foreign_exchange_block(self):
+        """End-to-end via the real `invoice_payments_widget`: Odoo 20 groups every exchange partial
+        in `exchange_info` and sums it in the company currency, where the standalone entry is zero.
+        It moves to `l10n_ve_foreign_exchange_info`, in the alternate currency, and leaves no row
+        or company-currency exchange line of its own.
         """
         move = self._create_invoice(100.0, booking_ves_per_usd=40.0)
         self._set_usd_rate(self.settlement_date, 50.0)
         self._pay_invoice(move)
 
-        entry = self.env["account.move"].search([
-            ("l10n_ve_exchange_foreign_source_move_id", "=", move.id),
-        ])
-        closing_line = entry.line_ids.filtered(lambda l: l.account_type == "asset_receivable")
+        entry = self._standalone_entry(move)
+        closing_line = self._closing_lines(entry)
         widget = move.invoice_payments_widget
         self.assertTrue(widget)
         self.assertFalse([r for r in widget['content'] if r.get('move_id') == entry.id])
-        self.assertIn(closing_line.id, widget['exchange_info']['line_ids'])
+        self.assertNotIn(closing_line.id, widget['exchange_info']['line_ids'])
+        foreign_info = widget['l10n_ve_foreign_exchange_info']
+        self.assertEqual(foreign_info['line_ids'], closing_line.ids)
+        self.assertAlmostEqual(foreign_info['exchange_amount'], -0.5, places=6)
+        self.assertEqual(foreign_info['label'], "Alternate Currency Exchange Loss")
+        self.assertIn("0.50", foreign_info['exchange_amount_formatted'])
+        self.assertIn(self.currency_usd.symbol, foreign_info['exchange_amount_formatted'])
+
+    def test_payments_widget_standalone_profit_goes_to_foreign_exchange_block(self):
+        """The bolivar strengthens between the invoice and the payment: the customer pays more
+        dollars than the invoice was worth, so the block shows a profit."""
+        move = self._create_invoice(100.0, booking_ves_per_usd=50.0)
+        self._set_usd_rate(self.settlement_date, 40.0)
+        self._pay_invoice(move)
+
+        closing_line = self._closing_lines(self._standalone_entry(move))
+        foreign_info = move.invoice_payments_widget['l10n_ve_foreign_exchange_info']
+        self.assertEqual(foreign_info['line_ids'], closing_line.ids)
+        self.assertAlmostEqual(foreign_info['exchange_amount'], 0.5, places=6)
+        self.assertEqual(foreign_info['label'], "Alternate Currency Exchange Profit")
+
+    def test_payments_widget_keeps_other_exchange_lines_in_exchange_info(self):
+        """Only the closing lines of the standalone entries leave core's `exchange_info`: any other
+        exchange line core lists there (a native company-currency entry) stays untouched."""
+        move = self._create_invoice(100.0, booking_ves_per_usd=40.0)
+        self._set_usd_rate(self.settlement_date, 50.0)
+        _payment, receivable_line, _payment_line = self._pay_invoice(move)
+        closing_line = self._closing_lines(self._standalone_entry(move))
+        core_compute = CoreAccountMove._compute_payments_widget_reconciled_info
+
+        def compute_with_native_line(moves):
+            core_compute(moves)
+            for widget_move in moves:
+                widget = dict(widget_move.invoice_payments_widget)
+                widget['exchange_info'] = {
+                    **widget['exchange_info'],
+                    'line_ids': widget['exchange_info']['line_ids'] + receivable_line.ids,
+                }
+                widget_move.invoice_payments_widget = widget
+
+        with patch.object(CoreAccountMove, '_compute_payments_widget_reconciled_info', compute_with_native_line):
+            move.invalidate_recordset(['invoice_payments_widget'])
+            widget = move.invoice_payments_widget
+
+        self.assertEqual(widget['exchange_info']['line_ids'], receivable_line.ids)
+        self.assertEqual(widget['l10n_ve_foreign_exchange_info']['line_ids'], closing_line.ids)
 
     def test_payments_widget_no_synthetic_row_when_no_standalone_entry(self):
         move = self._create_invoice(100.0, booking_ves_per_usd=40.0)
@@ -1194,6 +1237,7 @@ class TestForeignExchangeDiff(ForeignExchangeDiffMixin, TransactionCase):
         widget = move.invoice_payments_widget
         self.assertTrue(widget, "A plain reconciled payment must still produce core's own row")
         self.assertFalse(any(r.get('partial_id') is False for r in widget['content']))
+        self.assertNotIn('l10n_ve_foreign_exchange_info', widget)
 
     def test_payments_widget_hides_row_after_standalone_entry_reversed(self):
         """End-to-end: after undoing the reconciliation, the widget must no
@@ -1207,8 +1251,8 @@ class TestForeignExchangeDiff(ForeignExchangeDiffMixin, TransactionCase):
             ("l10n_ve_exchange_foreign_source_move_id", "=", move.id),
         ])
         closing_line = entry.line_ids.filtered(lambda l: l.account_type == "asset_receivable")
-        self.assertIn(
-            closing_line.id, move.invoice_payments_widget['exchange_info']['line_ids'],
+        self.assertEqual(
+            move.invoice_payments_widget['l10n_ve_foreign_exchange_info']['line_ids'], closing_line.ids,
             "Setup sanity: the entry must be present before reversal",
         )
 
@@ -1219,9 +1263,10 @@ class TestForeignExchangeDiff(ForeignExchangeDiffMixin, TransactionCase):
         # Undoing the reconciliation entirely can collapse the widget to
         # `False` (core's own behavior when there is nothing left to show
         # at all) -- either way, the reversed entry's row must be gone.
-        widget_after = move.invoice_payments_widget
-        exchange_lines_after = widget_after['exchange_info']['line_ids'] if widget_after else []
+        widget_after = move.invoice_payments_widget or {}
+        exchange_lines_after = widget_after.get('exchange_info', {}).get('line_ids', [])
         self.assertNotIn(closing_line.id, exchange_lines_after, "A reversed standalone entry must not show up in the Pagos widget")
+        self.assertNotIn('l10n_ve_foreign_exchange_info', widget_after)
 
     # ── `account.partial.reconcile.unlink()`: safety net for the reversal ──
     # Ver openspec: design-notes.md § account_partial_reconcile.unlink()
