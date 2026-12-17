@@ -86,11 +86,23 @@ class StockQuantityHistoryInh(models.TransientModel):
         foreign_cost_installed = "foreign_total_value" in product_fields
 
         fields_products = self.get_fields_products()
-        fields_products.append("avg_cost")
+        # total_value (no avg_cost): avg_cost y total_value son Monetary y el
+        # ORM redondea un Monetary a la precisión de la moneda apenas se
+        # asigna al caché (Monetary.convert_to_cache, odoo/orm/fields_numeric
+        # .py). stock_account._compute_value calcula primero total_value
+        # (ya redondeado una vez al asignarlo) y recién después avg_cost =
+        # total_value / qty (redondeado OTRA vez al asignarlo). Multiplicar
+        # ese avg_cost dos-veces-redondeado por una cantidad grande amplifica
+        # el segundo redondeo (tarea 85214, José 17/12: harina de trigo daba
+        # 593.965,44 Bs contra 593.961,43 Bs esperado). total_value ya trae
+        # el total prorrateado por almacén (ver warehouse_id en el contexto
+        # más abajo) con un solo redondeo a precisión de moneda: usarlo
+        # directo evita la amplificación.
+        fields_products.append("total_value")
         if last_cost_installed:
             fields_products.append("latest_standard_price")
         if foreign_cost_installed:
-            fields_products.append("foreign_avg_cost")
+            fields_products.append("foreign_total_value")
         product_ids = product_ids.read(fields=fields_products)
 
         currency_rounding = company.currency_id.rounding
@@ -108,27 +120,32 @@ class StockQuantityHistoryInh(models.TransientModel):
             )
             if except_product and is_zero:
                 continue
-            # Costo/valor de la fila: avg_cost (promedio nativo, context-aware
-            # con to_date y, con almacén elegido, con "warehouse_id" para que
-            # el core prorratee total_value por almacén -- "location" solo no
-            # alcanza, el core lo pisa con todas las ubicaciones valoradas de
-            # la compañía) por la cantidad ya filtrada por almacén, nunca
-            # total_value/qty_available directo ni el costo de reserva que el
-            # core da para cantidad 0 (sería el de HOY).
-            unit_cost = 0.0 if is_zero else prod["avg_cost"]
+            # Costo/valor de la fila: total_value (ya prorrateado por almacén
+            # vía "warehouse_id" en el contexto cuando aplica, ver más arriba)
+            # es el TOTAL de la fila -- no se recalcula multiplicando un
+            # costo unitario ya redondeado por qty_available, porque eso
+            # amplifica el redondeo del tipo Monetary (ver comentario al
+            # leer "total_value" más arriba). El costo unitario de la
+            # columna es solo para MOSTRAR: se deriva de total_value/qty sin
+            # redondeo intermedio y se redondea recién al final.
+            total_value = 0.0 if is_zero else prod["total_value"]
+            prod["total_cost"] = float_round(
+                total_value, precision_rounding=currency_rounding
+            )
+            unit_cost = 0.0 if is_zero else total_value / qty_available
             prod["unit_cost"] = float_round(
                 unit_cost, precision_rounding=currency_rounding
             )
-            prod["total_cost"] = float_round(
-                unit_cost * qty_available, precision_rounding=currency_rounding
-            )
             if foreign_cost_installed:
-                unit_cost_foreign = 0.0 if is_zero else prod["foreign_avg_cost"]
+                total_value_foreign = 0.0 if is_zero else prod["foreign_total_value"]
+                prod["total_cost_foreign"] = float_round(
+                    total_value_foreign, precision_rounding=foreign_rounding
+                )
+                unit_cost_foreign = (
+                    0.0 if is_zero else total_value_foreign / qty_available
+                )
                 prod["unit_cost_foreign"] = float_round(
                     unit_cost_foreign, precision_rounding=foreign_rounding
-                )
-                prod["total_cost_foreign"] = float_round(
-                    unit_cost_foreign * qty_available, precision_rounding=foreign_rounding
                 )
             products_filter.append(prod)
 
