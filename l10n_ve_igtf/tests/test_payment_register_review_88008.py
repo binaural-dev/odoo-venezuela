@@ -13,6 +13,7 @@ from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
 from odoo.tools import format_date
 
+from odoo.addons.l10n_ve_accountant.tests.common_external import external_sender
 from odoo.addons.l10n_ve_accountant.tests.common_rates import set_rate
 
 from .form_helpers import set_payment_amount
@@ -548,3 +549,75 @@ class TestPaymentRegisterReview88008(IGTFTestCommon):
         action = wizard.action_create_payments()
         self.assertEqual(action.get("res_model"), "account.payment")
         self.assertEqual(invoice.payment_state, "paid")
+
+    # --- Modules that send to another system (`_l10n_ve_skip_external`) ----------------------
+    def _max_partial(self):
+        self.env.flush_all()
+        self.env.cr.execute("SELECT COALESCE(MAX(id), 0) FROM account_partial_reconcile")
+        return self.env.cr.fetchone()[0]
+
+    def _assert_sent_once(self, record, max_partial):
+        """What was sent outside is exactly what was kept in Odoo: nothing from a rolled back rehearsal."""
+        kept = self.env["account.partial.reconcile"].search([("id", ">", max_partial)])
+        self.assertTrue(kept)
+        self.assertEqual(sorted(record["sent"]), sorted(kept.ids))
+        return kept
+
+    def test_50_external_payment_without_review_sends_once(self):
+        """Nothing to warn about, so the rehearsal would be kept, but the module skipped its call: it is
+        rolled back and run for real, so everything is sent once."""
+        invoice = self._posted_invoice(self.today)
+        wizard = self._open_register(invoice, self.bank_usd_no_igtf, 1000.0, self.today)
+        max_partial = self._max_partial()
+        with external_sender(self.env) as record:
+            self._create_reviewed(wizard, invoice, expect_review=False)
+        kept = self._assert_sent_once(record, max_partial)
+        self.assertEqual(len(record["created"]), 2 * len(kept), "Rehearsal and real run")
+        self.assertEqual(invoice.payment_state, "paid")
+
+    def test_51_external_payment_with_review_sends_once(self):
+        """With an exchange difference: neither the rehearsal that shows the review nor the one on
+        confirmation sends anything; only the real run does."""
+        invoice = self._posted_invoice(self.d1)
+        wizard = self._open_register(invoice, self.bank_journal_usd, 1030.0, self.today)
+        max_partial = self._max_partial()
+        with external_sender(self.env) as record:
+            said, _payments, max_move = self._create_reviewed(wizard, invoice)
+        self._assert_sent_once(record, max_partial)
+        self._assert_said_is_real(said, max_move, "payment with an external module")
+
+    def test_52_external_add_sends_once(self):
+        invoice = self._posted_invoice(self.d1)
+        payment = self._standalone_payment(self.bank_usd_no_igtf, 1000.0, self.today)
+        max_partial = self._max_partial()
+        with external_sender(self.env) as record:
+            said, max_move = self._add(invoice, payment)
+        self._assert_sent_once(record, max_partial)
+        self._assert_said_is_real(said, max_move, "add with an external module")
+
+    def test_53_external_bank_reconciliation_sends_once(self):
+        invoice = self._posted_invoice(self.d1)
+        st_line = self.env["account.bank.statement.line"].create({
+            "journal_id": self.bank_usd_no_igtf.id, "date": self.today, "amount": 1000.0,
+            "partner_id": self.partner.id, "payment_ref": "External collection 88008"})
+        inv_line = invoice.line_ids.filtered(lambda l: l.account_id == self.acc_receivable)
+        max_partial = self._max_partial()
+        with external_sender(self.env) as record:
+            result = st_line.l10n_ve_set_line_reviewed(inv_line.ids)
+            self.assertFalse(record["sent"], "The review sends nothing")
+            wizard = self.env[result["res_model"]].browse(result["res_id"])
+            with Form(wizard) as form:
+                form.acknowledged = True
+            wizard.action_apply()
+        self._assert_sent_once(record, max_partial)
+        self.assertTrue(st_line.is_reconciled)
+
+    def test_54_without_external_modules_runs_once(self):
+        """If no module skips a call, the kept rehearsal is the real run: it is not repeated."""
+        invoice = self._posted_invoice(self.today)
+        wizard = self._open_register(invoice, self.bank_usd_no_igtf, 1000.0, self.today)
+        max_partial = self._max_partial()
+        with external_sender(self.env, asks_flag=False) as record:
+            self._create_reviewed(wizard, invoice, expect_review=False)
+        kept = self._assert_sent_once(record, max_partial)
+        self.assertEqual(sorted(record["created"]), sorted(kept.ids))

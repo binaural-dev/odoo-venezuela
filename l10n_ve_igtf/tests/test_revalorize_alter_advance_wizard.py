@@ -5,6 +5,7 @@ from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
 from odoo.tools import format_date
 
+from odoo.addons.l10n_ve_accountant.tests.common_external import external_sender
 from odoo.addons.l10n_ve_accountant.tests.common_rates import set_rate
 
 from .common_currency import CurrencyFixtureCommon
@@ -167,6 +168,23 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         self.assertAlmostEqual(abs(remnant.amount_residual), 5000.0, 2)
 
     # --- D. Mixto ----------------------------------------------------------------------------------
+    def test_21b_mixed_preview_never_sends(self):
+        """The preview of both options is always rolled back: a module that sends outside sends nothing
+        when the wizard opens; on apply, it sends what is kept."""
+        payment = self._advance("mixed", revalorize=False)
+        invoice = self._invoice_bs()
+        self.env.flush_all()
+        self.env.cr.execute("SELECT COALESCE(MAX(id), 0) FROM account_partial_reconcile")
+        max_partial = self.env.cr.fetchone()[0]
+        with external_sender(self.env) as record:
+            self._open_wizard(invoice, payment)
+            self.assertTrue(record["created"], "The preview really reconciles")
+            self.assertFalse(record["sent"], "The preview sends nothing")
+            self._apply(invoice, payment, choice="historic")
+        kept = self.env["account.partial.reconcile"].search([("id", ">", max_partial)])
+        self.assertTrue(kept)
+        self.assertEqual(sorted(record["sent"]), sorted(kept.ids))
+
     def test_22_mixed_two_options_historic_preselected(self):
         payment = self._advance("mixed", revalorize=False)
         wizard = self._open_wizard(self._invoice_bs(), payment)

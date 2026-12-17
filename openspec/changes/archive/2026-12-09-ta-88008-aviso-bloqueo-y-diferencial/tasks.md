@@ -11,6 +11,7 @@
 - [x] 2.3 Cruce de anticipos (`revalorize_advance_wizard`, solo en Mixto; Activo y Desactivado por «Agregar»)
 - [x] 2.4 «Agregar» en la factura (`l10n_ve_assign_outstanding_reviewed` + JS)
 - [x] 2.5 Conciliación bancaria enterprise (`l10n_ve_set_line_reviewed` + JS)
+- [x] 2.7 Marca de ensayo (`_l10n_ve_skip_external`), ejecución real cuando un módulo omitió un envío y bloqueo de los documentos antes del savepoint
 - [ ] 2.6 Detalle por factura en la revisión del pago múltiple (fuera de alcance: hoy solo totales)
 
 ## 3. Pruebas (Form)
@@ -22,3 +23,4 @@
 - [x] 3.5 Aviso de fechas movidas (bloqueo y secuencia) en todas las revisiones, con pruebas
 - [x] 3.6 Revisión del wizard de pago debajo de los campos nativos y casilla alineada con su texto (pago, «Agregar», anticipos), verificado en el navegador
 - [x] 3.7 Traducciones es_VE de todos los textos nuevos frente a la base del #1733 (60 en accountant, 30 en igtf), cargadas con `--i18n-overwrite`
+- [x] 3.8 Módulo que envía afuera simulado (`l10n_ve_accountant/tests/common_external.py`): pago con y sin revisión, «Agregar», conciliación bancaria, vista previa de Mixto y sin módulos que envían (6 pruebas)
