@@ -3582,6 +3582,62 @@ class TestAccountMoveApiCalls(TransactionCase):
             {"esLote": False},
         )
 
+    def test_188b_duplicate_document_explains_number_and_journal(self):
+        # Tarea 90428 (HT-10): TFHKA rechaza con 201 «Documento duplicado» y
+        # el usuario solo veía la respuesta cruda; reintentar manda el mismo
+        # número. El error dice qué número y qué diario chocaron y qué hacer,
+        # conserva el código 201 (la factura sigue quedando en 'error') y la
+        # respuesta original de TFHKA.
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            do_post=False,
+        )
+        with patch(
+            'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit',
+            side_effect=TfhkaBusinessError(
+                "Error in the API response: Documento duplicado \nNone", tfhka_code="201"
+            ),
+        ):
+            with self.assertRaises(TfhkaBusinessError) as caught:
+                self.env['tfhka.document.service'].generate_document_data(inv, "1", "01", "")
+
+        error = caught.exception
+        message = error.args[0]
+        self.assertEqual(error.tfhka_code, "201")
+        self.assertIn("number 1", message)
+        self.assertIn(inv.journal_id.display_name, message)
+        self.assertIn("already has a document with that number", message)
+        self.assertIn("Documento duplicado", message)
+        self.assertFalse(inv.is_digitalized)
+
+    def test_188c_duplicate_document_mentions_series(self):
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            do_post=False,
+        )
+        with patch(
+            'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit',
+            side_effect=TfhkaBusinessError("Documento duplicado", tfhka_code="201"),
+        ):
+            with self.assertRaises(TfhkaBusinessError) as caught:
+                self.env['tfhka.document.service'].generate_document_data(inv, "7", "01", "B")
+        self.assertIn("number 7 (series B)", caught.exception.args[0])
+
+    def test_188d_other_business_errors_are_not_rewritten(self):
+        # Solo el 201 cambia de mensaje; cualquier otro rechazo sube tal cual.
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            do_post=False,
+        )
+        original = TfhkaBusinessError("Documento no procesado", tfhka_code="203")
+        with patch(
+            'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit',
+            side_effect=original,
+        ):
+            with self.assertRaises(TfhkaBusinessError) as caught:
+                self.env['tfhka.document.service'].generate_document_data(inv, "1", "01", "")
+        self.assertIs(caught.exception, original)
+
     # ------------------------------------------------------------------
     # _get_document_name: el nombre debe salir de la secuencia (ticket
     # #15324) -- interpolando marcadores como %(range_year)s y con el
