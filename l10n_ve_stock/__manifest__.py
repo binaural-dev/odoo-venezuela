@@ -8,7 +8,7 @@
     "author": "binaural-dev",
     "website": "https://www.binauraldev.com",
     "category": "Stock",
-    "version": "19.0.1.0.17",
+    "version": "19.0.1.0.18",
     "depends": [
         "stock",
         "product",
