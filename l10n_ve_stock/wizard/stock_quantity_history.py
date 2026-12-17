@@ -38,7 +38,7 @@ class StockQuantityHistoryInh(models.TransientModel):
         location_id = self.warehouse_search_id.id
         context = {"location": location_id} if location_id else {}
         res = super(StockQuantityHistoryInh, self.with_context(**context)).open_at_date()
-        if location_id:
+        if location_id or self.except_products_at_zero:
             res["domain"] = Domain.AND([res["domain"], [("qty_available", "!=", 0)]])
         return res
 

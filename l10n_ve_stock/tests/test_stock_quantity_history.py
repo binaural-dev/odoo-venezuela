@@ -332,6 +332,45 @@ class TestStockQuantityHistoryWarehouseFilter(TransactionCase):
         self.assertIn(product_in_both.id, products_by_id)
         self.assertEqual(products_by_id[product_in_both.id]["qty_available"], 5.0)
 
+    def test_open_at_date_matches_generate_report_without_warehouse_except_zero(self):
+        # Observación 1 (T34): sin almacén elegido + "Exceptuar productos en
+        # 0" marcado, la pantalla (open_at_date) y el PDF (generate_report)
+        # deben mostrar el mismo conjunto de productos.
+        product_with_stock = self.env["product.product"].create({
+            "name": "T90215 Parity With Stock",
+            "type": "consu",
+            "is_storable": True,
+        })
+        product_without_stock = self.env["product.product"].create({
+            "name": "T90215 Parity Without Stock",
+            "type": "consu",
+            "is_storable": True,
+        })
+        other_warehouse = self.env["stock.warehouse"].search([], limit=1)
+        self.env["stock.quant"]._update_available_quantity(
+            product_with_stock, other_warehouse.lot_stock_id, 5.0
+        )
+        wizard = self.env["stock.quantity.history"].create({
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+            "except_products_at_zero": True,
+        })
+        result = wizard.open_at_date()
+        screen_product_ids = set(
+            self.env["product.product"]
+            .with_context(**result["context"])
+            .search(result["domain"])
+            .ids
+        )
+        report_class = type(self.env["ir.actions.report"])
+        with patch.object(
+            report_class, "report_action", lambda report, docids, data=None, config=True: data
+        ):
+            data = wizard.generate_report()
+        pdf_product_ids = {prod["id"] for prod in data["product_ids"]}
+        self.assertIn(product_with_stock.id, screen_product_ids)
+        self.assertNotIn(product_without_stock.id, screen_product_ids)
+        self.assertEqual(screen_product_ids, pdf_product_ids)
+
     def test_except_products_at_zero_without_warehouse_keeps_negative(self):
         product_zero = self.env["product.product"].create({
             "name": "T90215 Zero No WH",
