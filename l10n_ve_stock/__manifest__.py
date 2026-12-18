@@ -8,12 +8,13 @@
     "author": "binaural-dev",
     "website": "https://www.binauraldev.com",
     "category": "Stock",
-    "version": "19.0.1.0.12",
+    "version": "19.0.1.0.18",
     "depends": [
         "stock",
         "product",
         "l10n_ve_rate",
         "stock_delivery",
+        "stock_account",
     ],
     "data": [
         "security/l10n_ve_stock_groups.xml",

@@ -10,6 +10,10 @@ day) and the statement ends up with foreign debit != foreign credit.
 """
 
 from odoo import fields
+from odoo.addons.l10n_ve_accountant.tests._statement_compat import (
+    MISMATCH_MSG,
+    statement_field_mismatch,
+)
 from odoo.tests import tagged
 
 from .test_pos_session_accounting_common import TestPosSessionAccountingBase
@@ -60,6 +64,11 @@ class TestPosSessionCloseStatementForeignRate(TestPosSessionAccountingBase):
         lines.flush_recordset()
 
     def test_statement_cash_leg_keeps_sale_foreign_amount(self):
+        # Como en l10n_ve_accountant (ac1b7c2fa): con Enterprise y community
+        # desalineados, crear la línea de extracto falla en _retrieve_partner,
+        # ajeno a este módulo.
+        if statement_field_mismatch(self.env):
+            self.skipTest(MISMATCH_MSG)
         statement_line = (
             self.env["account.bank.statement.line"]
             .with_company(self.company)

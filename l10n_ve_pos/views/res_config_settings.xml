@@ -184,6 +184,12 @@
                 <xpath expr="//block[@id='pos_connected_devices_section'][1]/setting[3]" position="attributes">
                     <attribute name="invisible">1</attribute>
                 </xpath>
+                <xpath expr="//block[@id='pos_payment_section']" position="inside">
+                    <setting id="pos_require_zero_change_setting"
+                        help="Only enable the Validate button when the order has zero remaining due and zero pending change (after recording how change is given).">
+                        <field name="pos_require_zero_change" />
+                    </setting>
+                </xpath>
             </field>
         </record>
     </data>
