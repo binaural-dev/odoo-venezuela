@@ -1766,3 +1766,25 @@ msgstr ""
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
 msgid " (series %s)"
 msgstr " (serie %s)"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
+msgid ""
+"The NIF/RIF of contact '%(partner)s' starts with %(letter)s but its prefix "
+"is %(prefix)s. Fix the contact: choose the right prefix and leave only the "
+"digits in the NIF/RIF."
+msgstr ""
+"El NIF/RIF del contacto «%(partner)s» empieza con %(letter)s pero su "
+"prefijo es %(prefix)s. Corrija el contacto: elija el prefijo correcto y "
+"deje solo los dígitos en el NIF/RIF."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
+msgid ""
+"The NIF/RIF of contact '%(partner)s' must contain only digits (it has "
+"'%(vat)s'). Fix the contact: the letter goes in the prefix."
+msgstr ""
+"El NIF/RIF del contacto «%(partner)s» debe tener solo dígitos (tiene "
+"«%(vat)s»). Corrija el contacto: la letra va en el prefijo."
