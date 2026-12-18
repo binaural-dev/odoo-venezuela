@@ -138,9 +138,8 @@ class AccountPaymentRegister(models.TransientModel):
                 (_("Debit/credit note") if info['has_note'] else _("Journal entry"))
                 if info['has_exchange'] else False
             ),
-            'l10n_ve_exchange_message': _(
-                "This payment will record an exchange difference: %s.",
-                self.env['account.move']._l10n_ve_exchange_text(info['native'], info['foreign'], company),
+            'l10n_ve_exchange_message': self.env['account.move']._l10n_ve_exchange_review_message(
+                _("This payment will record an exchange difference: %s."), info, company,
             ) if info['has_exchange'] else False,
         }
 

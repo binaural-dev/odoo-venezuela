@@ -108,7 +108,7 @@ class ExchangeReviewWizard(models.TransientModel):
             date=info['date'],
             journal_id=info['journal_id'],
             document=_("Debit/credit note") if info['has_note'] else _("Journal entry"),
-            message=message % Move._l10n_ve_exchange_text(info['native'], info['foreign'], company)
+            message=Move._l10n_ve_exchange_review_message(message, info, company)
             if info['has_exchange'] else False,
             date_message=Move._l10n_ve_date_shift_text(info['shifts']) or False,
         ))
