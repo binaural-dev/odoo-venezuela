@@ -15,6 +15,31 @@ class PosOrder(models.Model):
         string="Foreign Total", readonly=True, required=True
     )
     foreign_currency_rate = fields.Float(readonly=True, required=False)
+    foreign_currency_inverse_rate = fields.Float(
+        string="Rate",
+        compute="_compute_foreign_currency_inverse_rate",
+        store=True,
+        digits=(16, 4),
+        help="Rate the register used for this order, written like the daily rate in "
+        "Accounting (bolivars per dollar when the foreign currency is USD).",
+    )
+
+    @api.depends("foreign_currency_rate", "company_id.foreign_currency_id")
+    def _compute_foreign_currency_inverse_rate(self):
+        """``foreign_currency_rate`` is stored as foreign currency per company
+        currency (e.g. 0.001087 USD per Bs). Show it the way the daily rate is
+        read, following ``res.currency.rate.compute_inverse_rate``: inverted
+        when the foreign currency is USD, as is otherwise.
+        """
+        usd = self.env.ref("base.USD", raise_if_not_found=False)
+        for order in self:
+            rate = order.foreign_currency_rate
+            if not rate:
+                order.foreign_currency_inverse_rate = 0.0
+            elif usd and order.company_id.foreign_currency_id == usd:
+                order.foreign_currency_inverse_rate = 1 / rate
+            else:
+                order.foreign_currency_inverse_rate = rate
 
     @api.model
     def _complete_values_from_session(self, session, values):

@@ -1480,3 +1480,18 @@ msgstr "Vuelto pendiente"
 #: code:addons/l10n_ve_pos/static/src/overrides/utils/order_payment_validation.js:0
 msgid "You must pay the exact amount or record how the change will be given before validating the order."
 msgstr "Debe cobrar el monto exacto o marcar cómo se dará el vuelto antes de validar el pedido."
+
+#. module: l10n_ve_pos
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_pos_order__foreign_currency_inverse_rate
+#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.view_pos_order_filter
+msgid "Rate"
+msgstr "Tasa"
+
+#. module: l10n_ve_pos
+#: model:ir.model.fields,help:l10n_ve_pos.field_pos_order__foreign_currency_inverse_rate
+msgid ""
+"Rate the register used for this order, written like the daily rate in "
+"Accounting (bolivars per dollar when the foreign currency is USD)."
+msgstr ""
+"Tasa con la que la caja cobró el pedido, escrita como la tasa del día en "
+"Contabilidad (bolívares por dólar cuando la moneda alterna es USD)."
