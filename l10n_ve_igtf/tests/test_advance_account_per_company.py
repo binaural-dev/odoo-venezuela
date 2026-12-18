@@ -6,7 +6,10 @@ each one. A company without a value takes its parent's (a branch uses its parent
 and an account that is not valid for the payment's company is never used: the company's
 advance account is.
 """
-from odoo.tests import Form, TransactionCase, tagged
+from psycopg2.extras import Json
+
+from odoo.exceptions import UserError
+from odoo.tests import Form, TransactionCase, new_test_user, tagged
 
 from odoo.addons.l10n_ve_igtf.models.res_partner import convert_advance_accounts_to_company_dependent
 
@@ -158,8 +161,58 @@ class TestAdvanceAccountPerCompany(TransactionCase):
     def test_another_company_account_stored_is_ignored(self):
         """An account of another company stored for a company (e.g. typed by hand before the
         fields were company dependent) is not used: the company's account is."""
-        self.partner.with_company(self.other).default_advance_supplier_account_id = self.parent_supplier
+        self.env.flush_all()
+        self.env.cr.execute(
+            "UPDATE res_partner SET default_advance_supplier_account_id ="
+            " default_advance_supplier_account_id || %s WHERE id = %s",
+            [Json({str(self.other.id): self.parent_supplier.id}), self.partner.id],
+        )
+        self.env.invalidate_all()
+        self.assertEqual(
+            self.partner.with_company(self.other).default_advance_supplier_account_id,
+            self.parent_supplier,
+        )
         self.assertEqual(self.partner._get_advance_account(False, self.other), self.other_supplier)
+
+    def test_account_of_another_company_cannot_be_set(self):
+        """The field checks the company (check_company): in a company, only an account of that
+        company or of one of its parents can be chosen."""
+        with self.assertRaises(UserError):
+            self.partner.with_company(self.other).default_advance_supplier_account_id = (
+                self.parent_supplier
+            )
+        # The branch may choose its parent's account.
+        self.partner.with_company(self.branch).default_advance_supplier_account_id = (
+            self.parent_supplier
+        )
+
+    def test_branch_only_user_reads_the_parent_account(self):
+        """A user with access to the branch only: the branch has no account of its own for the
+        partner and uses its parent's, read without access to the parent."""
+        user = new_test_user(
+            self.env, login="ti16672_branch", groups="base.group_user,account.group_account_invoice",
+            company_id=self.branch.id, company_ids=[(6, 0, self.branch.ids)],
+        )
+        partner = self.env["res.partner"].with_user(user).with_context(
+            allowed_company_ids=self.branch.ids,
+        ).browse(self._new_partner().id)
+        self.assertFalse(partner.sudo().default_advance_supplier_account_id)
+        self.assertEqual(partner._get_advance_account(False, self.branch), self.parent_supplier)
+        self.assertEqual(partner._get_advance_account(True, self.branch), self.parent_customer)
+        self.assertEqual(
+            partner._get_advance_account(False, self.branch).env.user, user,
+        )
+        self.branch.taxpayer_type = "special"
+        self.assertTrue(partner._check_igtf_apply_improved("out_invoice"))
+
+    def test_partner_form_does_not_require_the_account(self):
+        """The account may be empty in a company (a branch, or a company without advance
+        accounts): the partner form must not require it, or no other change could be saved."""
+        partner = self._new_partner()
+        form = Form(partner.with_company(self.branch))
+        self.assertFalse(form.default_advance_supplier_account_id)
+        for fname in ("default_advance_supplier_account_id", "default_advance_customer_account_id"):
+            self.assertEqual(form._view["modifiers"][fname]["required"], "False")
 
     def _back_to_integer_column(self, fname, account):
         """Leave `fname` as before TI-16672: an integer column with `account` for the partner."""
@@ -213,3 +266,67 @@ class TestAdvanceAccountPerCompany(TransactionCase):
 
         self.assertEqual(self._column_type(fname), "jsonb")
         self.assertEqual(self._stored_value(fname), before)
+
+    # -- new partners --------------------------------------------------------
+
+    def _new_partner(self, **vals):
+        return self.env["res.partner"].with_company(self.parent).create({
+            "name": "TI-16672 Contacto nuevo",
+            "company_id": False,
+            **vals,
+        })
+
+    def _stored(self, partner, fname):
+        self.env.flush_all()
+        self.env.cr.execute(f"SELECT {fname} FROM res_partner WHERE id = %s", [partner.id])
+        return self.env.cr.fetchone()[0] or {}
+
+    def test_new_shared_partner_gets_the_account_of_each_company(self):
+        """A contact created in one company and used from another has that company's account
+        there, so the IGTF still applies, as when the account was the same for all."""
+        self.other.taxpayer_type = "special"
+        partner = self._new_partner(taxpayer_type="special")
+        in_other = partner.with_company(self.other)
+        self.assertEqual(
+            partner.with_company(self.parent).default_advance_supplier_account_id,
+            self.parent_supplier,
+        )
+        self.assertEqual(in_other.default_advance_supplier_account_id, self.other_supplier)
+        self.assertEqual(in_other.default_advance_customer_account_id, self.other_customer)
+        self.assertTrue(in_other._check_igtf_apply_improved("out_invoice"))
+        self.assertTrue(in_other._check_igtf_apply_improved("in_invoice"))
+        # The branch has no accounts of its own: it uses its parent's.
+        self.assertEqual(
+            partner._get_partner_advance_account(False, self.branch), self.parent_supplier,
+        )
+
+    def test_new_partner_account_given_is_kept_where_valid(self):
+        partner = self._new_partner(default_advance_supplier_account_id=self.parent_supplier.id)
+        self.assertEqual(
+            partner.with_company(self.parent).default_advance_supplier_account_id,
+            self.parent_supplier,
+        )
+        # Not valid for the other company: that company's account.
+        self.assertEqual(
+            partner.with_company(self.other).default_advance_supplier_account_id,
+            self.other_supplier,
+        )
+
+    def test_new_partner_created_without_account_has_none_anywhere(self):
+        """Created with the accounts empty, the contact stays out of the IGTF everywhere."""
+        self.other.taxpayer_type = "special"
+        partner = self._new_partner(
+            taxpayer_type="special",
+            default_advance_customer_account_id=False,
+            default_advance_supplier_account_id=False,
+        )
+        in_other = partner.with_company(self.other)
+        self.assertFalse(in_other.default_advance_supplier_account_id)
+        self.assertFalse(in_other._check_igtf_apply_improved("in_invoice"))
+        self.assertFalse(in_other._check_igtf_apply_improved("out_invoice"))
+
+    def test_new_partner_of_a_company_is_not_filled_in_other_companies(self):
+        partner = self._new_partner(company_id=self.parent.id)
+        stored = self._stored(partner, "default_advance_supplier_account_id")
+        self.assertEqual(stored.get(str(self.parent.id)), self.parent_supplier.id)
+        self.assertNotIn(str(self.other.id), stored)

@@ -25,6 +25,8 @@ from odoo.tools import format_date, formatLang
 _logger = logging.getLogger(__name__)
 
 PREVIEW_ATTR = '_l10n_ve_exchange_preview'
+# Rehearsal or preview in progress (`_l10n_ve_skip_external`).
+REHEARSAL_ATTR = '_l10n_ve_rehearsal'
 # Fechas que Odoo movió (`_get_accounting_date`) durante un ensayo o una vista previa.
 DATE_SHIFTS_ATTR = '_l10n_ve_date_shifts'
 
@@ -88,6 +90,22 @@ class AccountMove(models.Model):
         return super()._post(soft=soft)
 
     @api.model
+    def _l10n_ve_skip_external(self):
+        """For code that does something a rollback cannot undo: sending to another
+        system (payments, fiscal numbers, digital documents) or taking a sequence number
+        (`nextval`). True while a rehearsal that may be rolled back is running, so that
+        step must be skipped. If the rehearsal is kept, it is rolled back and run again
+        for real.
+
+        Call it right before that step and only when the step would really happen, never
+        as a general filter: every call that returns True makes a kept rehearsal run a
+        second time."""
+        rehearsal = getattr(self.env.cr, REHEARSAL_ATTR, None)
+        if rehearsal is not None:
+            rehearsal['real_run'] = True
+        return rehearsal is not None
+
+    @api.model
     def _l10n_ve_exchange_preview(self, func):
         """Ejecuta `func()` (un cruce real) y devuelve sin guardar nada:
 
@@ -111,8 +129,10 @@ class AccountMove(models.Model):
         shifts = []
         error = False
         previous_shifts = getattr(cr, DATE_SHIFTS_ATTR, None)
+        previous_rehearsal = getattr(cr, REHEARSAL_ATTR, None)
         setattr(cr, PREVIEW_ATTR, rows)
         setattr(cr, DATE_SHIFTS_ATTR, shifts)
+        setattr(cr, REHEARSAL_ATTR, {'real_run': False})
         snapshot = self._l10n_ve_exchange_snapshot()
         created = []
         savepoint = cr.savepoint()
@@ -134,6 +154,7 @@ class AccountMove(models.Model):
         finally:
             setattr(cr, PREVIEW_ATTR, None)
             setattr(cr, DATE_SHIFTS_ATTR, previous_shifts)
+            setattr(cr, REHEARSAL_ATTR, previous_rehearsal)
             # Deshace todo lo escrito, también `SET LOCAL`, y suelta los bloqueos
             # tomados después del savepoint.
             savepoint.close(rollback=True)
@@ -147,7 +168,7 @@ class AccountMove(models.Model):
         }
 
     @api.model
-    def _l10n_ve_exchange_attempt(self, func, review):
+    def _l10n_ve_exchange_attempt(self, func, review, documents=None):
         """Ejecuta `func()` DE VERDAD dentro de un savepoint y le pasa su
         resultado a `review(result)`, que devuelve `(keep, info)` con `info`
         en valores simples (los registros creados desaparecen si se deshace).
@@ -159,27 +180,43 @@ class AccountMove(models.Model):
         pago sin diferencial ni cambio de fecha cuesta lo mismo que antes. Si
         no, se deshace todo y se devuelve `info` para mostrarlo.
 
-        Devuelve `(kept, result, info)`; `result` es None si se deshizo."""
+        Devuelve `(kept, result, info)`; `result` es None si se deshizo.
+
+        `documents` (account.move) are locked before the savepoint: a lock taken before it
+        survives the rollback, so nobody can change them between the rehearsal and the real
+        run."""
         cr = self.env.cr
         self.env.flush_all()
+        if documents:
+            cr.execute("SELECT id FROM account_move WHERE id IN %s FOR UPDATE", [tuple(documents.ids)])
         state = _save_cursor_state(cr)
         snapshot = self._l10n_ve_exchange_snapshot()
         shifts = []
         previous_shifts = getattr(cr, DATE_SHIFTS_ATTR, None)
+        previous_rehearsal = getattr(cr, REHEARSAL_ATTR, None)
+        rehearsal = {'real_run': False}
         savepoint = cr.savepoint()
         try:
             setattr(cr, DATE_SHIFTS_ATTR, shifts)
+            setattr(cr, REHEARSAL_ATTR, rehearsal)
             try:
                 result = func()
                 self.env.flush_all()
             finally:
                 setattr(cr, DATE_SHIFTS_ATTR, previous_shifts)
+                setattr(cr, REHEARSAL_ATTR, previous_rehearsal)
             created = {(m.journal_id.id, m.date) for m in self.sudo().search([('id', '>', snapshot[0])])}
             keep, info = review(result, self._l10n_ve_kept_shifts(shifts, created))
         except BaseException:
             savepoint.close(rollback=True)
             _restore_cursor_state(cr, state)
             raise
+        if keep and rehearsal['real_run']:
+            # A module skipped an external call during the rehearsal: roll back and run for real.
+            savepoint.close(rollback=True)
+            _restore_cursor_state(cr, state)
+            self.env.invalidate_all()
+            return True, func(), info
         if keep:
             savepoint.close(rollback=False)
             return True, result, info

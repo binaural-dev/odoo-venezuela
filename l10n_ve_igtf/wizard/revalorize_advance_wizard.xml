@@ -61,8 +61,8 @@
                     </div>
                 </group>
                 <div class="d-flex align-items-center gap-2" invisible="not exchange_needed">
-                    <field name="exchange_acknowledged" nolabel="1" class="mb-0"/>
                     <label for="exchange_acknowledged" class="fw-bold mb-0"/>
+                    <field name="exchange_acknowledged" nolabel="1" class="mb-0"/>
                 </div>
                 <footer>
                     <button name="action_apply" string="Apply" type="object" class="btn-primary" data-hotkey="q"/>

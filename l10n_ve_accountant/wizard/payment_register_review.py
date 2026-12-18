@@ -113,7 +113,7 @@ class AccountPaymentRegister(models.TransientModel):
             needed = has_exchange or date_shifted or bool(shifts)
             return (not needed or info['key'] == acknowledged_key), info
 
-        kept, action, info = Move._l10n_ve_exchange_attempt(run, review)
+        kept, action, info = Move._l10n_ve_exchange_attempt(run, review, documents=invoices)
         if kept:
             return action
         self.write(self._l10n_ve_review_values(info))

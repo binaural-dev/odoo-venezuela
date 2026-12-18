@@ -95,7 +95,7 @@ class ExchangeReviewWizard(models.TransientModel):
             needed = has_exchange or bool(shifts)
             return (not needed or info['key'] == acknowledged_key), info
 
-        kept, result, info = Move._l10n_ve_exchange_attempt(run, review)
+        kept, result, info = Move._l10n_ve_exchange_attempt(run, review, documents=documents)
         if kept:
             return result
         wizard = self.create(dict(

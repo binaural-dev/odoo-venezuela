@@ -850,3 +850,132 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         self.assertEqual(note.correlative, "00-NC-7004")
         self.assertEqual(bill.l10n_ve_exchange_pending_note_count, 0)
         self._assert_closed(bill)
+
+    # --- Review #1783: numbers, reversal with a credit note, debit journal and taxes ------------
+
+    def _control_sequence(self):
+        return self.env["ir.sequence"].sudo().search(
+            [("code", "=", "invoice.correlative"), ("company_id", "=", self.company.id)],
+            order="id", limit=1)
+
+    def _number_counters(self):
+        self.env.invalidate_all()
+        control = self._control_sequence()
+        return (control.number_next_actual if control else 0, self.debit_note_sequence.number_next_actual)
+
+    def _numbers_used(self, invoice_date, pay_date, switch=False):
+        """Control numbers and debit note numbers taken by a payment that goes through the review,
+        optionally switching Note -> Entry -> Note before confirming."""
+        invoice = self._post(self._create_invoice(invoice_date))
+        control_before, debit_before = self._number_counters()
+        wizard = self._payment_wizard(invoice, pay_date)
+        if switch:
+            result = wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+            self.assertEqual(result["res_model"], wizard._name)
+            for mode in ("entry", "note"):
+                with Form(wizard) as review:
+                    review.l10n_ve_exchange_mode = mode
+                    review.l10n_ve_review_acknowledged = True
+                wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+        self._create_payments_reviewed(wizard, "note")
+        self.env.invalidate_all()
+        note = self._notes(invoice)
+        self.assertEqual(len(note), 1)
+        self.assertFalse(note.name.startswith("PREVIEW/"), "The kept note has its real number.")
+        self.assertTrue(note.correlative, "The kept note has its control number.")
+        control_after, debit_after = self._number_counters()
+        return note, control_after - control_before, debit_after - debit_before
+
+    def test_review_takes_one_control_number_for_credit_note(self):
+        note, control, debit = self._numbers_used("2026-01-01", "2026-08-01")
+        self.assertEqual(note.move_type, "out_refund")
+        self.assertEqual((control, debit), (1, 0), "The rehearsal leaves no gap in the control numbers.")
+
+    def test_review_takes_one_number_each_for_debit_note(self):
+        note, control, debit = self._numbers_used("2026-08-01", "2026-01-15")
+        self.assertEqual(note.move_type, "out_invoice")
+        self.assertEqual((control, debit), (1, 1), "No gap in control numbers nor in debit note numbers.")
+
+    def test_review_switching_option_takes_one_number_each(self):
+        _note, control, debit = self._numbers_used("2026-08-01", "2026-01-15", switch=True)
+        self.assertEqual((control, debit), (1, 1), "Each rehearsal is rolled back without taking numbers.")
+
+    def _credit_note(self, move_type, refund_date, journal):
+        TestExchangeMode89944._correlative += 1
+        with Form(self.env["account.move"].with_context(default_move_type=move_type)) as form:
+            form.partner_id = self.partner
+            form.invoice_date = refund_date
+            form.journal_id = journal
+            form.currency_id = self.usd
+            if move_type == "in_refund":
+                form.correlative = "00-NC-89944-%04d" % TestExchangeMode89944._correlative
+                if not form._get_modifier("name", "invisible"):
+                    form.name = "NC-89944-%04d" % TestExchangeMode89944._correlative
+        refund = form.save()
+        with Form(refund) as form:
+            with form.invoice_line_ids.new() as line:
+                line.product_id = self.sale_product
+                line.quantity = 1
+                line.price_unit = 100.0
+        return self._post(form.save())
+
+    def _apply_credit_note_and_unreconcile(self, document, refund):
+        line = self._rp_line(refund)
+        self._add_reviewed(document, line, "note")
+        note = self._notes(document) | self._notes(refund)
+        self.assertEqual(len(note), 1, "Applying the credit note issues one exchange note.")
+        line.remove_move_reconcile()
+        self.env.invalidate_all()
+        return note
+
+    def test_vendor_credit_note_unreconciled_reverses_exchange_note(self):
+        """Vendor side: the credit note is the debit of the payable, but the exchange note was
+        created with the bill as its invoice; it must still be found and reversed."""
+        bill = self._post(self._create_bill("2026-01-01"))
+        refund = self._credit_note("in_refund", "2026-08-01", self.purchase_journal)
+        note = self._apply_credit_note_and_unreconcile(bill, refund)
+        self.assertTrue(note.reversal_move_ids, "Removing the credit note reverses the exchange note.")
+
+    def test_customer_credit_note_unreconciled_reverses_exchange_note(self):
+        invoice = self._post(self._create_invoice("2026-01-01"))
+        refund = self._credit_note("out_refund", "2026-08-01", self.sale_journal)
+        note = self._apply_credit_note_and_unreconcile(invoice, refund)
+        self.assertTrue(note.reversal_move_ids, "Removing the credit note reverses the exchange note.")
+
+    def test_customer_debit_journal_without_refund_sequence_offers_only_entry(self):
+        """Without the refund sequence the debit note could be issued but never reversed."""
+        self.company.l10n_ve_exchange_use_nd_nc = False
+        self.debit_note_journal.refund_sequence_id = False
+        invoice = self._post(self._create_invoice("2026-08-01"))
+        wizard = self._payment_wizard(invoice, "2026-01-15")
+        self.assertFalse(wizard.l10n_ve_exchange_note_available)
+        self.assertEqual(wizard.l10n_ve_exchange_mode, "entry")
+        with self.assertRaisesRegex(UserError, "Refund Sequence"):
+            self.company._l10n_ve_exchange_check_debit_journal("customer")
+
+    def _purchase_vat(self):
+        return self.env["account.tax"].create({
+            "name": "IVA 16% compras 89944", "amount": 16, "amount_type": "percent",
+            "type_tax_use": "purchase", "company_id": self.company.id,
+            "tax_group_id": self.exent_tax_group.id,
+        })
+
+    def test_note_product_with_purchase_vat_is_rejected(self):
+        """A purchase VAT on the note product would turn a 400 Bs vendor note into 464 Bs."""
+        vat = self._purchase_vat()
+        with Form(self.note_product) as product_form:
+            product_form.supplier_taxes_id.clear()
+            product_form.supplier_taxes_id.add(vat)
+        # Saving the settings again checks the product.
+        with self.assertRaisesRegex(ValidationError, "purchase Exempt tax"):
+            self.company.exent_aliquot_purchase = self.exent_purchase
+            self.company.flush_recordset()
+        # Edited after the settings were saved: the note is not offered as an option, and with the
+        # vendor setting on (note by default) the payment stops with a clear error, saving nothing.
+        bill = self._post(self._create_bill("2026-08-01"))
+        self.assertFalse(self._payment_wizard(bill, "2026-01-15").l10n_ve_exchange_note_available)
+        self.company.l10n_ve_exchange_use_nd_nc_vendor = True
+        with self.assertRaisesRegex(UserError, "purchase Exempt tax"):
+            self._pay(bill, "2026-01-15", mode="note")
+        self.assertFalse(self._notes(bill))
+        self.assertEqual(bill.payment_state, "not_paid")

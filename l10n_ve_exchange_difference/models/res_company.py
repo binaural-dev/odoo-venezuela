@@ -108,12 +108,9 @@ class ResCompany(models.Model):
         `UserError` que dice qué falta."""
         self.ensure_one()
         journal = self._l10n_ve_exchange_debit_journal(side)
-        if side == 'vendor':
-            missing = self._l10n_ve_exchange_debit_journal_missing(side, journal)
-        else:
-            # Clientes: al emitir la ND solo se exige su secuencia propia; la de
-            # NC se exige al guardar los ajustes y al revertir (`_reverse_moves`).
-            missing = not (journal and journal.l10n_ve_exchange_debit_note_sequence_id)
+        # Both sides need the refund sequence too: without it the note could be issued but
+        # never reversed, so the reconciliation could not be undone.
+        missing = self._l10n_ve_exchange_debit_journal_missing(side, journal)
         if missing:
             raise UserError(self._l10n_ve_exchange_debit_journal_message(side, journal, missing))
         return journal
@@ -127,6 +124,10 @@ class ResCompany(models.Model):
                     "be recorded in the bill's own journal.")
             return _(
                 "The vendor Exchange Difference Debit Note journal (%(journal)s) is missing: %(missing)s.",
+                journal=journal.display_name, missing=", ".join(missing))
+        if journal and journal.l10n_ve_exchange_debit_note_sequence_id:
+            return _(
+                "The customer Exchange Difference Debit Note journal (%(journal)s) is missing: %(missing)s.",
                 journal=journal.display_name, missing=", ".join(missing))
         return _(
             "Configure a sale journal with 'Is Debit' enabled and "
@@ -145,9 +146,9 @@ class ResCompany(models.Model):
         if side not in ('customer', 'vendor') or not self._l10n_ve_exchange_note_configured():
             return False
         debit_journal = self._l10n_ve_exchange_debit_journal(side)
-        if side == 'customer' and not debit_journal.l10n_ve_exchange_debit_note_sequence_id:
+        if self._l10n_ve_exchange_debit_journal_missing(side, debit_journal):
             return False
-        if side == 'vendor' and self._l10n_ve_exchange_debit_journal_missing(side, debit_journal):
+        if self._l10n_ve_exchange_note_tax_error(side):
             return False
         return self._l10n_ve_exchange_note_allowed_for_any(partners)
 
@@ -334,6 +335,7 @@ class ResCompany(models.Model):
         'income_currency_exchange_account_id',
         'expense_currency_exchange_account_id',
         'exent_aliquot_sale',
+        'exent_aliquot_purchase',
     )
     def _check_l10n_ve_exchange_note_product_id(self):
         """The exchange difference note product must be a service whose
@@ -371,11 +373,41 @@ class ResCompany(models.Model):
                     product=product.display_name,
                 ))
 
-            if not company.exent_aliquot_sale or product.taxes_id != company.exent_aliquot_sale:
-                raise ValidationError(_(
-                    "The Customer Invoice Exchange Difference Note Product "
-                    "('%(product)s') must have the default sale Exempt tax "
-                    "assigned (Settings > Binaural Settings > Exempt "
-                    "Aliquot).",
-                    product=product.display_name,
-                ))
+            # Vendor side only once its Exempt tax is configured: until then vendor notes are not
+            # offered (`_l10n_ve_exchange_note_available`) and companies that only use customer
+            # notes keep saving their settings.
+            sides = ('customer', 'vendor') if company.exent_aliquot_purchase else ('customer',)
+            for side in sides:
+                error = company._l10n_ve_exchange_note_tax_error(side)
+                if error:
+                    raise ValidationError(error)
+
+    def _l10n_ve_exchange_note_tax_error(self, side):
+        """Error message if the note product does not carry the company's Exempt tax of
+        `side` (sale for customers, purchase for vendors), or False. Checked when the
+        settings are saved and again when a note is built, because the product can be
+        edited afterwards: any other tax would add VAT to an exchange difference."""
+        self.ensure_one()
+        product = self.l10n_ve_exchange_note_product_id
+        if side == 'vendor':
+            exempt = self.exent_aliquot_purchase
+            taxes = product.supplier_taxes_id.filtered_domain(self.env['account.tax']._check_company_domain(self))
+            if exempt and taxes == exempt:
+                return False
+            return _(
+                "The Exchange Difference Note Product ('%(product)s') must have only the default "
+                "purchase Exempt tax as its vendor tax (Settings > Binaural Settings > Exempt "
+                "Aliquot), so a vendor note carries no VAT.",
+                product=product.display_name,
+            )
+        exempt = self.exent_aliquot_sale
+        taxes = product.taxes_id.filtered_domain(self.env['account.tax']._check_company_domain(self))
+        if exempt and taxes == exempt:
+            return False
+        return _(
+            "The Customer Invoice Exchange Difference Note Product "
+            "('%(product)s') must have the default sale Exempt tax "
+            "assigned (Settings > Binaural Settings > Exempt "
+            "Aliquot).",
+            product=product.display_name,
+        )

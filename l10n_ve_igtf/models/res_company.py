@@ -1,5 +1,6 @@
 from odoo import fields, models, api, _
 from odoo.exceptions import UserError, ValidationError
+from odoo.tools.sql import column_exists, create_column
 
 # Account types allowed for the IGTF rounding difference (profit and loss accounts).
 IGTF_ROUNDING_ACCOUNT_TYPES = ["income", "income_other", "expense", "expense_direct_cost"]
@@ -7,6 +8,28 @@ IGTF_ROUNDING_ACCOUNT_TYPES = ["income", "income_other", "expense", "expense_dir
 
 class ResCompany(models.Model):
     _inherit = "res.company"
+
+    def _auto_init(self):
+        """Ticket 88205: the first time the column of `revalorize_alter_mode` is created, each company takes
+        the mode equivalent to the old check `revalorize_payments_vef` (checked = payments kept the historic
+        alternate amount -> Active; unchecked = rate of the later date -> Disabled).
+
+        It does not depend on the module version: it runs on the update that creates the column, whatever
+        version the database comes from, and never again (it does not overwrite what the user chooses later).
+        Without the old column (new install) the ORM creates the column with its default (Disabled).
+        The old column is dropped by Odoo at the end of that update, because the field no longer exists."""
+        cr = self.env.cr
+        if (not column_exists(cr, "res_company", "revalorize_alter_mode")
+                and column_exists(cr, "res_company", "revalorize_payments_vef")):
+            create_column(cr, "res_company", "revalorize_alter_mode", "varchar")
+            cr.execute(
+                """
+                UPDATE res_company
+                   SET revalorize_alter_mode = CASE WHEN COALESCE(revalorize_payments_vef, false)
+                                                    THEN 'active' ELSE 'inactive' END
+                """
+            )
+        return super()._auto_init()
 
     customer_account_igtf_id = fields.Many2one(
         "account.account", domain=[("account_type", "=", "liability_current"),], copy=False
@@ -39,24 +62,20 @@ class ResCompany(models.Model):
         help="Account used for advance payments to suppliers",copy=False
     )
 
-    revalorize_payments_vef = fields.Boolean(
-        copy=False, default=False,
-        help="Obsoleto (ticket 88205): lo reemplaza revalorize_alter_mode. Se conserva solo para migrar.",
-    )
-
     revalorize_alter_mode = fields.Selection(
-        [("active", "Activo"), ("inactive", "Desactivado"), ("mixed", "Mixto")],
-        string="Ajuste de Conversión de moneda alterna",
+        [("active", "Active"), ("inactive", "Disabled"), ("mixed", "Mixed")],
+        string="Alternate currency conversion adjustment",
         default="inactive",
         required=True,
         copy=False,
-        help="Define cómo se valora en la moneda alterna un anticipo en Bs al aplicarlo en una factura en otra moneda. "
-             "Los Bs del anticipo no cambian: lo que cambia es su equivalente en la moneda alterna.\n"
-             "- Activo: siempre histórico (el monto alterno del día del anticipo, sin ajustar nada).\n"
-             "- Desactivado: siempre a la tasa de la fecha mayor entre la factura y el anticipo (Ajuste de "
-             "Conversión).\n"
-             "- Mixto: nace histórico (según el check «Conservar monto alterno histórico» del pago) y el usuario "
-             "puede cambiarlo al aplicar el anticipo.",
+        help="Defines how new advances in Bs are registered, through the payment check «Keep historic alternate "
+             "amount». When an advance is applied to an invoice in another currency, that payment check rules: "
+             "checked = historic alternate amount, unchecked = rate of the later date between the invoice and the "
+             "advance. The Bs of the advance never change.\n"
+             "- Active: new advances are registered with the check marked (historic).\n"
+             "- Disabled: new advances are registered with the check unmarked (conversion adjustment).\n"
+             "- Mixed: the user chooses when applying the advance; the payment check is the proposed option.\n"
+             "Changing this setting does not change the advances already registered.",
     )
 
     not_show_igtf_sale_order = fields.Boolean(default=False)

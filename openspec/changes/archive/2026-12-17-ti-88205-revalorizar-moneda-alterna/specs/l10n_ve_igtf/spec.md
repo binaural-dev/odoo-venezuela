@@ -1,4 +1,4 @@
-# Spec delta: revalorizar-moneda-alterna
+# Spec delta: l10n_ve_igtf (tarea 88205)
 
 Caso base (hoja de Andreina): factura en USD de 20.000,00 Bs = 21,64 USD (tasa de su «Fecha de tasa» 924,3534);
 anticipo de 10.000,00 Bs a tasa 889,2553 = 11,25 USD; a la tasa mayor (924,3534) vale 10,82 USD.
@@ -15,10 +15,10 @@ tras actualizar el módulo.
 
 - **THEN** No se muestra «Activar revalorización por defecto»; la lista muestra exactamente Activo, Desactivado y Mixto con su ayuda, y cada opción persiste tras refrescar.
 
-#### Scenario: Caso 5 — Migración del check anterior
+#### Scenario: Caso 5 — Paso del check anterior a la lista
 
-- **WHEN** se actualiza el módulo
-- **THEN** la compañía con el check marcado queda en «Activo» y la desmarcada en «Desactivado»; los pagos existentes no se modifican.
+- **WHEN** se actualiza el módulo y la columna `revalorize_alter_mode` todavía no existe
+- **THEN** `res.company._auto_init` la crea y copia el check anterior: marcado → «Activo», desmarcado → «Desactivado»; el campo `revalorize_payments_vef` se elimina y los pagos existentes no se modifican. No hay script de migración, así que no depende de la versión del manifiesto, y no vuelve a correr si la columna ya existe.
 
 #### Scenario: Caso 6 — Restricción de acceso
 
@@ -26,7 +26,7 @@ tras actualizar el módulo.
 
 ### Requirement: El check del anticipo reutiliza `keep_alter_value_vef`
 
-`keep_alter_value_vef` (etiqueta «Ajuste de Conversión de moneda alterna», nombre técnico sin cambios) SHALL significar:
+`keep_alter_value_vef` (etiqueta «Conservar monto alterno histórico», nombre técnico sin cambios) SHALL significar:
 marcado = el anticipo se aplica al alterno histórico; desmarcado = a la tasa mayor. SHALL mostrarse solo en anticipos
 con diario en Bs: Activo nace marcado y de solo lectura, Desactivado desmarcado y oculto, Mixto nace marcado y es
 editable. Un pago que no es anticipo SHALL nacer siempre desmarcado, sin importar la configuración; un pago creado por
@@ -74,31 +74,22 @@ Desactivado se aplica directo. Un anticipo en USD o un crédito que no es antici
 ### Requirement: Los anticipos son estáticos en Bs
 
 El monto en Bs de un anticipo SHALL NOT cambiar con la tasa; solo su equivalente alterno. Desaplicar SHALL restaurar los
-montos originales y un cambio de configuración SHALL NOT recalcular aplicaciones ya hechas.
+montos originales y un cambio de configuración SHALL NOT recalcular aplicaciones ya hechas ni cambiar los anticipos ya
+registrados: la configuración solo define con qué valor nace el check de los anticipos nuevos, y al aplicar manda el
+check del pago (también en los anticipos registrados antes de la tarea con el check cambiado a mano).
 
 #### Scenario: Casos 31 y 35-37 — Estático, desaplicar y cambio de configuración
 
 - **THEN** El anticipo se muestra siempre por 10.000,00 Bs; al desaplicar la factura vuelve a 20.000,00 Bs y 21,64 USD y se reversa la diferencia alterna; un cambio de configuración no recalcula lo ya aplicado.
 
-#### Scenario: Casos 32, 33, 34 y 36 — Reglas por confirmar
+#### Scenario: Caso 36 — Cambio de configuración antes de aplicar
+
+- **WHEN** un anticipo se registra con un modo y la compañía cambia a otro antes de aplicarlo
+- **THEN** Se aplica según el check con el que quedó el pago: uno registrado en Mixto con histórico y aplicado ya en Desactivado aplica 11,25 USD; uno registrado en Desactivado y aplicado ya en Activo aplica 10,82 USD. Los anticipos nuevos nacen con el check del modo vigente.
+
+#### Scenario: Casos 32, 33 y 34 — Reglas por confirmar
 
 - **THEN** Siguen pendientes de definición con Andreina; hoy la diferencia (0,43 USD) la registra el diferencial alterno existente y en Bs no se genera diferencia.
-
-### Requirement: El diferencial cambiario alterno cuadra el libro alterno con un solo método
-
-`l10n_ve_accountant` SHALL calcular el diferencial alterno como el neto alterno consumido de las dos líneas conciliadas
-(cada una con su alterno fijo), sin excluir las facturas en moneda alterna, y escribirlo en el asiento nativo si el
-core crea uno o en un asiento alterno independiente si no. La diferencia SHALL ser la misma con los módulos de
-diferencial por nota de débito/crédito (`l10n_ve_exchange_difference`).
-
-#### Scenario: Pago en Bs contra factura en USD
-
-- **WHEN** un pago normal en Bs cierra una factura en USD con otra tasa
-- **THEN** el libro alterno de la cuenta por cobrar/pagar queda en 0,00 y la diferencia queda en un asiento alterno independiente (Bs 0,00) si el core no creó diferencial nativo.
-
-#### Scenario: Cruce de anticipo con redondeo de IGTF
-
-- **THEN** Las líneas de redondeo de IGTF (cuentas de diferencia por redondeo de cliente/proveedor) siguen siendo solo en Bs y con alterno 0,00; el cruce balancea siempre y no afecta el neto alterno.
 
 ### Requirement: La factura digital imprime su fecha y su «Fecha de tasa»
 
@@ -127,3 +118,15 @@ factura conserva la valoración a la tasa de la factura (la fecha mayor).
 
 - **THEN** No cambia: el widget lo valora a la tasa de la factura (la fecha mayor); si el pago vale más que la factura, el residual queda en el pago.
 
+## REMOVED Requirements
+
+### Requirement: Revalorización de pagos en VEF configurable
+
+**Reason:** el check de la compañía `revalorize_payments_vef` se reemplaza por la lista `revalorize_alter_mode` (Activo / Desactivado / Mixto).
+**Migration:** ver «La configuración "Ajuste de Conversión de moneda alterna" reemplaza al check por defecto» y «El check del anticipo reutiliza `keep_alter_value_vef`».
+
+## MODIFIED Requirements
+
+### Requirement: Widget de anticipos pendientes en la factura
+
+Solo cambia la última oración: la conversión respeta `keep_alter_value_vef` del pago: los pagos en VEF con la marca («Conservar monto alterno histórico») se convierten desde `amount_residual` a la fecha del pago (alterno histórico), y sin la marca desde `amount_residual_currency` a la fecha mayor entre la «Fecha de tasa» de la factura y el pago; cuando la línea ya está en la moneda de la factura se usa `amount_residual_currency` sin conversión.
