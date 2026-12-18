@@ -94,8 +94,11 @@ class AccountMove(models.Model):
             limit=1,
         )
 
+        # Automatic note: keeps the wizard date as its Invoice Date even with
+        # "Purchase Invoice Date Follows the Rate Date" (only for notes made by hand).
         debit_note_wizard = self.env["account.debit.note"].with_context(
-            active_model="account.move", active_ids=invoice.ids
+            active_model="account.move", active_ids=invoice.ids,
+            l10n_ve_note_keeps_document_date=True,
         ).create({
             "date": fields.Date.context_today(self),
             "reason": _("IGTF Perception (%s%%) on %s") % (company.igtf_percentage, invoice.name),
@@ -789,7 +792,8 @@ class AccountMove(models.Model):
 
         move_reversal = self.env['account.move.reversal'].with_context(
             active_model="account.move",
-            active_ids=target_debit_note.ids
+            active_ids=target_debit_note.ids,
+            l10n_ve_note_keeps_document_date=True,
         ).create({
             'date': fields.Date.context_today(self),
             'journal_id': target_debit_note.journal_id.id,
