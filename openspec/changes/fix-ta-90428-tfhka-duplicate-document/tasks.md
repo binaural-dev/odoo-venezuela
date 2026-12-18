@@ -19,10 +19,11 @@
 
 ## 4. Numeración de la factura hija en modo con pago
 
-- [x] 4.1 Hook `_use_printer_numbering` en `send_document` (por defecto `False`)
+- [x] 4.1 `send_document` envía el número reservado (`tfhka_batch_document_number`) antes que el correlativo local; se retira el hook `_use_printer_numbering` («último de la imprenta + 1»), que en el staging tomó un número de V19 y en producción chocaría con el diario normal
 - [x] 4.2 Campo `tfhka_document_number` guardado en `_register_success`; `_get_tfhka_document_number` en descarga del PDF, NC/ND y retenciones; visible en la factura
 - [x] 4.3 Hook `_tfhka_is_ready_to_process` en los dos crons de la cola
-- [x] 4.4 Versión 20.0.1.0.1 y traducciones es_VE
-- [x] 4.5 Pruebas: local en modo con pago, último + 1 con el hook, número guardado sin renombrar, respaldo en `sequence_number`, NC con el número de la imprenta, documento en espera en ambos crons
-- [x] 4.6 integra-addons: hooks activos para la hija, nota de espera una sola vez, pruebas
-- [ ] 4.7 Staging: padre e hija en modo con pago; la hija sale con el último de la imprenta + 1 sin intervención manual
+- [x] 4.4 Versión 20.0.1.0.2 y traducciones es_VE
+- [x] 4.5 Pruebas: local en modo con pago, número reservado, número guardado sin renombrar, respaldo en `sequence_number`, NC con el número de la imprenta, documento en espera en ambos crons
+- [x] 4.6 integra-addons: la hija reserva el siguiente número del diario de su padre y espera a su padre, nota de espera una sola vez, pruebas
+- [ ] 4.7 Staging: padre e hija en modo con pago; la hija sale con el número de la padre + 1 sin intervención manual
+- [ ] 4.8 Staging: con la padre en error, la hija queda en cola con la nota de espera y sale después de corregir y reintentar la padre

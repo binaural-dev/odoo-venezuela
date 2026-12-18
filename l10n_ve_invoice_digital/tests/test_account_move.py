@@ -2651,17 +2651,17 @@ class TestAccountMoveApiCalls(TransactionCase):
 
     # ------------------------------------------------------------------
     # Tarea 90428: en modo «digitalizar con pago» el documento envía su
-    # correlativo local, salvo que _use_printer_numbering lo mande a tomar
-    # «último de la imprenta + 1» (la factura hija de terceros). El número
-    # aceptado queda en tfhka_document_number y la factura no se renombra.
+    # correlativo local, salvo que tenga un número reservado
+    # (tfhka_batch_document_number: un lote, o la factura hija de terceros,
+    # que reserva el siguiente al de su padre). El número aceptado queda en
+    # tfhka_document_number y la factura no se renombra.
     # ------------------------------------------------------------------
 
-    def _send_document_capturing_number(self, inv, last_number, printer_numbering):
+    def _send_document_capturing_number(self, inv, last_number):
         service = 'odoo.addons.l10n_ve_invoice_digital.services.tfhka_document_service.TfhkaDocumentService'
         client = 'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient'
         with patch(f'{client}.query_numbering', return_value=None), \
                 patch(f'{client}.get_last_document_number', return_value=last_number), \
-                patch(f'{service}._use_printer_numbering', return_value=printer_numbering), \
                 patch(f'{service}.generate_document_data') as generate:
             self.env['tfhka.document.service'].send_document(inv)
         return generate.call_args.args[1]
@@ -2671,16 +2671,17 @@ class TestAccountMoveApiCalls(TransactionCase):
         inv = self._create_invoice(
             products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
         )
-        number = self._send_document_capturing_number(inv, 3137, printer_numbering=False)
+        number = self._send_document_capturing_number(inv, 180003645)
         self.assertEqual(number, str(inv.sequence_number))
 
-    def test_163b_payment_mode_printer_numbering_takes_last_plus_one(self):
+    def test_163b_payment_mode_reserved_number_wins(self):
         self.company.digitalization_with_payment_tfhka = True
         inv = self._create_invoice(
             products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
         )
-        number = self._send_document_capturing_number(inv, 3137, printer_numbering=True)
-        self.assertEqual(number, "3138")
+        inv.tfhka_batch_document_number = 3143
+        number = self._send_document_capturing_number(inv, 180003645)
+        self.assertEqual(number, "3143")
 
     def test_163c_payment_mode_success_keeps_name_and_stores_printer_number(self):
         self.company.digitalization_with_payment_tfhka = True
