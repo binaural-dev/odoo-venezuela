@@ -1200,6 +1200,18 @@ msgstr "Solo puede haber un almacén de consignación."
 
 #. module: l10n_ve_stock_account
 #. odoo-python
+#: code:addons/l10n_ve_stock_account/models/account_move.py:0
+msgid ""
+"The invoice %(invoice)s cannot be reset to draft because the dispatch guide "
+"%(guide)s already has another active invoice. Cancel that invoice first or "
+"keep invoicing from the dispatch guide."
+msgstr ""
+"La factura %(invoice)s no se puede pasar a borrador porque la guía de "
+"despacho %(guide)s ya tiene otra factura activa. Cancele esa factura primero "
+"o siga facturando desde la guía de despacho."
+
+#. module: l10n_ve_stock_account
+#. odoo-python
 #: code:addons/l10n_ve_stock_account/models/stock_picking.py:0
 msgid "This guide has at least one posted invoice, please check your invoice."
 msgstr ""
