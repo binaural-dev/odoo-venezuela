@@ -2,14 +2,15 @@
 
 ### Requirement: Indexación de pagos configurable
 
-La compañía DEBE (MUST) poder configurar el criterio de tasa aplicado al registrar pagos (`indexaxion_payment_mode`: `indexed`, `not_indexed`, `to_agreed`; y `indexed_default`). En el wizard de pagos, cuando `indexed_default` está desactivado y la moneda del wizard difiere de la de la compañía, `_get_conversion_date` DEBE (MUST) devolver la menor fecha de factura de las líneas a pagar (tasa de la fecha de factura) en lugar de la fecha de pago.
+La compañía DEBE (MUST) poder configurar el criterio de tasa aplicado al registrar pagos (`indexaxion_payment_mode`: `indexed`, `not_indexed`, `to_agreed`; y `indexed_default`). `indexed_default` es solo la elección (de la compañía o, en «A convenir», del usuario): el pago no indexado aplica únicamente al pago en Bs de documentos en moneda extranjera. Cualquier otro pago, incluidos todos los pagos en divisa y su IGTF, DEBE (MUST) ser indexado: `_get_conversion_date` devuelve siempre la fecha de pago. En «A convenir» la casilla solo se muestra en ese caso.
 
-Cuando el pago es en la moneda de la compañía (Bs), todos los documentos a pagar están en moneda extranjera y `indexed_default` está desactivado (`_l10n_ve_fixed_invoice_rate`), el wizard DEBE (MUST) proponer el residual en Bs de los documentos (los Bs de emisión), sin importar la fecha de pago, y conciliar con la proporción divisa/Bs de los documentos, de modo que no quede diferencial cambiario en Bs. El pago NO DEBE (MUST NOT) ajustar su tasa alterna: conserva la de su fecha, y el diferencial en moneda alterna DEBE (MUST) registrarse como en cualquier pago. Si Odoo ya fuerza una tasa de conciliación (ajuste de la diferencia a la cuenta de diferencial cambiario), DEBE (MUST) respetarse. La casilla `indexed_default` del wizard DEBE (MUST) poder editarse también en pagos en Bs.
+Cuando el pago es en la moneda de la compañía (Bs), todos los documentos a pagar están en moneda extranjera y `indexed_default` está desactivado (`_l10n_ve_fixed_invoice_rate`), el wizard DEBE (MUST) proponer el residual en Bs de los documentos (los Bs de emisión), sin importar la fecha de pago, y conciliar con la proporción divisa/Bs de los documentos, de modo que no quede diferencial cambiario en Bs. El pago NO DEBE (MUST NOT) ajustar su tasa alterna: conserva la de su fecha, y el diferencial en moneda alterna DEBE (MUST) registrarse como en cualquier pago. Si Odoo ya fuerza una tasa de conciliación (ajuste de la diferencia a la cuenta de diferencial cambiario), DEBE (MUST) respetarse. La casilla `indexed_default` del wizard DEBE (MUST) poder editarse solo en ese caso.
 
-#### Scenario: Pago no indexado en divisa
+#### Scenario: Pago en divisa con la compañía no indexada
 
-- **WHEN** el wizard se abre con `indexed_default` falso sobre una factura en divisa y el pago es en divisa
-- **THEN** las conversiones a la moneda del wizard usan la tasa de la fecha de factura más antigua
+- **WHEN** el wizard se abre con `indexed_default` falso y el pago es en divisa
+- **THEN** el pago es indexado: las conversiones y el IGTF usan la tasa de la fecha de pago
+- **AND** en «A convenir» la casilla no se muestra
 
 #### Scenario: Pago indexado
 

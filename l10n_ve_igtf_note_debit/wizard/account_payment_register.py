@@ -269,14 +269,10 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
             ):
                 continue
 
-            # `payment.igtf_amount` (calculado por la base con
-            # `indexed_default`) respeta si el pago es indexado o no, pero
-            # está en la moneda del PAGO -- la conversión a moneda de
-            # compañía para la ND debe usar la MISMA fecha que se usó para
-            # calcular ese monto (fecha del pago si es indexado, fecha de
-            # la factura si no), o se reintroduce la tasa "equivocada" en
-            # este último paso aunque el cálculo previo haya sido correcto.
-            conversion_date = payment.date if self.indexed_default else invoice.invoice_date
+            # `payment.igtf_amount` está en la moneda del PAGO. El IGTF
+            # siempre es indexado: se pasa a moneda de compañía a la fecha
+            # del pago, la misma con la que se calculó.
+            conversion_date = payment.date
             igtf_amount_company_curr = payment.currency_id._convert(
                 payment.igtf_amount, company_currency, payment.company_id, conversion_date,
             )
