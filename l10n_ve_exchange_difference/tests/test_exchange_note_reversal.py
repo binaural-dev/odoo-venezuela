@@ -226,39 +226,35 @@ class TestExchangeNoteReversal(ExchangeNoteCommon):
         self.assertEqual(note.invoice_line_ids.price_unit, 400.0)
         self.assertEqual(note.invoice_line_ids.account_id, self.company.expense_currency_exchange_account_id)
 
-    def test_indexed_default_is_readonly_for_company_currency_payments(self):
-        """`indexed_default` -- el toggle 'indexado'/'no indexado' de
-        `l10n_ve_accountant` -- solo es EDITABLE en el wizard cuando la
-        moneda del PAGO es distinta de la moneda de compañía
-        (`readonly="indexaxion_payment_mode != 'to_agreed' or
-        company_currency_id == currency_id"`,
-        `l10n_ve_accountant/wizard/account_payment_register.xml:13`). Al
-        pagar una factura en USD directo con VEF (Caso 4 del ticket:
-        "Factura en $$ Pagada en Bs"), ese campo queda readonly y
-        `_get_conversion_date()` (`l10n_ve_accountant/wizard/account_payment_register.py`)
-        siempre usa `payment_date`, sea cual sea su valor -- "indexado" no
-        es un escenario distinto a pagar en VEF sin más, es el ÚNICO
-        comportamiento posible. Documenta explícitamente por qué
-        `test_exchange_difference_settled_with_company_currency_payment`
-        (arriba) no necesita -- ni PUEDE -- variar `indexed_default` para
-        cubrir ese caso del ticket."""
+    def test_indexed_default_is_editable_for_company_currency_payments(self):
+        """Task 89206: paying a USD invoice in VEF, the `indexed_default` box can be
+        unchecked. Unchecked, the payment is non-indexed: the wizard proposes the Bs. of
+        issue and the invoice is settled with no exchange difference in Bs., so no exchange
+        note is created."""
         self.company.indexaxion_payment_mode = "to_agreed"
         invoice = self._create_invoice("2026-01-01")
         invoice.with_context(move_action_post_alert=True).action_post()
+        invoice_bs = abs(invoice.amount_residual_signed)
 
         with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
             pay_form.journal_id = self.vef_bank_journal
             pay_form.currency_id = self.company.currency_id
-            pay_form.save()
-            with self.assertRaises(
-                AssertionError,
-                msg="`indexed_default` debió quedar readonly al pagar en la "
-                "moneda de la propia compañía (VEF).",
-            ):
-                pay_form.indexed_default = False
+            pay_form.indexed_default = False
+            self.assertAlmostEqual(pay_form.amount, invoice_bs, places=2)
+            wizard = pay_form.save()
+        wizard.action_create_payments()
+
+        invoice.invalidate_recordset()
+        self.assertIn(invoice.payment_state, ("paid", "in_payment"))
+        receivable = invoice.line_ids.filtered(lambda l: l.account_type == "asset_receivable")
+        self.assertTrue(self.company.currency_id.is_zero(sum(receivable.mapped("amount_residual"))))
+        exchange_moves = (receivable.matched_credit_ids | receivable.matched_debit_ids).exchange_move_id
+        self.assertTrue(self.company.currency_id.is_zero(sum(exchange_moves.line_ids.mapped("debit"))))
+        self.assertFalse(invoice.debit_note_ids)
+        self.assertFalse(invoice.reversal_move_ids)
 
     def test_indexed_default_false_on_foreign_payment_produces_no_exchange_note(self):
-        """Complemento de negocio de `test_indexed_default_is_readonly_for_company_currency_payments`:
+        """Complemento de negocio de `test_indexed_default_is_editable_for_company_currency_payments`:
         acá SÍ se puede editar `indexed_default` (pago en USD, moneda
         distinta de la de compañía) y se pone en `False` -- con eso,
         `_get_conversion_date()` (`l10n_ve_accountant/wizard/account_payment_register.py`)
