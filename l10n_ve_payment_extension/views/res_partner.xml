@@ -28,6 +28,8 @@
                             <group string="Stamp Tax (1x1000)" invisible="not is_public_entity">
                                 <field name="is_stamp_agent"/>
                                 <field name="stamp_state_id" invisible="not is_stamp_agent"/>
+                                <field name="stamp_legal_basis" invisible="not is_stamp_agent"
+                                    placeholder="Ley de Timbre Fiscal del estado, Gaceta Oficial y artículos"/>
                                 <field name="stamp_rate" invisible="not is_stamp_agent" required="is_stamp_agent"/>
                                 <field name="stamp_base" invisible="not is_stamp_agent" required="is_stamp_agent"/>
                             </group>

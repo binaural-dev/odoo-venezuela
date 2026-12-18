@@ -53,6 +53,12 @@ class ResPartner(models.Model):
         tracking=True,
         help="State whose stamp tax law the entity applies.",
     )
+    stamp_legal_basis = fields.Text(
+        string="Stamp Tax Legal Basis",
+        help="Legal basis printed on the stamp tax (1x1000) retention voucher: the"
+        " stamp tax law of the jurisdiction of the entity. If empty, the voucher is"
+        " printed without it.",
+    )
     stamp_rate = fields.Float(
         string="Stamp Tax Rate (per thousand)",
         digits=(16, 2),
