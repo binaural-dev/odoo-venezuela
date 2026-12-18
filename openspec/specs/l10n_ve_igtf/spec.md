@@ -284,7 +284,7 @@ El widget `TaxVesTotalsField` (`static/src/components/tax_totals.xml`, usado cua
 
 ### Requirement: Widget de anticipos pendientes en la factura
 
-Las facturas publicadas con estado de pago `not_paid` o `partial` DEBEN (MUST) exponer en `invoice_outstanding_credits_debits_widget_advance_payment` las líneas no conciliadas del partner comercial cuyo saldo tenga el signo contrario al documento, buscadas sobre las cuentas por cobrar/pagar de la propia factura más las cuentas de anticipo del tipo que corresponde al `move_type` (`liability_current` para `out_invoice` e `in_refund`; `asset_current` para el resto), y conservando solo las líneas que llevan `payment_id_advance` o que están en una cuenta de anticipo y nacen de un pago (la línea tiene `payment_id` o `payment_id_advance`, o su asiento tiene `origin_payment_id`, `origin_payment_advanced_payment_id` o `is_advance_move`), con el monto residual convertido a la moneda de la factura. Una línea de un asiento manual en una cuenta de anticipo, sin pago de origen, NO DEBE (MUST NOT) ofrecerse. El widget estándar de créditos pendientes DEBE (MUST) excluir las líneas de anticipo y los asientos de cruce (`is_advance_move`), y `invoice_has_outstanding` considera ambos widgets. La conversión respeta `keep_alter_value_vef` del pago: los pagos en VEF con la marca se convierten desde `amount_residual` a la fecha del pago (revalorización), y sin la marca desde `amount_residual_currency` a la fecha mayor entre factura y pago; cuando la línea ya está en la moneda de la factura se usa `amount_residual_currency` sin conversión.
+Las facturas publicadas con estado de pago `not_paid` o `partial` DEBEN (MUST) exponer en `invoice_outstanding_credits_debits_widget_advance_payment` las líneas no conciliadas del partner comercial cuyo saldo tenga el signo contrario al documento, buscadas sobre las cuentas por cobrar/pagar de la propia factura más las cuentas de anticipo del tipo que corresponde al `move_type` (`liability_current` para `out_invoice` e `in_refund`; `asset_current` para el resto), y conservando solo las líneas que llevan `payment_id_advance` o que están en una cuenta de anticipo y nacen de un pago (la línea tiene `payment_id` o `payment_id_advance`, o su asiento tiene `origin_payment_id`, `origin_payment_advanced_payment_id` o `is_advance_move`), con el monto residual convertido a la moneda de la factura. Una línea de un asiento manual en una cuenta de anticipo, sin pago de origen, NO DEBE (MUST NOT) ofrecerse. El widget estándar de créditos pendientes DEBE (MUST) excluir las líneas de anticipo y los asientos de cruce (`is_advance_move`), y `invoice_has_outstanding` considera ambos widgets. La conversión respeta `keep_alter_value_vef` del pago: los pagos en VEF con la marca («Conservar monto alterno histórico») se convierten desde `amount_residual` a la fecha del pago (alterno histórico), y sin la marca desde `amount_residual_currency` a la fecha mayor entre la «Fecha de tasa» de la factura y el pago; cuando la línea ya está en la moneda de la factura se usa `amount_residual_currency` sin conversión.
 
 #### Scenario: Factura con anticipo disponible
 
@@ -294,7 +294,7 @@ Las facturas publicadas con estado de pago `not_paid` o `partial` DEBEN (MUST) e
 #### Scenario: Pago VEF con revalorización
 
 - **WHEN** un anticipo en VEF tiene `keep_alter_value_vef` activo
-- **THEN** su monto en el widget se convierte desde el residual en VEF con la tasa de la fecha del pago
+- **THEN** su monto en el widget se convierte desde el residual en VEF con la tasa de la fecha del pago (alterno histórico)
 
 #### Scenario: Asiento manual en una cuenta de anticipo
 
@@ -453,15 +453,6 @@ El módulo DEBE (MUST) extender los libros de ventas y compras de `l10n_ve_invoi
 - **WHEN** la compañía del wizard tiene `not_show_igtf_sale_order`
 - **THEN** el libro de ventas se genera sin el grupo de columnas IGTF
 
-### Requirement: Revalorización de pagos en VEF configurable
-
-El campo `keep_alter_value_vef` de los pagos DEBE (MUST) inicializarse con `revalorize_payments_vef` de la compañía y desactivarse automáticamente cuando la moneda del pago no es la de la compañía (onchange `_onchange_keep_alter_value_vef`).
-
-#### Scenario: Pago en divisa
-
-- **WHEN** un pago se registra en una moneda distinta a la de la compañía
-- **THEN** `keep_alter_value_vef` queda en falso
-
 ### Requirement: Clasificación de líneas del pago con cuentas de anticipo
 
 `_seek_for_lines` de `account.payment` DEBE (MUST) clasificar como contrapartida del pago las líneas cuyas cuentas sean por cobrar, por pagar o corrientes (`asset_receivable`, `liability_payable`, `liability_current`, `asset_current`) —o cuyo partner sea el de la compañía—, permitiendo que los pagos anticipados con cuenta puente se sincronicen correctamente con su asiento. La contrapartida se devuelve por asignación y no por acumulación: cuando el asiento tiene varias líneas que cumplen la condición, solo la última recorrida se devuelve como contrapartida, y las líneas de liquidez y de write-off se siguen acumulando.
@@ -503,3 +494,130 @@ Los montos `foreign_igtf_*` de `tax_totals` están en la moneda de la compañía
 
 - **WHEN** se abre una orden de venta (`sale.order`) en cualquier moneda
 - **THEN** el segundo bloque no muestra filas de IGTF: el IGTF solo existe en facturas (`account.move`)
+
+### Requirement: Vista previa del diferencial en el cruce de anticipos
+
+El wizard de cruce de anticipos en Bs (solo se abre con «Ajuste de Conversión de moneda alterna» en Mixto) DEBE (MUST) mostrar el diferencial que creará cada opción, calculado en modo de vista previa sin dejar asientos ni esperar más de 1 s por bloqueos de otros usuarios, y exigir la casilla de confirmación antes de aplicar. En Activo y Desactivado el anticipo se aplica directo desde «Agregar», que muestra la revisión del diferencial de `l10n_ve_accountant`.
+
+#### Scenario: Mixto, anticipo en Bs aplicado a una factura en USD
+
+- **WHEN** se elige Ajuste de Conversión o Histórico en el wizard
+- **THEN** el wizard muestra el diferencial de esa opción y, al aplicar, el asiento creado es el mostrado
+
+#### Scenario: Activo o Desactivado
+
+- **WHEN** se pulsa «Agregar» sobre el anticipo en Bs
+- **THEN** no se abre el wizard de anticipos; se muestra la revisión del diferencial y, al aplicarla, el asiento creado es el mostrado
+
+### Requirement: La configuración «Ajuste de Conversión de moneda alterna» reemplaza al check por defecto
+
+Binaural Settings › Anticipos SHALL ofrecer la lista `revalorize_alter_mode` con Activo, Desactivado y Mixto, por
+compañía, editable solo con permisos de Administración/Contabilidad, con valor por defecto «Desactivado» y nunca vacía
+tras actualizar el módulo.
+
+#### Scenario: Casos 1-4 — La lista reemplaza al check y guarda cada opción
+
+- **THEN** No se muestra «Activar revalorización por defecto»; la lista muestra exactamente Activo, Desactivado y Mixto con su ayuda, y cada opción persiste tras refrescar.
+
+#### Scenario: Caso 5 — Paso del check anterior a la lista
+
+- **WHEN** se actualiza el módulo y la columna `revalorize_alter_mode` todavía no existe
+- **THEN** `res.company._auto_init` la crea y copia el check anterior: marcado → «Activo», desmarcado → «Desactivado»; el campo `revalorize_payments_vef` se elimina y los pagos existentes no se modifican. No hay script de migración, así que no depende de la versión del manifiesto, y no vuelve a correr si la columna ya existe.
+
+#### Scenario: Caso 6 — Restricción de acceso
+
+- **THEN** Un usuario sin permisos no puede cambiar la configuración.
+
+### Requirement: El check del anticipo reutiliza `keep_alter_value_vef`
+
+`keep_alter_value_vef` (etiqueta «Conservar monto alterno histórico», nombre técnico sin cambios) SHALL significar:
+marcado = el anticipo se aplica al alterno histórico; desmarcado = a la tasa mayor. SHALL mostrarse solo en anticipos
+con diario en Bs: Activo nace marcado y de solo lectura, Desactivado desmarcado y oculto, Mixto nace marcado y es
+editable. Un pago que no es anticipo SHALL nacer siempre desmarcado, sin importar la configuración; un pago creado por
+código SHALL decidir su valor al crearse con sus propios datos (anticipo, moneda en Bs, modo distinto de Desactivado);
+si el valor viene en los datos (retenciones, formularios) SHALL respetarse.
+
+#### Scenario: Casos 7-12 — Visibilidad y valor por defecto según el modo
+
+- **THEN** Con Activo el campo es visible, marcado y solo lectura; con Desactivado no aparece; con Mixto es visible, editable y nace marcado. Aplica a anticipos de cliente y de proveedor.
+
+#### Scenario: Casos 13-15 — Pago normal, anticipo en USD y cambio de diario
+
+- **THEN** El campo no aparece en un pago que no es anticipo ni en un anticipo con diario en USD; al cambiar el diario en borrador se muestra u oculta sin errores, y un pago normal siempre nace desmarcado.
+
+#### Scenario: Pago creado por código (app móvil)
+
+- **WHEN** se crea un anticipo en Bs con `create` y sin `keep_alter_value_vef` ni contexto de formulario
+- **THEN** nace marcado en Activo y Mixto, desmarcado en Desactivado; un pago que no es anticipo nace desmarcado.
+
+### Requirement: Un anticipo en Bs se aplica a la tasa que indica su check
+
+Al aplicar un anticipo en Bs a una factura en otra moneda, el sistema SHALL aplicar siempre los Bs del anticipo; el
+alterno es el histórico (check marcado) o el de la fecha mayor entre la «Fecha de tasa» de la factura y la fecha del
+anticipo (check desmarcado). El wizard «Aplicar anticipo» SHALL abrirse solo con la compañía en Mixto; en Activo y
+Desactivado se aplica directo. Un anticipo en USD o un crédito que no es anticipo SHALL aplicarse sin wizard.
+
+#### Scenario: Casos 16-19 — Activo y Desactivado aplican directo
+
+- **WHEN** se pulsa «Agregar» sobre el anticipo del caso base
+- **THEN** No se abre el wizard. Con Activo se aplican 10.000,00 Bs al alterno histórico (11,25 USD; la factura queda con 10.000,00 Bs y 10,39 USD por pagar). Con Desactivado se aplican a la tasa mayor (10,82 USD; la factura queda con 10.000,00 Bs y 10,82 USD por pagar).
+
+#### Scenario: Casos 20-26 — Mixto abre el wizard con dos opciones excluyentes
+
+- **THEN** El wizard muestra monto fijo, tasa histórica, tasa de la factura y las dos opciones (histórico 11,25 USD, tasa mayor 10,82 USD), preseleccionando según el check del pago. Cancelar no aplica nada; el anticipo mayor que el saldo deja su remanente; dos anticipos pueden aplicarse con opciones distintas.
+
+#### Scenario: Casos 27-30 — Proveedores, USD y créditos sin anticipo
+
+- **THEN** El anticipo de proveedor en Bs sigue la misma regla; un anticipo en USD o un crédito que no es anticipo se aplica sin wizard con el comportamiento actual.
+
+#### Scenario: Aplicación desde la app móvil
+
+- **WHEN** la app llama `js_assign_outstanding_line` en el servidor
+- **THEN** No hay wizard (lo abre solo el cliente web); se usa el check del propio pago.
+
+### Requirement: Los anticipos son estáticos en Bs
+
+El monto en Bs de un anticipo SHALL NOT cambiar con la tasa; solo su equivalente alterno. Desaplicar SHALL restaurar los
+montos originales y un cambio de configuración SHALL NOT recalcular aplicaciones ya hechas ni cambiar los anticipos ya
+registrados: la configuración solo define con qué valor nace el check de los anticipos nuevos, y al aplicar manda el
+check del pago (también en los anticipos registrados antes de la tarea con el check cambiado a mano).
+
+#### Scenario: Casos 31 y 35-37 — Estático, desaplicar y cambio de configuración
+
+- **THEN** El anticipo se muestra siempre por 10.000,00 Bs; al desaplicar la factura vuelve a 20.000,00 Bs y 21,64 USD y se reversa la diferencia alterna; un cambio de configuración no recalcula lo ya aplicado.
+
+#### Scenario: Caso 36 — Cambio de configuración antes de aplicar
+
+- **WHEN** un anticipo se registra con un modo y la compañía cambia a otro antes de aplicarlo
+- **THEN** Se aplica según el check con el que quedó el pago: uno registrado en Mixto con histórico y aplicado ya en Desactivado aplica 11,25 USD; uno registrado en Desactivado y aplicado ya en Activo aplica 10,82 USD. Los anticipos nuevos nacen con el check del modo vigente.
+
+#### Scenario: Casos 32, 33 y 34 — Reglas por confirmar
+
+- **THEN** Siguen pendientes de definición con Andreina; hoy la diferencia (0,43 USD) la registra el diferencial alterno existente y en Bs no se genera diferencia.
+
+### Requirement: La factura digital imprime su fecha y su «Fecha de tasa»
+
+El PDF SHALL mostrar la fecha de la factura y la tasa de su «Fecha de tasa», sin cambiar al reimprimir ni tras
+aplicar un anticipo.
+
+#### Scenario: Casos 38-40
+
+- **THEN** El PDF muestra fecha 26/11/2026 y tasa 924,3534 (o 922,5637 si la Fecha de tasa es otra), con los totales en USD de la factura, también al reimprimir tras aplicar un anticipo.
+
+### Requirement: Un pago en divisa sobre una factura en moneda de la compañía no se devalúa
+
+El widget de créditos pendientes SHALL ofrecer, para un pago en divisa (USD, EUR...) sobre una factura en la moneda de
+la compañía (Bs) cuya fecha sea igual o posterior a la de la factura, el saldo en Bs del propio apunte
+(`abs(amount_residual)`), con la tasa contable del pago (`abs(amount_residual) / abs(amount_residual_currency)`), y el
+cruce SHALL aplicar exactamente ese monto. La divisa no se reconvierte a la tasa del día. Un pago anterior a la
+factura conserva la valoración a la tasa de la factura (la fecha mayor).
+
+#### Scenario: Pago en USD posterior o del mismo día que la factura en Bs
+
+- **GIVEN** una factura de 4.000 Bs y un pago de 111,11 USD cuyo apunte fija 4.000,00 Bs (tasa implícita distinta de la del día por el redondeo a centavos)
+- **WHEN** se aplica desde el widget
+- **THEN** el widget muestra 4.000,00 (no 3.999,96), se aplican 4.000,00, la factura queda pagada, el pago queda sin residual y no se genera diferencial de cambio.
+
+#### Scenario: Pago en USD anterior a la factura en Bs
+
+- **THEN** No cambia: el widget lo valora a la tasa de la factura (la fecha mayor); si el pago vale más que la factura, el residual queda en el pago.
