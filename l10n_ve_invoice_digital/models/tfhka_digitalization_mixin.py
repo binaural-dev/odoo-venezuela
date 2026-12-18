@@ -189,6 +189,15 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 "tfhka_digitalization_error": False,
             })
 
+    def _tfhka_is_ready_to_process(self):
+        """Hook: ``False`` deja el documento en 'queued' y detiene su ámbito
+        de la cola en esta corrida, sin enviarlo ni marcarlo en error. Lo
+        usa un documento que depende de que otro se digitalice antes (la
+        factura hija de terceros espera a su padre, tarea 90428). Quien lo
+        sobrescriba es responsable de dejar dicho por qué espera. Por defecto
+        ``True``."""
+        return True
+
     def _tfhka_process_digitalization(self):
         """Digitalize this single document. Returns True/False (success/failure).
 
@@ -492,6 +501,8 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 limit=QUEUE_BATCH_SIZE,
             )
             for record in queued:
+                if not record._tfhka_is_ready_to_process():
+                    break  # espera a otro documento; el orden del ámbito se respeta
                 success = record._tfhka_process_digitalization()
                 # Commit right after each document so its result is visible in
                 # Odoo immediately, instead of only once the whole batch (up to
@@ -567,6 +578,9 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 if key in halted or index >= len(queue):
                     continue
                 record = queue[index]
+                if not record._tfhka_is_ready_to_process():
+                    halted.add(key)  # espera a otro documento; el orden del ámbito se respeta
+                    continue
                 success = record._tfhka_process_digitalization()
                 self._tfhka_commit()
                 if not success:
