@@ -47,9 +47,9 @@ class AccountMove(models.Model):
         readonly=True,
         string="TFHKA Document Number",
         help="Number The Factory accepted for this document. It differs from "
-             "the journal sequence when the document took the printer's "
-             "numbering (e.g. a Third Party child invoice in 'digitalize "
-             "with payment' mode).",
+             "the journal sequence when the document was sent with a number "
+             "reserved elsewhere (e.g. a Third Party child invoice, which "
+             "takes the number right after its parent's).",
     )
     show_digital_invoice = fields.Boolean(compute="_compute_invisible_check", copy=False)
     show_digital_debit_note = fields.Boolean(string="Show Digital Note Debit", compute="_compute_invisible_check", copy=False)
@@ -313,9 +313,10 @@ class AccountMove(models.Model):
 
         Normalmente es el correlativo del diario: en modo normal la factura se
         renombra al número que adoptó, y en modo con pago se envía el local.
-        La excepción es un documento que tomó la numeración de la imprenta sin
-        renombrarse (la factura hija de terceros, tarea 90428): su número en
-        The Factory solo está en ``tfhka_document_number``. Lo usan la
+        La excepción es un documento enviado con un número reservado sin
+        renombrarse (la factura hija de terceros toma el siguiente al de su
+        padre, tarea 90428): su número en The Factory solo está en
+        ``tfhka_document_number``. Lo usan la
         descarga del PDF y el número de la factura afectada de NC/ND y
         retenciones.
         """

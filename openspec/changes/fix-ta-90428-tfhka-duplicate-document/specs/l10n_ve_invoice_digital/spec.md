@@ -45,20 +45,20 @@ El tipo y el número de identificación que viajan a TFHKA (comprador, sujeto re
 - **WHEN** el contacto tiene `prefix_vat` P y `vat` «AB123456»
 - **THEN** viaja tipo P y número «AB123456»
 
-### Requirement: Numeración de la imprenta en modo con pago
+### Requirement: Número reservado y número en TFHKA
 
-En modo «digitalizar con pago», un documento DEBE (MUST) enviar su correlativo local, salvo que `_use_printer_numbering` devuelva `True`: entonces DEBE (MUST) enviar «último número de la imprenta + 1», igual que en el modo normal. Ese documento NO DEBE (MUST NOT) renombrarse ni mover la secuencia de su diario. El número aceptado por TFHKA DEBE (MUST) guardarse en `tfhka_document_number`, y la descarga del PDF y el número de la factura afectada de NC/ND y retenciones DEBEN (MUST) usarlo cuando exista.
+En modo «digitalizar con pago», un documento DEBE (MUST) enviar su correlativo local, salvo que tenga un número reservado en `tfhka_batch_document_number` (un lote, o la factura hija de terceros): entonces DEBE (MUST) enviar ese número, sin renombrarse ni mover la secuencia de su propio diario. El número aceptado por TFHKA DEBE (MUST) guardarse en `tfhka_document_number`, y la descarga del PDF y el número de la factura afectada de NC/ND y retenciones DEBEN (MUST) usarlo cuando exista.
 
 #### Scenario: Factura normal en modo con pago
 
-- **WHEN** la compañía digitaliza con pago y el hook devuelve `False`
-- **THEN** viaja el correlativo local de la factura
+- **WHEN** la compañía digitaliza con pago y la factura no tiene número reservado
+- **THEN** viaja el correlativo local de la factura, aunque el último de la imprenta sea otro
 
-#### Scenario: Documento con numeración de la imprenta
+#### Scenario: Documento con número reservado
 
-- **WHEN** la compañía digitaliza con pago, el hook devuelve `True` y el último número de la imprenta es 3137
-- **THEN** viaja `numeroDocumento` 3138
-- **AND** al aceptarse, `tfhka_document_number` queda en 3138 y la factura conserva su nombre
+- **WHEN** la compañía digitaliza con pago y la factura tiene reservado el 3143
+- **THEN** viaja `numeroDocumento` 3143
+- **AND** al aceptarse, `tfhka_document_number` queda en 3143 y la factura conserva su nombre
 
 #### Scenario: NC sobre ese documento
 

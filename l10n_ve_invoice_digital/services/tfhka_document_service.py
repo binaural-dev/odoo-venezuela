@@ -95,14 +95,14 @@ class TfhkaDocumentService(models.AbstractModel):
         # cual -- no se vuelve a preguntar "último + 1", porque eso rompería
         # el rango reservado si otra factura de la misma serie se procesó
         # entre medio. Fuera de un lote, el comportamiento es el de siempre:
-        # en modo "pago primero" se usa el correlativo local de Odoo, salvo que
-        # el documento tome la numeración de la imprenta
-        # (``_use_printer_numbering``); en el modo normal SIEMPRE se ADOPTA el
-        # correlativo de The Factory (último + 1) y luego se sincroniza el
-        # diario.
+        # en modo "pago primero" se usa el correlativo local de Odoo; en el
+        # modo normal SIEMPRE se ADOPTA el correlativo de The Factory (último
+        # + 1) y luego se sincroniza el diario. Un número reservado de otra
+        # forma (la factura hija de terceros reserva el siguiente al de su
+        # padre, tarea 90428) también llega por tfhka_batch_document_number.
         if invoice.tfhka_batch_document_number:
             document_number = invoice.tfhka_batch_document_number
-        elif company.digitalization_with_payment_tfhka and not self._use_printer_numbering(invoice):
+        elif company.digitalization_with_payment_tfhka:
             document_number = invoice.sequence_number
         else:
             last = client.get_last_document_number(company, document_type, series, origin=invoice)
@@ -119,20 +119,6 @@ class TfhkaDocumentService(models.AbstractModel):
         document_number = str(document_number)
 
         return self.generate_document_data(invoice, document_number, document_type, series)
-
-    def _use_printer_numbering(self, invoice):
-        """Hook: ``True`` para que, en modo «digitalizar con pago», el
-        documento tome «último de la imprenta + 1» en vez de su correlativo
-        local.
-
-        Ese modo da por hecho que el correlativo del diario es el de The
-        Factory. No vale para un diario con secuencia propia que comparte la
-        numeración única de la imprenta (la factura hija de terceros, tarea
-        90428): mandaría su número local, TFHKA lo rechazaría por duplicado y
-        reintentar mandaría el mismo. El documento no se renombra: el número
-        aceptado queda en ``tfhka_document_number``. Por defecto ``False``.
-        """
-        return False
 
     def generate_document_data(self, invoice, document_number, document_type, series):
         currency_context = self._get_currency_context(invoice)
