@@ -15,7 +15,6 @@ class IGTFUtils(models.AbstractModel):
         company = company or self.env.company
         currency = invoice.currency_id
         precision = currency.rounding
-        # The IGTF is always indexed: converted at the payment date.
         date_conver = payment_date
 
         due_amount = invoice.amount_residual  # ya está en currency
@@ -110,7 +109,6 @@ class IGTFUtils(models.AbstractModel):
         currency = invoice.currency_id
         if not principal or principal <= 0:
             return 0.0
-        # The IGTF is always indexed: converted at the payment date.
         date_conver = payment_date
         convert = currency._convert
         if payment_currency == currency:

@@ -1,5 +1,4 @@
 from collections import defaultdict
-from datetime import timedelta
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 from odoo.tools import float_compare
@@ -131,27 +130,33 @@ class AccountPaymentRegister(models.TransientModel):
             payment.update(rate_values)
 
     def _get_conversion_date(self):
-        """Date used to convert amounts between currencies: always the payment date. A
-        non-indexed payment does not convert at another date: it pays the Bs. of issue and
-        settles the foreign currency at the documents' rate (`_l10n_ve_fixed_invoice_rate`)."""
         return self.payment_date
 
-    def _l10n_ve_fixed_invoice_rate(self):
-        """Whether the payment is non-indexed. `indexed_default` is only the user's choice: it
-        applies only to a payment in Bs. (company currency) of foreign currency documents. Any
-        other payment, including every foreign currency payment and its IGTF, is indexed.
-
-        A non-indexed payment pays the Bs. of issue and settles the foreign currency at the
-        documents' rate, with no exchange difference in Bs. The payment keeps the alternate
-        rate of its date, so the alternate currency difference is recorded as usual."""
+    def _l10n_ve_indexation_applies(self):
+        """The indexation choice only applies to a Bs. payment of foreign currency documents:
+        any other payment is indexed."""
         self.ensure_one()
         comp_curr = self.company_currency_id
         return bool(
-            not self.indexed_default
-            and self.currency_id == comp_curr
+            self.currency_id == comp_curr
             and self.line_ids
             and all(line.currency_id != comp_curr for line in self.line_ids)
         )
+
+    def _l10n_ve_fixed_invoice_rate(self):
+        """Non-indexed payment: it pays the Bs. of issue and settles the foreign currency at the
+        documents' rate, with no exchange difference in Bs. The payment keeps the alternate
+        rate of its date, so the alternate currency difference is recorded as usual."""
+        self.ensure_one()
+        return not self.indexed_default and self._l10n_ve_indexation_applies()
+
+    @api.onchange("currency_id", "line_ids")
+    def _onchange_l10n_ve_indexation_applies(self):
+        """Where the choice does not apply the box shows the payment as indexed."""
+        for wizard in self:
+            wizard.indexed_default = (
+                wizard.company_id.indexed_default if wizard._l10n_ve_indexation_applies() else True
+            )
 
     def _l10n_ve_residual_in_wizard_currency(self, moves):
         """Residual of `moves` (one foreign currency) in the wizard currency: the Bs. of issue
@@ -163,47 +168,9 @@ class AccountPaymentRegister(models.TransientModel):
             sum(moves.mapped("amount_residual")), self.currency_id, self.company_id, self._get_conversion_date(),
         )
 
-    @api.onchange("indexed_default")
-    def _onchange_indexed_default(self):
-        if not self.payment_date or not self.currency_id:
-            return
-
-        # 1. Guardamos la fecha y la tasa original
-        fecha_original = self.payment_date
-        wizard_currency = self.currency_id
-        company = self.company_id or self.env.company
-
-        # Obtener la tasa de la fecha actual (Odoo busca la más cercana hacia atrás)
-        tasa_actual = wizard_currency._get_rates(company, fecha_original).get(wizard_currency.id, 1.0)
-
-        # 2. Buscamos dinámicamente hacia atrás una fecha con tasa distinta
-        fecha_con_tasa_diferente = fecha_original
-        encontrado = False
-        
-        # Buscamos hasta 10 días hacia atrás (para cubrir puentes o feriados largos)
-        for i in range(1, 10):
-            fecha_evaluar = fecha_original - timedelta(days=i)
-            tasa_evaluar = wizard_currency._get_rates(company, fecha_evaluar).get(wizard_currency.id, 1.0)
-            
-            if tasa_evaluar != tasa_actual:
-                fecha_con_tasa_diferente = fecha_evaluar
-                encontrado = True
-                break
-
-        # Si no encontró una tasa diferente (ej. base de datos nueva), restamos 1 día por defecto
-        if not encontrado:
-            fecha_con_tasa_diferente = fecha_original - timedelta(days=1)
-
-        # 3. Aplicamos el truco del cambio temporal
-        self.payment_date = fecha_con_tasa_diferente
-        
-        # Forzamos a Odoo a ejecutar la lógica de conversión con la tasa vieja
-        if hasattr(self, '_compute_amount'):
-            self._compute_amount()
-            
-        # 4. Restauramos la fecha original (Odoo volverá a calcular usando la tasa correcta)
-        self.payment_date = fecha_original
-
+    @api.depends("indexed_default")
+    def _compute_amount(self):
+        return super()._compute_amount()
 
     @api.onchange("amount", "payment_date")
     def _onchange_amount(self):

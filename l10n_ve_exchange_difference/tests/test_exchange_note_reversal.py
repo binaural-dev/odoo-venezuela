@@ -250,8 +250,8 @@ class TestExchangeNoteReversal(ExchangeNoteCommon):
 
     def test_indexed_default_false_on_foreign_payment_still_produces_exchange_note(self):
         """Task 89206: the non-indexed payment only exists in Bs. for foreign currency
-        documents. Paying the USD invoice in USD the box is hidden and, even with the
-        company not indexed, the payment is indexed: it is booked at the payment date and
+        documents. Paying the USD invoice in USD the box is read-only and checked and, even
+        with the company not indexed, the payment is indexed: it is booked at the payment date and
         the exchange note is created, as in `test_exchange_difference_credit_note_branch`."""
         self.company.indexaxion_payment_mode = "to_agreed"
         self.company.indexed_default = False
@@ -276,8 +276,9 @@ class TestExchangeNoteReversal(ExchangeNoteCommon):
         with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
             pay_form.journal_id = self.usd_bank_journal
             pay_form.payment_date = "2011-08-01"
-            with self.assertRaises(AssertionError, msg="The box is hidden on a USD payment."):
-                pay_form.indexed_default = True
+            self.assertTrue(pay_form.indexed_default)
+            with self.assertRaises(AssertionError, msg="The box is read-only on a USD payment."):
+                pay_form.indexed_default = False
             pay_form.save()
         payment_wizard = pay_form.record
         self.assertFalse(payment_wizard._l10n_ve_fixed_invoice_rate())

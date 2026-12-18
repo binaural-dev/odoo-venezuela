@@ -269,9 +269,7 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
             ):
                 continue
 
-            # `payment.igtf_amount` está en la moneda del PAGO. El IGTF
-            # siempre es indexado: se pasa a moneda de compañía a la fecha
-            # del pago, la misma con la que se calculó.
+            # The IGTF is always indexed: same date it was computed at.
             conversion_date = payment.date
             igtf_amount_company_curr = payment.currency_id._convert(
                 payment.igtf_amount, company_currency, payment.company_id, conversion_date,
