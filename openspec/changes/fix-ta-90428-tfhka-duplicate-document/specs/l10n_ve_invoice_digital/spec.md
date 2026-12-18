@@ -44,3 +44,32 @@ El tipo y el número de identificación que viajan a TFHKA (comprador, sujeto re
 
 - **WHEN** el contacto tiene `prefix_vat` P y `vat` «AB123456»
 - **THEN** viaja tipo P y número «AB123456»
+
+### Requirement: Numeración de la imprenta en modo con pago
+
+En modo «digitalizar con pago», un documento DEBE (MUST) enviar su correlativo local, salvo que `_use_printer_numbering` devuelva `True`: entonces DEBE (MUST) enviar «último número de la imprenta + 1», igual que en el modo normal. Ese documento NO DEBE (MUST NOT) renombrarse ni mover la secuencia de su diario. El número aceptado por TFHKA DEBE (MUST) guardarse en `tfhka_document_number`, y la descarga del PDF y el número de la factura afectada de NC/ND y retenciones DEBEN (MUST) usarlo cuando exista.
+
+#### Scenario: Factura normal en modo con pago
+
+- **WHEN** la compañía digitaliza con pago y el hook devuelve `False`
+- **THEN** viaja el correlativo local de la factura
+
+#### Scenario: Documento con numeración de la imprenta
+
+- **WHEN** la compañía digitaliza con pago, el hook devuelve `True` y el último número de la imprenta es 3137
+- **THEN** viaja `numeroDocumento` 3138
+- **AND** al aceptarse, `tfhka_document_number` queda en 3138 y la factura conserva su nombre
+
+#### Scenario: NC sobre ese documento
+
+- **WHEN** se digitaliza una NC sobre una factura con `tfhka_document_number` 3138
+- **THEN** `numeroFacturaAfectada` es 3138
+
+### Requirement: Documento que espera en la cola
+
+Si `_tfhka_is_ready_to_process` devuelve `False`, el cron NO DEBE (MUST NOT) enviar el documento ni cambiar su estado, y DEBE (MUST) detener solo su ámbito (diario) en esa corrida, sin adelantar a los que vienen detrás.
+
+#### Scenario: Documento en espera
+
+- **WHEN** el primer documento en cola de un diario no está listo
+- **THEN** sigue en `queued`, los de detrás de su diario no se procesan, y otro diario se procesa normalmente

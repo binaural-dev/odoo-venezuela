@@ -2650,6 +2650,77 @@ class TestAccountMoveApiCalls(TransactionCase):
         self.assertTrue(credit.is_digitalized)
         self.assertTrue(credit.name.endswith("00000002"))
 
+    # ------------------------------------------------------------------
+    # Tarea 90428: en modo «digitalizar con pago» el documento envía su
+    # correlativo local, salvo que _use_printer_numbering lo mande a tomar
+    # «último de la imprenta + 1» (la factura hija de terceros). El número
+    # aceptado queda en tfhka_document_number y la factura no se renombra.
+    # ------------------------------------------------------------------
+
+    def _send_document_capturing_number(self, inv, last_number, printer_numbering):
+        service = 'odoo.addons.l10n_ve_invoice_digital.services.tfhka_document_service.TfhkaDocumentService'
+        client = 'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient'
+        with patch(f'{client}.query_numbering', return_value=None), \
+                patch(f'{client}.get_last_document_number', return_value=last_number), \
+                patch(f'{service}._use_printer_numbering', return_value=printer_numbering), \
+                patch(f'{service}.generate_document_data') as generate:
+            self.env['tfhka.document.service'].send_document(inv)
+        return generate.call_args.args[1]
+
+    def test_163a_payment_mode_sends_local_sequence(self):
+        self.company.digitalization_with_payment_tfhka = True
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        )
+        number = self._send_document_capturing_number(inv, 3137, printer_numbering=False)
+        self.assertEqual(number, str(inv.sequence_number))
+
+    def test_163b_payment_mode_printer_numbering_takes_last_plus_one(self):
+        self.company.digitalization_with_payment_tfhka = True
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        )
+        number = self._send_document_capturing_number(inv, 3137, printer_numbering=True)
+        self.assertEqual(number, "3138")
+
+    def test_163c_payment_mode_success_keeps_name_and_stores_printer_number(self):
+        self.company.digitalization_with_payment_tfhka = True
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        )
+        name = inv.name
+        with patch(
+            'odoo.addons.l10n_ve_invoice_digital.services.tfhka_document_service.TfhkaDocumentService._send_digitalization_email'
+        ):
+            self.env['tfhka.document.service']._register_success(
+                inv, {"resultado": {"numeroControl": "00-00002898"}}, "3138"
+            )
+        self.assertEqual(inv.tfhka_document_number, "3138")
+        self.assertEqual(inv._get_tfhka_document_number(), "3138")
+        self.assertEqual(inv.name, name, "The local sequence must not be renamed in payment mode.")
+
+    def test_163d_tfhka_document_number_falls_back_to_sequence(self):
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        )
+        self.assertEqual(inv._get_tfhka_document_number(), str(inv.sequence_number))
+
+    def test_163e_credit_note_references_printer_number(self):
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        )
+        inv.tfhka_document_number = "3138"
+        credit = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            move_type="out_refund",
+            reversed_entry_id=inv,
+            do_post=False,
+        )
+        service = self.env['tfhka.document.service']
+        ctx = service._get_currency_context(credit)
+        ident = service._prepare_identification(credit, "02", "1", "", ctx)
+        self.assertEqual(ident["numeroFacturaAfectada"], "3138")
+
     def test_164_send_document_last_number_non_numeric_fallback(self):
         with patch(
             'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.get_last_document_number',
