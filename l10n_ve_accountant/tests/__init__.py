@@ -42,3 +42,4 @@ from . import test_payment_lock_warning_88008
 from . import test_import_invoice_currency_rate
 from . import test_entry_foreign_balance
 from . import test_usd_bill_single_save
+from . import test_exchange_review_translations_89944

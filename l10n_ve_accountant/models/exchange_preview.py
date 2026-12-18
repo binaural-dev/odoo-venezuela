@@ -91,10 +91,15 @@ class AccountMove(models.Model):
 
     @api.model
     def _l10n_ve_skip_external(self):
-        """For modules that send something to another system (payments, fiscal
-        numbers, digital documents): True while a rehearsal that may be rolled back is
-        running, so they must not send. If the rehearsal is kept, it is rolled back and
-        run again for real."""
+        """For code that does something a rollback cannot undo: sending to another
+        system (payments, fiscal numbers, digital documents) or taking a sequence number
+        (`nextval`). True while a rehearsal that may be rolled back is running, so that
+        step must be skipped. If the rehearsal is kept, it is rolled back and run again
+        for real.
+
+        Call it right before that step and only when the step would really happen, never
+        as a general filter: every call that returns True makes a kept rehearsal run a
+        second time."""
         rehearsal = getattr(self.env.cr, REHEARSAL_ATTR, None)
         if rehearsal is not None:
             rehearsal['real_run'] = True
@@ -283,19 +288,50 @@ class AccountMove(models.Model):
     @api.model
     def _l10n_ve_exchange_preview_summary(self, preview, company):
         """Totales de una vista previa: monto nativo y alterno (positivo =
-        ganancia), primera fecha y diario, y si hay notas de débito/crédito."""
+        ganancia), fecha y diario del documento, y si hay notas de débito/crédito.
+
+        Con nota (TA-89944) el documento es la nota: su fecha y su diario son los
+        que se muestran. La nota lleva solo el monto nativo; el alterno va aparte,
+        en un asiento con su propia fecha y diario (`alternate_date`,
+        `alternate_journal_id`)."""
         rows = preview['rows']
         native = sum(row['native'] for row in rows)
         foreign = sum(row['foreign'] for row in rows)
-        dated = sorted((row for row in rows if row.get('date')), key=lambda r: r['date'])
+        notes = [row for row in rows if row['kind'] == 'note']
+
+        def first(selected):
+            dated = sorted((row for row in selected if row.get('date')), key=lambda r: r['date'])
+            return (
+                dated[0]['date'] if dated else False,
+                next((row['journal_id'] for row in selected if row.get('journal_id')), False),
+            )
+
+        date, journal_id = first(notes or rows)
+        alternate_date, alternate_journal_id = first([row for row in rows if row['kind'] != 'note']) if notes else (False, False)
         return {
             'native': company.currency_id.round(native),
             'foreign': company.foreign_currency_id.round(foreign) if company.foreign_currency_id else foreign,
-            'date': dated[0]['date'] if dated else False,
-            'journal_id': next((row['journal_id'] for row in rows if row.get('journal_id')), False),
-            'has_note': any(row['kind'] == 'note' for row in rows),
+            'date': date,
+            'journal_id': journal_id,
+            'has_note': bool(notes),
+            'alternate_date': alternate_date,
+            'alternate_journal_id': alternate_journal_id,
             'error': preview['error'],
         }
+
+    @api.model
+    def _l10n_ve_exchange_review_message(self, message, summary, company):
+        """Mensaje de la revisión: `message` con los montos y, si hay nota y
+        diferencial alterno, en qué asiento y con qué fecha va el alterno."""
+        text = message % self._l10n_ve_exchange_text(summary['native'], summary['foreign'], company)
+        if summary.get('alternate_date') and company.foreign_currency_id and not company.foreign_currency_id.is_zero(summary['foreign']):
+            text = "%s %s" % (text, _(
+                "The debit/credit note only carries the native amount; the alternate amount is "
+                "recorded apart in a journal entry of %(journal)s dated %(date)s.",
+                journal=self.env['account.journal'].browse(summary['alternate_journal_id']).display_name,
+                date=format_date(self.env, summary['alternate_date']),
+            ))
+        return text
 
     @api.model
     def _l10n_ve_exchange_snapshot(self):
