@@ -139,6 +139,30 @@ class AccountPaymentRegister(models.TransientModel):
                 return min(invoice_dates)
         return self.payment_date
 
+    def _l10n_ve_fixed_invoice_rate(self):
+        """Non-indexed payment: in Bs., of foreign currency documents. It pays the Bs. of
+        issue and settles the foreign currency at the documents' rate, with no exchange
+        difference in Bs. The payment keeps the alternate rate of its date, so the
+        alternate currency difference is recorded as usual."""
+        self.ensure_one()
+        comp_curr = self.company_currency_id
+        return bool(
+            not self.indexed_default
+            and self.currency_id == comp_curr
+            and self.line_ids
+            and all(line.currency_id != comp_curr for line in self.line_ids)
+        )
+
+    def _l10n_ve_residual_in_wizard_currency(self, moves):
+        """Residual of `moves` (one foreign currency) in the wizard currency: the Bs. of issue
+        on a non-indexed payment, else converted at the conversion date."""
+        self.ensure_one()
+        if self._l10n_ve_fixed_invoice_rate():
+            return abs(sum(moves.mapped("amount_residual_signed")))
+        return moves.currency_id[:1]._convert(
+            sum(moves.mapped("amount_residual")), self.currency_id, self.company_id, self._get_conversion_date(),
+        )
+
     @api.onchange("indexed_default")
     def _onchange_indexed_default(self):
         if not self.payment_date or not self.currency_id:
@@ -214,7 +238,7 @@ class AccountPaymentRegister(models.TransientModel):
             if currency == wizard_curr:
                 total_amount += amount_residual_currency
             elif currency != comp_curr and wizard_curr == comp_curr:
-                if self.indexed_default and same_date_as_invoice:
+                if not self.indexed_default or same_date_as_invoice:
                     total_amount += amount_residual
                 else:
                     total_amount += currency._convert(
@@ -261,6 +285,22 @@ class AccountPaymentRegister(models.TransientModel):
             if float_compare(wizard.amount, 0.0, precision_rounding=wizard.currency_id.rounding) == 0:
                 raise UserError(_("The amount to pay cannot be 0.0."))
         return super().action_create_payments()
+
+    def _reconcile_payments(self, to_process, edit_mode=False):
+        # Non-indexed Bs. payment: Odoo's forced rate (`forced_rate_from_register_payment`)
+        # equal to the documents' one, so the Bs. settle the foreign currency at the issue rate.
+        # A rate Odoo already forced (payment difference written off to the exchange account,
+        # "Mark as fully paid") is kept: it settles the whole document and sends the
+        # difference to the exchange difference, as the user chose.
+        if len(self) == 1 and self._l10n_ve_fixed_invoice_rate():
+            for vals in to_process:
+                if 'rate' in vals:
+                    continue
+                lines = vals['to_reconcile'].filtered(lambda l: l.currency_id != self.company_currency_id)
+                residual = sum(lines.mapped('amount_residual'))
+                if lines and len(lines.currency_id) == 1 and not self.company_currency_id.is_zero(residual):
+                    vals['rate'] = abs(sum(lines.mapped('amount_residual_currency')) / residual)
+        return super()._reconcile_payments(to_process, edit_mode=edit_mode)
 
     def _create_payments(self):
         """
