@@ -23,7 +23,7 @@
             </xpath>
             <xpath expr="//button[@name='print_dispatch_guide']" position="after">
                 <button name="action_tfhka_retry_digitalization" string="Retry Digitalization" type="object"
-                        invisible="not tfhka_digitalization_error or tfhka_digitalization_state not in ('error', 'data_error', 'queued')"
+                        invisible="tfhka_digitalization_state not in ('error', 'data_error')"
                         class="btn-danger"/>
             </xpath>
             <xpath expr="//button[@name='print_dispatch_guide']" position="attributes">
