@@ -82,10 +82,12 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
 
     Invariant maintained by that cron (see ``_tfhka_cron_process_queue``): a given
     model never has more than one document in 'processing' and never more
-    than one in 'error' at the same time *within the same queue scope* (see
-    ``_tfhka_queue_scope_field`` below) -- a document in 'error' halts only
-    its own scope's queue until a human resolves it, never skipping ahead of
-    an unresolved failure within that scope. Digitalization is only ever
+    than one active (not cancelled) document in 'error' at the same time
+    *within the same queue scope* (see ``_tfhka_queue_scope_field`` below) --
+    such a document halts only its own scope's queue until a human resolves
+    it, never skipping ahead of an unresolved failure within that scope, and
+    the documents waiting behind it say which one it is (see
+    ``_tfhka_queue_blocker_domain`` / ``_tfhka_notify_queue_blocked``). Digitalization is only ever
     triggered by that cron step (never inline by a button or a request), so
     nothing else can race it into moving a document to 'processing'.
     """
@@ -301,6 +303,54 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             self.message_post(body=status_message(message, "error"))
             return False
 
+    def _tfhka_queue_blocker_domain(self):
+        """Documentos que detienen la cola de su ámbito: en 'error' o
+        'data_error' y no cancelados.
+
+        El orden estricto por ámbito es intencional (TFHKA exige numeración
+        consecutiva, y un documento que se adelanta deja al anterior con un
+        número de control mayor y una fecha «anterior a la última
+        digitalizada»). Pero un documento cancelado ya no se va a enviar:
+        si quedó en error al cancelarse (``button_cancel`` lo permite en ese
+        estado), detenía el diario para siempre sin que nada lo dijera
+        (tarea 90602, HT-11). Lo mismo aplica a retenciones y guías.
+        """
+        domain = [("tfhka_digitalization_state", "in", ("error", "data_error"))]
+        if "state" in self._fields:
+            domain.append(("state", "!=", "cancel"))
+        return domain
+
+    def _tfhka_notify_queue_blocked(self, blocker, domain_extra):
+        """Dice a cada documento en cola del ámbito qué documento lo detiene
+        (tareas 90462 y 90602).
+
+        Antes la cola se detenía sin mensaje ni registro en el log de la API,
+        y el documento que esperaba parecía colgado. El aviso queda en
+        ``tfhka_digitalization_error`` (visible en el formulario también en
+        cola) y en el chatter, una sola vez por documento que bloquea: el cron
+        corre cada minuto y no debe repetirlo.
+        """
+        state_label = dict(
+            self._fields["tfhka_digitalization_state"]._description_selection(self.env)
+        ).get(blocker.tfhka_digitalization_state, blocker.tfhka_digitalization_state)
+        message = _(
+            "Waiting for %(blocker)s, which is in %(state)s: documents are sent "
+            "to TFHKA in order. Fix it and retry its digitalization, and this "
+            "one will follow."
+        ) % {"blocker": blocker.display_name, "state": state_label}
+        waiting = self.search(
+            [("tfhka_digitalization_state", "=", "queued")] + domain_extra
+        ).filtered(lambda record: record.tfhka_digitalization_error != message)
+        if not waiting:
+            return
+        _logger.info(
+            "TFHKA: %s #%s (%s) halts the queue of %s waiting document(s).",
+            blocker._name, blocker.id, blocker.tfhka_digitalization_state, len(waiting),
+        )
+        for record in waiting:
+            record.tfhka_digitalization_error = message
+            record.message_post(body=message)
+
     def _tfhka_queue_scope_domains(self, states):
         """Partitions this model's queue into independent scopes (see
         ``_tfhka_queue_scope_field``).
@@ -484,7 +534,13 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         ):
             if not self._tfhka_recover_stuck_processing(domain_extra):
                 continue
-            if self.search_count([("tfhka_digitalization_state", "in", ("error", "data_error"))] + domain_extra):
+            blocker = self.search(
+                self._tfhka_queue_blocker_domain() + domain_extra,
+                order="tfhka_queued_at asc, id asc",
+                limit=1,
+            )
+            if blocker:
+                self._tfhka_notify_queue_blocked(blocker, domain_extra)
                 continue
             queued = self.search(
                 [("tfhka_digitalization_state", "=", "queued")] + domain_extra,
@@ -550,7 +606,13 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 if not model._tfhka_recover_stuck_processing(domain_extra):
                     halted.add(key)
                     continue
-                if model.search_count([("tfhka_digitalization_state", "in", ("error", "data_error"))] + domain_extra):
+                blocker = model.search(
+                    model._tfhka_queue_blocker_domain() + domain_extra,
+                    order="tfhka_queued_at asc, id asc",
+                    limit=1,
+                )
+                if blocker:
+                    model._tfhka_notify_queue_blocked(blocker, domain_extra)
                     halted.add(key)
                     continue
                 queue = model.search(
@@ -573,8 +635,9 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                     halted.add(key)  # halt only this (model, scope) pair; others keep going
 
     def _tfhka_digitalization_alert_data(self, model_names):
-        """Records currently blocking their model's queue (state in ('error',
-        'data_error')), across the given models, for the top-of-page alert
+        """Records currently blocking their model's queue (see
+        ``_tfhka_queue_blocker_domain``: 'error'/'data_error', not cancelled),
+        across the given models, for the top-of-page alert
         banner (see ``views/tfhka_digitalization_alert.xml``).
 
         Internal-users only, and no ``sudo()``: the banner renders on every
@@ -596,10 +659,10 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             if not hasattr(model, "_tfhka_process_digitalization"):
                 continue
             try:
-                records = model.search([
-                    ("tfhka_digitalization_state", "in", ("error", "data_error")),
-                    ("company_id", "in", self.env.companies.ids),
-                ])
+                records = model.search(
+                    model._tfhka_queue_blocker_domain()
+                    + [("company_id", "in", self.env.companies.ids)]
+                )
             except AccessError:
                 continue
             for record in records:
