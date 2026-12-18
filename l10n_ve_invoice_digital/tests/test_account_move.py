@@ -3385,6 +3385,108 @@ class TestAccountMoveApiCalls(TransactionCase):
         methods = self.env['tfhka.document.service']._prepare_payments(invoice)
         self.assertEqual(methods, [])
 
+    def test_182f_prepare_payments_advance_cross_uses_original_payment_journal(self):
+        # Tarea 90427 (HT-07): el anticipo aplicado con «Agregar» se concilia
+        # a través de un asiento de cruce del diario de anticipos, sin
+        # account.payment y sin código de forma de pago. La forma de pago es
+        # la del diario por donde entró el anticipo (Banesco, 02), y el monto
+        # es lo aplicado a esta factura, no el anticipo completo.
+        banesco = self.env['payment.method.tfhka'].search([('code', '=', '02')], limit=1)
+        self.assertTrue(banesco, "la forma de pago 02 viene en los datos del módulo")
+        self.bank_journal_usd.payment_method_code = banesco
+        self.assertFalse(self.cross_journal.payment_method_code)
+        advance = self._create_payment(amount=100)
+
+        cross = self._create_manual_entry(amount=60.0, journal=self.cross_journal)
+        cross.write({
+            'origin_payment_advanced_payment_id': advance.id,
+            'is_advance_move': True,
+        })
+        invoice = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}]
+        )
+        invoice.invoice_payments_widget = {"content": [{
+            "account_payment_id": False,
+            "move_id": cross.id,
+            "amount": 60.0,
+            "currency_id": self.currency_usd.id,
+        }]}
+
+        methods = self.env['tfhka.document.service']._prepare_payments(invoice)
+        self.assertEqual(len(methods), 1)
+        self.assertEqual(methods[0]["forma"], "02")
+        self.assertEqual(methods[0]["descripcion"], banesco.description)
+        self.assertEqual(methods[0]["monto"], "60.0")
+
+    def test_182h_prepare_payments_reconciled_advance_cross(self):
+        # Igual que 182f, pero con la conciliación real: el widget de pagos lo
+        # arma Odoo desde el parcial entre la CxC de la factura y la del cruce.
+        banesco = self.env['payment.method.tfhka'].search([('code', '=', '02')], limit=1)
+        self.assertTrue(banesco, "la forma de pago 02 viene en los datos del módulo")
+        self.bank_journal_usd.payment_method_code = banesco
+        advance = self._create_payment(amount=100)
+        invoice = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}],
+            currency_id=self.company.currency_id.id,
+            post_context={"move_action_post_alert": True},
+        )
+        self.assertEqual(invoice.state, "posted")
+        invoice_line = invoice.line_ids.filtered(lambda l: l.account_type == "asset_receivable")
+        # Cruce como el de l10n_ve_igtf: CxC del cliente contra la cuenta del
+        # anticipo, en el diario de anticipos y ligado al pago de anticipo.
+        cross = self.env['account.move'].create({
+            'move_type': 'entry',
+            'journal_id': self.cross_journal.id,
+            'ref': 'CRUCE DE ANTICIPO',
+            'is_advance_move': True,
+            'origin_payment_advanced_payment_id': advance.id,
+            'line_ids': [
+                Command.create({
+                    'account_id': invoice_line.account_id.id,
+                    'partner_id': invoice.partner_id.id,
+                    'debit': 0.0,
+                    'credit': 50.0,
+                }),
+                Command.create({
+                    'account_id': self.acc_income.id,
+                    'partner_id': invoice.partner_id.id,
+                    'debit': 50.0,
+                    'credit': 0.0,
+                }),
+            ],
+        })
+        cross.action_post()
+        cross_line = cross.line_ids.filtered(lambda l: l.account_id == invoice_line.account_id)
+        (invoice_line + cross_line).reconcile()
+        invoice.invalidate_recordset()
+
+        content = (invoice.invoice_payments_widget or {}).get("content", [])
+        self.assertEqual(len(content), 1)
+        self.assertFalse(content[0].get("account_payment_id"))
+
+        methods = self.env['tfhka.document.service']._prepare_payments(invoice)
+        self.assertEqual(len(methods), 1)
+        self.assertEqual(methods[0]["forma"], "02")
+        self.assertEqual(methods[0]["monto"], "50.0")
+
+    def test_182g_prepare_payments_manual_entry_keeps_its_journal(self):
+        # Un asiento manual que no viene de un anticipo sigue tomando la
+        # forma de pago de su propio diario: sin código, la forma queda
+        # vacía y la validación de formasPago lo detiene como antes.
+        entry = self._create_manual_entry(amount=50.0, journal=self.cross_journal)
+        invoice = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}]
+        )
+        invoice.invoice_payments_widget = {"content": [{
+            "account_payment_id": False,
+            "move_id": entry.id,
+            "amount": 50.0,
+            "currency_id": self.currency_usd.id,
+        }]}
+        methods = self.env['tfhka.document.service']._prepare_payments(invoice)
+        self.assertEqual(len(methods), 1)
+        self.assertEqual(methods[0]["forma"], "")
+
     def test_182e_build_payment_info_from_move_foreign_currency(self):
         self._force_company_currency(self.company, self.currency_vef)
         self.currency_vef.code_tfhka = "VES"

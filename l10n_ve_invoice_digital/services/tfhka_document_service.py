@@ -1228,8 +1228,24 @@ class TfhkaDocumentService(models.AbstractModel):
         )
         amount = abs(widget_item.get('amount') or 0.0)
         return self._build_payment_info_values(
-            entry.journal_id, payment_currency, entry.date, amount, entry.foreign_rate,
+            self._get_payment_move_journal(entry), payment_currency, entry.date, amount, entry.foreign_rate,
         )
+
+    def _get_payment_move_journal(self, entry):
+        """Diario del que sale la forma de pago de un asiento sin account.payment.
+
+        El cruce de un anticipo («Agregar» en el widget de la factura) es un
+        asiento del diario de anticipos (``advance_payment_igtf_journal_id``)
+        que solo reclasifica saldo: el dinero entró antes, con el pago de
+        anticipo (``origin_payment_advanced_payment_id``). La forma de pago es
+        la del diario de ese pago (p. ej. Banesco, 02). El diario de anticipos
+        no tiene código, y darle uno mandaría una forma de pago que puede no
+        ser la del banco por donde entró el dinero (tarea 90427).
+        """
+        advance_payment = entry.origin_payment_advanced_payment_id
+        if advance_payment:
+            return advance_payment.journal_id
+        return entry.journal_id
 
     def _prepare_additional_information(self, invoice):
         """Prepara la sección ``infoAdicional`` del documento.
