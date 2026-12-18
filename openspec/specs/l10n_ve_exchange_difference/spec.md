@@ -661,6 +661,15 @@ Un pago (`account.payment`) o un asistente de registrar pago con fecha posterior
 - **WHEN** una nota de diferencial se revierte con el wizard estándar
 - **THEN** la reversión no debe tener `invoice_date` (tasa) posterior a su `invoice_date_display`; el test usa la misma fecha de la nota original
 
+### Requirement: Notas de diferencial en la vista previa
+
+En modo de vista previa la nota de diferencial DEBE (MUST) contarse en el resumen sin quedar creada.
+
+#### Scenario: Vista previa con notas de diferencial activas
+
+- **WHEN** la compañía genera notas de diferencial y se pide la vista previa de un cruce
+- **THEN** el resumen muestra la nota como documento y no queda ninguna nota creada
+
 ### Requirement: El asiento de diferencial lleva la fecha que calcula el nativo
 
 El asiento interno de diferencial cambiario SHALL llevar siempre la fecha que calcula el asiento nativo (`journal.accounting_date` del core). `l10n_ve_exchange_difference` SHALL NOT sustituirla por la de la factura ni por la del pago: se retira `_l10n_ve_keep_exchange_entry_date`, que forzaba la fecha de la factura en compras (regla del change `ta-88006-pago-misma-fecha-bs-factura`, que se deja sin editar). El diferencial alterno de los anticipos en Bs pasa por este mismo asiento.

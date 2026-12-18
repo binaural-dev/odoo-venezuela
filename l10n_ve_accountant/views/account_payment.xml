@@ -53,4 +53,41 @@
             </xpath>
         </field>
     </record>
+
+    <!-- TA-88008: pago en borrador con fecha en período bloqueado -->
+    <record id="view_account_payment_form_l10n_ve_lock_warning" model="ir.ui.view">
+        <field name="name">account.payment.form.l10n.ve.lock.warning</field>
+        <field name="model">account.payment</field>
+        <field name="inherit_id" ref="account.view_account_payment_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header/button[@name='action_post']" position="attributes">
+                <attribute name="context">{'l10n_ve_confirm_lock_date': True}</attribute>
+            </xpath>
+            <xpath expr="//sheet" position="before">
+                <div class="alert alert-warning mb-2" role="alert" name="l10n_ve_lock_alert"
+                     invisible="not l10n_ve_date_message or state != 'draft'">
+                    <field name="l10n_ve_date_message" class="fw-bold"/>
+                </div>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_l10n_ve_payment_lock_confirm_form" model="ir.ui.view">
+        <field name="name">l10n_ve.payment.lock.confirm.form</field>
+        <field name="model">l10n_ve.payment.lock.confirm</field>
+        <field name="arch" type="xml">
+            <form string="Locked period">
+                <field name="payment_ids" invisible="1"/>
+                <div role="alert" class="alert alert-warning">
+                    <field name="message" class="fw-bold"/>
+                </div>
+                <p>Odoo will post the payment on the first free date. Go back if you prefer to change the payment date.</p>
+                <footer>
+                    <button name="action_confirm" string="Confirm with that date" type="object" class="btn-primary" data-hotkey="q"/>
+                    <button string="Go back and change the date" special="cancel" data-hotkey="x"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
 </odoo>
