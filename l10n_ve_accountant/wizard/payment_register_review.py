@@ -63,8 +63,8 @@ class AccountPaymentRegister(models.TransientModel):
             wizard.l10n_ve_posting_date = posting_date
             wizard.l10n_ve_date_message = wizard._l10n_ve_lock_message(
                 wizard.payment_date, posting_date, lock_dates, wizard.amount, wizard.currency_id, wizard.company_id,
-                # Los Bs exactos salen en la revisión, del pago real: el wizard puede
-                # convertir con otra fecha (`l10n_ve_conversion_date`).
+                # Los Bs exactos salen en la revisión, del pago real: un pago no indexado
+                # paga los Bs de emisión, no los de la tasa del día.
                 show_company_amount=False)
 
     # --- Creación con revisión -----------------------------------------------------------------

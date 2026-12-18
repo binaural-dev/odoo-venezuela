@@ -10,12 +10,12 @@ class IGTFUtils(models.AbstractModel):
     @api.model
     def calculate_igtf_for_payment(
         self, invoice, amount_payment, payment_currency,
-        payment_date, company=None, base=False, indexed_default=True
+        payment_date, company=None, base=False,
     ):
         company = company or self.env.company
         currency = invoice.currency_id
         precision = currency.rounding
-        date_conver = payment_date if indexed_default else invoice.invoice_date
+        date_conver = payment_date
 
         due_amount = invoice.amount_residual  # ya está en currency
         if payment_currency == currency:
@@ -96,7 +96,7 @@ class IGTFUtils(models.AbstractModel):
 
     @api.model
     def igtf_for_principal(self, invoice, principal, payment_currency, payment_date,
-                           company=None, indexed_default=True, rounded=True):
+                           company=None, rounded=True):
         """IGTF (in the payment currency) of paying `principal` of the invoice.
 
         `principal` is the AMOUNT credited to the debt, without IGTF. The IGTF is
@@ -109,7 +109,7 @@ class IGTFUtils(models.AbstractModel):
         currency = invoice.currency_id
         if not principal or principal <= 0:
             return 0.0
-        date_conver = payment_date if indexed_default else invoice.invoice_date
+        date_conver = payment_date
         convert = currency._convert
         if payment_currency == currency:
             principal_inv, tolerance = principal, currency.rounding
