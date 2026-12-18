@@ -38,13 +38,19 @@ class TestDonationFromBankStatement(TestDonationCommon):
         })
 
     def _statement_line(self, amount=1000.0, partner=True, date=None):
-        return self.env["account.bank.statement.line"].create({
+        statement_line = self.env["account.bank.statement.line"].create({
             "journal_id": self.journal_bank.id,
             "date": date or fields.Date.today(),
             "payment_ref": "Gift of the donor",
-            "partner_id": self.donor.id if partner else False,
+            "partner_id": self.donor.id,
             "amount": amount,
         })
+        if not partner:
+            # Enterprise looks the contact up (`_retrieve_partner`) when a line is created without
+            # one, and that lookup depends on the Enterprise version and is not what is tested
+            # here: the line is created with the donor and the contact is removed afterwards.
+            statement_line.partner_id = False
+        return statement_line
 
     def _reconcile_against(self, statement_line, account):
         _liquidity, suspense, _other = statement_line._seek_for_lines()

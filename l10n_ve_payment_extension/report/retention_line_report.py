@@ -36,6 +36,14 @@ class RetentionLineReport(models.Model):
     state_show = fields.Char(string="State")
     type = fields.Char()
     type_show = fields.Char(string="Type")
+    type_retention = fields.Selection(
+        [
+            ("iva", "IVA"),
+            ("stamp", "Stamp Tax 1x1000"),
+            ("social_resp", "Social Responsibility"),
+        ],
+        string="Retention Type",
+    )
 
     @property
     def _table_query(self):
@@ -84,7 +92,10 @@ class RetentionLineReport(models.Model):
                 r.date_accounting AS retention_date_accounting,
                 r.date AS retention_date,
                 rl.aliquot::VARCHAR AS raw_aliquot,
-                w.value::VARCHAR AS raw_retention_percentage,"""
+                CASE
+                    WHEN r.type_retention = 'iva' THEN w.value::VARCHAR
+                END AS raw_retention_percentage,
+                r.type_retention AS type_retention,"""
             + amounts_query
             + """
                 r.state AS state,
@@ -111,16 +122,31 @@ class RetentionLineReport(models.Model):
             JOIN account_retention_line rl ON r.id = rl.retention_id
             JOIN account_move i ON rl.move_id = i.id
             JOIN res_partner p ON r.partner_id = p.id
-            JOIN account_withholding_type w ON p.withholding_type_id = w.id
+            JOIN res_company co ON co.id = r.company_id
+            JOIN res_partner cp ON cp.id = CASE
+                WHEN r.type IN (
+                    'out_invoice', 'out_refund', 'out_debit', 'out_contingence'
+                )
+                THEN co.partner_id
+                ELSE p.commercial_partner_id
+            END
+            LEFT JOIN account_withholding_type w ON cp.withholding_type_id = w.id
         """
 
     def _where(self):
         return """
-            r.type_retention = 'iva'
+            r.type_retention IN ('iva', 'stamp', 'social_resp')
+            AND (r.type_retention != 'iva' OR w.id IS NOT NULL)
         """
 
-    @api.depends("raw_aliquot", "raw_retention_percentage")
+    @api.depends("raw_aliquot", "raw_retention_percentage", "type_retention")
     def _compute_percentages(self):
         for record in self:
-            record.aliquot = f"{record.raw_aliquot}%"
-            record.retention_percentage = f"{record.raw_retention_percentage}%"
+            # The stamp tax rate is per thousand; the others, percentages.
+            unit = "‰" if record.type_retention == "stamp" else "%"
+            record.aliquot = f"{record.raw_aliquot}{unit}"
+            record.retention_percentage = (
+                f"{record.raw_retention_percentage}%"
+                if record.raw_retention_percentage
+                else ""
+            )

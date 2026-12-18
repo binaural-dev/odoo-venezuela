@@ -333,6 +333,22 @@ Este tercer paso NO recalcula ni fuerza un total "esperado" a partir de `amount_
 - **WHEN** se ejecuta `button_draft()`/`button_cancel()` y el `unlink()` de la línea de IVA vieja dispara una reentrada prematura de `_sync_dynamic_lines` para ese move, con la línea vieja ya borrada pero la nueva todavía sin crear
 - **THEN** esa reentrada prematura no deja bloqueada la caché `_real_portion_distributed`: `_sync_tax_lines` la limpia al terminar de crear la línea nueva, así que la siguiente invocación de `_distribute_invoice_real_portion` recalcula sobre las líneas ya completas y el asiento queda balanceado
 
+### Requirement: El reparto de la porción real corre con el asiento completo
+
+El reparto de la porción real (`_distribute_final_real_portion` y `_apply_product_real_portion`) NO DEBE (MUST NOT) correr sobre una factura mientras su propio `_sync_dynamic_lines` está en curso. La factura queda marcada en `_dynamic_lines_in_progress` desde el inicio de ese sync. Un sync anidado, abierto por un `write` sobre la misma factura en medio del sync (por ejemplo, el núcleo asignando `tax_country_id` al crear la línea de CxP), no reparte nada. El reparto lo hace el sync externo al terminar, con el asiento completo.
+
+#### Scenario: Factura de proveedor en USD armada en un solo guardado (ticket 17016)
+
+- **GIVEN** una factura de proveedor guardada como borrador en VEF y sin proveedor
+- **WHEN** desde el formulario se cargan proveedor, moneda USD y líneas con IVA 16 % en un mismo guardado y luego se confirma
+- **THEN** la factura se confirma, cada línea tiene saldo e importe en USD del mismo signo, y el saldo de cada línea de producto es su importe en USD por la tasa
+
+#### Scenario: Volver a confirmar una factura con IVA incluido conserva la base en Bs.
+
+- **GIVEN** una factura en divisa con IVA incluido, confirmada y pasada a borrador tras editar la tasa de su fecha
+- **WHEN** se vuelve a confirmar
+- **THEN** ningún saldo cambia: el reparto por línea no rehace la base como importe en USD por tasa mientras corre el sync de la factura
+
 ### Requirement: Totales de factura en moneda alterna
 
 Las facturas DEBEN (MUST) exponer `foreign_total_billed`, `foreign_untaxed_total` y `foreign_taxable_income` calculados desde las claves `total_amount_foreign_currency` / `base_amount_foreign_currency` de `tax_totals`; cuando la factura está en una tercera moneda, `foreign_total_billed` y `foreign_untaxed_total` se obtienen convirtiendo `amount_total` / `amount_untaxed` a la moneda alterna a la fecha de factura.
@@ -1096,3 +1112,179 @@ El reporte Detalle de ventas (`account.invoices.details`) DEBE (MUST) poder impr
 - **GIVEN** un asiento contable (sin `tax_totals`) y una factura en el mismo recordset, el asiento primero
 - **WHEN** se calcula `detailed_amounts` sobre el lote
 - **THEN** el asiento queda con `detailed_amounts` vacío y la factura se calcula igual
+
+### Requirement: La unidad tributaria es global
+
+El modelo `tax.unit` NO DEBE (MUST NOT) tener compañía: no define `company_id`
+y cada unidad tributaria es visible y utilizable desde cualquier compañía,
+porque la UT es un valor nacional publicado por el SENIAT. La migración
+19.0.1.1.4 (19.0.1.0.55 en `maintenance-19.0`) DEBE (MUST) quitar la compañía
+de las unidades tributarias existentes (deja `company_id` en `NULL` y sin
+`NOT NULL` antes de que el ORM elimine la columna). Su versión DEBE (MUST) ser
+mayor que la de `l10n_ve_accountant` ya instalada en las bases de la línea
+19.0, para que la actualización la ejecute.
+
+#### Scenario: Otra compañía ve la unidad tributaria
+
+- **GIVEN** una unidad tributaria creada con la compañía A activa
+- **WHEN** se buscan unidades tributarias con la compañía B como única compañía permitida
+- **THEN** la unidad tributaria aparece en el resultado
+
+#### Scenario: Base con unidades tributarias de una compañía
+
+- **GIVEN** una base con `l10n_ve_accountant` 19.0.1.1.3 o anterior y unidades tributarias que tienen `company_id`
+- **WHEN** se actualiza `l10n_ve_accountant`
+- **THEN** las unidades tributarias quedan sin compañía y conservan su valor, fecha y estado
+
+### Requirement: La tarifa de la factura solo cambia con el cliente
+
+Una factura que ya tiene tarifa DEBE (MUST) conservarla al cambiar el diario o la compañía; la tarifa solo DEBE (MUST) recalcularse cuando cambia el cliente, o cuando la tarifa pertenece a una compañía que no es la de la factura ni una de sus padres. La tarifa y la factura DEBEN (MUST) tener la misma divisa, por lo que la moneda y los precios de las líneas no cambian al cambiar el diario.
+
+#### Scenario: Cambio de diario en una factura creada desde un pedido en USD
+
+- **WHEN** una factura en borrador con tarifa USD cambia a un diario sin moneda de otra sucursal, y el cliente web envía también `company_id` y `currency_id`
+- **THEN** la tarifa, la moneda (USD) y los precios de las líneas no cambian y el guardado no falla
+
+#### Scenario: Cambio de cliente
+
+- **WHEN** se cambia el cliente de la factura
+- **THEN** la tarifa se recalcula con la del nuevo cliente
+
+#### Scenario: Cambio de cliente y luego de diario
+
+- **WHEN** en la misma transacción se cambia el cliente y después el diario
+- **THEN** el cambio de diario conserva la tarifa vigente
+
+#### Scenario: Tarifa de una compañía no emparentada
+
+- **WHEN** la tarifa de la factura pertenece a una compañía que no es la de la factura ni una de sus padres
+- **THEN** la tarifa se recalcula
+
+### Requirement: El diario de la factura se muestra siempre
+
+El campo Diario de la factura DEBE (MUST) mostrarse siempre (`show_journal` verdadero), aunque la compañía tenga un solo diario adecuado para el tipo de documento, porque define la serie, el libro fiscal y la numeración.
+
+#### Scenario: Factura nueva con un solo diario
+
+- **GIVEN** una compañía con un solo diario de ventas
+- **WHEN** se abre el formulario de una factura de cliente nueva
+- **THEN** el diario se muestra y se puede asignar
+
+#### Scenario: Factura guardada con un solo diario
+
+- **GIVEN** una compañía con un solo diario de compras
+- **WHEN** se guarda una factura de proveedor
+- **THEN** la factura guardada sigue mostrando el diario
+
+### Requirement: La importación de facturas valida la tasa de cambio
+
+Al importar facturas desde el asistente de importación, la Tasa de cambio (`invoice_currency_rate`) DEBE (MUST) ser una tasa registrada, y si no lo es, la importación DEBE bloquearse. En una factura en la moneda de la compañía la tasa debe ser 1. En otra moneda debe coincidir con la tasa registrada en la fecha de la factura. También DEBE existir una tasa registrada en esa fecha para la moneda de la factura y para la moneda alterna de la compañía. Una celda de tasa vacía se toma como la tasa registrada.
+
+#### Scenario: Factura en la moneda de la compañía con tasa distinta de 1
+
+- **GIVEN** un archivo con una factura en Bs y la Tasa de cambio 349,9272
+- **WHEN** se pulsa Probar o Importar en el asistente
+- **THEN** aparece el aviso «La Tasa de cambio (349.9272) debe ser 1…» y no se crea ninguna factura
+
+#### Scenario: Factura en otra moneda con una tasa que no es la registrada
+
+- **GIVEN** una factura en USD con una tasa que no corresponde a la registrada en su fecha
+- **WHEN** se importa
+- **THEN** el aviso muestra la tasa registrada y no se crea ninguna factura
+
+#### Scenario: Compañía en USD y factura en Bs con una tasa cercana a la registrada
+
+- **GIVEN** una compañía en USD con Bs como moneda alterna y la tasa 349,9272 registrada en la fecha de la factura
+- **WHEN** se importa una factura en Bs con la Tasa de cambio 349,90
+- **THEN** la importación se bloquea: la tasa y su inversa deben coincidir con las registradas con la precisión «Tasa», sea cual sea la moneda de la compañía
+
+#### Scenario: Falta la tasa del día
+
+- **GIVEN** una factura cuya fecha no tiene tasa registrada para su moneda o para la moneda alterna
+- **WHEN** se importa
+- **THEN** el aviso pide registrar la tasa y no se crea ninguna factura
+
+#### Scenario: Varias facturas y una sola con problema
+
+- **GIVEN** un archivo con dos facturas y solo la primera con la tasa mal
+- **WHEN** se pulsa Probar
+- **THEN** el aviso señala solo la fila de la primera, y no se importa ninguna
+
+#### Scenario: Celda vacía o sin columna
+
+- **WHEN** la columna de tasa está vacía o no existe
+- **THEN** la factura toma la tasa registrada (1 en la moneda de la compañía)
+
+### Requirement: El asistente de importación no ofrece los campos de moneda alterna calculados
+
+En facturas y sus líneas, el asistente de importación NO DEBE (MUST NOT) ofrecer:
+- los campos `foreign_*`, salvo `foreign_debit_adjustment` y `foreign_credit_adjustment`;
+- `manually_set_rate`, `last_foreign_rate` y `not_foreign_recalculate`;
+- los `l10n_ve_exchange_foreign_*`.
+
+Esos campos se calculan a partir de los montos nativos o solo los asigna el código.
+
+#### Scenario: Columna de un campo alterno calculado
+
+- **GIVEN** un archivo con la columna `invoice_line_ids/foreign_price`
+- **WHEN** se carga en el asistente
+- **THEN** la columna queda sin campo asociado, y la factura importada tiene los montos alternos calculados
+
+#### Scenario: Otros modelos
+
+- **WHEN** se importa un modelo distinto de facturas y apuntes
+- **THEN** sus campos `foreign_*` se siguen ofreciendo
+
+### Requirement: Los asientos que no son facturas cuadran en moneda alterna
+
+En un asiento que no es factura, los apuntes que valoran su balance a la tasa (rama de conversión de `_get_non_invoice_foreign_value`) DEBEN (MUST) sumar en la moneda alterna el redondeo de su total exacto. La diferencia entre la suma de sus valores redondeados y ese redondeo DEBE (MUST) repartirse de a una unidad de la moneda alterna entre los apuntes que pueden absorberla, empezando por los que más perdieron al redondear (mayor resto).
+
+NO DEBEN (MUST NOT) absorber la diferencia los apuntes de banco o caja, CxC, CxP, cuentas de anticipo, las cuentas del diario (principal, transitoria, pagos o cobros pendientes) ni las de origen y destino del pago, porque su monto alterno se concilia contra la factura o el extracto. La decisión va por el papel de la cuenta y no por la marca `reconcile`: una cuenta de gasto, ingreso o diferencial cambiario marcada como conciliable sí puede absorberla. Si ningún apunte puede absorberla, el asiento DEBE (MUST) quedar como estaba.
+
+Las líneas en la moneda alterna, con ajuste manual o con `not_foreign_recalculate` DEBEN (MUST) conservar su monto y no entran al reparto: si su valor viene de otra tasa, la diferencia es real y DEBE (MUST) quedar a la vista. Los importes en la moneda de la compañía NO cambian. Al cambiar el debe, el haber, la cuenta, el ajuste manual o `not_foreign_recalculate` de un apunte, el reparto DEBE (MUST) recalcularse con todos los apuntes del asiento.
+
+#### Scenario: Asiento con tres débitos y un crédito
+
+- **WHEN** a 40 Bs/USD se registra un asiento manual con tres débitos de 10,21 Bs y un crédito de 30,63 Bs
+- **THEN** dos débitos quedan en 0,26 USD, uno en 0,25 USD, el crédito en 0,77 USD y el asiento cuadra en USD
+
+#### Scenario: Asiento ya cuadrado
+
+- **WHEN** la suma de los alternos redondeados ya es igual al redondeo del total exacto
+- **THEN** ningún apunte cambia
+
+#### Scenario: Pago con diferencia cancelada contra una cuenta conciliable
+
+- **GIVEN** una cuenta de pérdida en diferencial cambiario marcada como conciliable, como en el plan `l10n_ve`
+- **WHEN** a 40 Bs/USD una factura de 20,59 Bs se paga con 10,30 Bs y la diferencia de 10,29 Bs se cancela contra esa cuenta
+- **THEN** el banco queda en 0,26 USD, la CxC en 0,51 USD, la diferencia en 0,25 USD, el asiento cuadra en USD y al conciliar no se crea un asiento de diferencia en cambio
+
+#### Scenario: Pago de más con la ganancia en una cuenta conciliable
+
+- **WHEN** a 40 Bs/USD una factura de 20,59 Bs se paga con 31,01 Bs y la diferencia de 10,42 Bs va a una cuenta de ganancia en diferencial conciliable
+- **THEN** el banco queda en 0,78 USD, la CxC en 0,51 USD y la ganancia en 0,27 USD
+
+#### Scenario: Banco y CxC conservan su conversión
+
+- **WHEN** un asiento tiene banco 10,30 Bs y gasto 10,29 Bs contra CxC 20,59 Bs a 40 Bs/USD
+- **THEN** el banco queda en 0,26 USD y la CxC en 0,51 USD aunque sea la que más perdió al redondear, y el gasto absorbe el céntimo (0,25 USD)
+
+#### Scenario: Ningún apunte puede absorber la diferencia
+
+- **WHEN** todos los apuntes valorados a la tasa son de banco o CxC
+- **THEN** cada uno conserva su conversión y el asiento queda como estaba
+
+#### Scenario: Línea fija de otra tasa
+
+- **WHEN** dos débitos de 1.800 Bs se valoran a la tasa y el crédito trae 100,00 USD fijos en la moneda alterna
+- **THEN** los débitos suman 90,00 USD, el crédito sigue en 100,00 USD y la diferencia no se esconde
+
+#### Scenario: Quitar un ajuste manual
+
+- **WHEN** se quita el ajuste manual de un apunte del asiento
+- **THEN** se recalcula el reparto de todos los apuntes y el asiento vuelve a cuadrar en USD
+
+#### Scenario: Línea excluida del recálculo
+
+- **WHEN** un apunte tiene `not_foreign_recalculate` y cambian los ajustes de los demás
+- **THEN** su monto alterno no cambia

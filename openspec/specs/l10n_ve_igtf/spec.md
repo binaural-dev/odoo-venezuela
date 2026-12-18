@@ -22,12 +22,58 @@ Una cuenta contable con `is_advance_account` activo DEBE (MUST) ser de tipo `ass
 
 ### Requirement: Cuenta destino de los pagos anticipados
 
-Cuando un pago tiene `is_advance_payment` activo, `_compute_destination_account_id` DEBE (MUST) asignar como cuenta destino la cuenta de anticipo por defecto del partner: `default_advance_customer_account_id` para clientes y `default_advance_supplier_account_id` para proveedores (campos de `res.partner` inicializados desde las cuentas por defecto de la compañía).
+Las cuentas de anticipo del partner (`default_advance_customer_account_id` y `default_advance_supplier_account_id`) DEBEN (MUST) ser `company_dependent`: cada empresa guarda su propia cuenta por partner. Cuando un pago tiene `is_advance_payment` activo, `_compute_destination_account_id` DEBE (MUST) asignar como cuenta destino la que `res.partner._get_advance_account` devuelve para la compañía del pago: la cuenta del partner para esa compañía o, si no tiene, la de sus empresas padre, siempre que pertenezca a esa compañía o a una de sus empresas padre; si no, la cuenta de anticipos de la compañía (`advance_customer_account_id` / `advance_supplier_account_id`). Los asientos de IGTF del pago, el asiento por diferencia del asistente de registro de pagos, `check_advance_config` y los cruces de anticipo (incluido el de `l10n_ve_igtf_note_debit`) DEBEN (MUST) usar la misma regla con la compañía del documento. `_check_igtf_apply_improved` DEBE (MUST) considerar solo la cuenta del partner (`_get_partner_advance_account`), sin la de la compañía. Al crear un partner, cada empresa que lo ve (todas si es compartido; las sucursales de su empresa si no) DEBE (MUST) recibir la cuenta indicada en la creación si pertenece a esa empresa o a una de sus empresas padre, y si no, la cuenta de anticipos de esa empresa; si la cuenta se indica vacía, el partner queda sin cuenta en todas. Los campos DEBEN (MUST) tener `check_company`: en una empresa solo se puede elegir una cuenta de esa empresa o de una de sus empresas padre. El formulario del partner NO DEBE (MUST NOT) exigirlos, porque pueden quedar vacíos en una empresa (una sucursal usa la cuenta de su empresa padre). La lectura de la cuenta de las empresas padre DEBE (MUST) funcionar para un usuario que solo tiene acceso a la sucursal.
 
 #### Scenario: Anticipo de cliente
 
-- **WHEN** se marca un pago de cliente como anticipo y el partner tiene cuenta de anticipo de cliente
+- **WHEN** se marca un pago de cliente como anticipo y el partner tiene una cuenta de anticipo de cliente de la compañía del pago
 - **THEN** la cuenta destino del pago es esa cuenta de anticipo
+
+#### Scenario: Contacto compartido con una cuenta distinta en cada empresa
+
+- **WHEN** un contacto compartido tiene una cuenta de anticipo personalizada en cada empresa y cada empresa le hace un anticipo
+- **THEN** cada pago toma la cuenta personalizada de su empresa, y cambiar la de una empresa no cambia la de la otra
+
+#### Scenario: Contacto con la cuenta de otra empresa del grupo
+
+- **WHEN** una empresa hace un anticipo (de cliente o de proveedor) a un contacto cuya cuenta para esa empresa no le pertenece, o que no tiene cuenta para ella
+- **THEN** la cuenta destino es la cuenta de anticipos de la empresa del pago y el pago se guarda sin error de cruce entre empresas
+
+#### Scenario: Sucursal
+
+- **WHEN** una sucursal sin cuenta propia en el contacto hace un anticipo a un contacto que tiene cuenta para su empresa padre
+- **THEN** la cuenta destino es la cuenta de la empresa padre
+
+#### Scenario: Contacto sin cuenta de anticipo
+
+- **WHEN** el contacto no tiene cuenta de anticipo para la empresa ni para sus empresas padre
+- **THEN** el anticipo usa la cuenta de anticipos de la compañía y el IGTF no se aplica por `_check_igtf_apply_improved`
+
+#### Scenario: Contacto compartido nuevo usado desde otra empresa
+
+- **GIVEN** dos empresas con cuentas de anticipo, ambas contribuyentes especiales
+- **WHEN** se crea un contacto compartido en la primera y se le factura o paga desde la segunda
+- **THEN** en la segunda el contacto tiene la cuenta de anticipos de esa empresa y el IGTF se aplica
+
+#### Scenario: Contacto nuevo creado sin cuenta de anticipo
+
+- **WHEN** se crea un contacto compartido con las cuentas de anticipo vacías
+- **THEN** no tiene cuenta en ninguna empresa y el IGTF no se aplica en ninguna
+
+#### Scenario: Usuario que solo tiene la sucursal
+
+- **WHEN** un usuario con acceso solo a la sucursal hace un anticipo a un contacto que no tiene cuenta en la sucursal y sí en la empresa padre
+- **THEN** el anticipo toma la cuenta de la empresa padre sin error de acceso a empresas no permitidas
+
+#### Scenario: Cuenta de otra empresa en el contacto
+
+- **WHEN** en una empresa se elige para el contacto una cuenta de anticipo de otra empresa que no es su empresa padre
+- **THEN** Odoo no permite guardarla
+
+#### Scenario: Contacto sin cuenta en la empresa
+
+- **WHEN** se abre en una empresa un contacto que no tiene cuenta de anticipo en ella
+- **THEN** el formulario permite guardar otros cambios sin elegir una cuenta
 
 ### Requirement: Validación de la cuenta destino según el tipo de pago
 
@@ -186,9 +232,15 @@ Para un pago creado desde el wizard (`payment_from_wizard`) cuyo `igtf_amount` e
 
 ### Requirement: Base imponible del IGTF acumulada en la factura
 
-`compute_bi_igtf` de `account.move` DEBE (MUST) mantener por factura: `igtf_top_aply` (tope = `amount_total_signed` por el porcentaje, menos el porcentaje de IGTF de los importes conciliados por pagos sin línea de IGTF), `bi_igtf` (base imponible acumulada de los pagos con IGTF conciliados, limitada a `amount_total_signed`), `alter_bi_igtf` (IGTF acumulado aplicado) y `foreign_bi_igtf` (base convertida a la moneda del documento, limitada a `amount_total`), recorriendo los asientos de pago conciliados y sus conciliaciones parciales -- derivados directamente de `matched_debit_ids`/`matched_credit_ids` sobre las líneas conciliables (no del Many2many computado `reconciled_lines_ids`, que dispara el `Field.write()` completo al escribirse y puede producir `RecursionError` en cadenas de `super()` profundas, ver ticket 14119, PR #1163). El cálculo solo se ejecuta cuando el residual del documento es distinto de cero o su `payment_state` es `paid`/`in_payment`; en cualquier otro caso los cuatro campos quedan en cero.
+`compute_bi_igtf` de `account.move` DEBE (MUST) mantener por factura: `igtf_top_aply` (tope = `amount_total_signed` por el porcentaje, menos el porcentaje de IGTF de los importes conciliados por pagos sin línea de IGTF), `bi_igtf` (base imponible acumulada de los pagos con IGTF conciliados, limitada a `amount_total_signed`), `alter_bi_igtf` (IGTF acumulado aplicado) y `foreign_bi_igtf` (base convertida a la moneda del documento, limitada a `amount_total`), recorriendo los asientos de pago conciliados y sus conciliaciones parciales -- derivados directamente de `matched_debit_ids`/`matched_credit_ids` sobre las líneas conciliables (no del Many2many computado `reconciled_lines_ids`, que dispara el `Field.write()` completo al escribirse y puede producir `RecursionError` en cadenas de `super()` profundas, ver ticket 14119, PR #1163). El cálculo solo se ejecuta cuando `_igtf_base_is_computable()` devuelve verdadero. Por defecto (ticket 16785), cuando el residual del documento es distinto de cero, o cuando está publicado, no está en `reversed` y tiene líneas conciliables con conciliaciones parciales; en cualquier otro caso los cuatro campos quedan en cero. `payment_state` no sirve de compuerta porque Odoo lo recalcula antes o después de `bi_igtf` según el orden de recálculo. Los módulos que cubren documentos que ese criterio deja fuera sobrescriben el gancho (`l10n_ve_pos_igtf`: la NC del PdV en `reversed`).
 
 Ese derivado DEBE (MUST) resolverse con `.sudo()` antes de leer las líneas del asiento de pago contraparte: a diferencia de `reconciled_lines_ids` (núcleo), que filtra sus contrapartes con `_filtered_access('read')` antes de devolverlas, `matched_debit_ids`/`matched_credit_ids` no aplica ese mismo filtro -- sin `.sudo()`, este compute ALMACENADO (`store=True`) lanzaría `AccessError` en cuanto el usuario actual no tenga permiso de lectura sobre la contraparte (ej. un pago en OTRA compañía), en vez de simplemente omitir esa línea como hacía el comportamiento anterior.
+
+#### Scenario: Gancho de aplicabilidad
+
+- **WHEN** `compute_bi_igtf` evalúa un documento
+- **THEN** consulta `_igtf_base_is_computable()`, que por defecto decide con el residual y con las conciliaciones ya escritas, no con `payment_state`
+- **AND** un módulo puede ampliar el criterio sin cambiar el comportamiento contable general
 
 #### Scenario: Factura pagada con IGTF
 
@@ -202,7 +254,7 @@ Ese derivado DEBE (MUST) resolverse con `.sudo()` antes de leer las líneas del 
 
 #### Scenario: Documento sin residual y sin pagos
 
-- **WHEN** el documento tiene residual cero y su `payment_state` no es `paid` ni `in_payment`
+- **WHEN** el documento tiene residual cero y no está publicado, está en `reversed` o no tiene conciliaciones
 - **THEN** `igtf_top_aply`, `bi_igtf`, `alter_bi_igtf` y `foreign_bi_igtf` quedan en cero
 
 #### Scenario: Pago conciliado en una compañía sin acceso de lectura para el usuario actual
@@ -212,6 +264,8 @@ Ese derivado DEBE (MUST) resolverse con `.sudo()` antes de leer las líneas del 
 - **THEN** el cálculo se completa sin `AccessError`, incluyendo ese pago en la base imponible
 
 **Decisión sobre bases ya instaladas (sin recompute retroactivo):** cuando la fórmula de este compute cambió (PR #1163, del derivado por `reconciled_lines_ids` al de `matched_debit_ids`/`matched_credit_ids`), NO se agregó ningún script de migración para forzar el recálculo de los 4 campos en facturas ya cerradas de bases existentes -- decisión CONFIRMADA con el responsable del ticket. Los 4 campos son `@api.depends('amount_residual')`, así que cualquier factura que vuelva a tocarse (nueva conciliación, romper una existente) recomputa sola con la fórmula nueva; una factura cerrada que nadie vuelve a tocar conserva su base imponible tal como quedó reportada en su momento -- alterar en silencio la base imponible de un período fiscal ya declarado sería peor que la inconsistencia entre facturas viejas y nuevas en la misma base.
+
+**Desde el ticket 16785** el guard ya no usa `payment_state` como compuerta (`_igtf_base_is_computable`) y `payment_state` está en el `@api.depends`; el párrafo siguiente queda como antecedente.
 
 El propio compute también lee `rec.payment_state` en su guard (`if abs(rec.amount_residual) > 0 or rec.payment_state in ['paid','in_payment']`), campo que NO está en el `@api.depends` -- estructuralmente, un cambio de `payment_state` sin un cambio acompañante de `amount_residual` no dispara el recompute por sí solo. Investigado (`l10n_ve_exchange_difference`, Requirement "Corrección de `payment_state`...") si esto era explotable en la práctica -- vía el único caso real donde `payment_state` se corrige DESPUÉS de que el núcleo lo calculó mal (factura cerrada por anticipo + NC de diferencial, sin pago real de por medio) -- y NO lo es, por dos razones independientes: (1) el acceso a un campo marcado "por computar" en Odoo siempre dispara su cómputo completo de forma síncrona antes de devolver el valor, así que no hay forma de leer un `payment_state` a medio corregir vía la API de campos; y (2) en ese mismo escenario (cero pagos reales en todo el historial de conciliación), la fórmula de este compute tampoco encuentra ningún pago real del cual sacar base imponible, así que da 0 de todas formas, con o sin `payment_state` corregido -- no hay base real que una lectura obsoleta pudiera perder. Confirmado con test (`test_invoice_closed_by_advance_cross_and_note_does_not_end_up_reversed`, `l10n_ve_exchange_difference`). La ausencia de `payment_state` en el `@api.depends` sigue siendo una simplificación de la decisión de arriba, no una garantía separada -- pero no hay hoy un escenario conocido donde importe.
 
@@ -238,7 +292,7 @@ El widget `TaxVesTotalsField` (`static/src/components/tax_totals.xml`, usado cua
 
 ### Requirement: Widget de anticipos pendientes en la factura
 
-Las facturas publicadas con estado de pago `not_paid` o `partial` DEBEN (MUST) exponer en `invoice_outstanding_credits_debits_widget_advance_payment` las líneas no conciliadas del partner comercial cuyo saldo tenga el signo contrario al documento, buscadas sobre las cuentas por cobrar/pagar de la propia factura más las cuentas de anticipo del tipo que corresponde al `move_type` (`liability_current` para `out_invoice` e `in_refund`; `asset_current` para el resto), y conservando solo las líneas que están en una cuenta de anticipo o que llevan `payment_id_advance`, con el monto residual convertido a la moneda de la factura. El widget estándar de créditos pendientes DEBE (MUST) excluir las líneas de anticipo y los asientos de cruce (`is_advance_move`), y `invoice_has_outstanding` considera ambos widgets. La conversión respeta `keep_alter_value_vef` del pago: los pagos en VEF con la marca se convierten desde `amount_residual` a la fecha del pago (revalorización), y sin la marca desde `amount_residual_currency` a la fecha mayor entre factura y pago; cuando la línea ya está en la moneda de la factura se usa `amount_residual_currency` sin conversión.
+Las facturas publicadas con estado de pago `not_paid` o `partial` DEBEN (MUST) exponer en `invoice_outstanding_credits_debits_widget_advance_payment` las líneas no conciliadas del partner comercial cuyo saldo tenga el signo contrario al documento, buscadas sobre las cuentas por cobrar/pagar de la propia factura más las cuentas de anticipo del tipo que corresponde al `move_type` (`liability_current` para `out_invoice` e `in_refund`; `asset_current` para el resto), y conservando solo las líneas que llevan `payment_id_advance` o que están en una cuenta de anticipo y nacen de un pago (la línea tiene `payment_id` o `payment_id_advance`, o su asiento tiene `origin_payment_id`, `origin_payment_advanced_payment_id` o `is_advance_move`), con el monto residual convertido a la moneda de la factura. Una línea de un asiento manual en una cuenta de anticipo, sin pago de origen, NO DEBE (MUST NOT) ofrecerse. El widget estándar de créditos pendientes DEBE (MUST) excluir las líneas de anticipo y los asientos de cruce (`is_advance_move`), y `invoice_has_outstanding` considera ambos widgets. La conversión respeta `keep_alter_value_vef` del pago: los pagos en VEF con la marca se convierten desde `amount_residual` a la fecha del pago (revalorización), y sin la marca desde `amount_residual_currency` a la fecha mayor entre factura y pago; cuando la línea ya está en la moneda de la factura se usa `amount_residual_currency` sin conversión.
 
 #### Scenario: Factura con anticipo disponible
 
@@ -249,6 +303,11 @@ Las facturas publicadas con estado de pago `not_paid` o `partial` DEBEN (MUST) e
 
 - **WHEN** un anticipo en VEF tiene `keep_alter_value_vef` activo
 - **THEN** su monto en el widget se convierte desde el residual en VEF con la tasa de la fecha del pago
+
+#### Scenario: Asiento manual en una cuenta de anticipo
+
+- **WHEN** el contacto de la factura tiene un asiento manual publicado, sin pago, en una cuenta de anticipo, y además un anticipo real publicado sin conciliar
+- **THEN** el widget de anticipos lista la línea del anticipo real y no la del asiento manual
 
 ### Requirement: Cruce de anticipo al aplicarlo a una factura
 

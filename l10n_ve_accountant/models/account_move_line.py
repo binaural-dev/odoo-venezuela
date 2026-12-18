@@ -239,24 +239,58 @@ class AccountMoveLine(models.Model):
         # fixed here. Force it to be recomputed from them.
         self.env.add_to_compute(self._fields["foreign_balance"], self)
 
-    def _get_non_invoice_foreign_value(self):
-        """Foreign value (signed) for non-invoice entries."""
+    def _get_foreign_sibling_values(self):
+        """Return (number of lines in the company currency, sum of the amount in the alternate
+        currency of the lines in that currency) of the entry of this line.
+
+        While `_compute_foreign_debit_credit` runs they are read once per entry
+        (`foreign_sibling_cache` in the context) and not once per line: reading the sibling
+        lines for every line is quadratic in the number of lines of the entry.
+        """
+        cache = self.env.context.get("foreign_sibling_cache")
+        key = self.move_id.id
+        if cache is not None and key in cache:
+            return cache[key]
         foreign_lines = self.move_id.line_ids.filtered(
             lambda l: l.currency_id == l.company_id.foreign_currency_id
         )
         currency_lines = self.move_id.line_ids.filtered(
             lambda l: l.currency_id == l.company_id.currency_id
         )
-        balance = sum(foreign_lines.mapped("amount_currency"))
-        if balance and len(currency_lines) == 1:
+        result = (len(currency_lines), sum(foreign_lines.mapped("amount_currency")))
+        if cache is not None:
+            cache[key] = result
+        return result
+
+    def _get_non_invoice_foreign_value(self):
+        """Foreign value (signed) for non-invoice entries."""
+        currency_lines_count, balance = self._get_foreign_sibling_values()
+        if balance and currency_lines_count == 1:
             return -balance
 
-        return self.company_id.currency_id._convert(
+        foreign_currency = self.company_id.foreign_currency_id
+        if not foreign_currency:
+            # Company without an alternate currency: `_convert` falls back to the company
+            # currency, as before; there is no alternate rounding to balance.
+            return self.company_id.currency_id._convert(
+                self.debit - self.credit,
+                foreign_currency,
+                self.company_id,
+                self._get_foreign_rate_date(),
+            )
+        exact = self.company_id.currency_id._convert(
             self.debit - self.credit,
-            self.company_id.foreign_currency_id,
+            foreign_currency,
             self.company_id,
             self._get_foreign_rate_date(),
+            round=False,
         )
+        converted = self.env.context.get("foreign_rate_converted_lines")
+        if converted is not None:
+            # `_balance_foreign_rounding` needs the unrounded value of every line that is
+            # priced at the rate, to hand out the rounding remainder of the entry.
+            converted.setdefault(self.move_id.id, []).append((self, exact))
+        return foreign_currency.round(exact)
 
     def _get_foreign_value(self):
         """Return the foreign value (signed) for this line, or None."""
@@ -333,14 +367,120 @@ class AccountMoveLine(models.Model):
         "foreign_credit_adjustment",
         "move_id.invoice_date",
         "move_id.date",
+        # `_get_non_invoice_foreign_value` looks at the sibling lines: when the
+        # others are in the alternate currency, the only line in the company
+        # currency takes their amount with the opposite sign. Without these
+        # dependencies, moving the counterpart to USD after the entry was created
+        # (e.g. when reconciling a bank statement line in Bs) left the bank line
+        # at the rate of the day and the entry unbalanced in the alternate
+        # currency (ticket #16410).
+        "move_id.line_ids.amount_currency",
+        "move_id.line_ids.currency_id",
+        # the rounding remainder of the entry is shared among its lines priced at the rate
+        # (`_balance_foreign_rounding`): when one of them changes, all of them are recomputed.
+        # Also when a line enters or leaves that group (manual adjustment, skip flag): removing
+        # the adjustment of one line recomputed that line alone, it took its own rounding back
+        # and the entry was a cent off again.
+        "move_id.line_ids.debit",
+        "move_id.line_ids.credit",
+        "move_id.line_ids.foreign_debit_adjustment",
+        "move_id.line_ids.foreign_credit_adjustment",
+        "move_id.line_ids.not_foreign_recalculate",
+        # which lines may absorb the remainder depends on their account
+        # (`_can_absorb_foreign_rounding`).
+        "move_id.line_ids.account_id",
     )
     def _compute_foreign_debit_credit(self):
-        for line in self:
+        converted = {}
+        for line in self.with_context(foreign_sibling_cache={}, foreign_rate_converted_lines=converted):
             if line._skip_foreign_compute():
                 continue
             value = line._get_foreign_value()
             if value is not None:
                 line._set_foreign(value)
+        self._balance_foreign_rounding(converted)
+
+    def _can_absorb_foreign_rounding(self):
+        """Whether this line may take the rounding remainder of its entry.
+
+        The lines that are matched against something else keep their own conversion: bank and
+        cash, receivable and payable, advance accounts, the accounts of the journal (default,
+        suspense, outstanding receipts/payments) and the outstanding and destination accounts of
+        the payment. Their alternate amount is matched against the invoice or the bank statement,
+        and a cent moved there comes back as an exchange difference entry. The remainder goes to
+        the other lines (write-off, exchange difference, expense, income, taxes).
+
+        It goes by the role of the account and not by its `reconcile` flag: the Venezuelan chart
+        of accounts (`l10n_ve`) marks almost every account as reconcilable, the exchange
+        difference ones included, and with the flag no line of a payment with a write-off could
+        take the cent (ticket #16986).
+        """
+        self.ensure_one()
+        account = self.account_id
+        if not account or account.account_type in ("asset_cash", "asset_receivable", "liability_payable"):
+            return False
+        # `is_advance_account` comes from l10n_ve_igtf, which may not be installed
+        if "is_advance_account" in account._fields and account.is_advance_account:
+            return False
+        journal = self.move_id.journal_id
+        matched_accounts = (
+            journal.default_account_id
+            | journal.suspense_account_id
+            | (journal.inbound_payment_method_line_ids | journal.outbound_payment_method_line_ids).payment_account_id
+        )
+        payment = self.move_id.origin_payment_id
+        if payment:
+            matched_accounts |= payment.outstanding_account_id | payment.destination_account_id
+        return account not in matched_accounts
+
+    @api.model
+    def _balance_foreign_rounding(self, converted):
+        """Make the lines priced at the rate of an entry add up to the rounding of their exact total.
+
+        On entries that are not invoices (payments, journal entries) each line converts its
+        company-currency amount to the alternate currency and rounds it on its own, so the sum of
+        the rounded lines can differ from the rounded sum by a few currency units: the entry
+        balances in the company currency and not in the alternate one (ticket #16410, group D).
+
+        `converted` maps move id -> [(line, exact value)] of the lines this computation priced at
+        the rate. The difference between the sum of their rounded values and the rounding of their
+        exact total is handed out one currency unit at a time among the lines that may absorb it
+        (`_can_absorb_foreign_rounding`: never bank, cash, receivable, payable or the accounts the
+        journal or the payment match against), starting with the
+        ones whose rounding lost the most (largest remainder). Without such a line the entry is
+        left as it was.
+
+        It only looks at those lines: nothing is read from the other lines of the entry (fixed
+        amounts, lines already in the alternate currency, entries of the exchange journal), so it
+        does not depend on their state, nothing is guessed about whether a difference against
+        them is rounding or a real rate difference, and the result is the same however the lines
+        are batched or recomputed. It works with the rounding of any alternate currency.
+        """
+        for items in converted.values():
+            currency = items[0][0].company_id.foreign_currency_id
+            if not currency:
+                continue
+            unit = currency.rounding
+            rounded = [currency.round(exact) for _line, exact in items]
+            steps = round((currency.round(sum(exact for _line, exact in items)) - sum(rounded)) / unit)
+            if not steps:
+                continue
+            candidates = [i for i, (line, _exact) in enumerate(items) if line._can_absorb_foreign_rounding()]
+            if not candidates:
+                continue
+            # remainder of each line, in units: positive = its rounding went down
+            order = sorted(
+                candidates,
+                key=lambda i: ((items[i][1] - rounded[i]) / unit, abs(items[i][1]), items[i][0].id),
+                reverse=steps > 0,
+            )
+            moved = dict.fromkeys(order, 0)
+            for step in range(abs(steps)):
+                moved[order[step % len(order)]] += 1 if steps > 0 else -1
+            for index, units in moved.items():
+                if units:
+                    line, _exact = items[index]
+                    line._set_foreign(currency.round(rounded[index] + units * unit))
 
     @api.depends("foreign_credit", "foreign_debit")
     def _compute_foreign_balance(self):
@@ -566,6 +706,10 @@ class AccountMoveLine(models.Model):
                 continue
             if move.env.cr.cache.get(('_real_portion_distributed', move.id)):
                 continue
+            # The move's own `_sync_dynamic_lines` is running: it distributes
+            # at the end, with the entry complete.
+            if move.id in move.env.cr.cache.get('_dynamic_lines_in_progress', ()):
+                continue
 
             cc = move.company_currency_id
             product_lines = lines.filtered(
@@ -760,24 +904,41 @@ class AccountMoveLine(models.Model):
         self._queue_standalone_foreign_exchange_difference(rate_source, counterpart, alt_diff, exchange_date)
         return res
 
+    @api.model
+    def _l10n_ve_exchange_reference_date(self, lines):
+        """Reconciliation date: the latest of the line dates, using an invoice's
+        invoice date (`invoice_date_display`) rather than its accounting date. On a vendor
+        bill the accounting date can be today (core moves it to the open period or to the
+        sequence), and the exchange entry must carry the invoice's date."""
+        dates = []
+        for line in lines:
+            move = getattr(line, 'move_id', None)
+            invoice_date = move and move.is_invoice(include_receipts=True) and (move.invoice_date_display or move.invoice_date)
+            if invoice_date:
+                dates.append(invoice_date)
+            elif line.date:
+                dates.append(line.date)
+        return max(dates) if dates else False
+
     def _get_alt_exchange_date(self, debit_line, credit_line, exchange_values):
         """Date for the alternate-currency exchange difference entry.
 
-        Reuses core's own exchange-move date. If it built none, applies the
-        SAME rule core uses for its own entry (`journal.accounting_date`,
-        which keeps the exchange journal's sequence/lock dates coherent) over
-        `max(debit, credit)` -- never "today" (wrong rate for past partials)
-        and never the raw date, or this standalone entry would be dated
-        differently from the native one in the same reconciliation. Without
+        Reuses core's own exchange-move date. If it built none, uses the
+        reconciliation date (`max(debit, credit)`, with invoices at their
+        invoice date) -- never "today" (wrong rate for past partials) -- and
+        only when that date falls in a locked period applies the core rule
+        (`journal.accounting_date`), the same one the native entry follows. Without
         an exchange journal there is no rule to apply: the raw date is kept.
         Ver openspec: design-notes.md § _prepare_reconciliation_single_partial
         """
         exchange_date = (exchange_values.get('move_values') or {}).get('date')
         if exchange_date:
             return exchange_date
-        exchange_date = max(debit_line.date, credit_line.date)
+        exchange_date = self._l10n_ve_exchange_reference_date([debit_line, credit_line])
         exchange_journal = self._get_exchange_journal(debit_line.company_id)
         if not exchange_journal:
+            return exchange_date
+        if not debit_line.company_id._get_violated_lock_dates(exchange_date, True, exchange_journal):
             return exchange_date
         return exchange_journal.with_context(move_date=exchange_date).accounting_date
 

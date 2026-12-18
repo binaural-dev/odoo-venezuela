@@ -52,6 +52,24 @@ class PosConfig(models.Model):
         default=False,
         help="Allow creating products from the PoS screen",
     )
+    require_zero_change = fields.Boolean(
+        string="Require Zero Change to Validate",
+        help="When enabled, the Validate button in Point of Sale is only enabled "
+        "when the order has zero remaining due and zero pending change.",
+    )
+
+    @api.model
+    def _load_pos_data_fields(self, config):
+        """Keep the core contract (empty list = every field).
+
+        If another module returns an explicit list, ``require_zero_change`` is
+        appended so the PoS always receives it; otherwise the frontend would
+        read it as undefined and silently allow validating with pending change.
+        """
+        fields_list = super()._load_pos_data_fields(config)
+        if fields_list and "require_zero_change" not in fields_list:
+            fields_list = list(fields_list) + ["require_zero_change"]
+        return fields_list
 
     @api.depends("foreign_currency_id", "foreign_inverse_rate", "foreign_rate")
     def _compute_rate(self):
