@@ -46,10 +46,11 @@ class AccountMove(models.Model):
         copy=False,
         readonly=True,
         string="TFHKA Document Number",
-        help="Number The Factory accepted for this document. It differs from "
-             "the journal sequence when the document was sent with a number "
-             "reserved elsewhere (e.g. a Third Party child invoice, which "
-             "takes the number right after its parent's).",
+        help="Number The Factory accepted for this document, stored whenever "
+             "it is digitalized. It is usually the journal sequence number; it "
+             "differs when the document was sent with a number reserved "
+             "elsewhere (e.g. a Third Party child invoice, which takes the "
+             "number right after its parent's).",
     )
     show_digital_invoice = fields.Boolean(compute="_compute_invisible_check", copy=False)
     show_digital_debit_note = fields.Boolean(string="Show Digital Note Debit", compute="_compute_invisible_check", copy=False)

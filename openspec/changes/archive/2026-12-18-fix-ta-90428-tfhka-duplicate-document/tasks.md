@@ -14,8 +14,8 @@
 ## 3. Verificación
 
 - [x] 3.1 Correr las pruebas de `l10n_ve_invoice_digital` y `binaural_third_party_invoice_digital` tras el upgrade (las nuevas pasan; quedan 8 fallas de multimoneda que ya estaban antes de este cambio)
-- [ ] 3.2 Staging TFHKA V20: un documento rechazado por duplicado muestra el número y el diario en el error de la factura
-- [ ] 3.3 Staging TFHKA V20: corregir el contacto del tercero del caso DOC-22 (prefijo J, solo dígitos) y redigitalizar
+- [x] 3.2 Staging TFHKA V20: un documento rechazado por duplicado muestra el número y el diario en el error de la factura (validado por Anderson, 18/12)
+- [x] 3.3 Staging TFHKA V20: corregir el contacto del tercero del caso DOC-22 (prefijo J, solo dígitos) y redigitalizar (RIF J/V validado por Anderson, 18/12)
 
 ## 4. Numeración de la factura hija en modo con pago
 
@@ -25,5 +25,5 @@
 - [x] 4.4 Versión 20.0.1.0.2 y traducciones es_VE
 - [x] 4.5 Pruebas: local en modo con pago, número reservado, número guardado sin renombrar, respaldo en `sequence_number`, NC con el número de la imprenta, documento en espera en ambos crons
 - [x] 4.6 integra-addons: la hija reserva el siguiente número del diario de su padre y espera a su padre, nota de espera una sola vez, pruebas
-- [ ] 4.7 Staging: padre e hija en modo con pago; la hija sale con el número de la padre + 1 sin intervención manual
-- [ ] 4.8 Staging: con la padre en error, la hija queda en cola con la nota de espera y sale después de corregir y reintentar la padre
+- [x] 4.7 Staging: padre e hija en modo con pago; la hija sale con el número de la padre + 1 sin intervención manual (validado por Anderson, 18/12)
+- [x] 4.8 Con la padre en error, la hija queda en cola con la nota de espera y sale después de corregir y reintentar la padre. No se probó en staging: lo cubren las pruebas `test_cron_process_queue_waiting_document_stays_queued` (este módulo, el hook en los dos crons) y `test_child_queued_first_waits_for_parent` (integra-addons, la hija entra antes a la cola, la padre falla, se reintenta y salen en orden)
