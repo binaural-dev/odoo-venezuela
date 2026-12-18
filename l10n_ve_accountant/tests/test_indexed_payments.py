@@ -43,8 +43,9 @@ class TestIndexedPayments(TestForeignBalance):
             "account_fiscal_country_id": self.country_ve.id,
             "country_id": self.country_ve.id,
             # The wizard's indexed_default box only shows when the company is
-            # set to "to be agreed" and a foreign currency document is paid in
-            # Bs. (see l10n_ve_accountant/wizard/account_payment_register.xml).
+            # set to "to be agreed", and it is only editable when a foreign
+            # currency document is paid in Bs. (see
+            # l10n_ve_accountant/wizard/account_payment_register.xml).
             "indexaxion_payment_mode": "to_agreed",
         })
         self.env.user.write({"company_ids": [(4, self.company.id)], "company_id": self.company.id})
@@ -263,7 +264,7 @@ class TestIndexedPayments(TestForeignBalance):
         value."""
         journal = self._get_foreign_bank_journal(currency)
         if currency != self.company.currency_id or invoice.currency_id == currency:
-            # The box is hidden: the wizard takes the company's value.
+            # The box is read-only here: set the company's value instead.
             self.company.indexed_default = indexed_default
         with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
             pay_form.journal_id = journal
@@ -347,7 +348,7 @@ class TestIndexedPayments(TestForeignBalance):
                 residual_vef = invoice.amount_residual
 
                 wizard = self._register_payment(invoice, currency, indexed_default=False)
-                self.assertFalse(wizard.indexed_default)
+                self.assertTrue(wizard.indexed_default, "The box shows the payment as indexed.")
                 self.assertFalse(wizard._l10n_ve_fixed_invoice_rate())
                 self.assertEqual(wizard._get_conversion_date(), self.payment_date)
                 self.assertAlmostEqual(

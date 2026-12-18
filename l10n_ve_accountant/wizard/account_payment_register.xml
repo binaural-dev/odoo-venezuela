@@ -10,7 +10,7 @@
                 <field name="indexaxion_payment_mode" invisible="1"/>
                 <field name="base_currency_is_vef" invisible="1"/>
 
-                <field name="indexed_default" invisible="indexaxion_payment_mode != 'to_agreed' or not can_edit_wizard or can_group_payments or currency_id != company_currency_id or source_currency_id == company_currency_id"/>
+                <field name="indexed_default" readonly="currency_id != company_currency_id or source_currency_id == company_currency_id" force_save="1" invisible="indexaxion_payment_mode != 'to_agreed' or not can_edit_wizard or can_group_payments"/>
 
                 <label for="foreign_rate" />
                 <div name="foreign_currency_div" class="o_row">

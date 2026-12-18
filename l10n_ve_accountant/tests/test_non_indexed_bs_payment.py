@@ -92,7 +92,7 @@ class TestNonIndexedBsPayment(TestIndexedPayments):
         company = invoices.company_id
         is_bs = currency == company.currency_id
         if indexed_default is not None and not is_bs:
-            # Paying in foreign currency the box is hidden: it comes from the company.
+            # Paying in foreign currency the box is read-only: it comes from the company.
             company.indexed_default = indexed_default
         pay_form = Form.from_action(self.env, invoices.action_register_payment())
         if group_payment is not None:
@@ -396,14 +396,18 @@ class TestNonIndexedBsPayment(TestIndexedPayments):
 
     # -- where it does not apply -----------------------------------------------
 
-    def test_box_only_shows_paying_foreign_documents_in_bs(self):
+    def test_box_only_editable_paying_foreign_documents_in_bs(self):
         """In "To be agreed" mode the user only chooses when paying a foreign currency
-        document in Bs. In any other payment the box is hidden: it does not apply."""
+        document in Bs. In any other payment the box is read-only and checked, even with the
+        company unchecked: the payment is indexed."""
         self.assertEqual(self.company.indexaxion_payment_mode, "to_agreed")
+        self.company.indexed_default = False
         usd_invoice = self._create_document(self.currency_usd, 100.0)
         bs_invoice = self._create_document(self.currency_vef, 1000.0)
 
         pay_form = self._open_payment_form(usd_invoice, self.currency_vef)
+        self.assertFalse(pay_form.indexed_default, "Paying in Bs. the company's choice applies.")
+        pay_form.indexed_default = True
         pay_form.indexed_default = False
         self.assertTrue(pay_form.save()._l10n_ve_fixed_invoice_rate())
 
@@ -411,8 +415,21 @@ class TestNonIndexedBsPayment(TestIndexedPayments):
                                   (bs_invoice, self.currency_usd)):
             with self.subTest(invoice=invoice.currency_id.name, payment=currency.name):
                 pay_form = self._open_payment_form(invoice, currency)
+                self.assertTrue(pay_form.indexed_default)
                 with self.assertRaises(AssertionError):
                     pay_form.indexed_default = False
+
+    def test_box_follows_the_currency_change(self):
+        """Changing the payment currency in the wizard: in USD the box is checked; back to
+        Bs. it takes the company's choice again."""
+        self.company.indexed_default = False
+        invoice = self._create_document(self.currency_usd, 100.0)
+        pay_form = self._open_payment_form(invoice, self.currency_usd)
+        self.assertTrue(pay_form.indexed_default)
+        pay_form.journal_id = self._get_foreign_bank_journal(self.currency_vef)
+        pay_form.currency_id = self.currency_vef
+        self.assertFalse(pay_form.indexed_default)
+        self.assertAlmostEqual(pay_form.amount, self._invoice_bs_residual(invoice), places=2)
 
     def test_foreign_payment_ignores_the_not_indexed_company(self):
         """Company in "Not indexed" mode: a USD invoice paid in USD is indexed. It is
@@ -423,7 +440,7 @@ class TestNonIndexedBsPayment(TestIndexedPayments):
 
         pay_form = self._open_payment_form(invoice, self.currency_usd)
         wizard = pay_form.save()
-        self.assertFalse(wizard.indexed_default)
+        self.assertTrue(wizard.indexed_default, "The box shows the USD payment as indexed.")
         self.assertFalse(wizard._l10n_ve_fixed_invoice_rate())
         self.assertEqual(wizard._get_conversion_date(), self.payment_date)
         wizard.action_create_payments()
