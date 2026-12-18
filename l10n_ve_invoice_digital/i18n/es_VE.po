@@ -1788,3 +1788,21 @@ msgid ""
 msgstr ""
 "El NIF/RIF del contacto «%(partner)s» debe tener solo dígitos (tiene "
 "«%(vat)s»). Corrija el contacto: la letra va en el prefijo."
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_document_number
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_document_number
+msgid "TFHKA Document Number"
+msgstr "Número en TFHKA"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_document_number
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__tfhka_document_number
+msgid ""
+"Number The Factory accepted for this document. It differs from the journal "
+"sequence when the document took the printer's numbering (e.g. a Third Party "
+"child invoice in 'digitalize with payment' mode)."
+msgstr ""
+"Número que The Factory aceptó para este documento. Difiere de la secuencia "
+"del diario cuando el documento tomó la numeración de la imprenta (p. ej. una "
+"factura hija de terceros en modo «digitalizar con pago»)."

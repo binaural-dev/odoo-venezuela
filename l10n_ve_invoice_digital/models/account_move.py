@@ -42,6 +42,15 @@ class AccountMove(models.Model):
              "/AsignarNumeraciones). When set, it replaces the normal 'last "
              "document + 1' calculation at emission time.",
     )
+    tfhka_document_number = fields.Char(
+        copy=False,
+        readonly=True,
+        string="TFHKA Document Number",
+        help="Number The Factory accepted for this document. It differs from "
+             "the journal sequence when the document took the printer's "
+             "numbering (e.g. a Third Party child invoice in 'digitalize "
+             "with payment' mode).",
+    )
     show_digital_invoice = fields.Boolean(compute="_compute_invisible_check", copy=False)
     show_digital_debit_note = fields.Boolean(string="Show Digital Note Debit", compute="_compute_invisible_check", copy=False)
     show_digital_credit_note = fields.Boolean(string="Show Digital Note Credit", compute="_compute_invisible_check", copy=False)
@@ -298,6 +307,20 @@ class AccountMove(models.Model):
             .get("numeroDocumento")
         )
         self.env["tfhka.document.service"]._register_success(self, response, document_number)
+
+    def _get_tfhka_document_number(self):
+        """Número con el que The Factory conoce este documento.
+
+        Normalmente es el correlativo del diario: en modo normal la factura se
+        renombra al número que adoptó, y en modo con pago se envía el local.
+        La excepción es un documento que tomó la numeración de la imprenta sin
+        renombrarse (la factura hija de terceros, tarea 90428): su número en
+        The Factory solo está en ``tfhka_document_number``. Lo usan la
+        descarga del PDF y el número de la factura afectada de NC/ND y
+        retenciones.
+        """
+        self.ensure_one()
+        return self.tfhka_document_number or str(self.sequence_number)
 
     def _is_eligible_for_tfhka(self):
         """Check if the invoice should process TFHKA logic."""

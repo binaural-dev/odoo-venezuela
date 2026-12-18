@@ -381,6 +381,39 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
             "An error in one journal must not block a different journal's queue (unified cron).",
         )
 
+    # Tarea 90428: un documento que espera a otro (la hija de terceros a su
+    # padre) se queda en cola sin enviarse y frena solo su diario.
+    READY_PATCH = "odoo.addons.l10n_ve_invoice_digital.models.tfhka_digitalization_mixin.TfhkaDigitalizationMixin._tfhka_is_ready_to_process"
+
+    def test_cron_process_queue_waiting_document_stays_queued(self):
+        waiting = self._create_invoice(journal=self.journal)
+        waiting._tfhka_enqueue_digitalization()
+        behind = self._create_invoice(journal=self.journal)
+        behind._tfhka_enqueue_digitalization()
+        other_journal = self._create_invoice(journal=self.journal2)
+        other_journal._tfhka_enqueue_digitalization()
+
+        def fake_ready(self):
+            return self.id != waiting.id
+
+        def fake_generate(self):
+            self.write({"is_digitalized": True})
+
+        for run in ("_tfhka_cron_process_queue", "_tfhka_cron_process_queue_multi"):
+            with self.subTest(cron=run), patch(self.READY_PATCH, fake_ready), \
+                    patch(GENERATE_DIGITAL_PATCH, fake_generate):
+                if run == "_tfhka_cron_process_queue":
+                    self.env["account.move"]._tfhka_cron_process_queue()
+                else:
+                    self.env["account.move"]._tfhka_cron_process_queue_multi(["account.move"])
+                self.assertEqual(waiting.tfhka_digitalization_state, "queued")
+                self.assertEqual(
+                    behind.tfhka_digitalization_state, "queued",
+                    "The queue order of the journal must be kept behind a waiting document.",
+                )
+                self.assertEqual(other_journal.tfhka_digitalization_state, "success")
+            other_journal.tfhka_digitalization_state = "queued"
+
     def test_cron_process_queue_does_nothing_while_model_has_a_data_error(self):
         data_errored = self._create_invoice()
         data_errored.write({"tfhka_digitalization_state": "data_error", "tfhka_digitalization_error": "bad field"})

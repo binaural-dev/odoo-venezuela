@@ -167,10 +167,10 @@ class TfhkaRetentionService(models.AbstractModel):
             for line in record.retention_line_ids:
                 prefix = ""
                 if line.move_id.debit_origin_id:
-                    affected_invoice_number = str(line.move_id.debit_origin_id.sequence_number)
+                    affected_invoice_number = line.move_id.debit_origin_id._get_tfhka_document_number()
 
                 if line.move_id.reversed_entry_id:
-                    affected_invoice_number = str(line.move_id.reversed_entry_id.sequence_number)
+                    affected_invoice_number = line.move_id.reversed_entry_id._get_tfhka_document_number()
 
             return {
                 "tipoDocumento": document_type,
