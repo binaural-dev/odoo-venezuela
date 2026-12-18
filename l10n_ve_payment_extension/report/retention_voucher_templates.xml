@@ -825,6 +825,163 @@
     </template>
 
 
+    <template id="report_public_entity_party">
+        <div class="col-6">
+            <div style="border:1px solid #cfcac2;padding:6px 10px;height:100%;">
+                <div style="font-weight:bold;margin-bottom:4px;" t-out="party_title"/>
+                <div><span style="color:#555;">Nombre o razón social: </span><span style="text-transform:uppercase" t-out="party.name"/></div>
+                <div><span style="color:#555;">R.I.F.: </span><span style="text-transform:uppercase" t-out="(party.prefix_vat or '') + (party.vat or '')"/></div>
+                <div><span style="color:#555;">Dirección: </span><span style="text-transform:uppercase" t-out="', '.join(p for p in (party.street, party.street2, party.city, party.state_id.name) if p)"/></div>
+            </div>
+        </div>
+    </template>
+
+    <!-- Stamp tax (1x1000) and social responsibility vouchers. All amounts
+         are in bolivars (public_entity_data, see retention_voucher_report.py). -->
+    <template id="report_public_entity_customer">
+        <t t-set="data" t-value="public_entity_data[retention.id]"/>
+        <t t-set="is_stamp" t-value="retention.type_retention == 'stamp'"/>
+        <t t-set="money" t-value="{'widget': 'float', 'precision': get_digits}"/>
+        <!--Header-->
+        <div class="container" style="font-size:12px !important;">
+            <div class="row">
+                <div class="col-3">
+                    <img t-if="res_company.logo" style="max-height:80px;max-width:180px"
+                         t-att-src="image_data_uri(res_company.logo)"/>
+                </div>
+                <h3 t-if="retention.state == 'cancel'" style="position:absolute;left:65px;top:250px;font-size:260px !important;opacity: 0.1;">ANULADA</h3>
+                <div class="col-9">
+                    <h6 t-if="is_stamp">COMPROBANTE DE RETENCIÓN DEL IMPUESTO DE TIMBRE FISCAL (1x1000)</h6>
+                    <h6 t-else="">COMPROBANTE DE RETENCIÓN DEL APORTE AL COMPROMISO DE RESPONSABILIDAD SOCIAL</h6>
+                    <div t-if="is_stamp and data['legal_basis']" style="font-size:11px;white-space:pre-line;" t-out="data['legal_basis']"/>
+                    <div t-if="not is_stamp" style="font-size:11px;">Ley de Contrataciones Públicas (G.O. N.º 6.154 Extraordinario), artículos 29 al 34, y su Reglamento.</div>
+                </div>
+            </div>
+            <div class="row" style="margin-top:10px;padding:6px 0;border-top:1px solid #000;border-bottom:1px solid #000;">
+                <div class="col-3"><span style="color:#555;">Nro. comprobante: </span><span t-out="retention.number"/></div>
+                <div class="col-3"><span style="color:#555;">Fecha de emisión: </span><span t-out="retention.date" t-options='{"widget": "date"}'/></div>
+                <div class="col-3"><span style="color:#555;">Período fiscal: </span><span t-out="retention.date.strftime('%m/%Y')"/></div>
+                <div class="col-3" t-if="is_stamp and data['jurisdiction']"><span style="color:#555;">Jurisdicción: </span><span t-out="data['jurisdiction']"/></div>
+            </div>
+        </div>
+
+        <!--Parties-->
+        <div class="container" style="font-size:12px !important;margin-top:10px;">
+            <div class="row">
+                <t t-call="l10n_ve_payment_extension.report_public_entity_party">
+                    <t t-set="party" t-value="data['agent']"/>
+                    <t t-set="party_title" t-value="'Agente de retención' if is_stamp else 'Órgano o ente contratante (agente de retención)'"/>
+                </t>
+                <t t-call="l10n_ve_payment_extension.report_public_entity_party">
+                    <t t-set="party" t-value="data['subject']"/>
+                    <t t-set="party_title" t-value="'Sujeto retenido' if is_stamp else 'Contratista (sujeto retenido)'"/>
+                </t>
+            </div>
+        </div>
+
+        <!--Invoices-->
+        <style>
+            .pe-table { width:100%; border-collapse:collapse; margin-top:12px; font-size:11px; }
+            .pe-table th { border-top:1.5px solid #000; border-bottom:1.5px solid #000; padding:4px 6px; font-weight:bold; }
+            .pe-table td { padding:4px 6px; border-bottom:1px solid #d9d4cc; }
+            .pe-table .pe-num { text-align:right; white-space:nowrap; }
+            .pe-table tr.pe-total td { border-top:1.5px solid #000; border-bottom:0; font-weight:bold; }
+        </style>
+        <table class="pe-table">
+            <thead>
+                <tr>
+                    <th>Fecha factura</th>
+                    <th>Nro. factura</th>
+                    <th>Nro. control</th>
+                    <th class="pe-num">Total factura</th>
+                    <t t-if="is_stamp">
+                        <th class="pe-num">Base imponible</th>
+                        <th class="pe-num">Anticipo amortizado</th>
+                        <th class="pe-num">Base 1x1000</th>
+                        <th class="pe-num">Tasa</th>
+                        <th class="pe-num">Impuesto retenido</th>
+                    </t>
+                    <t t-else="">
+                        <th class="pe-num">Monto exento</th>
+                        <th class="pe-num">Base imponible</th>
+                        <th class="pe-num">% RS</th>
+                        <th class="pe-num">Aporte retenido</th>
+                    </t>
+                </tr>
+            </thead>
+            <tbody>
+                <tr t-foreach="data['rows']" t-as="row">
+                    <td><span t-if="row['date']" t-out="row['date'].strftime('%d/%m/%Y')"/></td>
+                    <td><span t-out="row['number']"/></td>
+                    <td><span t-out="row['control_number']"/></td>
+                    <td class="pe-num"><span t-out="row['invoice_total']" t-options="money"/></td>
+                    <t t-if="is_stamp">
+                        <td class="pe-num"><span t-out="row['taxable_base']" t-options="money"/></td>
+                        <td class="pe-num"><span t-out="row['advance']" t-options="money"/></td>
+                        <td class="pe-num"><span t-out="row['base']" t-options="money"/></td>
+                        <td class="pe-num"><span t-out="row['rate']" t-options='{"widget": "float", "precision": 2}'/> ‰</td>
+                    </t>
+                    <t t-else="">
+                        <td class="pe-num"><span t-out="row['exempt']" t-options="money"/></td>
+                        <td class="pe-num"><span t-out="row['taxable_base']" t-options="money"/></td>
+                        <td class="pe-num"><span t-out="row['rate']" t-options='{"widget": "float", "precision": 2}'/>%</td>
+                    </t>
+                    <td class="pe-num"><span t-out="row['retained']" t-options="money"/></td>
+                </tr>
+                <tr class="pe-total">
+                    <td colspan="3">Totales</td>
+                    <td class="pe-num"><span t-out="data['totals']['invoice_total']" t-options="money"/></td>
+                    <t t-if="is_stamp">
+                        <td class="pe-num"><span t-out="data['totals']['taxable_base']" t-options="money"/></td>
+                        <td class="pe-num"><span t-out="data['totals']['advance']" t-options="money"/></td>
+                        <td class="pe-num"><span t-out="data['totals']['base']" t-options="money"/></td>
+                    </t>
+                    <t t-else="">
+                        <td class="pe-num"><span t-out="data['totals']['exempt']" t-options="money"/></td>
+                        <td class="pe-num"><span t-out="data['totals']['taxable_base']" t-options="money"/></td>
+                    </t>
+                    <td></td>
+                    <td class="pe-num"><span t-out="data['totals']['retained']" t-options="money"/></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div style="font-size:12px;margin-top:10px;">
+            <b t-if="is_stamp">Monto retenido en letras: </b>
+            <b t-else="">Aporte retenido en letras: </b>
+            <span t-out="data['amount_in_words']"/>
+            (Bs. <span t-out="data['totals']['retained']" t-options="money"/>)
+        </div>
+
+        <!--Signatures: the digital signature is the company's, printed on its side-->
+        <t t-set="company_is_agent" t-value="data['agent'] == res_company.partner_id"/>
+        <div class="container" style="font-size:12px !important;margin-top:20px;">
+            <div class="row text-center">
+                <div class="col-5">
+                    <div style="height:90px">
+                        <img t-if="company_is_agent and retention.get_signature()" style="max-height:90px;width:200px"
+                             t-att-src="'data:image/png;base64,%s' % retention.get_signature()"/>
+                    </div>
+                    <div style="border-top:1px solid #000;padding-top:6px;">
+                        <t t-if="is_stamp">Firma del agente de retención</t>
+                        <t t-else="">Firma del órgano o ente contratante (agente de retención)</t>
+                    </div>
+                </div>
+                <div class="col-2"/>
+                <div class="col-5">
+                    <div style="height:90px">
+                        <img t-if="not company_is_agent and retention.get_signature()" style="max-height:90px;width:200px"
+                             t-att-src="'data:image/png;base64,%s' % retention.get_signature()"/>
+                    </div>
+                    <div style="border-top:1px solid #000;padding-top:6px;">
+                        <t t-if="is_stamp">Firma del sujeto retenido</t>
+                        <t t-else="">Firma del contratista (sujeto retenido)</t>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </template>
+
     <template id="retention_voucher_template">
         <t t-call="web.html_container">
             <t t-foreach="docs" t-as="retention">
@@ -835,6 +992,9 @@
                         </t>
                         <t t-elif="retention.type_retention == 'municipal'">
                             <t t-call="l10n_ve_payment_extension.report_municipal_customer"/>
+                        </t>
+                        <t t-elif="retention.type_retention in ('stamp', 'social_resp')">
+                            <t t-call="l10n_ve_payment_extension.report_public_entity_customer"/>
                         </t>
                         <t t-else="">
                             <t t-call="l10n_ve_payment_extension.report_islr_customer"/>

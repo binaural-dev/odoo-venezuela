@@ -1056,7 +1056,8 @@ class AccountRetention(models.Model):
         }
 
     def action_print_retention_voucher_pdf(self):
-        """Download the PDF voucher of an emitted retention (IVA, ISLR or municipal).
+        """Download the PDF voucher of an emitted retention (IVA, ISLR, municipal,
+        stamp tax or social responsibility).
 
         For municipal retentions the delivery date is set on the first print,
         like the XLSX button does, so both vouchers show the same date.
@@ -1064,9 +1065,6 @@ class AccountRetention(models.Model):
         self.ensure_one()
         if self.state != "emitted":
             raise UserError(_("Only emitted retention vouchers can be downloaded."))
-        if self.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
-            # The voucher is issued by the public entity, not printed here.
-            raise UserError(_("This retention type has no printable voucher."))
         if self.type_retention == "municipal" and not self.date_emision:
             self.write({"date_emision": fields.Date.today()})
             self.flush_recordset(["date_emision"])

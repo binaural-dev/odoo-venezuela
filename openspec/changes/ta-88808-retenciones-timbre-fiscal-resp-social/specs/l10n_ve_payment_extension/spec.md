@@ -73,7 +73,7 @@ Cada línea de retención de Timbre Fiscal o de Responsabilidad Social DEBE (MUS
 
 ### Requirement: Emisión de las retenciones de entes públicos
 
-Una factura de cliente publicada a un ente que retiene el timbre o la Responsabilidad Social DEBE (MUST) ofrecer un botón por cada tipo que abre la retención en borrador de ese tipo, creándola con la línea de la factura si no existe, sin número: el número lo da el ente y el usuario lo escribe antes de emitir. La retención también puede crearse desde su menú en Clientes, agrupando varias facturas del mismo ente: el comprobante DEBE (MUST) ofrecer como cliente solo entes públicos que retienen ese tipo y como líneas solo facturas de cliente, no notas de crédito ni de débito. Al emitirlo DEBE (MUST) rechazar un cliente que no retiene ese tipo o un documento que no es factura, aunque el comprobante llegue por importación o por API. Al emitirla, el pago de cada factura DEBE (MUST) debitar la cuenta de gasto del diario del tipo y acreditar la cuenta por cobrar del cliente, conciliándose con la factura; la factura muestra la pestaña y el botón inteligente de cada tipo. Una factura NO DEBE (MUST NOT) estar dos veces en retenciones no canceladas del mismo tipo, ni repetirse dentro de una misma retención, y deja de ofrecerse para un nuevo comprobante de ese tipo una vez emitido. Cancelar la retención DEBE (MUST) revertir sus pagos y limpiar el número en la factura, que puede retenerse de nuevo. Estos tipos no tienen comprobante imprimible: el comprobante lo emite el ente.
+Una factura de cliente publicada a un ente que retiene el timbre o la Responsabilidad Social DEBE (MUST) ofrecer un botón por cada tipo que abre la retención en borrador de ese tipo, creándola con la línea de la factura si no existe, sin número: el número lo da el ente y el usuario lo escribe antes de emitir. La retención también puede crearse desde su menú en Clientes, agrupando varias facturas del mismo ente: el comprobante DEBE (MUST) ofrecer como cliente solo entes públicos que retienen ese tipo y como líneas solo facturas de cliente, no notas de crédito ni de débito. Al emitirlo DEBE (MUST) rechazar un cliente que no retiene ese tipo o un documento que no es factura, aunque el comprobante llegue por importación o por API. Al emitirla, el pago de cada factura DEBE (MUST) debitar la cuenta de gasto del diario del tipo y acreditar la cuenta por cobrar del cliente, conciliándose con la factura; la factura muestra la pestaña y el botón inteligente de cada tipo. Una factura NO DEBE (MUST NOT) estar dos veces en retenciones no canceladas del mismo tipo, ni repetirse dentro de una misma retención, y deja de ofrecerse para un nuevo comprobante de ese tipo una vez emitido. Cancelar la retención DEBE (MUST) revertir sus pagos y limpiar el número en la factura, que puede retenerse de nuevo. El comprobante emitido de estos tipos se puede descargar en PDF (ver «Comprobante PDF de las retenciones de entes públicos»).
 
 #### Scenario: Retención emitida desde la factura
 
@@ -99,6 +99,30 @@ Una factura de cliente publicada a un ente que retiene el timbre o la Responsabi
 
 - **WHEN** se cancela una retención de Responsabilidad Social emitida
 - **THEN** la factura recupera su saldo, pierde `social_resp_voucher_number` y puede retenerse en otro comprobante
+
+### Requirement: Comprobante PDF de las retenciones de entes públicos
+
+El comprobante emitido de Timbre Fiscal (1x1000) y de Responsabilidad Social DEBE (MUST) imprimirse con su propia plantilla (`report_public_entity_customer`), no con la de ISLR, desde el botón «Download voucher PDF» o desde Imprimir. Cada tipo DEBE (MUST) llevar su título y su base legal: el timbre, el texto libre del campo `stamp_legal_basis` del contacto del ente, que se omite si está vacío, y la jurisdicción (`stamp_state_id`); la Responsabilidad Social, la Ley de Contrataciones Públicas (G.O. N.º 6.154 Extraordinario), artículos 29 al 34, y su Reglamento. El encabezado DEBE (MUST) mostrar el número del comprobante (el que da el ente), la fecha de emisión y el período fiscal; no lleva hora ni correo. En un comprobante de cliente el ente es el agente de retención y la compañía el sujeto retenido (en Responsabilidad Social, «órgano o ente contratante» y «contratista»), con nombre, RIF y dirección, y las firmas siguen esos roles. La tabla DEBE (MUST) tener una fila por factura de la retención y una fila de totales, sin las columnas de ISLR (concepto, código de retención y sustraendo): el timbre muestra fecha, número y número de control de la factura, total, base imponible, anticipo amortizado, base 1x1000, tasa en por mil (‰) e impuesto retenido; la Responsabilidad Social muestra fecha, número y número de control, total, monto exento, base imponible, porcentaje (%) y aporte retenido. Todos los montos DEBEN (MUST) mostrarse en bolívares, también en una compañía cuya moneda no es el bolívar, y el monto retenido se escribe además en letras.
+
+#### Scenario: Timbre con anticipo
+
+- **WHEN** se imprime el comprobante de timbre de una factura con base imponible 94.324.959,86 y anticipo amortizado 47.162.479,93 a 1 ‰
+- **THEN** el PDF muestra la base 1x1000 47.162.479,93, la tasa 1,00 ‰ y el impuesto retenido 47.162,48, con el ente como agente de retención y la compañía como sujeto retenido
+
+#### Scenario: Responsabilidad Social
+
+- **WHEN** se imprime el comprobante de Responsabilidad Social de una factura con base imponible 34.948.774,76 y exento 0,01 al 3 %
+- **THEN** el PDF muestra el monto exento 0,01, la base 34.948.774,76, el 3,00 % y el aporte retenido 1.048.463,24, sin columnas de ISLR
+
+#### Scenario: Compañía en dólares
+
+- **WHEN** la compañía lleva sus libros en USD y el bolívar es la moneda alterna
+- **THEN** el comprobante muestra los montos en bolívares del ente
+
+#### Scenario: Varias facturas
+
+- **WHEN** la retención tiene varias facturas del mismo ente
+- **THEN** el comprobante muestra una fila por factura y la fila de totales
 
 ### Requirement: El reporte de análisis de retenciones incluye los tipos de entes públicos
 
