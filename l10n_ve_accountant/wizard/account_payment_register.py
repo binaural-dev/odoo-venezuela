@@ -131,19 +131,19 @@ class AccountPaymentRegister(models.TransientModel):
             payment.update(rate_values)
 
     def _get_conversion_date(self):
-        if not self.indexed_default and self.currency_id != self.company_currency_id:
-            invoice_dates = self.line_ids.move_id.filtered(
-                lambda m: m.is_invoice(include_receipts=True)
-            ).mapped('invoice_date')
-            if invoice_dates:
-                return min(invoice_dates)
+        """Date used to convert amounts between currencies: always the payment date. A
+        non-indexed payment does not convert at another date: it pays the Bs. of issue and
+        settles the foreign currency at the documents' rate (`_l10n_ve_fixed_invoice_rate`)."""
         return self.payment_date
 
     def _l10n_ve_fixed_invoice_rate(self):
-        """Non-indexed payment: in Bs., of foreign currency documents. It pays the Bs. of
-        issue and settles the foreign currency at the documents' rate, with no exchange
-        difference in Bs. The payment keeps the alternate rate of its date, so the
-        alternate currency difference is recorded as usual."""
+        """Whether the payment is non-indexed. `indexed_default` is only the user's choice: it
+        applies only to a payment in Bs. (company currency) of foreign currency documents. Any
+        other payment, including every foreign currency payment and its IGTF, is indexed.
+
+        A non-indexed payment pays the Bs. of issue and settles the foreign currency at the
+        documents' rate, with no exchange difference in Bs. The payment keeps the alternate
+        rate of its date, so the alternate currency difference is recorded as usual."""
         self.ensure_one()
         comp_curr = self.company_currency_id
         return bool(
@@ -238,7 +238,7 @@ class AccountPaymentRegister(models.TransientModel):
             if currency == wizard_curr:
                 total_amount += amount_residual_currency
             elif currency != comp_curr and wizard_curr == comp_curr:
-                if not self.indexed_default or same_date_as_invoice:
+                if self._l10n_ve_fixed_invoice_rate() or same_date_as_invoice:
                     total_amount += amount_residual
                 else:
                     total_amount += currency._convert(
@@ -267,17 +267,6 @@ class AccountPaymentRegister(models.TransientModel):
             }
         )
 
-        conversion_date = self._get_conversion_date()
-        if conversion_date != self.payment_date and self.currency_id != self.company_currency_id:
-            for line_vals in payment_vals.get('write_off_line_vals', []):
-                if 'amount_currency' in line_vals and 'balance' in line_vals:
-                    line_vals['balance'] = self.currency_id._convert(
-                        line_vals['amount_currency'],
-                        self.company_id.currency_id,
-                        self.company_id,
-                        conversion_date,
-                    )
-
         return payment_vals
 
     def action_create_payments(self):
@@ -301,19 +290,3 @@ class AccountPaymentRegister(models.TransientModel):
                 if lines and len(lines.currency_id) == 1 and not self.company_currency_id.is_zero(residual):
                     vals['rate'] = abs(sum(lines.mapped('amount_residual_currency')) / residual)
         return super()._reconcile_payments(to_process, edit_mode=edit_mode)
-
-    def _create_payments(self):
-        """
-        Pass the indexation conversion date via context instead of a stored field on
-        account.payment: _prepare_move_lines_per_type (account_payment.py) reads
-        context key 'l10n_ve_conversion_date' to convert the liquidity line using the
-        invoice date when the payment is not indexed.
-        """
-        return super(
-            AccountPaymentRegister,
-            self.with_context(l10n_ve_conversion_date=self._get_conversion_date()),
-        )._create_payments()
-
-  
-
-    

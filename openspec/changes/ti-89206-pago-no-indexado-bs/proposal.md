@@ -4,15 +4,17 @@ Tarea 89206 (https://binaural.odoo.com/odoo/action-341/89206). Según la NIC 21 
 
 ## What Changes
 
-- Aplica solo a un pago en Bs (moneda de la compañía) de documentos en moneda extranjera con la casilla «Pago indexado» desmarcada (`_l10n_ve_fixed_invoice_rate`). La casilla ahora también se puede editar en pagos en Bs (modo «A convenir»).
+- Aplica solo a un pago en Bs (moneda de la compañía) de documentos en moneda extranjera con la casilla «Pago indexado» desmarcada (`_l10n_ve_fixed_invoice_rate`). `indexed_default` es solo la elección: cualquier otro pago, incluidos los pagos en divisa y su IGTF, es siempre indexado (fecha del pago), aunque la compañía esté en «No indexado». En «A convenir» la casilla solo se muestra en ese caso.
 - El asistente propone el residual en Bs de los documentos, aunque cambie la fecha, y concilia con la proporción divisa/Bs de los documentos (`rate` de `_reconcile_payments`): no hay diferencial en Bs.
 - El pago conserva la tasa alterna de su fecha; nada del pago se ajusta. El diferencial en moneda alterna se registra como siempre.
 - Pago de más o de menos: el excedente queda abierto o se ajusta como elija el usuario. Si el ajuste va a la cuenta de diferencial («Marcar como pagado»), se respeta la tasa que fuerza Odoo y la diferencia va a diferencial.
 - Varias facturas: agrupadas, un pago por los Bs de emisión de todas; separadas, cada pago por los Bs de emisión de su factura (`_l10n_ve_residual_in_wizard_currency`, que usa `l10n_ve_igtf` al armar cada pago no agrupado).
 - El asiento de diferencial alterno lleva `company_id` explícito (sucursales).
+- Se quita del asistente la conversión a la fecha de la factura para pagos en divisa (`_get_conversion_date` devuelve la fecha del pago, el asistente ya no pasa `l10n_ve_conversion_date` y no reconvierte el write-off). `account.payment` sigue respetando `l10n_ve_conversion_date` para las integraciones que lo envían.
 
 ## Impact
 
 - **Specs afectadas**: `l10n_ve_accountant` (indexación de pagos).
-- **Código**: wizard de `l10n_ve_accountant` (Python y vista), `account_move_line.py`; en `l10n_ve_igtf`, solo el monto de cada pago no agrupado; en `l10n_ve_exchange_difference`, solo la prueba que exigía la casilla bloqueada. Sin textos nuevos ni migración.
-- **Fuera del alcance, sin cambios**: pagos en moneda extranjera, pagos indexados, cálculo del IGTF y nota de débito de IGTF.
+- **Código**: wizard de `l10n_ve_accountant` (Python y vista), `account_move_line.py`; en `l10n_ve_igtf`, el monto de cada pago no agrupado y el IGTF siempre a la fecha del pago; en `l10n_ve_igtf_note_debit`, la ND de IGTF a la fecha del pago; en `l10n_ve_exchange_difference`, solo pruebas. Sin textos nuevos ni migración.
+- **Cambio de comportamiento**: con la compañía en «No indexado», un pago en divisa y su IGTF pasan a la tasa de la fecha del pago.
+- **Otros repos**: `binaural_payment_multi_subsidiary` (integra-addons) tiene una prueba que espera pagos en divisa no indexados.

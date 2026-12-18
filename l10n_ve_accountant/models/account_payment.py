@@ -74,9 +74,9 @@ class AccountPayment(models.Model):
         """
         Same as the core method (account.payment), except the liquidity line is
         converted to company currency using the l10n_ve_conversion_date context key
-        (the invoice date when the payment is not indexed) instead of always using
-        the payment date. The wizard sets this context key when creating payments
-        (see account_payment_register._create_payments); no field is persisted.
+        instead of always using the payment date. The payment wizard does not set it
+        (it always converts at the payment date); external integrations that create
+        payments with a given conversion date do. No field is persisted.
         Duplicated instead of temporarily reassigning self.date, since that would
         trigger a real write() on a stored field and cascade recomputes.
         """
@@ -249,9 +249,9 @@ class AccountPayment(models.Model):
         create() call can set them explicitly with the indexation-aware rate. But
         being @api.depends("date", "currency_id") means ANY later write to those
         fields (e.g. a manual date correction) silently recomputes and overwrites
-        that value with today's rate, discarding the invoice-date rate for
-        non-indexed payments. Honor l10n_ve_conversion_date here too so a recompute
-        never reverts what the wizard set.
+        that value with today's rate, discarding the rate set at creation. Honor
+        l10n_ve_conversion_date here too so a recompute never reverts what an
+        integration set.
         """
         Rate = self.env["res.currency.rate"]
         for payment in self:

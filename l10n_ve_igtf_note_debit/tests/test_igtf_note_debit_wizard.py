@@ -365,16 +365,11 @@ class TestIgtfNoteDebitWizard(IGTFTestCommon):
             "El monto de la ND debe calcularse con la tasa del PAGO (hoy), independiente de bi_igtf.",
         )
 
-    def test_bi_igtf_values_non_indexed_payment_uses_invoice_date_rate(self):
-        """Misma factura de AYER pagada HOY, pero con la compañía en modo
-        de indexación 'not_indexed' -- el IGTF de la ND debe calcularse con
-        la tasa de la FACTURA (ayer), no la del pago (hoy).
-
-        Nota: `indexed_default` en el wizard es de solo lectura salvo que
-        `company.indexaxion_payment_mode == 'to_agreed'` (ver
-        `l10n_ve_accountant/wizard/account_payment_register.xml`) -- por
-        eso se fija `company.indexed_default` directamente en vez de
-        editar el campo del wizard."""
+    def test_bi_igtf_values_non_indexed_company_uses_payment_date_rate(self):
+        """Tarea 89206: misma factura de AYER pagada HOY en USD, con la
+        compañía no indexada. El pago no indexado solo existe en Bs para
+        documentos en divisa: un pago en divisa y su IGTF siempre son
+        indexados, así que la ND de IGTF sale a la tasa del PAGO (hoy)."""
         self._activate_debit_note_mode()
         self.company.indexed_default = False
         yesterday = fields.Date.subtract(fields.Date.today(), days=1)
@@ -394,10 +389,10 @@ class TestIgtfNoteDebitWizard(IGTFTestCommon):
         dn = invoice.debit_note_ids.filtered(lambda d: d.l10n_ve_igtf_note_debit_origin)
         self.assertEqual(len(dn), 1)
 
-        expected_igtf_yesterday_rate = 1000.00 * 380.0000 * (self.company.igtf_percentage / 100)
+        expected_igtf_today_rate = (1000.00 * self.rate) * (self.company.igtf_percentage / 100)
         self.assertEqual(
-            float_compare(dn.amount_total_signed, expected_igtf_yesterday_rate, precision_digits=2), 0,
-            "Con indexed_default=False, la ND de IGTF debe calcularse con la tasa de la FACTURA (ayer), no la del pago (hoy).",
+            float_compare(dn.amount_total_signed, expected_igtf_today_rate, precision_digits=2), 0,
+            "El IGTF siempre es indexado: la ND sale a la tasa del PAGO (hoy) aunque la compañía no indexe.",
         )
 
     def test_bi_igtf_values_overpayment_caps_at_invoice_total(self):

@@ -17,8 +17,7 @@ class TestNonIndexedBsPaymentWithIgtf(TestNonIndexedBsPayment):
         self.company.indexed_default = False
         invoices = self._create_document(self.currency_usd, 100.0) | self._create_document(self.currency_usd, 50.0)
 
-        pay_form = self._open_payment_form(invoices, self.currency_vef)
-        pay_form.group_payment = False
+        pay_form = self._open_payment_form(invoices, self.currency_vef, group_payment=False)
         self.assertAlmostEqual(
             pay_form.amount, sum(self._invoice_bs_residual(invoice) for invoice in invoices), places=2,
         )
@@ -33,6 +32,28 @@ class TestNonIndexedBsPaymentWithIgtf(TestNonIndexedBsPayment):
             self.assertEqual(len(payment), 1)
             self.assertAlmostEqual(payment.amount, invoices_bs[invoice], places=2)
             self.assertTrue(self.currency_vef.is_zero(self._payment_residual_of(payment)))
+
+    def test_igtf_is_always_indexed(self):
+        """The IGTF never uses the invoice rate: with the company not indexed, the IGTF of
+        paying a USD invoice in EUR is converted at the payment date."""
+        self.company.indexed_default = False
+        self.company.igtf_percentage = 3.0
+        self._set_rate(self.currency_eur, self.payment_date, 60.0)
+        invoice = self._create_document(self.currency_usd, 100.0)
+        utils = self.env["l10n_ve_igtf.utils"]
+        due_eur = self.currency_usd._convert(
+            invoice.amount_residual, self.currency_eur, self.company, self.payment_date,
+        )
+        cap, charged = invoice._igtf_cap_state()
+        self.assertGreater(cap - charged, 0.0)
+
+        igtf = utils.igtf_for_principal(
+            invoice, due_eur, self.currency_eur, self.payment_date, company=self.company,
+        )
+        at_payment_date = self.currency_usd._convert(cap - charged, self.currency_eur, self.company, self.payment_date)
+        at_invoice_date = self.currency_usd._convert(cap - charged, self.currency_eur, self.company, self.invoice_date)
+        self.assertNotAlmostEqual(at_payment_date, at_invoice_date, places=2)
+        self.assertAlmostEqual(igtf, at_payment_date, places=2)
 
     def _payment_residual_of(self, payment):
         lines = payment.move_id.line_ids.filtered(
