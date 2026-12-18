@@ -36,3 +36,19 @@ Leer impuestos archivados NO DEBE (MUST NOT) abrir los impuestos de otra compañ
 - **GIVEN** un impuesto archivado de otra compañía que no es la madre del usuario
 - **WHEN** un usuario del grupo de soporte fiscal de una compañía independiente intenta leerlo
 - **THEN** sigue sin acceso a él
+
+## ADDED Requirements
+
+### Requirement: El grupo de soporte fiscal no se asigna solo
+
+El grupo `group_fiscal_config_support` NO DEBE (MUST NOT) asignarse a ningún usuario al instalar o actualizar `l10n_ve_accountant`, tampoco a OdooBot ni al administrador. Lo recibe solo el usuario al que se le asigne a mano. Al asignarlo, el usuario DEBE (MUST) recibir también `group_fiscal_config_user` (`implied_ids`). Actualizar el módulo NO DEBE (MUST NOT) quitar las asignaciones que ya existen.
+
+#### Scenario: Instalación nueva
+
+- **WHEN** se instala `l10n_ve_accountant` en una base nueva
+- **THEN** ningún usuario tiene el grupo `group_fiscal_config_support`, ni el administrador
+
+#### Scenario: Asignación manual
+
+- **WHEN** se le asigna el grupo de soporte fiscal a un usuario
+- **THEN** el usuario también tiene `group_fiscal_config_user`

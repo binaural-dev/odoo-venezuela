@@ -807,6 +807,20 @@ Leer impuestos archivados NO DEBE (MUST NOT) abrir los impuestos de otra compañ
 - **WHEN** un usuario del grupo de soporte fiscal de una compañía independiente intenta leerlo
 - **THEN** sigue sin acceso a él
 
+### Requirement: El grupo de soporte fiscal no se asigna solo
+
+El grupo `group_fiscal_config_support` NO DEBE (MUST NOT) asignarse a ningún usuario al instalar o actualizar `l10n_ve_accountant`, tampoco a OdooBot ni al administrador. Lo recibe solo el usuario al que se le asigne a mano. Al asignarlo, el usuario DEBE (MUST) recibir también `group_fiscal_config_user` (`implied_ids`). Actualizar el módulo NO DEBE (MUST NOT) quitar las asignaciones que ya existen.
+
+#### Scenario: Instalación nueva
+
+- **WHEN** se instala `l10n_ve_accountant` en una base nueva
+- **THEN** ningún usuario tiene el grupo `group_fiscal_config_support`, ni el administrador
+
+#### Scenario: Asignación manual
+
+- **WHEN** se le asigna el grupo de soporte fiscal a un usuario
+- **THEN** el usuario también tiene `group_fiscal_config_user`
+
 ### Requirement: Acceso a asientos limitado a borradores para el grupo de facturación
 
 Una regla de registro (`account_move_unlink_draft_only`) DEBE (MUST) aplicar al grupo `account.group_account_invoice` el dominio `[('state','=','draft')]` sobre `account.move` con los cuatro permisos activos (`perm_read`, `perm_write`, `perm_create` y `perm_unlink`), de modo que la restricción no se limita a la eliminación: los asientos que no están en borrador quedan fuera del alcance de ese grupo también en lectura y escritura.

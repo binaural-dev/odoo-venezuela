@@ -6,12 +6,13 @@ La regla `tax_support_no_archive_rule` limita al grupo `group_fiscal_config_supp
 
 - `l10n_ve_accountant`: la regla `tax_support_no_archive_rule` deja de aplicar a la lectura (`perm_read = 0`). Mantiene escritura y creación con el mismo dominio y sin eliminación.
 - Lo que la regla protegía sigue igual: el grupo no puede editar ni desarchivar un impuesto archivado, ni crear uno archivado.
+- Decisión de Producto: `group_fiscal_config_support` ya no se asigna solo a OdooBot ni al administrador (se quita `user_ids`). El grupo venía de la homologación, que pedía que estos usuarios se autolimitaran, y hoy ese permiso no se necesita: quien lo requiera lo recibe a mano. No cambia el comportamiento del grupo ni de la regla, y las bases instaladas conservan las asignaciones que tienen.
 - Versión de `l10n_ve_accountant`: 19.0.1.0.65. Sin textos nuevos ni migración.
 
 ## Impact
 
-- **Specs afectadas**: `l10n_ve_accountant` (requisito «Los usuarios de soporte fiscal no pueden archivar impuestos», que pasa a describir lo que la regla hace).
-- **Código**: `l10n_ve_accountant/security/ir_rule.xml`.
+- **Specs afectadas**: `l10n_ve_accountant` (requisito «Los usuarios de soporte fiscal no pueden archivar impuestos», que pasa a describir lo que la regla hace; requisito nuevo «El grupo de soporte fiscal no se asigna solo»).
+- **Código**: `l10n_ve_accountant/security/ir_rule.xml`, `l10n_ve_accountant/security/res_groups.xml`.
 - **No cambia** el acceso multicompañía: leer impuestos archivados no abre los de otra compañía; una sucursal sigue leyendo los de su compañía madre.
 - **Aclaración sobre el alcance de la regla**: Odoo revisa las reglas de registro antes de escribir, no después. Un impuesto activo cumple el dominio, así que la regla nunca impidió archivarlo, ni antes ni después de este cambio. La tarea de origen de la regla (46565) pedía «no permitir archivar o suprimir»: suprimir lo impide `ir.model.access.csv`; archivar no lo impide nada. Bloquearlo sería un comportamiento nuevo, que se decide aparte con Producto y no entra en este cambio.
 - **Al actualizar**: el XML no trae `active`, así que una base donde la regla se desactivó a mano la conserva desactivada. Hay que reactivarla a mano después de actualizar.

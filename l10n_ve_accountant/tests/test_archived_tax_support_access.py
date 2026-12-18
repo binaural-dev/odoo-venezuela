@@ -198,3 +198,14 @@ class TestArchivedTaxSupportAccess(TransactionCase):
         )
         with self.assertRaises(AccessError):
             tax_user.read(["name"])
+
+    def test_support_group_is_not_assigned_by_default(self):
+        """The group came from the homologation, when its users were meant to
+        limit themselves; nobody gets it on install, not even the admin."""
+        group = self.env.ref("l10n_ve_accountant.group_fiscal_config_support")
+        self.assertNotIn(self.env.ref("base.user_admin"), group.user_ids)
+        self.assertNotIn(self.env.ref("base.user_root"), group.user_ids)
+
+    def test_support_group_implies_fiscal_config_user(self):
+        user = self._support_user("soporte_fiscal_implica_16945", self.company)
+        self.assertTrue(user.has_group("l10n_ve_accountant.group_fiscal_config_user"))
