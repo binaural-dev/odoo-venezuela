@@ -164,20 +164,41 @@ class TfhkaServiceBase(models.AbstractModel):
         ese caso. Compartido entre ``_get_fiscal_party`` (comprador / sujeto
         retenido) y cualquier otro sujeto fiscal que necesite el mismo
         formato de RIF/cédula (p. ej. el tercero de facturación a terceros).
+
+        El formulario de contactos solo deja dígitos en ``vat``, pero una
+        importación o la API pueden guardar la letra del RIF ahí
+        («J501234570») mientras ``prefix_vat`` se queda en su valor por
+        defecto «V». Antes se mandaba el prefijo y el número sin la letra, y
+        el tercero con RIF J viajaba como V (tarea 90428). Ahora:
+
+        * Si la letra de ``vat`` coincide con ``prefix_vat``, se quita.
+        * Si no coincide, no se adivina cuál es el correcto: se rechaza.
+        * Salvo el pasaporte (P), el número que viaja es solo dígitos.
         """
-        vat = partner.vat.upper()
-        if vat[0].isalpha():
-            identification_type = vat[0]
-            identification_number = vat[1:]
-        else:
-            identification_type = ""
-            identification_number = vat
+        vat = "".join(partner.vat.upper().split()).replace("-", "").replace(".", "")
+        prefix = partner.prefix_vat or ""
 
-        if partner.prefix_vat:
-            identification_type = partner.prefix_vat
+        letter = ""
+        if vat[:1].isalpha() and (prefix != "P" or vat[0] == "P"):
+            letter = vat[0]
+            vat = vat[1:]
 
-        identification_number = identification_number.replace("-", "").replace(".", "")
-        return identification_type, identification_number
+        if letter and prefix and letter != prefix:
+            raise TfhkaDataError(_(
+                "The NIF/RIF of contact '%(partner)s' starts with %(letter)s but its "
+                "prefix is %(prefix)s. Fix the contact: choose the right prefix and "
+                "leave only the digits in the NIF/RIF.",
+                partner=partner.display_name, letter=letter, prefix=prefix,
+            ))
+
+        identification_type = prefix or letter
+        if identification_type != "P" and not vat.isdigit():
+            raise TfhkaDataError(_(
+                "The NIF/RIF of contact '%(partner)s' must contain only digits "
+                "(it has '%(vat)s'). Fix the contact: the letter goes in the prefix.",
+                partner=partner.display_name, vat=partner.vat,
+            ))
+        return identification_type, vat
 
     def _get_fiscal_party(self, record):
         """Construye el nodo de identificación (comprador / sujeto retenido).

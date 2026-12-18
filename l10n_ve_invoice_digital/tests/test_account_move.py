@@ -2208,6 +2208,63 @@ class TestAccountMoveApiCalls(TransactionCase):
 
 
 
+    # ------------------------------------------------------------------
+    # _parse_partner_identification: tipo y número del RIF (tarea 90428,
+    # HT-10). Una importación o la API pueden dejar la letra en ``vat``
+    # mientras ``prefix_vat`` queda en «V» por defecto: el tercero con RIF J
+    # viajaba como V.
+    # ------------------------------------------------------------------
+
+    def _identification_partner(self, vat, prefix_vat):
+        return self.env['res.partner'].create({
+            'name': 'Contacto RIF %s' % vat,
+            'vat': vat,
+            'prefix_vat': prefix_vat,
+            'country_id': self.env.ref('base.ve').id,
+        })
+
+    def test_104a_identification_letter_matching_prefix_is_stripped(self):
+        partner = self._identification_partner('J-50123457-0', 'J')
+        result = self.env['tfhka.document.service']._parse_partner_identification(partner)
+        self.assertEqual(result, ('J', '501234570'))
+
+    def test_104b_identification_letter_conflicting_prefix_is_rejected(self):
+        # El caso del staging: RIF J guardado en vat y prefijo V por defecto.
+        partner = self._identification_partner('J501234570', 'V')
+        with self.assertRaises(TfhkaDataError) as caught:
+            self.env['tfhka.document.service']._parse_partner_identification(partner)
+        message = caught.exception.args[0]
+        self.assertIn(partner.display_name, message)
+        self.assertIn('starts with J', message)
+        self.assertIn('prefix is V', message)
+
+    def test_104c_identification_number_must_be_digits(self):
+        partner = self._identification_partner('5012A4570', 'J')
+        with self.assertRaises(TfhkaDataError) as caught:
+            self.env['tfhka.document.service']._parse_partner_identification(partner)
+        self.assertIn('only digits', caught.exception.args[0])
+
+    def test_104d_identification_digits_only_uses_prefix(self):
+        partner = self._identification_partner('501234570', 'G')
+        result = self.env['tfhka.document.service']._parse_partner_identification(partner)
+        self.assertEqual(result, ('G', '501234570'))
+
+    def test_104e_identification_passport_keeps_letters(self):
+        # El pasaporte (P) es alfanumérico: no se le quita ni se valida la letra.
+        partner = self._identification_partner('AB123456', 'P')
+        result = self.env['tfhka.document.service']._parse_partner_identification(partner)
+        self.assertEqual(result, ('P', 'AB123456'))
+
+    def test_104f_buyer_with_conflicting_rif_blocks_digitalization(self):
+        partner = self._identification_partner('J501234570', 'V')
+        partner.write({'phone': '04141234567', 'email': 'rif@test.com', 'street': 'Calle'})
+        invoice = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        )
+        invoice.partner_id = partner
+        with self.assertRaises(TfhkaDataError):
+            self.env['tfhka.document.service']._get_fiscal_party(invoice)
+
     def test_105_call_tfhka_api_request_exception(self):
         inv = self._create_invoice(
             products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
@@ -3722,6 +3779,62 @@ class TestAccountMoveApiCalls(TransactionCase):
             payload["documentoElectronico"]["encabezado"]["banderasAdicionales"],
             {"esLote": False},
         )
+
+    def test_188b_duplicate_document_explains_number_and_journal(self):
+        # Tarea 90428 (HT-10): TFHKA rechaza con 201 «Documento duplicado» y
+        # el usuario solo veía la respuesta cruda; reintentar manda el mismo
+        # número. El error dice qué número y qué diario chocaron y qué hacer,
+        # conserva el código 201 (la factura sigue quedando en 'error') y la
+        # respuesta original de TFHKA.
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            do_post=False,
+        )
+        with patch(
+            'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit',
+            side_effect=TfhkaBusinessError(
+                "Error in the API response: Documento duplicado \nNone", tfhka_code="201"
+            ),
+        ):
+            with self.assertRaises(TfhkaBusinessError) as caught:
+                self.env['tfhka.document.service'].generate_document_data(inv, "1", "01", "")
+
+        error = caught.exception
+        message = error.args[0]
+        self.assertEqual(error.tfhka_code, "201")
+        self.assertIn("number 1", message)
+        self.assertIn(inv.journal_id.display_name, message)
+        self.assertIn("already has a document with that number", message)
+        self.assertIn("Documento duplicado", message)
+        self.assertFalse(inv.is_digitalized)
+
+    def test_188c_duplicate_document_mentions_series(self):
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            do_post=False,
+        )
+        with patch(
+            'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit',
+            side_effect=TfhkaBusinessError("Documento duplicado", tfhka_code="201"),
+        ):
+            with self.assertRaises(TfhkaBusinessError) as caught:
+                self.env['tfhka.document.service'].generate_document_data(inv, "7", "01", "B")
+        self.assertIn("number 7 (series B)", caught.exception.args[0])
+
+    def test_188d_other_business_errors_are_not_rewritten(self):
+        # Solo el 201 cambia de mensaje; cualquier otro rechazo sube tal cual.
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            do_post=False,
+        )
+        original = TfhkaBusinessError("Documento no procesado", tfhka_code="203")
+        with patch(
+            'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit',
+            side_effect=original,
+        ):
+            with self.assertRaises(TfhkaBusinessError) as caught:
+                self.env['tfhka.document.service'].generate_document_data(inv, "1", "01", "")
+        self.assertIs(caught.exception, original)
 
     # ------------------------------------------------------------------
     # _get_document_name: el nombre debe salir de la secuencia (ticket

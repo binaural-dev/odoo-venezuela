@@ -5,9 +5,14 @@ from odoo import _, fields, models
 from odoo.tools import float_compare, float_is_zero, html2plaintext
 
 from ..utils import status_message
+from .tfhka_client import TfhkaBusinessError
 from .tfhka_service_base import TfhkaDataError
 
 _logger = logging.getLogger(__name__)
+
+# Código de negocio con el que /Emision rechaza un número que The Factory ya
+# tiene registrado («Documento duplicado»).
+TFHKA_DUPLICATE_DOCUMENT_CODE = "201"
 
 # Monedas que Odoo puede tener configuradas para el bolívar.
 VES_CURRENCY_NAMES = ("VEF", "VES")
@@ -154,11 +159,42 @@ class TfhkaDocumentService(models.AbstractModel):
 
         payload["documentoElectronico"].update(self._prepare_extra_payload_values(invoice))
         _logger.info("Payload: %s", payload)
-        response = self.env["tfhka.api.client"].emit(invoice.company_id, payload, origin=invoice)
+        try:
+            response = self.env["tfhka.api.client"].emit(invoice.company_id, payload, origin=invoice)
+        except TfhkaBusinessError as error:
+            if error.tfhka_code != TFHKA_DUPLICATE_DOCUMENT_CODE:
+                raise
+            raise TfhkaBusinessError(
+                self._get_duplicate_document_message(invoice, document_number, series, error),
+                tfhka_code=error.tfhka_code,
+            ) from error
 
         if response:
             self._register_success(invoice, response, document_number)
             return
+
+    def _get_duplicate_document_message(self, invoice, document_number, series, error):
+        """Mensaje para un rechazo por número duplicado (código 201).
+
+        TFHKA solo responde «Documento duplicado», y reintentar manda el mismo
+        número y vuelve a fallar: el usuario tiene que saber qué número chocó,
+        de qué diario, y qué revisar antes de reintentar (tarea 90428). La
+        clasificación no cambia: la factura queda en 'error' y frena la cola
+        de su diario hasta que alguien lo resuelva.
+        """
+        return _(
+            "The Factory rejected number %(number)s%(series)s of journal %(journal)s "
+            "as a duplicate: it already has a document with that number. Retrying "
+            "sends the same number. First check in The Factory whether this invoice "
+            "was already issued. If it was not, the journal sequence is out of step "
+            "with The Factory's numbering: adjust it so the next number is free, "
+            "then retry.\n\nTFHKA response: %(response)s"
+        ) % {
+            "number": document_number,
+            "series": _(" (series %s)") % series if series else "",
+            "journal": invoice.journal_id.display_name,
+            "response": error.args[0] if error.args else "",
+        }
 
     def _register_success(self, invoice, response, document_number):
         invoice.is_digitalized = True
