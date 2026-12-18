@@ -5,6 +5,7 @@ from odoo import Command, fields
 from odoo.addons.l10n_ve_invoice_digital.services.tfhka_service_base import TfhkaSequenceMismatchError
 from unittest.mock import patch, MagicMock
 import logging
+from types import SimpleNamespace
 
 from .common import seed_daily_rates
 
@@ -1198,6 +1199,26 @@ class TestAccumulatedRate(TransactionCase):
         details = self.env['tfhka.retention.service']._prepare_detail_lines(retention, "05")
         self.assertTrue(details)
         self.assertEqual(details[0]["montoExento"], "50.0")
+
+    def test_46b_exempt_amount_by_rate_not_by_name(self):
+        # Tarea 90429: con el plan en inglés el grupo exento se llama
+        # «VAT 0%» y montoExento salía en cero. Se reconoce por la alícuota
+        # de sus impuestos, no por el nombre.
+        tax_group = self.env["account.tax.group"].create({"name": "VAT 0%"})
+        tax_zero = self.env["account.tax"].create({
+            "name": "VAT 0% purchase",
+            "amount": 0,
+            "amount_type": "percent",
+            "type_tax_use": "purchase",
+            "tax_group_id": tax_group.id,
+        })
+        move = SimpleNamespace(tax_totals={"subtotals": [{"tax_groups": [
+            {"group_name": "VAT 0%", "involved_tax_ids": tax_zero.ids, "base_amount_currency": 50.0},
+            {"group_name": "VAT 16%", "involved_tax_ids": self.tax_iva16.ids, "base_amount_currency": 200.0},
+        ]}]})
+
+        exempt = self.env["tfhka.retention.service"]._get_exempt_amount(move, True)
+        self.assertEqual(exempt, 50.0)
 
     def test_47_prepare_detail_lines_uses_vendor_series_when_set(self):
         """Ticket helpdesk #15078: si el proveedor tiene serie cargada, se
