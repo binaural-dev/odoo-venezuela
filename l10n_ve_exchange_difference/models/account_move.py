@@ -1,3 +1,4 @@
+import uuid
 from datetime import date, datetime
 
 from odoo import Command, api, fields, models, _
@@ -422,6 +423,11 @@ class AccountMove(models.Model):
                 continue
             if move.name and move.name != '/':
                 continue
+            if self._l10n_ve_skip_external():
+                # Rehearsal that may be rolled back: a sequence number taken now would be lost
+                # (`nextval` is not undone). The note is numbered in the real run.
+                move.name = 'PREVIEW/%s' % uuid.uuid4().hex[:12]
+                continue
 
             is_debit_note = move.move_type in ('out_invoice', 'in_invoice')
             sequence = (
@@ -563,12 +569,20 @@ class AccountMove(models.Model):
         factura/pago. Vacío si el parcial no une una factura con un pago o no hay nota
         vigente. Lo usa `account.partial.reconcile.unlink()` para revertirlas."""
         related_moves = partial.debit_move_id.move_id | partial.credit_move_id.move_id
-        invoice = related_moves.filtered(
+        candidates = related_moves.filtered(
             lambda m: m.move_type in EXCHANGE_NOTE_TYPES and not m.l10n_ve_exchange_diff_entry
-        )[:1]
-        payment = related_moves - invoice
-        if not invoice:
-            return self.browse()
+        )
+        # Crossing two invoice-like documents (an invoice and a credit note), either one may
+        # be the note's invoice: on the vendor side the credit note is the debit of the
+        # payable, but the note is created with the bill as its invoice.
+        notes = self.browse()
+        for invoice in candidates:
+            notes |= self._l10n_ve_exchange_note_for_pair(partial, invoice, related_moves - invoice)
+        return notes
+
+    @api.model
+    def _l10n_ve_exchange_note_for_pair(self, partial, invoice, payment):
+        """Live notes of `partial` created with `invoice` as their invoice and `payment` as their payment."""
         invoice_lines = (partial.debit_move_id | partial.credit_move_id).filtered(
             lambda line: line.move_id == invoice
         )

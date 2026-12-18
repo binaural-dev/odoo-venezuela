@@ -32,3 +32,11 @@
 - [x] 5.5 La revisión muestra fecha y diario de la nota y avisa el asiento del alterno aparte (`l10n_ve_accountant`)
 - [x] 5.6 ND de diferencial en el diario «Débito» de su tipo (ventas o compras), NC en el diario de la factura; validación del diario de ND al ofrecer la nota, al emitir, al guardar los ajustes y al revertir, con pruebas
 - [x] 5.7 La ND de proveedor se numera con la secuencia propia de diferencial de su diario de compras «Débito», como en clientes; se exige al ofrecer la nota, al emitir y al guardar los ajustes
+
+## 6. Review del #1783
+
+- [x] 6.1 La nota no toma número de ND/NC ni número de control durante el ensayo (`_l10n_ve_skip_external`), con pruebas de los contadores, también al cambiar de opción
+- [x] 6.2 La nota se revierte al quitar el cruce de una nota de crédito (proveedor y cliente)
+- [x] 6.3 Diario «Débito» de clientes: también exige la secuencia de NC al ofrecer y al emitir la nota
+- [x] 6.4 Producto de la nota: impuesto de compra Exento al guardar los ajustes, al ofrecer y al emitir la nota de proveedor
+- [x] 6.5 Pendientes del #1740: docstring de `_l10n_ve_skip_external` y casilla de revisión con el texto antes del check

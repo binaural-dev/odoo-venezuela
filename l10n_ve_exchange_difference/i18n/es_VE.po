@@ -1140,3 +1140,20 @@ msgstr "compras"
 #: code:addons/l10n_ve_exchange_difference/models/res_company.py:0
 msgid "sale"
 msgstr "ventas"
+
+#. module: l10n_ve_exchange_difference
+#. odoo-python
+#: code:addons/l10n_ve_exchange_difference/models/res_company.py:0
+msgid ""
+"The customer Exchange Difference Debit Note journal (%(journal)s) is "
+"missing: %(missing)s."
+msgstr "Al diario de Notas de Débito de diferencial cambiario de clientes (%(journal)s) le falta: %(missing)s."
+
+#. module: l10n_ve_exchange_difference
+#. odoo-python
+#: code:addons/l10n_ve_exchange_difference/models/res_company.py:0
+msgid ""
+"The Exchange Difference Note Product ('%(product)s') must have only the "
+"default purchase Exempt tax as its vendor tax (Settings > Binaural Settings >"
+" Exempt Aliquot), so a vendor note carries no VAT."
+msgstr "El producto de las notas de diferencial cambiario ('%(product)s') debe tener como impuesto de proveedor solo el impuesto Exento de compras por defecto (Ajustes > Ajustes Binaural > Alícuota exenta), para que una nota de proveedor no lleve IVA."

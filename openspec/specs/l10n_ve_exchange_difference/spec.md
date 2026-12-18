@@ -793,6 +793,30 @@ contable se mueve. La revisión del TA-88008 SHALL avisar el movimiento.
 - **THEN** la revisión no ofrece la nota y registra el asiento
 - **AND** guardar los ajustes con la nota de proveedor activa lanza `ValidationError` que dice qué falta
 
+### Requirement: La nota de diferencial no deja huecos ni queda sin poder revertirse
+
+Durante el ensayo de la revisión (TA-88008), la nota NO DEBE (MUST NOT) tomar su número (ND, NC) ni el número de control: se numera solo en la ejecución real (`_l10n_ve_skip_external`). La nota DEBE (MUST) encontrarse y revertirse al quitar el cruce, también cuando se creó al aplicar una nota de crédito. Solo se ofrece la nota si el diario «Débito» de su lado tiene la secuencia de ND y la de NC, y si el producto de la nota lleva solo el impuesto Exento de su lado (venta en clientes, compra en proveedores).
+
+#### Scenario: Pago con revisión y nota
+
+- **WHEN** un pago con nota pasa por la revisión y se confirma, aunque se cambie de opción
+- **THEN** la secuencia de número de control y la de ND suben exactamente 1
+
+#### Scenario: Se quita el cruce de una nota de crédito
+
+- **WHEN** una factura y su nota de crédito se cruzaron con «Agregar» y «Nota», en cliente o en proveedor, y se quita el cruce
+- **THEN** la nota de diferencial se revierte
+
+#### Scenario: Diario de ND de cliente sin secuencia de NC
+
+- **WHEN** el diario «Débito» de ventas no tiene secuencia de NC
+- **THEN** la nota no se ofrece y emitirla da un error claro
+
+#### Scenario: Producto de la nota con IVA de compra
+
+- **WHEN** el producto de la nota tiene un impuesto de compra distinto del Exento
+- **THEN** guardar los ajustes falla, la nota de proveedor no se ofrece y emitirla da un error claro, sin guardar nada
+
 ### Requirement: Número de control de la nota de diferencial de proveedor
 
 La nota de proveedor se publica al momento, pero su número de control lo da el

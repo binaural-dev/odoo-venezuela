@@ -91,10 +91,15 @@ class AccountMove(models.Model):
 
     @api.model
     def _l10n_ve_skip_external(self):
-        """For modules that send something to another system (payments, fiscal
-        numbers, digital documents): True while a rehearsal that may be rolled back is
-        running, so they must not send. If the rehearsal is kept, it is rolled back and
-        run again for real."""
+        """For code that does something a rollback cannot undo: sending to another
+        system (payments, fiscal numbers, digital documents) or taking a sequence number
+        (`nextval`). True while a rehearsal that may be rolled back is running, so that
+        step must be skipped. If the rehearsal is kept, it is rolled back and run again
+        for real.
+
+        Call it right before that step and only when the step would really happen, never
+        as a general filter: every call that returns True makes a kept rehearsal run a
+        second time."""
         rehearsal = getattr(self.env.cr, REHEARSAL_ATTR, None)
         if rehearsal is not None:
             rehearsal['real_run'] = True

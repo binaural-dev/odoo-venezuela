@@ -235,6 +235,7 @@ class ExchangeNoteCommon(TransactionCase):
         # el producto de prueba cumpla ese dominio sin depender de datos
         # de una base con módulos ya instalados.
         cls.company.exent_aliquot_sale = cls.exent.id
+        cls.company.exent_aliquot_purchase = cls.exent_purchase.id
         cls.note_product = cls.env["product.product"].create({
             "name": "Diferencial Test Reversal",
             "type": "service",

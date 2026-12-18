@@ -537,6 +537,9 @@ class AccountMoveLine(models.Model):
             # nunca en el de la factura. En proveedores su número es el del proveedor.
             journal = company._l10n_ve_exchange_check_debit_journal('vendor' if is_vendor else 'customer')
             move_type = 'in_invoice' if is_vendor else 'out_invoice'
+        tax_error = company._l10n_ve_exchange_note_tax_error('vendor' if is_vendor else 'customer')
+        if tax_error:
+            raise UserError(tax_error)
         taxes = (product.supplier_taxes_id if is_vendor else product.taxes_id).filtered_domain(
             self.env['account.tax']._check_company_domain(company)
         )
