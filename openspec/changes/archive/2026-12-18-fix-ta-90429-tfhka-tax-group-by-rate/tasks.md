@@ -7,5 +7,5 @@
 
 ## 2. Verificación
 
-- [ ] 2.1 Correr las pruebas de `l10n_ve_invoice_digital` tras el upgrade del módulo
-- [ ] 2.2 Staging TFHKA V20: una factura con grupos «VAT 0%»/«VAT 8%» se digitaliza sin renombrarlos
+- [x] 2.1 Correr las pruebas de `l10n_ve_invoice_digital` tras el upgrade del módulo (pasan las de este cambio; quedan 8 fallas de multimoneda, test_171 y otras, que ya estaban antes)
+- [x] 2.2 Staging TFHKA V20: una factura con grupos «VAT 0%»/«VAT 8%» se digitaliza sin renombrarlos (validado por Anderson el 18/12, factura 00-00003135)
