@@ -1,14 +1,13 @@
-from odoo.tests import TransactionCase, tagged
-from odoo.addons.l10n_ve_invoice.tests.common import enable_historical_rate_fixtures
+from odoo.tests import tagged
 from odoo import Command, fields
 from unittest.mock import patch
+from odoo.addons.l10n_ve_invoice.tests.common import ForeignRateTransactionCase
 
 
 @tagged("post_install", "-at_install", "l10n_ve_invoice_digital", "move_action_post_alert")
-class TestMoveActionPostAlertWizard(TransactionCase):
+class TestMoveActionPostAlertWizard(ForeignRateTransactionCase):
     def setUp(self):
         super().setUp()
-        enable_historical_rate_fixtures(self)
         self.env.user.tz = "America/Caracas"
         self.company = self.env.ref("base.main_company")
         self.currency_usd = self.env.ref("base.USD")
@@ -45,6 +44,7 @@ class TestMoveActionPostAlertWizard(TransactionCase):
             'name': 'Cliente Test',
             'vat': 'J12345678',
             'prefix_vat': 'J',
+            'is_company': True,
             'country_id': self.env.ref('base.ve').id,
             'phone': '04141234567',
             'email': 'test@test.com',

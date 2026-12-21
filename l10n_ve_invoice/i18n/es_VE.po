@@ -407,6 +407,12 @@ msgid "Free Form Binaural"
 msgstr "Forma Libre (Binaural)"
 
 #. module: l10n_ve_invoice
+#: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_bank_statement_line__free_form_copy_number
+#: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_move__free_form_copy_number
+msgid "Free Form Copy Number"
+msgstr "Nro. de copia de formulario libre"
+
+#. module: l10n_ve_invoice
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice.wizard_binaural_facturacion_reportes_view
 msgid "Generar Informe"
 msgstr ""
@@ -605,8 +611,14 @@ msgstr "Libro de Ventas"
 #. module: l10n_ve_invoice
 #: model:ir.model.fields,help:l10n_ve_invoice.field_account_bank_statement_line__correlative
 #: model:ir.model.fields,help:l10n_ve_invoice.field_account_move__correlative
-msgid "Sequence control number"
-msgstr "Secuencia para el número de control"
+msgid ""
+"Control number assigned by the authorised printer. Leave it empty on vendor "
+"bills issued by a fiscal machine or fiscal printer: they have no control "
+"number."
+msgstr ""
+"Número de control asignado por la imprenta autorizada. Déjelo vacío en las "
+"facturas de proveedor emitidas por máquina o impresora fiscal: no tienen "
+"número de control."
 
 #. module: l10n_ve_invoice
 #: model:res.groups,name:l10n_ve_invoice.group_sales_invoicing_series
@@ -682,6 +694,16 @@ msgstr ""
 msgid "Tax base for international purchase to show in purchase book"
 msgstr ""
 "Base imponible para compras internacionales a mostrar en el libro de compras"
+
+#. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/models/account_move.py:0
+msgid ""
+"The invoice number %(number)s of this vendor, without control number, is "
+"already registered in the confirmed document %(invoice)s."
+msgstr ""
+"La factura %(number)s de este proveedor, sin número de control, ya está "
+"registrada en el documento confirmado %(invoice)s."
 
 #. module: l10n_ve_invoice
 #. odoo-python
@@ -958,6 +980,26 @@ msgstr ""
 msgid "Free Form"
 msgstr "Forma Libre"
 
+#. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/models/ir_sequence.py:0
+msgid ""
+"There is already an active invoice correlative sequence for the company %s. "
+"Only one is allowed."
+msgstr ""
+"Ya existe una secuencia de correlativo de factura activa para la compañía "
+"%s. Solo se permite una."
+
+#. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/models/ir_sequence.py:0
+msgid "(no company)"
+msgstr "(sin compañía)"
+
+#. module: l10n_ve_invoice
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice.report_invoice_document_debit_note_title
+msgid "Vendor Debit Note"
+msgstr "Nota de débito de proveedor"
 
 #. module: l10n_ve_invoice
 #: model:ir.model,name:l10n_ve_invoice.model_l10n_ve_discount_line_mixin

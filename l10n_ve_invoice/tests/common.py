@@ -1,46 +1,31 @@
 from unittest.mock import patch
 
-from odoo import api
-
-NEUTRAL_FIXTURE_INVERSE_RATE = 1.0
+from odoo.tests import TransactionCase
 
 
-def enable_historical_rate_fixtures(testcase):
-    """`l10n_ve_rate` resolves a rate ONLY for the exact date it is asked for
-    (`ResCurrencyRate.compute_rate`, no nearest/previous fallback) and raises
-    when there is none. These fixtures create invoices on arbitrary dates
-    without declaring a rate for each. For the duration of the test, when the
-    exact-date rate is missing, it is created on the requested date from the
-    most recent earlier rate of that currency (or a neutral one) and the real
-    method is called. Production code is untouched.
+class ForeignRateTransactionCase(TransactionCase):
+    """TransactionCase for tests that create and post invoices without caring
+    about the exchange rate.
+
+    ``compute_rate`` only uses the rate dated exactly on the document date, so
+    a test that creates documents on arbitrary dates (today, fixed or relative
+    ones) fails with "There is no rate assigned" in a clean database. Here a
+    missing rate resolves to 1.0 / 1.0 instead of raising; a rate that does
+    exist is still used as is, and the rate lookup itself is covered by the
+    tests of ``l10n_ve_rate``.
     """
-    rate_model = type(testcase.env["res.currency.rate"])
-    original = rate_model.compute_rate
 
-    @api.model
-    def compute_rate(self, foreign_currency_id, rate_date, *args, **kwargs):
-        company = self.env.company
-        if foreign_currency_id and foreign_currency_id != company.currency_id.id:
-            domain = [
-                ("currency_id", "=", foreign_currency_id),
-                ("company_id", "in", (company | company.root_id).ids),
-            ]
-            rates = self.env["res.currency.rate"].sudo()
-            if not rates.search_count(domain + [("name", "=", rate_date)]):
-                earlier = rates.search(
-                    domain + [("name", "<=", rate_date)], order="name desc", limit=1
-                )
-                rates.create(
-                    {
-                        "currency_id": foreign_currency_id,
-                        "company_id": earlier.company_id.id or company.root_id.id,
-                        "name": rate_date,
-                        "inverse_company_rate": earlier.inverse_company_rate
-                        or NEUTRAL_FIXTURE_INVERSE_RATE,
-                    }
-                )
-        return original(self, foreign_currency_id, rate_date, *args, **kwargs)
+    def setUp(self):
+        super().setUp()
+        rate_model = type(self.env["res.currency.rate"])
+        original = rate_model.compute_rate
 
-    patcher = patch.object(rate_model, "compute_rate", compute_rate)
-    patcher.start()
-    testcase.addCleanup(patcher.stop)
+        def compute_rate(model, foreign_currency_id, rate_date=None, raise_if_not_found=True):
+            values = original(model, foreign_currency_id, rate_date, raise_if_not_found=False)
+            if values or not raise_if_not_found:
+                return values
+            return {"foreign_rate": 1.0, "foreign_inverse_rate": 1.0}
+
+        patcher = patch.object(rate_model, "compute_rate", compute_rate)
+        patcher.start()
+        self.addCleanup(patcher.stop)

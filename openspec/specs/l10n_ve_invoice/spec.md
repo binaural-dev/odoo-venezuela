@@ -20,6 +20,25 @@ Al publicar (`_post`) una factura de venta sin `correlative`, el sistema DEBE (M
 - **WHEN** la compañía tiene tipo de impresión `fiscal`
 - **THEN** la publicación no asigna número de control
 
+### Requirement: Una sola secuencia de número de control activa por compañía
+
+El sistema DEBE (MUST) impedir (`check_sequence_exists`, `ValidationError`) que una compañía tenga más de una secuencia `ir.sequence` activa con código `invoice.correlative`, tanto al crearla como al editarla o reactivarla; la validación cuenta con `sudo()` para ignorar la regla multicompañía, no aplica a otros códigos ni a secuencias inactivas ni a otra compañía. Como defensa para bases migradas que ya tengan duplicados, `get_sequence` DEBE (MUST) tomar la secuencia más antigua de la compañía en lugar de fallar con "Expected singleton".
+
+#### Scenario: Segunda secuencia activa en la misma compañía
+
+- **WHEN** se crea o reactiva una secuencia `invoice.correlative` y la compañía ya tiene otra activa
+- **THEN** la operación es rechazada con un `ValidationError`
+
+#### Scenario: Secuencia inactiva o de otra compañía
+
+- **WHEN** se crea una secuencia `invoice.correlative` inactiva, o activa en otra compañía
+- **THEN** la operación es aceptada
+
+#### Scenario: Base migrada con secuencias duplicadas
+
+- **WHEN** se publica una factura en una compañía que ya tiene dos secuencias `invoice.correlative` activas
+- **THEN** `get_sequence` usa la secuencia más antigua y no lanza error
+
 ### Requirement: Series de facturación por diario
 
 Cuando la compañía activa `group_sales_invoicing_series`, el número de control DEBE (MUST) obtenerse de la secuencia `series_correlative_sequence_id` configurada en el diario de la factura, lanzando un error si el diario no la tiene; activar o desactivar la opción en ajustes activa/desactiva la secuencia `series.invoice.correlative`.
@@ -38,7 +57,12 @@ Cuando la compañía activa `group_sales_invoicing_series`, el número de contro
 
 El sistema DEBE (MUST) impedir que un documento de venta (`out_invoice`/`out_refund`) de un diario no de contingencia lleve un `correlative` que ya use otro documento de venta **publicado** de la misma compañía (constraint `_check_correlative`). La validación se aplica cualquiera sea el estado del documento que se guarda: solo el documento con el que se compara debe estar en `posted`.
 
-La misma constraint también DEBE (MUST) impedir que un documento de compra (`in_invoice`/`in_refund`) lleve un `correlative` (número de control asignado por el proveedor) que ya use otro documento de compra **publicado** del mismo proveedor comercial (`commercial_partner_id`) de la misma compañía. A diferencia de ventas, donde el `correlative` es la numeración fiscal propia de la compañía y la unicidad se valida a nivel de `company_id`, en compras cada proveedor asigna su propia numeración, por lo que la unicidad se valida por `(company_id, commercial_partner_id, correlative)`. Ventas y compras se validan por separado: un mismo `correlative` puede coincidir entre una factura de venta y una de compra sin conflicto.
+La misma constraint también DEBE (MUST) impedir que se registre dos veces un documento de compra (`in_invoice`/`in_refund`) del mismo proveedor comercial (`commercial_partner_id`), en la misma compañía **o en cualquier sucursal de la misma compañía matriz** (`_get_repeated_vendor_bill`, clave en `_get_vendor_duplicate_key`):
+
+- **Con número de control** (forma libre, imprenta digital o formatos de contingencia del proveedor): el `correlative` lo asigna una imprenta autorizada y es único por proveedor, así que es duplicado otro documento publicado del mismo proveedor con el mismo `correlative`, **sin importar el número de factura**.
+- **Sin número de control**: las facturas de máquina o impresora fiscal no tienen número de control (Providencia SNAT/2011/00071) y el campo se deja vacío; no se escribe el serial de la máquina ni el número de factura. Es duplicado otro documento publicado del mismo proveedor, también sin número de control, con el mismo número de factura (`name`). Los borradores sin número (`/`) reciben el de la secuencia al publicarse y no se comparan.
+
+El proveedor numera sus documentos sin importar qué sucursal los recibe y las sucursales comparten la identidad fiscal de la matriz. La búsqueda DEBE (MUST) hacerse con `sudo()` para que un usuario restringido a una sucursal detecte el duplicado cargado en otra. Una compañía independiente (otra matriz, otra identidad fiscal) no se compara. Solo cuentan los documentos publicados: borradores y cancelados no bloquean. La validación corre al guardar el número de control o, sin él, el número de factura (`_check_vendor_correlative_on_name`), y DEBE (MUST) correr también al confirmar (`_check_vendor_correlative_before_post`, en `_post` antes de publicar), también entre documentos confirmados en un mismo lote, para que el mensaje sea el de esta validación y no el del índice único de la base. No aplica a diarios de contingencia ni cambia la regla de ventas. Ventas y compras se validan por separado: un mismo `correlative` puede coincidir entre una factura de venta y una de compra sin conflicto.
 
 #### Scenario: Número de control repetido
 
@@ -50,10 +74,40 @@ La misma constraint también DEBE (MUST) impedir que un documento de compra (`in
 - **WHEN** el `correlative` solo coincide con el de otro documento en borrador
 - **THEN** el guardado se permite
 
-#### Scenario: Número de control de proveedor repetido
+#### Scenario: Número de control repetido en el mismo proveedor
 
-- **WHEN** se guarda una factura de proveedor cuyo `correlative` ya está en uso por otra factura publicada del mismo proveedor comercial
-- **THEN** se lanza un error de validación indicando el número y la factura que lo usa
+- **WHEN** se guarda o confirma una factura de proveedor cuyo `correlative` ya está en uso por otra factura publicada del mismo proveedor comercial, aunque el número de factura sea distinto
+- **THEN** se lanza un error de validación indicando el número de control y la factura que lo usa, y la factura queda en borrador
+
+#### Scenario: Factura de máquina fiscal sin número de control
+
+- **WHEN** se confirman dos facturas del mismo proveedor sin `correlative` y con distinto `name`
+- **THEN** ambas se confirman sin error
+
+#### Scenario: Factura de máquina fiscal cargada dos veces
+
+- **WHEN** se confirma una factura de proveedor sin `correlative` cuyo `name` ya usa otra factura publicada del mismo proveedor, también sin `correlative`
+- **THEN** se lanza un error de validación indicando la factura existente
+
+#### Scenario: Borradores idénticos confirmados después
+
+- **WHEN** dos borradores del mismo proveedor con el mismo `correlative` se confirman uno tras otro, o juntos
+- **THEN** la confirmación del segundo (o la del lote) es rechazada
+
+#### Scenario: Misma factura en otra sucursal
+
+- **WHEN** se guarda o confirma una factura de proveedor con el mismo `correlative` que otra publicada del mismo proveedor en otra sucursal de la misma matriz, aunque el usuario no tenga acceso a esa sucursal
+- **THEN** se lanza un error de validación indicando la factura existente
+
+#### Scenario: Compañía independiente
+
+- **WHEN** se confirma una factura de proveedor con el mismo `correlative`, o sin él con el mismo `name`, que otra publicada del mismo proveedor en una compañía que no pertenece a la misma matriz
+- **THEN** la factura se confirma sin error
+
+#### Scenario: Factura cancelada
+
+- **WHEN** la factura con el mismo proveedor y `correlative` está cancelada
+- **THEN** no cuenta como duplicado y la nueva se confirma
 
 #### Scenario: Mismo número de control, proveedores distintos
 
@@ -163,6 +217,13 @@ Un `discount_fixed` que alcance o supere el subtotal bruto de la línea (`price_
 
 - **WHEN** una línea sin impuestos tiene precio unitario $333,33 y descuento fijo $25,55 (cuyo % equivalente, 7.6651...%, no es exacto a 2 decimales)
 - **THEN** la Base Imponible queda en $307,78 exactos, sin el arrastre de redondeo que produciría convertir primero a un `discount` (%) de 2 decimales
+
+#### Scenario: Descuento efectivo de la línea con descuento fijo
+
+- **GIVEN** la compañía en modo `amount` y una línea de 3 × $50,00 con descuento fijo de $15,00
+- **WHEN** `l10n_ve_accountant` reconstruye montos de la línea con `_get_effective_discount_percent()` (por ejemplo, el Detalle de ventas)
+- **THEN** el porcentaje es el equivalente exacto del descuento fijo (10%), no el `discount` nativo (0)
+- **AND** el Detalle de ventas muestra Bruto $150,00, Descuento $15,00 y Base $135,00
 
 #### Scenario: `price_unit * quantity` en cero
 
@@ -383,6 +444,7 @@ Una Nota de Débito es la misma transacción que su origen. Al crearla (`account
 
 - Tomar `invoice_date` (la "Fecha de Tasa" redefinida por `l10n_ve_accountant`/`l10n_ve_invoice`) siempre del documento origen, nunca del wizard.
 - Tomar `invoice_date_display` y `date` de la fecha del wizard (`date`), que por defecto es hoy (`fields.Date.context_today`) y es editable.
+- Excepción en compras: si la compañía activa «En compras, la fecha de factura sigue a la fecha de tasa» (`l10n_ve_purchase_date_follows_rate`) y el origen es un documento de compra con `invoice_date` igual a `invoice_date_display`, la nota toma como `invoice_date_display` la fecha de tasa del origen (`account.move._l10n_ve_manual_note_document_date`); `date` sigue siendo la del wizard. Las notas que otros módulos crean por código con el contexto `l10n_ve_note_keeps_document_date` (IGTF) conservan la fecha del wizard.
 - Validar con `account.move._l10n_ve_check_note_date` (definido en `l10n_ve_accountant`) que esa fecha no sea anterior a `invoice_date_display` del origen (con `date` como resguardo) ni posterior a hoy; de lo contrario lanza `ValidationError`.
 - Emitirse contra UN solo documento: `UserError` si el wizard recibe más de uno, tanto en `default_get` como en `create_debit`.
 
@@ -412,6 +474,17 @@ Aplica a cualquier documento facturable (`is_invoice(include_receipts=True)`), d
 
 - **WHEN** se abre o ejecuta el wizard de Nota de Débito con más de un documento seleccionado
 - **THEN** se lanza `UserError` y no se crea ninguna nota
+
+#### Scenario: Nota manual de compra con la fecha de factura que sigue a la tasa
+
+- **GIVEN** la compañía con `l10n_ve_purchase_date_follows_rate` activo y una factura de proveedor con fecha de tasa y fecha de factura iguales
+- **WHEN** se crea la nota desde la factura con una fecha de wizard posterior
+- **THEN** la nota queda con `invoice_date` e `invoice_date_display` iguales a la fecha de tasa de la factura y `date` igual a la del wizard
+
+#### Scenario: Nota de compra que conserva la fecha del wizard
+
+- **WHEN** la factura de proveedor tiene la fecha de tasa distinta de la de factura, el ajuste está apagado o la nota la crea IGTF con `l10n_ve_note_keeps_document_date`
+- **THEN** `invoice_date_display` de la nota es la fecha del wizard, como antes
 
 ### Requirement: Una nota se emite contra una sola factura
 
@@ -451,12 +524,17 @@ El campo `next_installment_date` DEBE (MUST) calcularse como el menor `date_matu
 
 ### Requirement: Dominio de los libros fiscales
 
-El wizard `wizard.accounting.reports` DEBE (MUST) seleccionar para el libro los documentos de las compañías del alcance del libro (`report_company_ids`, ver «Alcance del libro con sucursales nativas») con estado `posted` o `cancel`, `correlative` asignado (distinto de `/` y de vacío), fecha contable dentro del rango solicitado, y tipo según el libro (`out_invoice`/`out_refund` para ventas; `in_invoice`/`in_refund`/`in_debit` para compras), ordenados por fecha de documento (`invoice_date_display`); en ventas, los documentos de un mismo día se desempatan por fecha-hora de registro (`invoice_date_display_datetime`) y luego por `id`, de modo que el orden es estable entre generaciones aunque las facturas se modifiquen después de publicarse; `l10n_ve_iot_mf` usa el mismo criterio; cuando todas las columnas internacionales están ocultas por configuración, el libro de compras excluye los diarios internacionales.
+El wizard `wizard.accounting.reports` DEBE (MUST) seleccionar para el libro los documentos de las compañías del alcance del libro (`report_company_ids`, ver «Alcance del libro con sucursales nativas») con estado `posted` o `cancel`, fecha contable dentro del rango solicitado, y tipo según el libro (`out_invoice`/`out_refund` para ventas; `in_invoice`/`in_refund`/`in_debit` para compras), ordenados por fecha de documento (`invoice_date_display`); en ventas, los documentos de un mismo día se desempatan por fecha-hora de registro (`invoice_date_display_datetime`) y luego por `id`, de modo que el orden es estable entre generaciones aunque las facturas se modifiquen después de publicarse; `l10n_ve_iot_mf` usa el mismo criterio; cuando todas las columnas internacionales están ocultas por configuración, el libro de compras excluye los diarios internacionales. El libro de ventas DEBE (MUST) exigir `correlative` asignado (distinto de `/` y de vacío): las ventas sin número de control son las de máquina fiscal, que `l10n_ve_account_mf` reporta aparte. El libro de compras NO DEBE (MUST NOT) exigirlo: las facturas de proveedor de máquina fiscal no tienen número de control (Providencia SNAT/2011/00071) y entran con la columna «N° de control» en blanco.
 
 #### Scenario: Generación del libro de ventas
 
 - **WHEN** se genera el libro de ventas de un período
 - **THEN** solo aparecen documentos de venta publicados o anulados con número de control dentro del rango de fechas
+
+#### Scenario: Factura de proveedor de máquina fiscal en el libro de compras
+
+- **WHEN** se genera el libro de compras y hay una factura de proveedor publicada sin número de control
+- **THEN** la factura aparece en el libro con la columna «N° de control» en blanco
 
 #### Scenario: Varias facturas de venta del mismo día
 
@@ -708,3 +786,17 @@ Exención: la ND/NC de diferencial cambiario (`l10n_ve_exchange_difference`) tom
 - **WHEN** se edita la fecha contable (`date`) de una nota para que sea anterior a su `invoice_date_display` y se guarda
 - **THEN** se lanza un error de validación y no se guarda
 
+
+### Requirement: Filtro por diario de débito encendido por defecto en compañías nuevas
+
+La configuración `auto_select_debit_note_journal` (modelo `res.company`, Ajustes de facturación, "Filtrar por Diario de Débito") DEBE (MUST) estar **encendida por defecto** (`default=True`) en las compañías nuevas. Con ella encendida, el asistente de nota de débito (`account.debit.note`, `_compute_filter_enabled`) restringe la elección del diario a los diarios adecuados para la nota de débito. El cambio de valor por defecto NO DEBE (MUST NOT) alterar las compañías ya existentes: no hay migración, de modo que quienes ya operan conservan su valor actual y pueden encenderla desde Ajustes.
+
+#### Scenario: Compañía nueva
+
+- **WHEN** se crea una compañía nueva
+- **THEN** `auto_select_debit_note_journal` queda en `True`
+
+#### Scenario: Compañía existente en producción
+
+- **WHEN** se actualiza el módulo en una base donde la compañía ya tenía la configuración apagada
+- **THEN** la configuración permanece apagada

@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="donation_report_view_list" model="ir.ui.view">
+        <field name="name">l10n_ve_donation.report.list</field>
+        <field name="model">l10n_ve_donation.report</field>
+        <field name="arch" type="xml">
+            <list string="Donations" create="0" edit="0" delete="0" sample="1">
+                <header>
+                    <button name="%(l10n_ve_donation.action_donation_report_wizard)d" type="action" string="Print Summary" display="always" />
+                </header>
+                <field name="date" />
+                <field name="type" />
+                <field name="form" />
+                <field name="document" />
+                <field name="partner_id" />
+                <field name="vat" />
+                <field name="reason" />
+                <field name="product_id" optional="show" />
+                <field name="quantity" optional="show" />
+                <field name="uom_id" optional="show" />
+                <field name="amount_bs" sum="Total" />
+                <field name="rate" />
+                <field name="amount_usd" sum="Total" />
+                <field name="account_id" optional="show" />
+                <field name="has_entry" />
+                <field name="state" />
+            </list>
+        </field>
+    </record>
+
+    <record id="donation_report_view_pivot" model="ir.ui.view">
+        <field name="name">l10n_ve_donation.report.pivot</field>
+        <field name="model">l10n_ve_donation.report</field>
+        <field name="arch" type="xml">
+            <pivot string="Donations" sample="1">
+                <field name="date" interval="month" type="row" />
+                <field name="type" type="col" />
+                <field name="amount_bs" type="measure" />
+            </pivot>
+        </field>
+    </record>
+
+    <record id="donation_report_view_graph" model="ir.ui.view">
+        <field name="name">l10n_ve_donation.report.graph</field>
+        <field name="model">l10n_ve_donation.report</field>
+        <field name="arch" type="xml">
+            <graph string="Donations" type="bar" sample="1">
+                <field name="date" interval="month" />
+                <field name="amount_bs" type="measure" />
+            </graph>
+        </field>
+    </record>
+
+    <record id="donation_report_view_search" model="ir.ui.view">
+        <field name="name">l10n_ve_donation.report.search</field>
+        <field name="model">l10n_ve_donation.report</field>
+        <field name="arch" type="xml">
+            <search string="Donations">
+                <field name="partner_id" />
+                <field name="document" />
+                <field name="product_id" />
+                <field name="account_id" />
+                <filter name="filter_date" date="date" default_period="month" />
+                <separator />
+                <filter name="outgoing" string="Given Donations" domain="[('type', '=', 'outgoing')]" />
+                <filter name="incoming" string="Received Donations" domain="[('type', '=', 'incoming')]" />
+                <separator />
+                <filter name="goods" string="Goods" domain="[('form', '=', 'goods')]" />
+                <filter name="money" string="Money" domain="[('form', '=', 'money')]" />
+                <separator />
+                <filter name="current" string="Current Donations" domain="[('state', '=', 'valid')]" />
+                <group>
+                    <filter name="group_type" string="Type" context="{'group_by': 'type'}" />
+                    <filter name="group_form" string="Form" context="{'group_by': 'form'}" />
+                    <filter name="group_partner" string="Contact" context="{'group_by': 'partner_id'}" />
+                    <filter name="group_month" string="Month" context="{'group_by': 'date:month'}" />
+                    <filter name="group_account" string="Account" context="{'group_by': 'account_id'}" />
+                    <filter name="group_product" string="Product" context="{'group_by': 'product_id'}" />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_donation_report" model="ir.actions.act_window">
+        <field name="name">Donations</field>
+        <field name="res_model">l10n_ve_donation.report</field>
+        <field name="view_mode">list,pivot,graph</field>
+        <field name="search_view_id" ref="donation_report_view_search" />
+        <field name="context">{'search_default_filter_date': 1, 'search_default_current': 1}</field>
+    </record>
+
+    <menuitem
+        id="menu_donation_report"
+        name="Donations"
+        parent="account.menu_finance_reports"
+        action="action_donation_report"
+        groups="account.group_account_readonly,l10n_ve_donation.group_donation_manager"
+        sequence="90"
+    />
+
+    <!-- The Donation Manager has a privilege of its own: Odoo hides a menu whose parent
+         is hidden, so with no Accounting level it never reaches the one of Accounting.
+         The Donations transfers of Inventory are where it already works (stock user). -->
+    <menuitem
+        id="menu_donation_report_inventory"
+        name="Donations Report"
+        parent="stock.menu_stock_transfers"
+        action="action_donation_report"
+        groups="l10n_ve_donation.group_donation_manager"
+        sequence="24"
+    />
+</odoo>

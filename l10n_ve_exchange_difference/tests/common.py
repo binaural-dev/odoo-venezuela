@@ -1,4 +1,4 @@
-from odoo import Command
+from odoo import Command, fields
 from odoo.tests import Form
 from odoo.tests.common import TransactionCase
 
@@ -63,6 +63,42 @@ class ExchangeNoteCommon(TransactionCase):
                 Command.create({
                     "name": "2026-08-01",
                     "company_rate": 1 / cls.rate_payment_date,
+                }),
+                # Fin de mes del 01/08: con la fecha fiscal de la factura en su fecha, Odoo lleva ahí
+                # el asiento de diferencial cuando la secuencia del diario reinicia por período.
+                Command.create({
+                    "name": "2026-08-31",
+                    "company_rate": 1 / cls.rate_payment_date,
+                }),
+                # The rate is looked up ONLY for the exact date (`compute_rate` no longer uses the
+                # nearest or the previous one): today (default date of invoices and payments
+                # when the test sets no other) and 2006-01-01 (test entries with a very
+                # old date) need their own rate.
+                Command.create({
+                    "name": fields.Date.today(),
+                    "company_rate": 1 / cls.rate_payment_date,
+                }),
+                Command.create({
+                    "name": "2006-01-01",
+                    "company_rate": 1 / cls.rate_invoice_date,
+                }),
+                Command.create({
+                    "name": "2006-08-01",
+                    "company_rate": 1 / cls.rate_payment_date,
+                }),
+                Command.create({
+                    "name": "2006-08-31",
+                    "company_rate": 1 / cls.rate_payment_date,
+                }),
+                # dates used by specific tests: a credit note of 15/01 and the
+                # second installment (30 days) of an invoice of 01/01
+                Command.create({
+                    "name": "2026-01-15",
+                    "company_rate": 1 / cls.rate_invoice_date,
+                }),
+                Command.create({
+                    "name": "2026-01-31",
+                    "company_rate": 1 / cls.rate_invoice_date,
                 }),
             ],
         })
@@ -199,6 +235,7 @@ class ExchangeNoteCommon(TransactionCase):
         # el producto de prueba cumpla ese dominio sin depender de datos
         # de una base con módulos ya instalados.
         cls.company.exent_aliquot_sale = cls.exent.id
+        cls.company.exent_aliquot_purchase = cls.exent_purchase.id
         cls.note_product = cls.env["product.product"].create({
             "name": "Diferencial Test Reversal",
             "type": "service",
@@ -442,6 +479,8 @@ class ExchangeNoteCommon(TransactionCase):
         with Form(self.env["account.move"].with_context(default_move_type="out_invoice")) as inv_form:
             inv_form.partner_id = self.partner
             inv_form.invoice_date = invoice_date
+            # Fecha fiscal del documento = su fecha, como la carga el usuario (si no, queda en hoy).
+            inv_form.invoice_date_display = invoice_date
             # `journal_id` ANTES que `currency_id`: el onchange del diario
             # reasigna la moneda a la del propio diario (VEF, la de la
             # compañía) si se hace en el orden contrario, pisando el USD.
@@ -463,6 +502,8 @@ class ExchangeNoteCommon(TransactionCase):
         with Form(self.env["account.move"].with_context(default_move_type="out_invoice")) as inv_form:
             inv_form.partner_id = self.partner
             inv_form.invoice_date = invoice_date
+            # Fecha fiscal del documento = su fecha, como la carga el usuario (si no, queda en hoy).
+            inv_form.invoice_date_display = invoice_date
             inv_form.journal_id = self.sale_journal
         invoice = inv_form.save()
         self.assertEqual(invoice.currency_id, self.company.currency_id)

@@ -968,7 +968,13 @@ class AccountRetention(models.Model):
         ).report_action(self, config=False)
 
     def _set_sequence(self):
-        for retention in self.filtered(lambda r: not r.number):
+        # Customer retentions (out_*) are numbered by the customer, who is the
+        # withholding agent: taking a number from our sequence would leave
+        # gaps in the fiscal correlative of the vouchers we issue to suppliers.
+        out_types = ("out_invoice", "out_refund", "out_debit", "out_contingence")
+        for retention in self.filtered(
+            lambda r: not r.number and r.type not in out_types
+        ):
             # Dispatch through get_sequence_<type>_retention() rather than
             # calling get_sequence_retention() directly: modules like
             # binaural_subsidiary_payment_extension override
@@ -1145,7 +1151,7 @@ class AccountRetention(models.Model):
         Validates the partner has a type person and all the retention lines have a payment concept.
         """
         self.ensure_one()
-        if not self.partner_id.type_person_id:
+        if not self.partner_id._get_retention_partner().type_person_id:
             raise UserError(_("Select a type person"))
         if not any(self.retention_line_ids.filtered(lambda l: l.payment_concept_id)):
             raise UserError(_("Select a payment concept"))
@@ -1239,7 +1245,7 @@ class AccountRetention(models.Model):
         if not any(tax_ids):
             raise UserError(_("The invoice %s has no tax.") % invoice_id.display_name)
 
-        withholding_amount = invoice_id.partner_id.withholding_type_id.value
+        withholding_amount = invoice_id._get_iva_withholding_partner().withholding_type_id.value
         lines_data = []
         tax_groups = invoice_id.tax_totals["subtotals"][0]["tax_groups"]
         for tax_group in tax_groups:

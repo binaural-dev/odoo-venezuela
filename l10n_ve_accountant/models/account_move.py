@@ -23,6 +23,17 @@ class AccountMove(models.Model):
     invoice_date_display = fields.Date(string="Invoice Date", default=fields.Date.context_today, copy=True)
     is_purchase_international = fields.Boolean(related="journal_id.is_purchase_international")
 
+    @api.depends()
+    def _compute_show_journal(self):
+        """El diario se muestra siempre.
+
+        Odoo (commit 6dca29109, 24-10-2026) lo oculta cuando solo hay un diario adecuado.
+        La localización lo necesita visible en la factura: es el que define la serie, el libro fiscal y la
+        numeración, y así lo ven los usuarios y escriben los formularios de prueba (Form) desde siempre.
+        """
+        for move in self:
+            move.show_journal = True
+
     @api.depends('invoice_date_display', 'company_id', 'move_type', 'taxable_supply_date')
     def _compute_date(self):
         """
@@ -45,19 +56,6 @@ class AccountMove(models.Model):
         """
         self.ensure_one()
         return self.invoice_date_display or self.date
-
-    _sql_constraints = [
-        (
-            "unique_name",
-            "",
-            "Another entry with the same name already exists.",
-        ),
-        (
-            "unique_name_ve",
-            "",
-            "Another entry with the same name already exists.",
-        ),
-    ]
 
     company_currency_rate = fields.Float(
         string="Tasa de moneda de la compañía",
@@ -156,6 +154,44 @@ class AccountMove(models.Model):
     def _onchange_move_type(self):
         self.invoice_date = False if self.move_type == "entry" else fields.Date.context_today(self)
         self.invoice_date_display = False if self.move_type == "entry" else fields.Date.context_today(self)
+
+    @api.depends("partner_id", "company_id")
+    def _compute_pricelist_id(self):
+        """account_invoice_pricelist recomputes the pricelist when `partner_id`
+        or `company_id` change, and changing the journal recomputes
+        `company_id` (core `_compute_company_id`), and the web client also
+        sends `company_id` in the write. The pricelist of an invoice created
+        from a sales order in USD was replaced by the customer's default one
+        (VEF) while the client still sent the USD currency, so saving failed
+        with "Pricelist and Invoice need to use the same currency" (task
+        16820): `_check_currency` of account_invoice_pricelist, and
+        `_compute_currency_id`, make the currency follow the pricelist.
+
+        An invoice that already has a pricelist only gets it recomputed when
+        its customer changes: in the form (onchange) by comparing with the
+        saved customer, in `write` through the marks set there (each mark is
+        consumed here, so a later journal change in the same transaction keeps
+        the pricelist). The pricelist is also recomputed when it does not belong
+        to the invoice company or one of its parents.
+        """
+        partner_changed = self.env.cr.cache.get("_pricelist_partner_changed", set())
+        keep = {}
+        for invoice in self:
+            pricelist = invoice.pricelist_id
+            changed = invoice.id in partner_changed
+            partner_changed.discard(invoice.id)
+            if not pricelist:
+                continue
+            if pricelist.company_id and pricelist.company_id not in invoice.company_id.parent_ids:
+                continue
+            if invoice.id:
+                if not changed:
+                    keep[invoice] = pricelist
+            elif invoice._origin and invoice._origin.partner_id == invoice.partner_id:
+                keep[invoice] = pricelist
+        super()._compute_pricelist_id()
+        for invoice, pricelist in keep.items():
+            invoice.pricelist_id = pricelist
 
     @api.onchange("journal_id")
     def _onchange_journal_id_reset_international_exempt(self):
@@ -292,19 +328,6 @@ class AccountMove(models.Model):
         currency_field="foreign_currency_id",
         store=True,
     )
-
-    _sql_constraints = [
-        (
-            "unique_name",
-            "",
-            "Another entry with the same name already exists.",
-        ),
-        (
-            "unique_name_ve",
-            "",
-            "Another entry with the same name already exists.",
-        ),
-    ]
 
     detailed_amounts = fields.Binary(compute="_compute_detailed_amounts")
 
@@ -547,6 +570,59 @@ class AccountMove(models.Model):
             if move.invoice_date_display and move.is_sale_document(include_receipts=True):
                 move.invoice_date = move.invoice_date_display
 
+    l10n_ve_purchase_date_follows_rate = fields.Boolean(
+        related="company_id.l10n_ve_purchase_date_follows_rate",
+    )
+    l10n_ve_can_edit_purchase_dates = fields.Boolean(
+        string="Can Edit Purchase Dates",
+        compute="_compute_l10n_ve_can_edit_purchase_dates",
+    )
+
+    @api.depends_context("uid")
+    def _compute_l10n_ve_can_edit_purchase_dates(self):
+        allowed = self.env.user.has_group("l10n_ve_accountant.group_edit_purchase_dates")
+        for move in self:
+            move.l10n_ve_can_edit_purchase_dates = allowed
+
+    def _l10n_ve_purchase_date_follows_rate(self):
+        """True when the Invoice Date (`invoice_date_display`) of this
+        purchase document must take its Rate Date (`invoice_date`): the
+        company enables "Purchase Invoice Date Follows the Rate Date"."""
+        self.ensure_one()
+        return bool(
+            self.is_purchase_document(include_receipts=True)
+            and self.company_id.l10n_ve_purchase_date_follows_rate
+        )
+
+    @api.onchange("invoice_date")
+    def _onchange_invoice_date_purchase_follows_rate(self):
+        """Vendor bills: the Invoice Date follows the Rate Date when the
+        company enables it. Only the form is affected: documents created
+        by code (other modules, integrations) keep the dates they send."""
+        for move in self:
+            if move.invoice_date and move._l10n_ve_purchase_date_follows_rate():
+                move.invoice_date_display = move.invoice_date
+
+    def _l10n_ve_manual_note_document_date(self, note_date):
+        """Invoice Date of a credit/debit note created by hand from this
+        document (`self` is the origin). With "Purchase Invoice Date
+        Follows the Rate Date" the note takes its Rate Date, which is
+        always the origin's, as long as the origin itself has both dates
+        equal (a bill posted before enabling it may not, and its note keeps
+        the wizard date so it is not blocked as earlier than the bill).
+
+        Notes created automatically by other modules pass the context
+        `l10n_ve_note_keeps_document_date` and keep the wizard date."""
+        self.ensure_one()
+        if (
+            self.invoice_date
+            and self.invoice_date == self.invoice_date_display
+            and not self.env.context.get("l10n_ve_note_keeps_document_date")
+            and self._l10n_ve_purchase_date_follows_rate()
+        ):
+            return self.invoice_date
+        return note_date
+
     def _l10n_ve_check_note_date(self, note_date):
         """A Credit/Debit Note is the same transaction as its origin, so its
         document date (`invoice_date_display`) must fall between the
@@ -662,35 +738,45 @@ class AccountMove(models.Model):
             discount_amount = 0
             if not record.tax_totals:
                 record.detailed_amounts = dict()
-                return
-            amount_taxed = record.tax_totals.get(
-                "amount_total", 0
-            ) - record.tax_totals.get("amount_untaxed", 0)
-            total = 0
-
+                continue
+            # Base, impuesto y total salen de `tax_totals` (ya corregidos para precio
+            # incluido). Solo el descuento no existe como numero en `tax_totals`
+            # (`formatted_total_discount` es texto y con impuesto incluido), asi que
+            # se deduce de las lineas, sin impuesto: la base de la linea sin
+            # descuento es `price_subtotal / (1 - descuento)`.
+            base_amount = record.tax_totals.get("base_amount_currency", 0)
+            amount_taxed = record.tax_totals.get("tax_amount_currency", 0)
             for line in record.invoice_line_ids:
-                subtotal = line.price_unit * line.quantity
-                if line._get_effective_discount_percent() > 0:
-                    discount_amount += subtotal - line.price_subtotal
-                total += subtotal
+                discount_percent = line._get_effective_discount_percent()
+                if not discount_percent:
+                    continue
+                if float_is_zero(1 - discount_percent / 100.0, precision_digits=6):
+                    # 100%: no hay base de la cual reconstruir el bruto.
+                    discount_amount += line.price_unit * line.quantity
+                else:
+                    discount_amount += line.price_subtotal * discount_percent / (
+                        100.0 - discount_percent
+                    )
+            # Bruto (B.I) = base antes del descuento = base + descuento.
+            total = base_amount + discount_amount
 
             record.detailed_amounts = dict(
                 {
                     "gross_amount": total,
                     "formatted_gross_amount": formatLang(
-                        self.env, total, currency_obj=self.currency_id
+                        self.env, total, currency_obj=record.currency_id
                     ),
                     "discount_amount": discount_amount,
                     "formatted_discount_amount": formatLang(
-                        self.env, discount_amount, currency_obj=self.currency_id
+                        self.env, discount_amount, currency_obj=record.currency_id
                     ),
-                    "gross_discount_amount": total,
+                    "gross_discount_amount": base_amount,
                     "formatted_gross_discount_amount": formatLang(
-                        self.env, total - discount_amount, currency_obj=self.currency_id
+                        self.env, base_amount, currency_obj=record.currency_id
                     ),
                     "taxes_amount": amount_taxed,
                     "formatted_taxes_amount": formatLang(
-                        self.env, amount_taxed, currency_obj=self.currency_id
+                        self.env, amount_taxed, currency_obj=record.currency_id
                     ),
                 }
             )
@@ -783,6 +869,17 @@ class AccountMove(models.Model):
             if move.move_type in ["out_refund", "in_refund"] and move.reversed_entry_id:
                 move.foreign_rate = move.reversed_entry_id.foreign_rate
                 move.foreign_inverse_rate = move.reversed_entry_id.foreign_inverse_rate
+            # Reverso de un asiento: hereda la tasa del original igual que en
+            # _compute_rate_for_documents, aunque su fecha no tenga tasa. Se omite la consulta
+            # de abajo (que lanzaria) y el mensaje de tasa manual no aplica.
+            if (
+                move.move_type == "entry"
+                and move.reversed_entry_id
+                and move.reversed_entry_id._has_foreign_rate()
+            ):
+                move.foreign_rate = move.reversed_entry_id.foreign_rate
+                move.foreign_inverse_rate = move.reversed_entry_id.foreign_inverse_rate
+                continue
             Rate = self.env["res.currency.rate"]
             # La tasa de un asiento (entry) es la de su fecha contable (`date`), como en
             # _compute_rate_for_documents; invoice_date no es su fecha de tasa y trae el "hoy"
@@ -792,7 +889,17 @@ class AccountMove(models.Model):
                 rate_date = move.date or fields.Date.context_today(move)
             else:
                 rate_date = move.invoice_date or move.date or fields.Date.context_today(move)
-            rate_values = Rate.compute_rate(move.foreign_currency_id.id, rate_date)
+            # Esta consulta solo alimenta el mensaje de chatter de abajo. Un asiento manual
+            # diferible (ver _is_rate_deferrable) puede no tener tasa todavia: se busca sin
+            # lanzar y, si no hay, no se publica el mensaje. El resto sigue lanzando.
+            deferrable = move._is_rate_deferrable()
+            rate_values = Rate.compute_rate(
+                move.foreign_currency_id.id,
+                rate_date,
+                raise_if_not_found=not deferrable,
+            )
+            if deferrable and move.foreign_currency_id and not rate_values:
+                continue
             last_foreign_rate = rate_values.get("foreign_rate", 0)
             if move.manually_set_rate and float_compare(
                 move.foreign_rate, last_foreign_rate, precision_digits=precision
@@ -875,6 +982,10 @@ class AccountMove(models.Model):
         if vals.get("foreign_rate", False):
             for move in self:
                 vals.update({"last_foreign_rate": move.foreign_rate})
+        # The pricelist is only recomputed when the customer changes (task 16820).
+        if "partner_id" in vals:
+            marks = self.env.cr.cache.setdefault("_pricelist_partner_changed", set())
+            marks.update(move.id for move in self if move.partner_id.id != vals["partner_id"])
         res = super().write(vals)
         for move in self:
             if (
@@ -1192,6 +1303,51 @@ class AccountMove(models.Model):
         self.ensure_one()
         return False
 
+    def _is_rate_deferrable(self):
+        """Hook: True si el documento puede quedar sin tasa en borrador y calcularla al
+        publicar; False si la exige exacta desde que se crea.
+
+        Regla: facturas, notas, recibos y pagos exigen siempre la tasa exacta de su fecha.
+        Solo un asiento manual (`move_type == 'entry'`) se puede crear en borrador con fecha
+        futura o sin tasa (queda con `foreign_rate` en 0); al publicar, `_post` recalcula la
+        tasa exacta de `date` y lanza UserError si no existe.
+
+        No son diferibles, aunque sean `entry`, los asientos que genera otro proceso y que
+        deben tener tasa desde su creacion:
+        - asiento de pago (`origin_payment_id`);
+        - asiento de extracto bancario (`statement_line_id`, o el contexto
+          `is_statement_line`: el core crea el asiento con ese contexto y escribe
+          `statement_line_id` DESPUES, ver account.bank.statement.line);
+        - asiento de inventario (`stock_move_ids`, solo si stock_account esta instalado);
+        - asiento de sesion de PdV (`pos_session_ids`, solo si point_of_sale esta instalado);
+        - reverso (`reversed_entry_id`): hereda la tasa del original;
+        - asiento de diferencia cambiaria (`l10n_ve_exchange_foreign_diff_entry`) o del
+          diario de diferencia cambiaria de la compania: sus lineas no usan la tasa de
+          cabecera (`_skip_foreign_compute`)."""
+        self.ensure_one()
+        if self.move_type != "entry":
+            return False
+        if (
+            self.origin_payment_id
+            or self.statement_line_id
+            or self.env.context.get("is_statement_line")
+            or self.reversed_entry_id
+            or self.l10n_ve_exchange_foreign_diff_entry
+        ):
+            return False
+        # campos de modulos opcionales (stock_account / point_of_sale)
+        if "stock_move_ids" in self._fields and self.stock_move_ids:
+            return False
+        if "pos_session_ids" in self._fields and self.pos_session_ids:
+            return False
+        return not self._is_exchange_journal_entry()
+
+    def _is_exchange_journal_entry(self):
+        """True si el asiento esta en el diario de diferencia cambiaria de la compania."""
+        self.ensure_one()
+        exchange_journal = self.company_id.currency_exchange_journal_id
+        return bool(exchange_journal and self.journal_id == exchange_journal)
+
     def _get_rate_date(self):
         """Fecha con la que se busca la tasa: la Rate Date en facturas (la fecha contable de
         respaldo) y la fecha contable en asientos, cuyo invoice_date solo trae el "hoy"."""
@@ -1227,7 +1383,27 @@ class AccountMove(models.Model):
                 move.foreign_rate = origin.foreign_rate
                 move.foreign_inverse_rate = origin.foreign_inverse_rate
                 continue
-            rate_values = Rate.compute_rate(move.foreign_currency_id.id, rate_date)
+            # Reverso de un asiento: mantiene la tasa del original (no la de su propia fecha).
+            if (
+                move.move_type == "entry"
+                and move.reversed_entry_id
+                and move.reversed_entry_id._has_foreign_rate()
+            ):
+                move.foreign_rate = move.reversed_entry_id.foreign_rate
+                move.foreign_inverse_rate = move.reversed_entry_id.foreign_inverse_rate
+                continue
+            # Un asiento manual en borrador puede quedar sin tasa (se calcula al publicar,
+            # ver _post); el resto exige la tasa exacta y lanza si no existe.
+            deferrable = move._is_rate_deferrable() and move.state == "draft"
+            rate_values = Rate.compute_rate(
+                move.foreign_currency_id.id,
+                rate_date,
+                raise_if_not_found=not deferrable,
+            )
+            if deferrable and move.foreign_currency_id and not rate_values:
+                move.foreign_rate = 0
+                move.foreign_inverse_rate = 0
+                continue
             move.foreign_rate = rate_values.get("foreign_rate", 0)
             move.foreign_inverse_rate = rate_values.get("foreign_inverse_rate", 0)
 
@@ -1243,15 +1419,25 @@ class AccountMove(models.Model):
                     "base_amount_foreign_currency", 0
                 )
 
-    @api.depends("tax_totals", "currency_id", "invoice_date", "amount_total")
+    @api.depends(
+        "tax_totals",
+        "currency_id",
+        "invoice_date",
+        "amount_total",
+        "move_type",
+        "line_ids.foreign_debit",
+    )
     def _compute_foreign_total_billed(self):
         for move in self:
             move.foreign_total_billed = 0
-            if not (
-                move.invoice_line_ids
-                and move.is_invoice(include_receipts=True)
-                and move.tax_totals
-            ):
+            if not move.is_invoice(include_receipts=True):
+                # Asientos que no son factura (pagos, cierres del PdV, diversos): no
+                # tienen tax_totals. Se usa la suma del debe en moneda alterna, el mismo
+                # criterio con el que Odoo calcula amount_total de un asiento (suma del
+                # debe), para que la columna "Total USD" equivalga al "Total" en Bs.
+                move.foreign_total_billed = sum(move.line_ids.mapped("foreign_debit"))
+                continue
+            if not (move.invoice_line_ids and move.tax_totals):
                 continue
             # Una sola via de conversion: tax_totals ya trae el total en
             # moneda alterna, tambien cuando el documento esta en una tercera
@@ -1362,12 +1548,15 @@ class AccountMove(models.Model):
                 account_analytic_by_line_id[line_id.id] = ""
                 continue
 
-            account_analytic_ids_ids = [
-                int(analytic_id) for analytic_id in line_id.analytic_distribution.keys()
-            ]
+            # Claves combinadas como "12,9" (cuentas de distintos planes en una fila).
+            account_analytic_ids = list(dict.fromkeys(
+                int(analytic_id)
+                for key in line_id.analytic_distribution
+                for analytic_id in key.split(",")
+            ))
             account_analytic_ids = self.env["account.analytic.account"].browse(
-                account_analytic_ids_ids
-            )
+                account_analytic_ids
+            ).exists()
 
             if not account_analytic_ids:
                 account_analytic_by_line_id[line_id.id] = ""
@@ -1533,15 +1722,156 @@ class AccountMove(models.Model):
                     )
         return super().action_post()
 
+    def _post(self, soft=True):
+        """EXTENDS core. Override justificado: es el unico punto por el que pasan
+        action_post, el cron `_autopost_draft_entries` y cualquier publicacion
+        programatica, y es donde un asiento manual diferido (creado en borrador sin tasa o
+        con fecha futura, ver `_is_rate_deferrable`) debe recibir la tasa exacta de su
+        fecha. Un onchange/depends/constrains no puede hacerlo: no corren al publicar.
+
+        Antes del super: recalcula la tasa exacta de `date` de los asientos diferibles que
+        se publican hoy. Con `soft=True` los de fecha futura solo se programan (no se
+        recalcula nada). No se recalcula una tasa manual ya cargada (p. ej. cuotas de
+        depreciacion) ni la de un asiento que ya se publico antes y volvio a borrador
+        (conserva la tasa con la que se confirmo). Lanza UserError si no existe la tasa
+        exacta.
+
+        Despues del super: red de seguridad. Un asiento que quedo publicado sin tasa (p. ej.
+        porque una fecha de periodo bloqueado movio `date` dentro del core a un dia sin
+        tasa, o porque es un asiento de inventario/PdV que el core vincula despues de
+        crearlo) revierte la transaccion con UserError."""
+        today = fields.Date.context_today(self)
+        for move in self:
+            if soft and move.date > today:
+                continue
+            if not move.foreign_currency_id or not move._is_rate_deferrable():
+                continue
+            if move.manually_set_rate and move._has_foreign_rate():
+                continue
+            if move.posted_before and move._has_foreign_rate():
+                continue
+            move._apply_exact_rate_on_post()
+        res = super()._post(soft)
+        for move in self.filtered(lambda m: m.state == "posted"):
+            # Cualquier asiento (no solo los diferibles): el de inventario y el de sesion de
+            # PdV se crean sin vinculo (el core escribe stock_move_ids/pos_session_ids
+            # DESPUES de crearlos), asi que al crearse eran diferibles y aqui ya no lo son.
+            # Se excluyen los de diferencia cambiaria, cuyas lineas no usan la tasa de
+            # cabecera. Facturas, notas, recibos y pagos no se tocan: exigieron la tasa al
+            # crearse.
+            if (
+                move.move_type == "entry"
+                and move.foreign_currency_id
+                and not move.l10n_ve_exchange_foreign_diff_entry
+                and not move._is_exchange_journal_entry()
+                and not move._has_foreign_rate()
+            ):
+                raise UserError(
+                    _(
+                        "The entry %(name)s cannot be posted without an exchange rate "
+                        "for its accounting date (%(date)s). Create the rate for that "
+                        "date and try again.",
+                        name=move.display_name,
+                        date=format_date(self.env, move.date),
+                    )
+                )
+        return res
+
+    def _apply_exact_rate_on_post(self):
+        """Recalcula la tasa exacta de la fecha del asiento (`_get_rate_date`) y, solo si
+        cambio, la escribe y fuerza el recalculo de foreign_debit/foreign_credit de sus
+        lineas (como `_set_foreign`: add_to_compute, no asignacion directa).
+
+        Se busca con la compania del asiento (`with_company`) porque desde el cron
+        `_autopost_draft_entries` la compania activa es la del usuario del cron, no la del
+        asiento, y las tasas se buscan en la compania activa y su raiz."""
+        self.ensure_one()
+        rate_values = (
+            self.env["res.currency.rate"]
+            .with_company(self.company_id)
+            .compute_rate(
+                self.foreign_currency_id.id,
+                self._get_rate_date() or fields.Date.context_today(self),
+                raise_if_not_found=True,
+            )
+        )
+        precision = self.env["decimal.precision"].precision_get("Tasa")
+        new_rate = rate_values.get("foreign_rate", 0)
+        if not float_compare(self.foreign_rate, new_rate, precision_digits=precision):
+            return
+        old_rate = self.foreign_rate
+        self.write(
+            {
+                "foreign_rate": new_rate,
+                "foreign_inverse_rate": rate_values.get("foreign_inverse_rate", 0),
+            }
+        )
+        lines = self.line_ids
+        self.env.add_to_compute(lines._fields["foreign_debit"], lines)
+        self.env.add_to_compute(lines._fields["foreign_credit"], lines)
+        if not self.manually_set_rate:
+            # con tasa manual write() ya publica la nota "The rate has been updated"
+            self.message_post(
+                body=_(
+                    "The rate has been updated from %(last_rate)s to %(rate)s ",
+                    last_rate=old_rate,
+                    rate=new_rate,
+                )
+            )
+
+    @api.onchange("date")
+    def _onchange_date_rate_warning(self):
+        """Aviso no bloqueante: un asiento manual sin tasa para su fecha se puede guardar
+        en borrador y la tasa se calcula al publicar."""
+        self.ensure_one()
+        if (
+            not self.date
+            or not self.foreign_currency_id
+            or not self._is_rate_deferrable()
+        ):
+            return None
+        rate_values = (
+            self.env["res.currency.rate"]
+            .with_company(self.company_id)
+            .compute_rate(
+                self.foreign_currency_id.id, self.date, raise_if_not_found=False
+            )
+        )
+        if rate_values:
+            return None
+        return {
+            "warning": {
+                "title": _("Rate not found"),
+                "message": _(
+                    "There is no rate for the date %(date)s; it will be calculated "
+                    "when the entry is posted.",
+                    date=format_date(self.env, self.date),
+                ),
+            }
+        }
+
     @api.depends(
         "invoice_line_ids",
         "invoice_line_ids.price_subtotal",
         "foreign_inverse_rate",
         "foreign_currency_id",
         "foreign_rate",
+        "invoice_date_display",
+        "invoice_payment_term_id",
     )
     def _compute_needed_terms(self):
-        res = super()._compute_needed_terms()
+        # El core cuenta el plazo de pago desde `invoice_date` (aqui, la Fecha de
+        # tasa). El vencimiento debe contarse desde la Fecha de factura
+        # (`invoice_date_display`); se agrupa por esa fecha y se pasa al
+        # `account.payment.term._compute_terms` por contexto.
+        by_date = defaultdict(lambda: self.browse())
+        for invoice in self:
+            ref = invoice.invoice_date_display if invoice.is_invoice(include_receipts=True) else False
+            by_date[ref] |= invoice
+        for ref, invoices in by_date.items():
+            if ref:
+                invoices = invoices.with_context(l10n_ve_term_date_ref=ref)
+            super(AccountMove, invoices)._compute_needed_terms()
         for invoice in self:
             if not isinstance(invoice.needed_terms, dict):
                 continue
@@ -1557,9 +1887,6 @@ class AccountMove(models.Model):
                         balance, invoice.foreign_currency_id,
                         invoice.company_id, rate_date
                     )
-        return res
-
-   
 
     @api.constrains("invoice_line_ids")
     def _check_product_id(self):
@@ -2163,19 +2490,31 @@ class AccountMove(models.Model):
     # ── Sync dynamic lines: distribute foreign in PT ─────────────────────
     @contextmanager
     def _sync_dynamic_lines(self, container):
-        with super()._sync_dynamic_lines(container):
-            yield
-        records = container['records']
+        """The moves are marked as in progress from the start, not only once
+        the core sync is done: while it runs, a write on the move itself
+        (e.g. the core assigning `tax_country_id` while it creates the
+        payment term line) opens a nested sync on an entry that is still
+        incomplete. Distributing there takes the whole entry as a rounding
+        residual and puts it on the product lines. The outer sync does it
+        when the entry is complete. Moves created inside the sync have no id
+        on entry: they are not marked and are distributed at the end."""
         in_progress = self.env.cr.cache.setdefault('_dynamic_lines_in_progress', set())
-        pending = records.filtered(lambda m: m.id not in in_progress)
-        if not pending:
-            return
-        in_progress.update(pending.ids)
+        owned_ids = set(container['records'].ids) - in_progress
+        in_progress.update(owned_ids)
         try:
+            with super()._sync_dynamic_lines(container):
+                yield
+            pending = container['records'].filtered(
+                lambda m: m.id in owned_ids or m.id not in in_progress
+            )
+            if not pending:
+                return
+            owned_ids.update(pending.ids)
+            in_progress.update(pending.ids)
             self._distribute_final_real_portion(pending)
             self._distribute_foreign_pt_residual(pending)
         finally:
-            in_progress.difference_update(pending.ids)
+            in_progress.difference_update(owned_ids)
 
     def _distribute_foreign_pt_residual(self, moves):
         """Distributes foreign_debit/foreign_credit across payment term
@@ -2292,8 +2631,22 @@ class AccountMove(models.Model):
                     continue
                 if move.currency_id == move.company_currency_id:
                     continue
+                if self.env.context.get('skip_real_portion_distribution'):
+                    # Reversal copies balances that were already distributed
+                    # on the original entry; redistributing over the
+                    # half-built credit note corrupts the term lines.
+                    continue
                 key = ('_real_portion_distributed', move.id)
                 if self.env.cr.cache.get(key):
+                    continue
+                if move.is_invoice(include_receipts=True) and not any(
+                    line.display_type == 'payment_term' for line in move.line_ids
+                ):
+                    # Nested sync on an invoice still being built (e.g. the
+                    # discount allocation lines are created before the
+                    # payment term line): the whole missing payment term
+                    # would be taken as a residual. Leave it unmarked so the
+                    # sync that completes the entry distributes it.
                     continue
                 self.env.cr.cache[key] = True
                 distributes_keys.append(key)
@@ -2421,12 +2774,54 @@ class AccountMove(models.Model):
     # `_compute_payments_widget_reconciled_info` variant calls (core's,
     # and `l10n_ve_igtf`'s from-scratch reimplementation that never calls
     # `super()`) -- the only honest hook to surface the standalone entry.
+    def _l10n_ve_alt_diff_closing_line(self):
+        """The "closing" line of an alt-diff entry: the one on the settled
+        account (receivable/payable, or the advance account when the entry
+        comes from crossing an advance), i.e. not the gain/loss counterpart."""
+        self.ensure_one()
+        company = self.company_id
+        exchange_accounts = (
+            company.income_currency_exchange_account_id
+            | company.expense_currency_exchange_account_id
+        )
+        return self.line_ids.filtered(lambda l: l.account_id not in exchange_accounts)[:1]
+
+    @api.depends('move_type', 'line_ids.amount_residual')
+    def _compute_payments_widget_reconciled_info(self):
+        """EXTENDS core: core gives every `is_exchange` row the COMPANY
+        currency, but the standalone alt-diff row carries an amount in the
+        ALTERNATE currency (its Bs are zero): it would read "0,43 Bs.F" for
+        0.43 USD. Those rows get their own currency and amount text back."""
+        super()._compute_payments_widget_reconciled_info()
+        for move in self:
+            widget = move.invoice_payments_widget
+            if not widget or not widget.get('content'):
+                continue
+            entries = self.env['account.move'].browse(
+                [v['move_id'] for v in widget['content'] if v.get('move_id')]
+            ).filtered('l10n_ve_exchange_foreign_source_move_id')
+            if not entries:
+                continue
+            by_id = {e.id: e for e in entries}
+            content = []
+            for vals in widget['content']:
+                entry = by_id.get(vals.get('move_id'))
+                if entry and vals.get('is_exchange') and entry.foreign_currency_id:
+                    vals = dict(
+                        vals,
+                        currency_id=entry.foreign_currency_id.id,
+                        amount_company_currency=formatLang(
+                            self.env, abs(vals['amount']), currency_obj=entry.foreign_currency_id),
+                    )
+                content.append(vals)
+            move.invoice_payments_widget = {**widget, 'content': content}
+
     def _get_all_reconciled_invoice_partials(self):
         """Adds the standalone alt-diff entry as a synthetic partial (it
         never reconciles by design, so core's own SQL never finds it).
-        `is_exchange=True` hides the dead "Unreconcile" button; accepted
-        cost is the row's currency getting hardcoded to VEF downstream
-        (see openspec for the full trade-off and the combined-case gap).
+        `is_exchange=True` hides the dead "Unreconcile" button. Core would
+        render the row in the company currency; `_compute_payments_widget_
+        reconciled_info` above restores the alternate currency on it.
         """
         self.ensure_one()
         res = super()._get_all_reconciled_invoice_partials()
@@ -2440,8 +2835,19 @@ class AccountMove(models.Model):
         # `account_move_see_all` rules grant any Billing/Accountant user
         # blanket read access to every journal entry in that same company
         # -- there is no narrower ACL this would be bypassing.
+        # Also the entries whose SETTLING document is one of the moves that
+        # settled this invoice (advance cross, payment...) and whose source is
+        # another ENTRY (the advance payment): that is the alt difference born
+        # when an advance is crossed against this invoice (ticket 88205).
+        settling_moves = self.env['account.move'].browse(
+            [p['aml'].move_id.id for p in res if p.get('aml')]
+        )
         standalone_entries = self.env['account.move'].search([
+            '|',
             ('l10n_ve_exchange_foreign_source_move_id', '=', origin_id),
+            '&',
+            ('l10n_ve_exchange_foreign_payment_move_id', 'in', settling_moves.ids),
+            ('l10n_ve_exchange_foreign_source_move_id.move_type', '=', 'entry'),
             ('state', '=', 'posted'),
             # A reversed entry stays `posted` by design (see
             # `account_partial_reconcile.py`, "reversed, not cancelled")
@@ -2450,9 +2856,7 @@ class AccountMove(models.Model):
             ('reversal_move_ids', '=', False),
         ])
         for entry in standalone_entries:
-            closing_line = entry.line_ids.filtered(
-                lambda l: l.account_id.account_type in ('asset_receivable', 'liability_payable')
-            )[:1]
+            closing_line = entry._l10n_ve_alt_diff_closing_line()
             if not closing_line:
                 continue
             alt_amount = abs(closing_line.foreign_debit - closing_line.foreign_credit)
@@ -2481,7 +2885,13 @@ class AccountMove(models.Model):
         `foreign_*` computation untouched (see openspec for the full
         failure analysis).
         """
-        reverse_moves = super()._reverse_moves(default_values_list=default_values_list, cancel=cancel)
+        # The reversal only copies balances that already add up: skip the
+        # real-portion distribution while the credit note is being created.
+        reverse_moves = super(
+            AccountMove, self.with_context(skip_real_portion_distribution=True)
+        )._reverse_moves(default_values_list=default_values_list, cancel=cancel)
+        # Drop the flag from the returned records' environment.
+        reverse_moves = reverse_moves.with_env(self.env)
         for original, reversal in zip(self, reverse_moves):
             if not original.l10n_ve_exchange_foreign_diff_entry:
                 continue

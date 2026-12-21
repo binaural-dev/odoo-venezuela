@@ -107,14 +107,16 @@ class AccountDebitNote(models.TransientModel):
         The rate date (`invoice_date`) is always carried over from the
         origin. The document date (`invoice_date_display`) is the wizard's
         `date` (today by default), validated in `create_debit` to lie
-        between the origin's document date and today.
+        between the origin's document date and today, or the rate date on
+        purchases when the company enables "Purchase Invoice Date Follows
+        the Rate Date" (`account.move._l10n_ve_manual_note_document_date`).
         """
         default_values = super()._prepare_default_values(move)
         if move.is_invoice(include_receipts=True):
             document_date = self.date or move.date
             default_values.update({
                 'date': document_date,
-                'invoice_date_display': document_date,
+                'invoice_date_display': move._l10n_ve_manual_note_document_date(document_date),
                 'invoice_date': move.invoice_date or move.invoice_date_display or move.date,
             })
         return default_values

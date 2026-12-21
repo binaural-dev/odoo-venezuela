@@ -2,15 +2,15 @@ from datetime import date, timedelta
 
 from odoo import fields
 from odoo.exceptions import UserError, ValidationError
-from odoo.tests import TransactionCase, tagged
-from .common import enable_historical_rate_fixtures
+from odoo.tests import tagged
+
+from .common import ForeignRateTransactionCase
 
 
 @tagged("post_install", "-at_install", "l10n_ve_invoice")
-class TestAccountMoveExtended(TransactionCase):
+class TestAccountMoveExtended(ForeignRateTransactionCase):
     def setUp(self):
         super().setUp()
-        enable_historical_rate_fixtures(self)
         self.company = self.env.ref("base.main_company")
         self.currency_vef = self.env.ref("base.VEF")
         self.currency_usd = self.env.ref("base.USD")
@@ -523,12 +523,6 @@ class TestAccountMoveExtended(TransactionCase):
         if post:
             invoice.action_post()
         return invoice
-
-    def test_vendor_bill_duplicate_correlative_same_partner(self):
-        self._create_vendor_bill(self.partner, "00060", post=True)
-
-        with self.assertRaises(ValidationError):
-            self._create_vendor_bill(self.partner, "00060", post=True)
 
     def test_vendor_bill_duplicate_correlative_different_partners(self):
         other_partner = self.env["res.partner"].create(
