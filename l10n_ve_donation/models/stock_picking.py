@@ -49,6 +49,27 @@ class StockPicking(models.Model):
         help="The documents of the support of the declared value of a donation reception.",
     )
 
+    donation_config_warning = fields.Text(
+        compute="_compute_donation_config_warning",
+        help="Pending configuration of the donation warehouse of a draft donation.",
+    )
+
+    @api.depends(
+        "is_donation", "state", "picking_type_id.warehouse_id.is_donation_warehouse",
+        "company_id.donation_account_id", "company_id.donation_income_account_ids",
+    )
+    def _compute_donation_config_warning(self):
+        for picking in self:
+            warehouse = picking.picking_type_id.warehouse_id
+            picking.donation_config_warning = (
+                warehouse.donation_config_warning
+                if picking.is_donation and picking.state == "draft" and warehouse
+                else False
+            )
+
+    def action_open_donation_settings(self):
+        return self.env["stock.warehouse"].action_open_donation_settings()
+
     @api.depends("company_id.donation_income_account_ids")
     def _compute_has_donation_income_accounts(self):
         for picking in self:
