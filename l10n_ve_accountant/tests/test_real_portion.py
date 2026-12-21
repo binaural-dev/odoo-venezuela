@@ -2468,6 +2468,139 @@ class TestRealPortion(TransactionCase):
             totals['subtotal'], places=2,
         )
 
+    # ── Discount allocation account (ticket 17201) ──────────────
+
+    def _assert_discount_allocation_invoice(self, invoice, label):
+        """The entry is balanced, has the 'discount' lines and every
+        product/discount line keeps the balance of its amount in USD at the
+        invoice rate: the nested sync that creates the discount lines before
+        the payment term line must not distribute the real portion."""
+        lines = invoice.line_ids
+        self.assertTrue(
+            lines.filtered(lambda l: l.display_type == 'discount'),
+            f"{label}: no discount allocation lines",
+        )
+        self.assertAlmostEqual(
+            sum(lines.mapped('balance')), 0.0, places=2,
+            msg=f"{label}: unbalanced entry",
+        )
+        rate = invoice.invoice_currency_rate
+        for line in lines.filtered(lambda l: l.display_type in ('product', 'discount')):
+            self.assertAlmostEqual(
+                line.balance, line.amount_currency / rate, delta=0.02,
+                msg=f"{label}: {line.display_type} balance off its USD amount",
+            )
+
+    def test_34e2_usd_sale_invoice_with_discount_allocation_account(self):
+        """Ticket 17201: with the company's discount allocation account,
+        a USD invoice with a line discount was not created ('The entry is
+        not balanced') or broke the balance/amount sign constraint."""
+        self._set_usd_rate(947.4028)
+        self.company.account_discount_expense_allocation_id = self.acc_expense
+        cases = [
+            (8.0, 36.197805, 10.0, 302.32),
+            (7.0, 12.3456, 3.33, 96.91),
+            (1234.0, 36.197805, 25.0, 38861.24),
+        ]
+        for qty, price, discount, total in cases:
+            with self.subTest(qty=qty, price=price, discount=discount), self.env.cr.savepoint():
+                invoice = self.env["account.move"].create({
+                    "move_type": "out_invoice",
+                    "partner_id": self.partner.id,
+                    "journal_id": self.sale_journal.id,
+                    "currency_id": self.currency_usd.id,
+                    "date": fields.Date.today(),
+                    "invoice_date": fields.Date.today(),
+                    "invoice_line_ids": [
+                        Command.create({
+                            "product_id": self.product.id,
+                            "quantity": qty,
+                            "price_unit": price,
+                            "discount": discount,
+                            "account_id": self.acc_inc.id,
+                            "tax_ids": [Command.set(self.tax_16.ids)],
+                        }),
+                    ],
+                })
+                self.assertEqual(invoice.amount_total, total)
+                self._assert_discount_allocation_invoice(invoice, f"sale {discount}%")
+                invoice.with_context(move_action_post_alert=True).action_post()
+                self.assertEqual(invoice.state, 'posted')
+
+    def test_34e3_usd_vendor_bill_with_discount_allocation_account(self):
+        """Same as test_34e2 on a vendor bill, which uses the income
+        discount allocation account."""
+        self._set_usd_rate(947.4028)
+        acc_pay = self._get_or_create('210000', 'Payable', 'liability_payable', reconcile=True)
+        acc_disc_income = self._get_or_create('410000', 'Discount income', 'income_other')
+        self.company.account_discount_income_allocation_id = acc_disc_income
+        purchase_journal = self.env["account.journal"].search(
+            [("type", "=", "purchase"), ("company_id", "=", self.company.id)], limit=1
+        ) or self.env["account.journal"].create({
+            "name": "Purchases Test", "code": "PURTST",
+            "type": "purchase", "company_id": self.company.id,
+            "default_account_id": self.acc_expense.id,
+        })
+        tax = self._create_tax("IVA 16% compras", 16.0)
+        tax.type_tax_use = 'purchase'
+        self.partner.property_account_payable_id = acc_pay
+
+        bill = self.env["account.move"].create({
+            "move_type": "in_invoice",
+            "partner_id": self.partner.id,
+            "journal_id": purchase_journal.id,
+            "currency_id": self.currency_usd.id,
+            "date": fields.Date.today(),
+            "invoice_date": fields.Date.today(),
+            "invoice_line_ids": [
+                Command.create({
+                    "product_id": self.product.id,
+                    "quantity": 8.0,
+                    "price_unit": 36.197805,
+                    "discount": 10.0,
+                    "account_id": self.acc_expense.id,
+                    "tax_ids": [Command.set(tax.ids)],
+                }),
+            ],
+        })
+        self.assertEqual(bill.amount_total, 302.32)
+        self._assert_discount_allocation_invoice(bill, "vendor bill")
+        bill.action_post()
+        self.assertEqual(bill.state, 'posted')
+
+    def test_34e4_sale_order_invoice_with_discount_allocation_account(self):
+        """The flow reported in ticket 17201: invoicing a USD sale order
+        with a line discount from the 'Create invoice' wizard."""
+        self._set_usd_rate(947.4028)
+        self.company.account_discount_expense_allocation_id = self.acc_expense
+        self.product.invoice_policy = 'order'
+        pricelist = self.env["product.pricelist"].create({
+            "name": "USD 17201", "currency_id": self.currency_usd.id,
+        })
+        order = self.env["sale.order"].create({
+            "partner_id": self.partner.id,
+            "pricelist_id": pricelist.id,
+            "order_line": [
+                Command.create({
+                    "product_id": self.product.id,
+                    "product_uom_qty": 8.0,
+                    "price_unit": 36.197805,
+                    "discount": 10.0,
+                    "tax_ids": [Command.set(self.tax_16.ids)],
+                }),
+            ],
+        })
+        order.action_confirm()
+        self.assertEqual(order.currency_id, self.currency_usd)
+        self.env["sale.advance.payment.inv"].with_context(
+            active_model="sale.order", active_ids=order.ids,
+        ).create({"advance_payment_method": "delivered"}).create_invoices()
+
+        invoice = order.invoice_ids
+        self.assertEqual(len(invoice), 1)
+        self.assertEqual(invoice.amount_total, 302.32)
+        self._assert_discount_allocation_invoice(invoice, "sale order")
+
     def test_34f_company_currency_line_totals_eur_invoice(self):
         """Todo lo cubierto en USD (test_33/34c/34d/34e) debe sostenerse
         igual con una factura en EUR: 1 EUR = 55 VEF (setUp), tercera

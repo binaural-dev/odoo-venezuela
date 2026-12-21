@@ -2640,6 +2640,15 @@ class AccountMove(models.Model):
                 key = ('_real_portion_distributed', move.id)
                 if self.env.cr.cache.get(key):
                     continue
+                if move.is_invoice(include_receipts=True) and not any(
+                    line.display_type == 'payment_term' for line in move.line_ids
+                ):
+                    # Nested sync on an invoice still being built (e.g. the
+                    # discount allocation lines are created before the
+                    # payment term line): the whole missing payment term
+                    # would be taken as a residual. Leave it unmarked so the
+                    # sync that completes the entry distributes it.
+                    continue
                 self.env.cr.cache[key] = True
                 distributes_keys.append(key)
                 cc = move.company_currency_id
