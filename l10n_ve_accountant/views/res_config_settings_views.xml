@@ -212,6 +212,22 @@
                         </div>
                     </block>
 
+                    <block title="Purchase Rate Date" name="l10n_ve_purchase_date_follows_rate_block">
+                        <div class="col-12 col-lg-6 o_setting_box" id="l10n_ve_purchase_date_follows_rate_div">
+                            <div class="col-lg-6 o_setting_left_pane">
+                                <field name="l10n_ve_purchase_date_follows_rate"/>
+                            </div>
+                            <div class="o_setting_right_pane">
+                                <label for="l10n_ve_purchase_date_follows_rate"/>
+                                <div class="text-muted">
+                                    On vendor bills and on the notes created by hand from them,
+                                    the Invoice Date takes the Rate Date. Only the users of the
+                                    "Edit Purchase Invoice and Rate Dates" group can change it.
+                                </div>
+                            </div>
+                        </div>
+                    </block>
+
                     <block title="Alternate Currency Exchange Difference" name="l10n_ve_foreign_exchange_diff_block">
                         <div class="col-12 col-lg-6 o_setting_box" id="l10n_ve_foreign_exchange_diff_div">
                             <div class="col-lg-6 o_setting_left_pane">
