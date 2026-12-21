@@ -59,6 +59,37 @@ HEAVY_RECOMPUTE_PLAN = [
 ]
 HEAVY_RECOMPUTE_CHUNK_SIZE = 1000
 
+# (table, column, pg_type) for every column this module's heavy computes touch: both this
+# module's own store=True fields above, and plain fields on OTHER models that those computes
+# read (sale.order.is_consignation and stock.picking.allowed_reason_ids read
+# stock_warehouse.is_consignation_warehouse; stock.picking.match_guide_dispatch_domain and
+# is_dispatch_guide read sale_order.document via picking.sale_id/picking.document).
+#
+# Why here and not only in migrations/.../pre-10-create_missing_columns.py: Odoo's own
+# load_module_graph only runs a module's 'pre' migration scripts `if not new_install`
+# (odoo/modules/loading.py) -- on a database where l10n_ve_stock_account installs fresh
+# (state 'to install', not 'to upgrade'), that script never runs at all, and _auto_init below
+# hits the exact same missing-column crash the migration script was meant to prevent. Creating
+# these columns here, in Python, runs unconditionally on both install and upgrade (init_models
+# is called either way), independent of module state and of model initialization order.
+MISSING_COLUMNS = [
+    ("stock_move", "qty_return", "numeric"),
+    ("sale_order", "is_consignation", "bool"),
+    ("stock_picking", "match_guide_dispatch_domain", "bool"),
+    ("stock_picking", "is_dispatch_guide", "bool"),
+    ("stock_picking", "is_transfer_between_warehouses", "bool"),
+    ("stock_picking", "partner_required", "bool"),
+    ("stock_picking", "is_consignment", "bool"),
+    ("stock_picking", "type_of_return", "varchar"),
+    ("stock_picking", "dispatch_guide_controls", "bool"),
+    ("account_move", "guide_number", "varchar"),
+    ("stock_move_line", "qty_invoiced", "numeric"),
+    ("stock_move_line", "date_done", "timestamp"),
+    ("stock_move_line", "guide_number", "varchar"),
+    ("stock_warehouse", "is_consignation_warehouse", "bool"),
+    ("sale_order", "document", "varchar"),
+]
+
 
 class StockPicking(models.Model):
     _inherit = "stock.picking"
@@ -295,9 +326,38 @@ class StockPicking(models.Model):
     location_id = fields.Many2one(compute="_compute_location_id")
 
     def _auto_init(self):
+        self._l10n_ve_stock_account_create_missing_columns()
         result = super()._auto_init()
         self._l10n_ve_stock_account_protect_heavy_fields()
         return result
+
+    def _l10n_ve_stock_account_create_missing_columns(self):
+        """Create MISSING_COLUMNS by raw SQL, empty, before super()._auto_init() can see any
+        of them missing and queue a whole-table recompute/read for it.
+
+        Runs once per process (module load, not per database): the same per-pool guard as
+        _l10n_ve_stock_account_protect_heavy_fields, for the same reason -- _auto_init runs once
+        per module touching stock.picking, not once per process.
+        """
+        if getattr(self.pool, "_l10n_ve_stock_account_missing_columns_created", False):
+            return
+        for table, column, pg_type in MISSING_COLUMNS:
+            self._cr.execute(
+                f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "{column}" {pg_type}'
+            )
+        # allowed_reason_ids' relation table: same missing-on-fresh-install risk as the columns
+        # above (transfer_reason already exists by this point -- it is the first model this
+        # module's own __init__.py imports, so it auto_init's before stock.picking).
+        self._cr.execute(
+            """
+            CREATE TABLE IF NOT EXISTS stock_picking_transfer_reason_rel (
+                stock_picking_id INTEGER NOT NULL REFERENCES stock_picking(id) ON DELETE CASCADE,
+                transfer_reason_id INTEGER NOT NULL REFERENCES transfer_reason(id) ON DELETE CASCADE,
+                PRIMARY KEY (stock_picking_id, transfer_reason_id)
+            )
+            """
+        )
+        self.pool._l10n_ve_stock_account_missing_columns_created = True
 
     def _l10n_ve_stock_account_protect_heavy_fields(self):
         """Protect this module's heavy store=True fields (HEAVY_RECOMPUTE_PLAN) while this
