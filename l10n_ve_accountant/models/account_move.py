@@ -721,31 +721,34 @@ class AccountMove(models.Model):
 
     @api.depends("invoice_line_ids", "tax_totals")
     def _compute_detailed_amounts(self):
+        """Gross, discount, base and taxes of the Sales Details report, in the
+        document currency. Base and taxes come from `tax_totals`. The gross of a
+        discounted line is its exact (unrounded) base before the discount, as
+        the taxes computation gives it, so it leaves price-included taxes out
+        and is not rebuilt from the rounded subtotal; its discount is what it
+        loses from there down to its subtotal. A line without discount adds its
+        subtotal, so gross minus discount stays the sum of the subtotals."""
+        AccountTax = self.env["account.tax"]
         for record in self:
-            discount_amount = 0
             if not record.tax_totals:
                 record.detailed_amounts = dict()
                 continue
-            # Base, impuesto y total salen de `tax_totals` (ya corregidos para precio
-            # incluido). Solo el descuento no existe como numero en `tax_totals`
-            # (`formatted_total_discount` es texto y con impuesto incluido), asi que
-            # se deduce de las lineas, sin impuesto: la base de la linea sin
-            # descuento es `price_subtotal / (1 - descuento)`.
             base_amount = record.tax_totals.get("base_amount_currency", 0)
             amount_taxed = record.tax_totals.get("tax_amount_currency", 0)
-            for line in record.invoice_line_ids:
-                discount_percent = line._get_effective_discount_percent()
-                if not discount_percent:
+            total = 0
+            discount_amount = 0
+            for line in record.invoice_line_ids.filtered(lambda il: il.display_type == "product"):
+                if not line._get_effective_discount_percent():
+                    total += line.price_subtotal
                     continue
-                if float_is_zero(1 - discount_percent / 100.0, precision_digits=6):
-                    # 100%: no hay base de la cual reconstruir el bruto.
-                    discount_amount += line.price_unit * line.quantity
-                else:
-                    discount_amount += line.price_subtotal * discount_percent / (
-                        100.0 - discount_percent
-                    )
-            # Bruto (B.I) = base antes del descuento = base + descuento.
-            total = base_amount + discount_amount
+                base_line = record._prepare_product_base_line_for_taxes_computation(line)
+                base_line["discount"] = 0.0
+                AccountTax._add_tax_details_in_base_line(
+                    base_line, record.company_id, rounding_method="round_globally"
+                )
+                gross = base_line["tax_details"]["raw_total_excluded_currency"]
+                total += gross
+                discount_amount += gross - line.price_subtotal
 
             record.detailed_amounts = dict(
                 {
@@ -876,9 +879,6 @@ class AccountMove(models.Model):
                 rate_date = move.date or fields.Date.context_today(move)
             else:
                 rate_date = move.invoice_date or move.date or fields.Date.context_today(move)
-            # A move with a manually set rate keeps it (e.g. the depreciation moves of an
-            # asset, dated at future month ends that have no rate yet): the lookup is only
-            # to compare and post a message, so a date without a rate must not stop it.
             # Esta consulta solo alimenta el mensaje de chatter de abajo. Un asiento manual
             # diferible (ver _is_rate_deferrable) puede no tener tasa todavia: se busca sin
             # lanzar y, si no hay, no se publica el mensaje. El resto sigue lanzando.
@@ -886,7 +886,7 @@ class AccountMove(models.Model):
             rate_values = Rate.compute_rate(
                 move.foreign_currency_id.id,
                 rate_date,
-                raise_if_not_found=not (deferrable or move.manually_set_rate),
+                raise_if_not_found=not deferrable,
             )
             if deferrable and move.foreign_currency_id and not rate_values:
                 continue

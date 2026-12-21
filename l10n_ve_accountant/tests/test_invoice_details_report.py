@@ -202,6 +202,30 @@ class TestInvoiceDetailsReport(TransactionCase):
         self.assertAlmostEqual(amounts["gross_amount"], 86.21, places=2)
         self.assertAlmostEqual(amounts["taxes_amount"], 12.41, places=2)
 
+    def test_detailed_amounts_gross_is_exact_before_discount(self):
+        """The gross is the exact amount before the discount, not rebuilt from
+        the rounded subtotal, and gross - discount is the line subtotal."""
+        invoice = self._invoice(self.usd, 82.4431, quantity=3.0, discount=12.5)
+        line = invoice.invoice_line_ids
+        amounts = invoice.detailed_amounts
+        self.assertEqual(amounts["gross_amount"], line.price_unit * line.quantity)
+        self.assertAlmostEqual(
+            amounts["gross_amount"] - amounts["discount_amount"], line.price_subtotal, places=6
+        )
+
+    def test_detailed_amounts_gross_is_exact_with_price_included_tax(self):
+        """With a price-included tax the gross is the exact base without the
+        tax before the discount (100 / 1.16), not the rounded base plus a
+        discount rebuilt from it."""
+        self.tax_16.price_include_override = "tax_included"
+        invoice = self._invoice(self.usd, 100.0, discount=10.0)
+        line = invoice.invoice_line_ids
+        amounts = invoice.detailed_amounts
+        self.assertAlmostEqual(amounts["gross_amount"], 100.0 / 1.16, places=6)
+        self.assertAlmostEqual(
+            amounts["gross_amount"] - amounts["discount_amount"], line.price_subtotal, places=6
+        )
+
     # ------------------------------------------------------------------
     # get_sale_details / render
     # ------------------------------------------------------------------
