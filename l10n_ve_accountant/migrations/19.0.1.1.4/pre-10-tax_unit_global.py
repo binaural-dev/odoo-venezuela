@@ -15,6 +15,11 @@ If it does not run: the column keeps its NOT NULL constraint until the ORM drops
     the upgrade, and any tax.unit created during the upgrade itself would fail with a NOT NULL
     error because the model no longer fills company_id.
 
+Version: in the 19.0 line it lives in 19.0.1.1.4, the first version above the one already
+    installed when the change arrived (19.0.1.1.3); in maintenance-19.0 it lives in 19.0.1.0.55.
+    A database that already ran it from maintenance-19.0 runs it again here and it does nothing,
+    because the column is gone.
+
 How to revert: it is not reverted. The company was only the one active when each UT was created;
     it carried no business meaning.
 

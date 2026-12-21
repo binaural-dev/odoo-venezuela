@@ -49,8 +49,11 @@
                                 </div>
                             </div>
                         </div>
+                        <!-- Hidden: no PoS screen reads pos_search_cne in v19; the CNE lookup
+                             always runs from l10n_ve_contact. Kept (not removed) because other
+                             modules anchor on this id (e.g. binaural_operative_contact_pos). -->
                         <div class="col-12 col-lg-6 o_setting_box"
-                            id="l10n_ve_pos_div_pos_search_cne">
+                            id="l10n_ve_pos_div_pos_search_cne" invisible="1">
                             <div class="o_setting_left_pane">
                                 <field name="pos_search_cne" />
                             </div>
@@ -183,6 +186,12 @@
                 </xpath>
                 <xpath expr="//block[@id='pos_connected_devices_section'][1]/setting[3]" position="attributes">
                     <attribute name="invisible">1</attribute>
+                </xpath>
+                <xpath expr="//block[@id='pos_payment_section']" position="inside">
+                    <setting id="pos_require_zero_change_setting"
+                        help="Only enable the Validate button when the order has zero remaining due and zero pending change (after recording how change is given).">
+                        <field name="pos_require_zero_change" />
+                    </setting>
                 </xpath>
             </field>
         </record>
