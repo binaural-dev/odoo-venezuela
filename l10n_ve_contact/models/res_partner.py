@@ -157,6 +157,30 @@ class ResPartner(models.Model):
                     )
                 )
 
+    @api.constrains("prefix_vat", "vat")
+    def _check_vat_format_by_prefix(self):
+        """Ticket 17100: the letter of the RIF/CI lives only in ``prefix_vat``.
+        The number holds digits only, whatever the way it was written (form,
+        import, API). The passport prefix (P) also accepts letters."""
+        for partner in self.filtered(lambda p: p.vat and p.prefix_vat):
+            pattern = "^[A-Za-z0-9]+$" if partner.prefix_vat == "P" else "^[0-9]+$"
+            if not re.match(pattern, partner.vat):
+                if partner.prefix_vat == "P":
+                    message = _(
+                        "The passport number of %(name)s only accepts letters and "
+                        "digits, without spaces, dots or hyphens.",
+                        name=partner.display_name,
+                    )
+                else:
+                    message = _(
+                        "The number of %(name)s only accepts digits, without "
+                        "letters, dots, hyphens or spaces. The letter goes only "
+                        "in the prefix (%(prefix)s).",
+                        name=partner.display_name,
+                        prefix=partner.prefix_vat,
+                    )
+                raise ValidationError(message)
+
     @api.constrains("name")
     def _check_name_immutable(self):
         if not self.env.company.validate_partner_name_immutable:
