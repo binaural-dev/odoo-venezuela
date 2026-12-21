@@ -367,18 +367,37 @@ class StockPicking(models.Model):
             self._cr.execute(
                 f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "{column}" {pg_type}'
             )
-        # allowed_reason_ids' relation table: same missing-on-fresh-install risk as the columns
-        # above (transfer_reason already exists by this point -- it is the first model this
-        # module's own __init__.py imports, so it auto_init's before stock.picking).
-        self._cr.execute(
-            """
-            CREATE TABLE IF NOT EXISTS stock_picking_transfer_reason_rel (
-                stock_picking_id INTEGER NOT NULL REFERENCES stock_picking(id) ON DELETE CASCADE,
-                transfer_reason_id INTEGER NOT NULL REFERENCES transfer_reason(id) ON DELETE CASCADE,
-                PRIMARY KEY (stock_picking_id, transfer_reason_id)
+        # Many2many relation tables: same missing-on-fresh-install risk as the columns above,
+        # but for the m2m fields this module's heavy computes read directly instead of a plain
+        # column -- not caught by the prefetch-column audit that built MISSING_COLUMNS, since
+        # m2m fields are resolved by their own id1/id2 query (fields.py Many2many.read), not the
+        # batched column SELECT _fetch_query does. Found the same way as the columns: a heavy
+        # compute crashing, traced to the m2m it reads.
+        #   - allowed_reason_ids (stock.picking -> transfer.reason): this module's own field,
+        #     one of the 13 heavy fields itself.
+        #   - picking_ids (account.move -> stock.picking, explicit relation="pickings_invoice_rel"):
+        #     account.move.guide_number's own compute does `for picking in record.picking_ids`.
+        #   - transfer_ids (account.move -> stock.picking, implicit relation, Odoo's own naming:
+        #     sorted(["account_move", "stock_picking"]) + "_rel", see fields.py Many2many._setup):
+        #     stock.move.line.qty_invoiced's compute searches
+        #     account.move.line on "move_id.transfer_ids".
+        # transfer_reason and stock_picking already exist by this point (both load earlier than
+        # account.move in this module's own models/__init__.py import order); account_move
+        # exists too, created by core account before this module even loads.
+        for relation, column1, column2, table1, table2 in (
+            ("stock_picking_transfer_reason_rel", "stock_picking_id", "transfer_reason_id", "stock_picking", "transfer_reason"),
+            ("pickings_invoice_rel", "account_move_id", "stock_picking_id", "account_move", "stock_picking"),
+            ("account_move_stock_picking_rel", "account_move_id", "stock_picking_id", "account_move", "stock_picking"),
+        ):
+            self._cr.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS "{relation}" (
+                    "{column1}" INTEGER NOT NULL REFERENCES "{table1}"(id) ON DELETE CASCADE,
+                    "{column2}" INTEGER NOT NULL REFERENCES "{table2}"(id) ON DELETE CASCADE,
+                    PRIMARY KEY ("{column1}", "{column2}")
+                )
+                """
             )
-            """
-        )
         self.pool._l10n_ve_stock_account_missing_columns_created = True
 
     def _l10n_ve_stock_account_protect_heavy_fields(self):
