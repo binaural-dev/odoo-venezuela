@@ -1,6 +1,10 @@
+from unittest.mock import patch
+
 from odoo import Command, fields
 from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
+
+from odoo.addons.account.wizard.account_payment_register import AccountPaymentRegister as CorePaymentRegister
 
 from .test_indexed_payments import TestIndexedPayments
 
@@ -556,6 +560,30 @@ class TestNonIndexedBsPayment(TestIndexedPayments):
         payment = self._last_payment(invoice)
         self.assertAlmostEqual(payment.foreign_rate, 50.0, places=4)
         self.assertFalse(self.currency_vef.is_zero(self._bs_exchange_difference(invoice)))
+
+    def test_only_foreign_currency_invoices_force_their_rate(self):
+        """The forced rate is the one of the foreign currency invoice. An invoice in the company
+        currency always has rate 1: it is not a non-indexed payment and no rate is forced."""
+        self.company.indexed_default = False
+        for currency, expected_rate in ((self.currency_usd, 1 / 40.0), (self.currency_vef, None)):
+            with self.subTest(currency=currency.name):
+                invoice = self._create_document(currency, 100.0)
+                self.assertAlmostEqual(invoice.invoice_currency_rate, expected_rate or 1.0, places=10)
+                rates = []
+                reconcile_payments = CorePaymentRegister._reconcile_payments
+
+                def _reconcile_payments(wizard, to_process, edit_mode=False):
+                    rates.extend(vals.get("rate") for vals in to_process)
+                    return reconcile_payments(wizard, to_process, edit_mode=edit_mode)
+
+                with patch.object(CorePaymentRegister, "_reconcile_payments", _reconcile_payments):
+                    self._pay(self._pay_from_list(invoice))
+                self.assertEqual(len(rates), 1)
+                if expected_rate:
+                    self.assertAlmostEqual(rates[0], expected_rate, places=10)
+                else:
+                    self.assertIsNone(rates[0])
+                self._assert_settled_without_bs_difference(invoice)
 
     def test_non_indexed_bs_payment_of_bs_invoice_is_unchanged(self):
         """Bs. invoice paid in Bs.: no foreign currency involved, nothing changes."""

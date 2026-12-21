@@ -253,17 +253,18 @@ class AccountPaymentRegister(models.TransientModel):
         return super().action_create_payments()
 
     def _reconcile_payments(self, to_process, edit_mode=False):
-        # Non-indexed Bs. payment: Odoo's forced rate (`forced_rate_from_register_payment`)
-        # equal to the documents' one, so the Bs. settle the foreign currency at the issue rate.
+        # Non-indexed Bs. payment: Odoo's forced rate (`forced_rate_from_register_payment`) is the
+        # invoice's one, so the Bs. settle the foreign currency at the issue rate. The invoices of
+        # a payment share the rate (account.move.action_force_register_payment), so any of them
+        # gives it. Only foreign currency invoices: in the company currency the rate is always 1.
         # A rate Odoo already forced (payment difference written off to the exchange account,
         # "Mark as fully paid") is kept: it settles the whole document and sends the
         # difference to the exchange difference, as the user chose.
         if len(self) == 1 and self._l10n_ve_fixed_invoice_rate():
             for vals in to_process:
-                if 'rate' in vals:
-                    continue
-                lines = vals['to_reconcile'].filtered(lambda l: l.currency_id != self.company_currency_id)
-                residual = sum(lines.mapped('amount_residual'))
-                if lines and len(lines.currency_id) == 1 and not self.company_currency_id.is_zero(residual):
-                    vals['rate'] = abs(sum(lines.mapped('amount_residual_currency')) / residual)
+                invoice = vals['to_reconcile'].move_id.filtered(
+                    lambda move: move.currency_id != self.company_currency_id
+                )[:1]
+                if 'rate' not in vals and invoice.invoice_currency_rate:
+                    vals['rate'] = invoice.invoice_currency_rate
         return super()._reconcile_payments(to_process, edit_mode=edit_mode)

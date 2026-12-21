@@ -5,7 +5,7 @@ Tarea 89206 (https://binaural.odoo.com/odoo/action-341/89206). Según la NIC 21 
 ## What Changes
 
 - Aplica solo a un pago en Bs (moneda de la compañía) de documentos en moneda extranjera con la casilla «Pago indexado» desmarcada (`_l10n_ve_fixed_invoice_rate`). `indexed_default` es solo la elección: cualquier otro pago, incluidos los pagos en divisa y su IGTF, es siempre indexado (fecha del pago), aunque la compañía esté en «No indexado». En «A convenir» la casilla solo se muestra en ese caso.
-- El asistente propone el residual en Bs de los documentos, aunque cambie la fecha, y concilia con la proporción divisa/Bs de los documentos (`rate` de `_reconcile_payments`): no hay diferencial en Bs.
+- El asistente propone el residual en Bs de los documentos, aunque cambie la fecha, y concilia con la tasa de emisión de la factura (`invoice_currency_rate` como `rate` de `_reconcile_payments`): no hay diferencial en Bs.
 - El pago conserva la tasa alterna de su fecha; nada del pago se ajusta. El diferencial en moneda alterna se registra como siempre.
 - Pago de más o de menos: el excedente queda abierto o se ajusta como elija el usuario. Si el ajuste va a la cuenta de diferencial («Marcar como pagado»), se respeta la tasa que fuerza Odoo y la diferencia va a diferencial.
 - Varias facturas: agrupadas, un pago por los Bs de emisión de todas; separadas, cada pago por los Bs de emisión de su factura (`l10n_ve_igtf` lo arma en `_create_payment_vals_from_batch` con `_l10n_ve_fixed_invoice_rate`).

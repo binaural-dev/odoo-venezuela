@@ -1,6 +1,6 @@
 ## 1. l10n_ve_accountant — pago en Bs no indexado
 
-- [x] 1.1 `wizard/account_payment_register.py`: `_l10n_ve_fixed_invoice_rate` (la regla en un solo método); el monto propuesto son los Bs de emisión; `rate` de `_reconcile_payments` con la proporción de los documentos, salvo que Odoo ya haya forzado una (ajuste a la cuenta de diferencial)
+- [x] 1.1 `wizard/account_payment_register.py`: `_l10n_ve_fixed_invoice_rate` (la regla en un solo método); el monto propuesto son los Bs de emisión; `rate` de `_reconcile_payments` con `invoice_currency_rate` de la factura en moneda extranjera (prueba `test_only_foreign_currency_invoices_force_their_rate`), salvo que Odoo ya haya forzado una (ajuste a la cuenta de diferencial)
 - [x] 1.2 `wizard/account_payment_register.xml`: «Pago indexado» editable también en pagos en Bs
 - [x] 1.3 `models/account_move_line.py`: `company_id` en el asiento de diferencial alterno
 - [x] 1.4 `tests/test_non_indexed_bs_payment.py` con `Form`: USD y EUR de cliente, proveedor, parcial, cambio de fecha, modo de la compañía, sucursal, pago de más, pago de menos con ajuste a otra cuenta y a la cuenta de diferencial, varias facturas agrupadas y factura en Bs (no aplica)
@@ -20,5 +20,5 @@
 - [x] 3.2 `views/exchange_mode_views.xml`: «Registrar diferencial como» solo con diferencial en Bs, en el asistente de pago y en la revisión del cruce; pruebas `test_alternate_only_difference_offers_no_note` y `test_bs_difference_offers_the_note`
 
 ## 4. Verificación
-- [x] 4.1 Suites de `l10n_ve_accountant`, `l10n_ve_igtf`, `l10n_ve_igtf_note_debit` y `l10n_ve_exchange_difference` sobre copias de una base instalada con `--without-demo=all`: 1207 pruebas, 0 fallos (`l10n_ve_accountant` 627, `l10n_ve_igtf` 345, `l10n_ve_igtf_note_debit` 61, `l10n_ve_exchange_difference` 174)
+- [x] 4.1 Suites de `l10n_ve_accountant`, `l10n_ve_igtf`, `l10n_ve_igtf_note_debit` y `l10n_ve_exchange_difference` sobre copias de una base instalada con `--without-demo=all`: 1208 pruebas, 0 fallos (`l10n_ve_accountant` 628, `l10n_ve_igtf` 345, `l10n_ve_igtf_note_debit` 61, `l10n_ve_exchange_difference` 174)
 - [x] 4.2 Matriz `Casos_Pagos_Indexados_y_No_Indexados-V2`: 12 casos de pago en Bs no indexado OK; los indexados y los pagos en moneda extranjera, «No aplica»
