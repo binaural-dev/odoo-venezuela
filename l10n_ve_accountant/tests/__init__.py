@@ -45,3 +45,4 @@ from . import test_usd_bill_single_save
 from . import test_archived_tax_support_access
 from . import test_exchange_review_translations_89944
 from . import test_non_indexed_bs_payment
+from . import test_purchase_date_follows_rate

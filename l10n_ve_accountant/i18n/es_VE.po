@@ -2644,3 +2644,55 @@ msgstr ""
 "La Tasa de cambio (%(rate)s) no corresponde con la registrada para "
 "%(currency)s el %(date)s: %(expected)s (1 %(currency)s = %(inverse)s "
 "%(company_currency)s). Deje la columna vacía para usar la tasa registrada."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_bank_statement_line__l10n_ve_can_edit_purchase_dates
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_move__l10n_ve_can_edit_purchase_dates
+msgid "Can Edit Purchase Dates"
+msgstr "Puede editar las fechas de compras"
+
+#. module: l10n_ve_accountant
+#: model:res.groups,name:l10n_ve_accountant.group_edit_purchase_dates
+msgid "Edit Purchase Invoice and Rate Dates"
+msgstr "Editar la fecha de factura y la fecha de tasa en compras"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_account_bank_statement_line__l10n_ve_purchase_date_follows_rate
+#: model:ir.model.fields,help:l10n_ve_accountant.field_account_move__l10n_ve_purchase_date_follows_rate
+#: model:ir.model.fields,help:l10n_ve_accountant.field_res_company__l10n_ve_purchase_date_follows_rate
+#: model:ir.model.fields,help:l10n_ve_accountant.field_res_config_settings__l10n_ve_purchase_date_follows_rate
+msgid ""
+"On vendor bills and on the debit/credit notes created by hand from them, the"
+" Invoice Date always takes the Rate Date and only the users of the 'Edit "
+"Purchase Invoice and Rate Dates' group can change it."
+msgstr ""
+"En las facturas de proveedor y en las notas de débito/crédito creadas "
+"a mano desde ellas, la Fecha de factura siempre toma la Fecha de tasa "
+"y solo los usuarios del grupo 'Editar la fecha de factura y la fecha "
+"de tasa en compras' pueden cambiarla."
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_res_config_settings_l10n_ve_accountant
+msgid ""
+"On vendor bills and on the notes created by hand from them,\n"
+"                                    the Invoice Date takes the Rate Date. Only the users of the\n"
+"                                    \"Edit Purchase Invoice and Rate Dates\" group can change it."
+msgstr ""
+"En las facturas de proveedor y en las notas creadas a mano desde ellas,\n"
+"                                    la Fecha de factura toma la Fecha "
+"de tasa. Solo los usuarios del grupo\n"
+"                                    \"Editar la fecha de factura y la "
+"fecha de tasa en compras\" pueden cambiarla."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_bank_statement_line__l10n_ve_purchase_date_follows_rate
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_move__l10n_ve_purchase_date_follows_rate
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_res_company__l10n_ve_purchase_date_follows_rate
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_res_config_settings__l10n_ve_purchase_date_follows_rate
+msgid "Purchase Invoice Date Follows the Rate Date"
+msgstr "En compras, la fecha de factura sigue a la fecha de tasa"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_res_config_settings_l10n_ve_accountant
+msgid "Purchase Rate Date"
+msgstr "Fecha de tasa en compras"
