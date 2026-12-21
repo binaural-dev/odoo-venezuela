@@ -1,6 +1,5 @@
 from odoo import api, models, fields, Command, _
 import re
-import pytz
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_is_zero, float_compare
 from odoo.addons.account.models.account_move import BYPASS_LOCK_CHECK
@@ -558,7 +557,7 @@ class AccountRetention(models.Model):
 
     def action_draft(self):
         self.ensure_one()
-        self.write({"state": "draft"})
+        self.write({"state": "draft", "confirmation_datetime": False})
         if self.payment_ids:
             self._unreconcile_and_draft_payments(self.payment_ids)
 
@@ -667,15 +666,17 @@ class AccountRetention(models.Model):
         self.write({"state": "emitted", "confirmation_datetime": fields.Datetime.now()})
 
     def _get_confirmation_time_display(self):
-        """Confirmation time as HH:MM:SS in Venezuela time (America/Caracas).
+        """Confirmation time as HH:MM:SS in the user's timezone (context tz).
 
-        Empty for retentions confirmed before the field existed.
+        Empty unless the retention is issued and has a confirmation moment
+        (retentions confirmed before the field existed have none).
         """
         self.ensure_one()
-        if not self.confirmation_datetime:
+        if self.state != "emitted" or not self.confirmation_datetime:
             return ""
-        utc_dt = pytz.utc.localize(self.confirmation_datetime)
-        return utc_dt.astimezone(pytz.timezone("America/Caracas")).strftime("%H:%M:%S")
+        return fields.Datetime.context_timestamp(
+            self, self.confirmation_datetime
+        ).strftime("%H:%M:%S")
 
     def _check_duplicate_retention_lines(self):
         """
