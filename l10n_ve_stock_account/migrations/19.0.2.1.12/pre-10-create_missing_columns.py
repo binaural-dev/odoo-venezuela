@@ -16,11 +16,23 @@ If it does not run: on a database where one of these columns is genuinely new, t
     commit() inside _l10n_ve_stock_account_protect_heavy_fields's loop recomputes the whole
     table at once — the original crash, one call deeper.
 
+DEPENDENCY_COLUMNS below is a second, narrower case: plain (non-compute) fields this module
+    adds on OTHER models (sale.order, stock.warehouse), read by some of the computes above
+    (sale.order.is_consignation and stock.picking.allowed_reason_ids both read
+    stock_warehouse.is_consignation_warehouse; stock.picking.match_guide_dispatch_domain and
+    is_dispatch_guide both read sale_order.document via picking.sale_id/picking.document).
+    These are cheap to create (no whole-table Python recompute, just a default fill), but if
+    their OWN model's _auto_init has not run yet when stock.picking's forced cr.commit() above
+    cascades into evaluating them, Postgres raises UndefinedColumn — crashing registry init one
+    level above where COLUMNS alone protects. Pre-creating them here sidesteps the model
+    initialization order entirely, the same way COLUMNS does for stock.picking's own fields.
+
 How to revert: drop the columns/relation table this script created, if
     _l10n_ve_stock_account_protect_heavy_fields has not run yet; once it has, there is nothing
     to revert.
 
 Task: https://binaural.odoo.com/odoo/action-341/87317
+Task: https://binaural.odoo.com/odoo/action-341/90061
 """
 
 from odoo.upgrade import util
@@ -42,6 +54,12 @@ COLUMNS = [
     ("stock_move_line", "guide_number", "varchar"),
 ]
 
+# (table, column, pg_type) for plain fields on OTHER models that the computes above read.
+DEPENDENCY_COLUMNS = [
+    ("stock_warehouse", "is_consignation_warehouse", "bool"),
+    ("sale_order", "document", "varchar"),
+]
+
 # allowed_reason_ids on stock.picking: (relation table, column1, column2)
 M2M_RELATION = "stock_picking_transfer_reason_rel"
 M2M_COLUMN1 = "stock_picking_id"
@@ -49,7 +67,7 @@ M2M_COLUMN2 = "transfer_reason_id"
 
 
 def migrate(cr, version):
-    for table, column, pg_type in COLUMNS:
+    for table, column, pg_type in COLUMNS + DEPENDENCY_COLUMNS:
         if not util.column_exists(cr, table, column):
             util.create_column(cr, table, column, pg_type)
 
