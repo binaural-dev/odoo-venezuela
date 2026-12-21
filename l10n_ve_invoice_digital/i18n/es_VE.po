@@ -1751,17 +1751,8 @@ msgstr "Las siguientes facturas no están confirmadas (posted): %(names)s"
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
-#: code:addons/l10n_ve_invoice_digital/services/tfhka_batch_service.py:0
-msgid ""
-"The following invoices belong to a journal that is not digital or is not "
-"processed by TFHKA: %(names)s"
-msgstr ""
-"Las siguientes facturas pertenecen a un diario que no es digital o que no "
-"procesa TFHKA: %(names)s"
-
-#. module: l10n_ve_invoice_digital
-#. odoo-python
 #: code:addons/l10n_ve_invoice_digital/models/account_move.py:0
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_batch_service.py:0
 msgid ""
 "The following invoices belong to a journal that is not digital or is not "
 "processed by TFHKA: %(names)s"
