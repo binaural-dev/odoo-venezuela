@@ -354,10 +354,41 @@ class AccountMove(models.Model):
         sequence gap or an un-queued predecessor before the document reaches
         'queued'. Validated BEFORE calling super() (the mixin's write to the
         queue) so a failure here never touches tfhka_digitalization_state."""
+        self._check_tfhka_posted_state()
         for move in self:
             move._tfhka_validate_sequence_before_queue()
         self._check_tfhka_payment_required()
         return super().action_tfhka_generate_digital()
+
+    def _tfhka_enqueue_digitalization(self):
+        """Override: an invoice only enters the TFHKA queue if it is posted.
+
+        The mixin is shared with retentions and dispatch guides, which have
+        their own states, so the check lives here and not in the mixin.
+        Covers every path that queues an invoice (the button, the post
+        wizard, batches, third-party children), not only the button."""
+        self._check_tfhka_posted_state()
+        return super()._tfhka_enqueue_digitalization()
+
+    def _check_tfhka_posted_state(self):
+        """Only posted invoices can reach TFHKA.
+
+        The "Generate Digital ..." buttons are hidden unless the move is
+        posted (see ``_compute_invisible_check``), but the method can still
+        be called directly (RPC or an integration). Without this guard a
+        draft invoice, or a cancelled one that already got a number, was
+        queued and sent to TFHKA. The whole recordset is checked before
+        anything is queued: in a mixed batch nothing is queued, and the
+        error lists every offending invoice."""
+        unposted = self.filtered(lambda move: move.state != "posted")
+        if unposted:
+            raise ValidationError(
+                _(
+                    "The following invoices are not posted and cannot be "
+                    "sent to TFHKA:\n%s",
+                    "\n".join(unposted.mapped("display_name")),
+                )
+            )
 
     def _check_tfhka_payment_required(self):
         """In 'cash' mode, block digitalization until the invoice is paid.

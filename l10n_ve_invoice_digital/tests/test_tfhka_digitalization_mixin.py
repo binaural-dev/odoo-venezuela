@@ -102,7 +102,9 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
                 "tax_ids": [Command.set([self.tax_iva16.id])],
             })],
         })
-        inv.action_post()
+        # Sin move_action_post_alert, action_post() solo abre el asistente de
+        # alerta y la factura queda en borrador (la cola ya no acepta borradores).
+        inv.with_context(move_action_post_alert=True).action_post()
         return inv
 
     # ------------------------------------------------------------------
