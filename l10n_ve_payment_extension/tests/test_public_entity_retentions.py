@@ -477,12 +477,148 @@ class TestPublicEntityRetentions(RetentionTestCommon):
         with self.assertRaises(ValidationError):
             duplicated.action_post()
 
-    def test_16_no_printable_voucher(self):
+    # ------------------------------------------------------------------
+    # Printable voucher (ta 90491)
+    # ------------------------------------------------------------------
+
+    def _voucher_data(self, retention):
+        return self.env[
+            "report.l10n_ve_payment_extension.retention_voucher_template"
+        ]._get_report_values(retention.ids)["public_entity_data"][retention.id]
+
+    def _voucher_html(self, retention):
+        content, _fmt = self.env["ir.actions.report"]._render_qweb_html(
+            "l10n_ve_payment_extension.retention_voucher_template", retention.ids
+        )
+        return content.decode() if isinstance(content, bytes) else content
+
+    def _assert_row(self, row, **expected):
+        for key, value in expected.items():
+            self.assertAlmostEqual(row[key], value, places=2, msg=key)
+
+    def test_16_stamp_voucher_without_advance(self):
+        """Invoice without advance: the stamp tax voucher has its own
+        template, the entity is the withholding agent and the company the
+        withheld subject, and the ISLR columns are gone."""
+        self.entity.contract_advance_percentage = 0.0
         invoice = self._invoice(100000.0)
         retention = self._retention_form("stamp", [invoice])
         retention.action_post()
-        with self.assertRaises(UserError):
-            retention.action_print_retention_voucher_pdf()
+
+        action = retention.action_print_retention_voucher_pdf()
+        self.assertEqual(action["type"], "ir.actions.report")
+
+        data = self._voucher_data(retention)
+        self.assertEqual(data["agent"], self.entity)
+        self.assertEqual(data["subject"], self.company.partner_id)
+        self.assertEqual(len(data["rows"]), 1)
+        self._assert_row(
+            data["rows"][0],
+            invoice_total=invoice.amount_total,
+            taxable_base=100000.0,
+            advance=0.0,
+            base=100000.0,
+            rate=1.0,
+            retained=100.0,
+        )
+        self.assertTrue(data["amount_in_words"])
+
+        html = self._voucher_html(retention)
+        self.assertIn("COMPROBANTE DE RETENCIÓN DEL IMPUESTO DE TIMBRE FISCAL (1x1000)", html)
+        self.assertIn("Firma del sujeto retenido", html)
+        self.assertIn("Base 1x1000", html)
+        for islr_text in (
+            "COMPROBANTE DE RETENCIÓN DE ISLR", "Decreto 1808", "Sustraendo",
+            "Código de Retención", "Concepto",
+        ):
+            self.assertNotIn(islr_text, html)
+
+    def test_16b_stamp_voucher_with_advance_and_legal_basis(self):
+        """Invoice 4 of the payment order: the base 1x1000 is the taxable
+        base minus the amortized advance, and the legal basis and the
+        jurisdiction come from the contact."""
+        legal_basis = "Ley de Timbre Fiscal del Estado Miranda"
+        state = self.env["res.country.state"].search(
+            [("country_id.code", "=", "VE")], limit=1
+        )
+        self.entity.write({"stamp_legal_basis": legal_basis, "stamp_state_id": state.id})
+        base, _exempt, stamp_amount, _rs = PAYMENT_ORDER[3]
+        invoice = self._invoice(base)
+        retention = self._retention_form("stamp", [invoice])
+        retention.action_post()
+
+        data = self._voucher_data(retention)
+        self._assert_row(
+            data["rows"][0],
+            invoice_total=invoice.amount_total,
+            taxable_base=base,
+            advance=47162479.93,
+            base=47162479.93,
+            retained=stamp_amount,
+        )
+        self.assertEqual(data["jurisdiction"], state.name)
+        html = self._voucher_html(retention)
+        self.assertIn(legal_basis, html)
+        self.assertIn("Anticipo amortizado", html)
+
+    def test_16c_social_resp_voucher(self):
+        """Invoice 1 of the payment order: the social responsibility voucher
+        shows the exempt amount, the taxable base and the percentage, with
+        the roles of a public contract."""
+        base, exempt, _stamp, social_resp_amount = PAYMENT_ORDER[0]
+        invoice = self._invoice(base, exempt)
+        retention = self._retention_form("social_resp", [invoice])
+        retention.action_post()
+
+        data = self._voucher_data(retention)
+        self._assert_row(
+            data["rows"][0],
+            invoice_total=invoice.amount_total,
+            exempt=exempt,
+            taxable_base=base,
+            rate=3.0,
+            retained=social_resp_amount,
+        )
+        html = self._voucher_html(retention)
+        self.assertIn("COMPROBANTE DE RETENCIÓN DEL APORTE AL COMPROMISO DE RESPONSABILIDAD SOCIAL", html)
+        self.assertIn("Ley de Contrataciones Públicas", html)
+        self.assertIn("Contratista (sujeto retenido)", html)
+        self.assertIn("Monto exento", html)
+        self.assertNotIn("Anticipo amortizado", html)
+        self.assertNotIn("COMPROBANTE DE RETENCIÓN DE ISLR", html)
+
+    def test_16d_voucher_of_an_invoice_with_municipal_retention(self):
+        """The municipal retention of the same invoice does not change the
+        stamp tax voucher, and several invoices give one row each and the
+        totals."""
+        invoices = self._payment_order_invoices()
+        municipal = self.env["account.retention"].create({
+            "type_retention": "municipal",
+            "type": "out_invoice",
+            "company_id": self.company.id,
+            "partner_id": self.entity.id,
+            "date": fields.Date.today(),
+            "date_accounting": fields.Date.today(),
+            "retention_line_ids": [Command.create({
+                "move_id": invoices[0].id,
+                "aliquot": 1.0,
+                "invoice_amount": PAYMENT_ORDER[0][0],
+                "retention_amount": 349487.75,
+            })],
+        })
+        self.assertTrue(municipal.retention_line_ids)
+        retention = self._retention_form("stamp", invoices)
+        retention.action_post()
+
+        data = self._voucher_data(retention)
+        self.assertEqual(len(data["rows"]), len(PAYMENT_ORDER))
+        for row, (base, _exempt, stamp_amount, _rs) in zip(data["rows"], PAYMENT_ORDER):
+            self._assert_row(row, taxable_base=base, retained=stamp_amount)
+        self.assertAlmostEqual(data["totals"]["retained"], PAYMENT_ORDER_STAMP_TOTAL, places=2)
+        self.assertAlmostEqual(
+            data["totals"]["invoice_total"], sum(inv.amount_total for inv in invoices), places=2
+        )
+        self.assertIn("Totales", self._voucher_html(retention))
 
     # ------------------------------------------------------------------
     # Analysis report
@@ -750,6 +886,29 @@ class TestPublicEntityRetentions(RetentionTestCommon):
         # Cancelling the voucher gives the bolivars back to the invoice.
         stamp.action_cancel()
         self.assertAlmostEqual(invoice.amount_residual, 17474.39, places=2)
+
+    def test_23b_usd_company_voucher_in_bolivars(self):
+        """In a company in USD the printed vouchers are in bolivars, the
+        amounts of the entity."""
+        self._use_usd_company()
+        invoice = self._invoice(34948774.76, 0.01)
+        stamp = self._retention_form("stamp", [invoice])
+        social_resp = self._retention_form("social_resp", [invoice], number="OP-0002")
+        (stamp | social_resp).action_post()
+
+        self._assert_row(
+            self._voucher_data(stamp)["rows"][0],
+            taxable_base=34948774.76,
+            advance=17474387.38,
+            base=17474387.38,
+            retained=17474.39,
+        )
+        self._assert_row(
+            self._voucher_data(social_resp)["rows"][0],
+            exempt=0.01,
+            taxable_base=34948774.76,
+            retained=1048463.24,
+        )
 
     def test_24_usd_company_editing_the_bolivar_base(self):
         """In a company in USD the editable base is the bolivar one: changing
