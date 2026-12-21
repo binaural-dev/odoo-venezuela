@@ -943,12 +943,14 @@ export class TfhkaDriver {
     /**
      * Parses the S2 answer (totals of the document in progress). Only the
      * fields the driver relies on are returned: the base subtotal (first
-     * field, two implicit decimals) and the number of payments (sixth
-     * field). The article count (fourth field) is not used because TFHKA
-     * printers with serial prefix Z7C always report it as zero.
+     * field, two implicit decimals), the amount still due (fifth field,
+     * "Monto a Pagar", what is left after the partial payments) and the
+     * number of payments (sixth field). The article count (fourth field) is
+     * not used because TFHKA printers with serial prefix Z7C always report
+     * it as zero.
      *
      * @param {string} rawData - Frame data, starting with "S2"
-     * @returns {{base: number, paymentCount: number}|null}
+     * @returns {{base: number, amountDue: number, paymentCount: number}|null}
      */
     _parseS2Data(rawData) {
         const payload = String(rawData || "");
@@ -967,6 +969,7 @@ export class TfhkaDriver {
 
         return {
             base: this._decodeImplicit2Decimals(fields[0]),
+            amountDue: this._decodeImplicit2Decimals(fields[4]),
             paymentCount: parseInt(fields[5], 10) || 0,
         };
     }
@@ -1338,6 +1341,23 @@ export class TfhkaDriver {
             return;
         }
 
+        // Con vuelto, cada método va como pago parcial por lo entregado y el
+        // "199" final cierra el documento: la máquina calcula e imprime el
+        // cambio. Un "1XX" cobraría el total exacto y el vuelto no saldría
+        // ni en la factura ni en el Z (ticket 17095).
+        const changeSequence = this._changePaymentSequence(paymentEntries, orderData.amount_due);
+        if (changeSequence) {
+            for (const { methodCode, amount } of changeSequence) {
+                const amountStr = this._formatAmount(
+                    amount,
+                    config.max_payment_amount_int,
+                    config.max_payment_amount_decimal
+                );
+                commands.push(`2${methodCode}${amountStr}`);
+            }
+            return;
+        }
+
         const closingPayment = paymentEntries.reduce((max, current) =>
             current.amount > max.amount ? current : max
         );
@@ -1356,6 +1376,43 @@ export class TfhkaDriver {
         }
 
         commands.push(`1${closingMethod}`);
+    }
+
+    /**
+     * Order of the partial payments ("2XX") of a national-currency invoice
+     * whose payments exceed what the printer has to collect, so that the
+     * printer prints the change. Smallest first: only the last payment may
+     * reach the amount due. Returns null, and the caller keeps the direct
+     * close ("1XX"), when the amount due is unknown, when the payments do not
+     * exceed it (a rounding gap the "1XX" absorbs) or when a payment before
+     * the last one already covers it.
+     *
+     * @param {Array<{methodCode: string, amount: number}>} entries - Payments grouped by method
+     * @param {number|null|undefined} amountDue - "Monto a Pagar" read from S2
+     * @returns {Array<{methodCode: string, amount: number}>|null}
+     */
+    _changePaymentSequence(entries, amountDue) {
+        const due = Number(amountDue);
+        if (!entries.length || !Number.isFinite(due) || due <= 0) {
+            return null;
+        }
+
+        const cents = (value) => Math.round(value * 100);
+        const sequence = [...entries].sort((a, b) => a.amount - b.amount);
+        const paidCents = sequence.reduce((sum, entry) => sum + cents(entry.amount), 0);
+        if (paidCents <= cents(due)) {
+            return null;
+        }
+
+        const beforeLastCents = paidCents - cents(sequence[sequence.length - 1].amount);
+        if (beforeLastCents >= cents(due)) {
+            console.warn(
+                "TfhkaDriver:: the payments before the last one already cover the amount due; closing with 1XX without change.",
+                { amountDue: due, payments: sequence }
+            );
+            return null;
+        }
+        return sequence;
     }
 
     /**
@@ -2056,11 +2113,28 @@ export class TfhkaDriver {
                 }
             }
 
+            // Venta con vuelto en moneda nacional: el monto a pagar de S2
+            // decide si los pagos van como 2XX para que la máquina imprima el
+            // cambio (ver `_changePaymentSequence`). Sin vuelto no se lee S2.
+            let amountDue = null;
+            if (orderData.has_change && !hasDivisa) {
+                const totals = await this._readS2Data();
+                if (totals) {
+                    amountDue = totals.amountDue;
+                } else {
+                    console.warn("TfhkaDriver::printInvoice - S2 could not be read; closing with 1XX without change.");
+                }
+            }
+
             // ================================================================
             // FASE 2: Construir y enviar pagos + footer + cierre
             // ================================================================
             const phase2Commands = [];
-            this._appendPaymentCommands(phase2Commands, { ...orderData, payment_lines: paymentLines }, config);
+            this._appendPaymentCommands(
+                phase2Commands,
+                { ...orderData, payment_lines: paymentLines, amount_due: amountDue },
+                config
+            );
             this._appendFooterInfo(phase2Commands, orderData);
             phase2Commands.push("199");
 
