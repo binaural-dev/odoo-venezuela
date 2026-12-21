@@ -132,41 +132,28 @@ class AccountPaymentRegister(models.TransientModel):
     def _get_conversion_date(self):
         return self.payment_date
 
-    def _l10n_ve_indexation_applies(self):
-        """The indexation choice only applies to a Bs. payment of foreign currency documents:
-        any other payment is indexed."""
+    def _l10n_ve_fixed_invoice_rate(self):
+        """Non-indexed payment: only a Bs. payment of foreign currency documents with the box
+        unchecked; any other payment is indexed. It pays the Bs. of issue and settles the
+        foreign currency at the documents' rate, with no exchange difference in Bs. The payment
+        keeps the alternate rate of its date, so the alternate difference is recorded as usual."""
         self.ensure_one()
         comp_curr = self.company_currency_id
         return bool(
-            self.currency_id == comp_curr
+            not self.indexed_default
+            and self.currency_id == comp_curr
             and self.line_ids
             and all(line.currency_id != comp_curr for line in self.line_ids)
         )
 
-    def _l10n_ve_fixed_invoice_rate(self):
-        """Non-indexed payment: it pays the Bs. of issue and settles the foreign currency at the
-        documents' rate, with no exchange difference in Bs. The payment keeps the alternate
-        rate of its date, so the alternate currency difference is recorded as usual."""
-        self.ensure_one()
-        return not self.indexed_default and self._l10n_ve_indexation_applies()
-
     @api.onchange("currency_id", "line_ids")
-    def _onchange_l10n_ve_indexation_applies(self):
-        """Where the choice does not apply the box shows the payment as indexed."""
+    def _onchange_l10n_ve_fixed_invoice_rate(self):
+        """The box takes the company's choice, but shows the payment as indexed where the
+        choice does not apply."""
         for wizard in self:
-            wizard.indexed_default = (
-                wizard.company_id.indexed_default if wizard._l10n_ve_indexation_applies() else True
-            )
-
-    def _l10n_ve_residual_in_wizard_currency(self, moves):
-        """Residual of `moves` (one foreign currency) in the wizard currency: the Bs. of issue
-        on a non-indexed payment, else converted at the conversion date."""
-        self.ensure_one()
-        if self._l10n_ve_fixed_invoice_rate():
-            return abs(sum(moves.mapped("amount_residual_signed")))
-        return moves.currency_id[:1]._convert(
-            sum(moves.mapped("amount_residual")), self.currency_id, self.company_id, self._get_conversion_date(),
-        )
+            wizard.indexed_default = wizard.company_id.indexed_default
+            if not wizard.indexed_default and not wizard._l10n_ve_fixed_invoice_rate():
+                wizard.indexed_default = True
 
     @api.depends("indexed_default")
     def _compute_amount(self):

@@ -450,7 +450,15 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
         new_val = False
 
         if currency != self.currency_id.id:
-            new_val = self._l10n_ve_residual_in_wizard_currency(invoice_ids) + batch_values['igtf_amount']
+            currency = self.env['res.currency'].browse(currency)
+            source_amount = invoice_ids.amount_residual
+            if self._l10n_ve_fixed_invoice_rate():
+                # Non-indexed Bs. payment: the Bs. of issue.
+                new_val = abs(invoice_ids.amount_residual_signed) + batch_values['igtf_amount']
+            else:
+                new_val = currency._convert(
+                    source_amount, self.currency_id, self.company_id, self._get_conversion_date(),
+                ) + batch_values['igtf_amount']
 
         payment_vals = {
             'date': self.payment_date,
