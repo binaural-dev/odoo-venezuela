@@ -59,11 +59,18 @@ HEAVY_RECOMPUTE_PLAN = [
 ]
 HEAVY_RECOMPUTE_CHUNK_SIZE = 1000
 
-# (table, column, pg_type) for every column this module's heavy computes touch: both this
-# module's own store=True fields above, and plain fields on OTHER models that those computes
-# read (sale.order.is_consignation and stock.picking.allowed_reason_ids read
-# stock_warehouse.is_consignation_warehouse; stock.picking.match_guide_dispatch_domain and
-# is_dispatch_guide read sale_order.document via picking.sale_id/picking.document).
+# (table, column, pg_type) for every column this module's heavy computes could touch: this
+# module's own store=True fields (the original HEAVY_RECOMPUTE_PLAN columns), plus every OTHER
+# plain (non-compute) field this module adds to a model it only `_inherit`s -- stock.warehouse,
+# stock.location, sale.order, res.company, res.partner, account.move, account.move.line. The
+# second group exists because Odoo's own ORM prefetch, not just the specific field a compute
+# reads, is what crashes: fetching ANY one field of a record prefetches every simple stored
+# field of that record's model in the same query (models.py _fetch_field/_fetch_query), so a
+# compute that reads e.g. order.warehouse_id.is_consignation_warehouse pulls in every other new
+# column stock.warehouse has too, not just that one. Found by auditing every field definition
+# in this module's models/*.py for compute=False and related=False (plain, store=True by
+# default): stock.picking's own plain fields are excluded on purpose, since super()._auto_init()
+# below creates those correctly on its own, same-model, no cross-model ordering risk.
 #
 # Why here and not only in migrations/.../pre-10-create_missing_columns.py: Odoo's own
 # load_module_graph only runs a module's 'pre' migration scripts `if not new_install`
@@ -88,6 +95,21 @@ MISSING_COLUMNS = [
     ("stock_move_line", "guide_number", "varchar"),
     ("stock_warehouse", "is_consignation_warehouse", "bool"),
     ("sale_order", "document", "varchar"),
+    ("stock_location", "partner_id", "integer"),
+    ("account_move", "from_picking", "bool"),
+    ("account_move_line", "from_picking_line", "bool"),
+    ("res_company", "customer_journal_id", "integer"),
+    ("res_company", "vendor_journal_id", "integer"),
+    ("res_company", "internal_consigned_journal_id", "integer"),
+    ("res_company", "invoice_cron_type", "varchar"),
+    ("res_company", "invoice_cron_time", "numeric"),
+    ("res_company", "indexed_dispatch_guide", "bool"),
+    ("res_company", "hide_weight_field_dispatch_guide", "bool"),
+    ("res_company", "internal_transfer_reason_id", "integer"),
+    ("res_company", "group_dispatch_note_print", "bool"),
+    ("res_company", "transport_data_source", "varchar"),
+    ("res_company", "transport_data_required", "bool"),
+    ("res_partner", "default_document", "varchar"),
 ]
 
 
