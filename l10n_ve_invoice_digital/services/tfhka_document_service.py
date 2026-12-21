@@ -932,6 +932,7 @@ class TfhkaDocumentService(models.AbstractModel):
                     if any(not method.get('forma') for method in payment_forms):
                         raise TfhkaDataError(_("The payment method code is not configured in the journal."))
                     totals["formasPago"] = payment_forms
+                self._check_payment_forms_total(record, payment_forms or [], igtf_ves)
 
             if amounts_foreign:
                 foreign_totals = {
@@ -1161,7 +1162,14 @@ class TfhkaDocumentService(models.AbstractModel):
                 return "Inmediato"
 
     def _prepare_payments(self, invoice, ctx=None):
+        """Formas de pago (``formasPago``) a partir de lo conciliado con la
+        factura.
+
+        Antes, cualquier excepción se registraba en el log y la factura salía
+        sin ``formasPago`` (tarea 90605, HT-06). Ahora el error llega al cron
+        y la factura queda en error de datos con el motivo."""
         ctx = ctx or self._get_currency_context(invoice)
+        self._check_payments_without_entry(invoice)
         try:
             payment_data = []
             for record in invoice:
@@ -1200,9 +1208,107 @@ class TfhkaDocumentService(models.AbstractModel):
                         payment_data.append(payment_info)
                     return payment_data
             return False
+        except TfhkaDataError:
+            raise
         except Exception as e:
-            _logger.error("Error processing payment methods: %s", e)
-            return False
+            _logger.exception("Error processing payment methods of %s", invoice.display_name)
+            raise TfhkaDataError(
+                _("The payment methods (formasPago) of %(invoice)s could not be built: %(error)s")
+                % {"invoice": invoice.display_name, "error": e}
+            ) from e
+
+    def _check_payments_without_entry(self, invoice):
+        """Un pago cuyo método de pago no tiene cuenta (``payment_account_id``)
+        no genera asiento en Odoo 20: queda ligado a la factura solo por
+        ``matched_payment_ids``, no baja su saldo y no aparece en el widget de
+        pagos, así que nunca llegaba a ``formasPago`` y no se avisaba (tarea
+        90605, HT-06). Se bloquea el envío nombrando el pago y su diario."""
+        for record in invoice:
+            without_entry = record.matched_payment_ids.filtered(
+                lambda payment: not payment.move_id
+                and payment.state not in ("draft", "canceled", "rejected")
+            )
+            if without_entry:
+                raise TfhkaDataError(
+                    _(
+                        "These payments of %(invoice)s have no journal entry, so they "
+                        "cannot be reported in formasPago:\n%(payments)s\nSet the "
+                        "payment account on the payment method of each journal, or "
+                        "register the payment again from a journal that has one."
+                    )
+                    % {
+                        "invoice": record.display_name,
+                        "payments": "\n".join(
+                            _("%(payment)s (journal %(journal)s, payment method %(method)s)")
+                            % {
+                                "payment": payment.name or payment.display_name,
+                                "journal": payment.journal_id.display_name,
+                                "method": payment.payment_method_line_id.display_name,
+                            }
+                            for payment in without_entry
+                        ),
+                    }
+                )
+
+    def _check_payment_forms_total(self, invoice, payment_forms, igtf_ves):
+        """La suma de ``formasPago`` en bolívares debe ser lo pagado de la
+        factura más el IGTF (tarea 90605, HT-06). El IGTF viaja dentro del
+        monto del pago en divisa (l10n_ve_igtf lo separa a otra cuenta, no lo
+        concilia con la factura), por eso se suma a lo pagado.
+
+        Lo pagado sale de la contabilidad, en la moneda de la compañía (el
+        bolívar, ver ``_get_currency_context``): total menos saldo, sin los
+        cruces con otras facturas o notas de crédito, que no son forma de
+        pago. El margen cubre el redondeo de cada forma (monto a 2 decimales,
+        tipo de cambio a 4) y la diferencia de cambio que registra la propia
+        factura.
+
+        Bloquea, a propósito, un pago aplicado solo en parte a la factura
+        (se informa por su monto completo) y uno en divisa registrado a otra
+        tasa: hay que revisarlos antes de enviar."""
+        invoice.ensure_one()
+        currency = invoice.company_id.currency_id
+        reported = 0.0
+        tolerance = currency.rounding
+        for form in payment_forms:
+            amount = float(form.get("monto") or 0.0)
+            rate = form.get("tipoCambio")
+            if rate:
+                rate = float(rate)
+                reported += amount * rate
+                tolerance += 0.005 * rate + 0.00005 * amount
+            else:
+                reported += amount
+                tolerance += 0.005
+
+        netting = 0.0
+        exchange = 0.0
+        for partial in invoice._get_all_reconciled_invoice_partials():
+            if partial["is_exchange"]:
+                exchange += abs(partial["aml"].balance)
+            elif partial["aml"].move_id.is_invoice(include_receipts=True):
+                netting += partial["part_amount"]
+        tolerance += exchange
+
+        paid = abs(invoice.amount_total_signed - invoice.amount_residual_signed) - netting
+        expected = paid + (igtf_ves or 0.0)
+        if float_compare(abs(reported - expected), tolerance, precision_digits=2) > 0:
+            raise TfhkaDataError(
+                _(
+                    "The payment methods reported to TFHKA (formasPago) add up to "
+                    "%(reported)s, but %(invoice)s was paid %(paid)s plus %(igtf)s of "
+                    "IGTF (%(expected)s). Check its payments: a payment applied only in "
+                    "part to this invoice is reported for its full amount, and one in "
+                    "another currency is converted at its own rate."
+                )
+                % {
+                    "reported": currency.format(reported),
+                    "invoice": invoice.display_name,
+                    "paid": currency.format(paid),
+                    "igtf": currency.format(igtf_ves or 0.0),
+                    "expected": currency.format(expected),
+                }
+            )
 
     def _get_payment(self, account_payment_id):
         return self.env['account.payment'].search([('id', '=', account_payment_id)])
