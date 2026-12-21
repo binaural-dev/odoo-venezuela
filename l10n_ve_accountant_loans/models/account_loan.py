@@ -89,17 +89,30 @@ class AccountLoan(models.Model):
     # ------------------------------------------------------------------
     # Cuentas
     # ------------------------------------------------------------------
-    long_term_account_id = fields.Many2one(domain="[('account_type', '=', 'liability_non_current')]")
-    short_term_account_id = fields.Many2one(domain="[('account_type', '=', 'liability_current')]")
+    long_term_account_id = fields.Many2one(
+        domain="[('account_type', '=', 'liability_non_current'), ('currency_id', '=', loan_currency_id)] "
+        "if is_foreign_loan else [('account_type', '=', 'liability_non_current')]"
+    )
+    short_term_account_id = fields.Many2one(
+        domain="[('account_type', '=', 'liability_current'), ('currency_id', '=', loan_currency_id)] "
+        "if is_foreign_loan else [('account_type', '=', 'liability_current')]"
+    )
     disbursement_account_id = fields.Many2one(
         "account.account",
         string="Disbursement Account",
-        domain="[('account_type', 'in', ('asset_cash', 'asset_current'))]",
+        domain="payment_journal_account_id and [('id', '=', payment_journal_account_id)] "
+        "or [('account_type', 'in', ('asset_cash', 'asset_current'))]",
         check_company=True,
-        help="Bank account that receives the money. When set, confirming the loan creates the "
-        "allocation entry (bank against short and long term). When empty, the disbursement is "
-        "recorded from the bank statement.",
+        compute="_compute_disbursement_account_id",
+        store=True,
+        readonly=False,
+        precompute=True,
+        help="Bank account that receives the money. With a payment journal it is the bank "
+        "account of that journal. When set, confirming the loan creates the allocation entry "
+        "(bank against short and long term). When empty, the disbursement is recorded from the "
+        "bank statement.",
     )
+    payment_journal_account_id = fields.Many2one(related="payment_journal_id.default_account_id")
     payment_journal_id = fields.Many2one(
         "account.journal",
         string="Payment Journal",
@@ -132,6 +145,11 @@ class AccountLoan(models.Model):
         currency_field="alternate_currency_id",
     )
     duration_display = fields.Char(compute="_compute_duration_display")
+    nb_scheduled_entries = fields.Integer(
+        string="Scheduled Entries",
+        compute="_compute_nb_scheduled_entries",
+        help="Draft entries of future installments: Odoo posts them by itself on their date.",
+    )
 
     # ------------------------------------------------------------------
     # Compute / constrains
@@ -151,6 +169,17 @@ class AccountLoan(models.Model):
             if account_id and self.env["account.account"].browse(account_id).account_type != account_type:
                 values.pop(field_name)
         return values
+
+    @api.depends("payment_journal_id")
+    def _compute_disbursement_account_id(self):
+        """El banco del préstamo es el del diario de pago: la cuenta de desembolso sale de él, así
+        no se mezclan dos bancos ni se elige una cuenta en otra moneda."""
+        for loan in self:
+            account = loan.payment_journal_id.default_account_id
+            if account and loan.state == "draft":
+                loan.disbursement_account_id = account
+            else:
+                loan.disbursement_account_id = loan.disbursement_account_id
 
     @api.depends("company_id")
     def _compute_loan_currency_id(self):
@@ -190,6 +219,12 @@ class AccountLoan(models.Model):
                 raise ValidationError(
                     _("One of the loan currency and the alternate currency must be the company currency.")
                 )
+
+    @api.depends("line_ids.generated_move_ids.state")
+    def _compute_nb_scheduled_entries(self):
+        for loan in self:
+            moves = loan.line_ids.generated_move_ids
+            loan.nb_scheduled_entries = len(moves.filtered(lambda m: m.state == "draft"))
 
     @api.depends("duration")
     def _compute_duration_display(self):
@@ -408,6 +443,22 @@ class AccountLoan(models.Model):
             raise UserError(_("The loan accounts should be set."))
         if not self.journal_id:
             raise UserError(_("The loan journal should be set."))
+        if self.is_foreign_loan:
+            # La revaluación estándar de moneda extranjera solo incluye las cuentas con moneda:
+            # las del préstamo deben llevar la moneda del préstamo (una pareja por divisa).
+            wrong = (self.short_term_account_id | self.long_term_account_id).filtered(
+                lambda account: account.currency_id != self.loan_currency_id
+            )
+            if wrong:
+                raise UserError(
+                    _(
+                        "The loan accounts %(accounts)s must have the loan currency (%(currency)s) set, so that "
+                        "the standard foreign currency revaluation includes the debt. Use short and long term "
+                        "accounts with that currency.",
+                        accounts=", ".join(wrong.mapped("display_name")),
+                        currency=self.loan_currency_id.name,
+                    )
+                )
         if not self.disbursement_rate:
             raise UserError(_("The disbursement rate should be set."))
         account = self._get_bank_account()
@@ -423,6 +474,14 @@ class AccountLoan(models.Model):
                 )
             )
 
+    def action_open_scheduled_entries(self):
+        """Asientos en borrador de las cuotas futuras (los publica el cron en su fecha)."""
+        self.ensure_one()
+        action = self.action_open_loan_entries()
+        moves = self.line_ids.generated_move_ids.filtered(lambda m: m.state == "draft")
+        action.update(name=_("Scheduled Entries"), domain=[("id", "in", moves.ids)])
+        return action
+
     def _confirm_multicurrency(self):
         self.ensure_one()
         self._check_multicurrency_requirements()
@@ -434,6 +493,9 @@ class AccountLoan(models.Model):
         due_dates = [l.date for l in active if l.date <= today]
         if self._get_bank_account() and not skip and self.date <= today:
             due_dates.append(self.date)
+        if self.payment_journal_id and self.rate_source == "company":
+            # Con diario de pago el flujo exige la tasa BCV de hoy: se avisa antes de crear nada.
+            due_dates.append(today)
         self._check_rates_loaded(due_dates)
         values = []
 

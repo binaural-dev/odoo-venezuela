@@ -89,9 +89,10 @@ msgstr ""
 #. module: l10n_ve_accountant_loans
 #: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_loan__disbursement_account_id
 msgid ""
-"Bank account that receives the money. When set, confirming the loan creates "
-"the allocation entry (bank against short and long term). When empty, the "
-"disbursement is recorded from the bank statement."
+"Bank account that receives the money. With a payment journal it is the bank "
+"account of that journal. When set, confirming the loan creates the allocation "
+"entry (bank against short and long term). When empty, the disbursement is "
+"recorded from the bank statement."
 msgstr ""
 
 #. module: l10n_ve_accountant_loans
@@ -548,4 +549,34 @@ msgid ""
 "records the realized exchange difference; the bank statement then "
 "reconciles with the pending payments account. When empty, the payments are "
 "recorded from the bank statement."
+msgstr ""
+
+#. module: l10n_ve_accountant_loans
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant_loans.account_loan_form_view_multicurrency
+msgid ""
+"scheduled entries (drafts): Odoo posts each one by itself on its date, with "
+"the exchange rate of that day."
+msgstr ""
+""
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+#: model:ir.model.fields,field_description:l10n_ve_accountant_loans.field_account_loan__nb_scheduled_entries
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant_loans.account_loan_form_view_multicurrency
+msgid "Scheduled Entries"
+msgstr ""
+
+#. module: l10n_ve_accountant_loans
+#: model:ir.model.fields,help:l10n_ve_accountant_loans.field_account_loan__nb_scheduled_entries
+msgid "Draft entries of future installments: Odoo posts them by itself on their date."
+msgstr ""
+
+#. module: l10n_ve_accountant_loans
+#. odoo-python
+#: code:addons/l10n_ve_accountant_loans/models/account_loan.py:0
+msgid ""
+"The loan accounts %(accounts)s must have the loan currency (%(currency)s) "
+"set, so that the standard foreign currency revaluation includes the debt. "
+"Use short and long term accounts with that currency."
 msgstr ""

@@ -41,6 +41,13 @@ extranjera registra la diferencia contra la tasa del día. Así no se registra d
 conciliación bancaria genera el diferencial realizado). Un préstamo en Bs no tiene diferencial: la
 alterna es solo referencial (`foreign_debit`/`foreign_credit` de los apuntes, en USD o EUR).
 
+**Cuentas con moneda.** La revaluación estándar solo incluye las cuentas cuya moneda es distinta de la
+de la compañía (las cuentas sin moneda quedan fuera del informe). Por eso, en un préstamo en divisa
+las cuentas de corto y largo plazo deben tener la moneda del préstamo (una pareja de cuentas por
+divisa): el formulario solo las ofrece así y al confirmar se avisa si no la tienen. Un préstamo en Bs
+usa cuentas sin moneda. Se revalúa con el informe estándar de contabilidad (Informes > Ganancias y
+pérdidas no realizadas por moneda) al cierre de cada mes.
+
 ## Asientos (al confirmar, en el diario del préstamo, con publicación automática "A la fecha")
 
 | Asiento | Fecha | Líneas |
