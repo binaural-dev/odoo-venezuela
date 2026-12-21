@@ -52,6 +52,8 @@
                                     readonly="state in ['emitted', 'cancel']" />
                             <field name="date"
                                 readonly="state in ['emitted', 'cancel']" />
+                            <field name="confirmation_datetime"
+                                invisible="state != 'emitted' or not confirmation_datetime" />
 
                             <field name="date_emision" 
                                 readonly="state in ['emitted', 'cancel']" force_save="1" />

@@ -4597,3 +4597,13 @@ msgstr ""
 "Base legal que se imprime en el comprobante de retención de Timbre Fiscal "
 "(1x1000): la ley de timbre fiscal de la jurisdicción del ente. Si está vacía, "
 "el comprobante se imprime sin ella."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_retention__confirmation_datetime
+msgid "Confirmation Date and Time"
+msgstr "Fecha y hora de confirmación"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_account_retention__confirmation_datetime
+msgid "Moment (UTC) in which the retention was confirmed (state changed to Issued)."
+msgstr "Momento (UTC) en que se confirmó la retención (pasó a Emitido)."
