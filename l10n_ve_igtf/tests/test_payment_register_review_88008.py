@@ -291,8 +291,8 @@ class TestPaymentRegisterReview88008(IGTFTestCommon):
         self._full_flow(self.bank_journal_usd, 800.0, "open", False, "partial")
 
     def test_07_igtf_overpay_writeoff(self):
-        # Con IGTF y la diferencia a una cuenta, el pago se convierte a la tasa de la factura
-        # (`l10n_ve_conversion_date`): no hay diferencial y el wizard no pide nada.
+        # Con IGTF y la diferencia a una cuenta, el wizard no pide revisión. El pago en divisa es
+        # indexado: se convierte a la tasa del pago, no a la de la factura.
         self._full_flow(self.bank_journal_usd, 1200.0, "reconcile", True, "paid", expect_exchange=False)
 
     def test_08_igtf_underpay_writeoff(self):

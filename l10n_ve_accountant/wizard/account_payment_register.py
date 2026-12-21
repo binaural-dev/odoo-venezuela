@@ -132,6 +132,9 @@ class AccountPaymentRegister(models.TransientModel):
             payment.update(rate_values)
 
     def _get_conversion_date(self):
+        """Date of the rate the wizard converts with: always the payment date, since a payment
+        in a foreign currency is always indexed. Kept as a hook: other modules (e.g.
+        binaural_payment_multi_subsidiary) call or override it."""
         return self.payment_date
 
     def _l10n_ve_indexed_choice_applies(self):
