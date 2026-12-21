@@ -79,6 +79,8 @@ class AccountPaymentRegister(models.TransientModel):
     )
 
     indexed_default = fields.Boolean(default=lambda self: self.env.company.indexed_default, string="Payment indexed")
+    l10n_ve_indexed_chosen = fields.Boolean(string="Indexation chosen by the user")
+    l10n_ve_indexed_choice = fields.Boolean(string="Indexation chosen")
 
     @api.depends("currency_id", "indexed_default", "payment_date")
     def _compute_rates(self):
@@ -132,28 +134,46 @@ class AccountPaymentRegister(models.TransientModel):
     def _get_conversion_date(self):
         return self.payment_date
 
+    def _l10n_ve_indexed_choice_applies(self):
+        """The "Payment indexed" box is a real choice only for a Bs. payment of foreign
+        currency documents; any other payment is indexed."""
+        self.ensure_one()
+        comp_curr = self.company_currency_id
+        return bool(
+            self.currency_id == comp_curr
+            and self.line_ids
+            and all(line.currency_id != comp_curr for line in self.line_ids)
+        )
+
     def _l10n_ve_fixed_invoice_rate(self):
         """Non-indexed payment: only a Bs. payment of foreign currency documents with the box
         unchecked; any other payment is indexed. It pays the Bs. of issue and settles the
         foreign currency at the documents' rate, with no exchange difference in Bs. The payment
         keeps the alternate rate of its date, so the alternate difference is recorded as usual."""
         self.ensure_one()
-        comp_curr = self.company_currency_id
-        return bool(
-            not self.indexed_default
-            and self.currency_id == comp_curr
-            and self.line_ids
-            and all(line.currency_id != comp_curr for line in self.line_ids)
-        )
+        return not self.indexed_default and self._l10n_ve_indexed_choice_applies()
 
     @api.onchange("currency_id", "line_ids")
     def _onchange_l10n_ve_fixed_invoice_rate(self):
-        """The box takes the company's choice, but shows the payment as indexed where the
-        choice does not apply."""
+        """Where the choice applies, the box shows what the user chose (kept in
+        l10n_ve_indexed_choice), or the company's choice if the user has not chosen yet;
+        elsewhere the payment is shown as indexed. So in "To be agreed", switching to a
+        foreign currency journal and back to Bs. keeps the user's choice."""
         for wizard in self:
-            wizard.indexed_default = wizard.company_id.indexed_default
-            if not wizard.indexed_default and not wizard._l10n_ve_fixed_invoice_rate():
+            if not wizard._l10n_ve_indexed_choice_applies():
                 wizard.indexed_default = True
+            elif wizard.l10n_ve_indexed_chosen:
+                wizard.indexed_default = wizard.l10n_ve_indexed_choice
+            else:
+                wizard.indexed_default = wizard.company_id.indexed_default
+
+    @api.onchange("indexed_default")
+    def _onchange_l10n_ve_indexed_choice(self):
+        """Keeps the box's value while it is a real choice, to restore it after a currency change."""
+        for wizard in self:
+            if wizard._l10n_ve_indexed_choice_applies():
+                wizard.l10n_ve_indexed_chosen = True
+                wizard.l10n_ve_indexed_choice = wizard.indexed_default
 
     @api.depends("indexed_default")
     def _compute_amount(self):

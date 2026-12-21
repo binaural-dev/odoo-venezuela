@@ -979,3 +979,67 @@ class TestExchangeMode89944(ExchangeNoteCommon):
             self._pay(bill, "2026-01-15", mode="note")
         self.assertFalse(self._notes(bill))
         self.assertEqual(bill.payment_state, "not_paid")
+
+    def test_alternate_only_difference_offers_no_note(self):
+        """Task 89206: a non-indexed Bs. payment of a USD invoice leaves no difference in Bs.,
+        only the alternate one, which is always a journal entry. The review shows the
+        difference but not «Record exchange difference as», even with the note as the
+        company's default, and no note is created."""
+        self.company.indexaxion_payment_mode = "to_agreed"
+        self.company.l10n_ve_exchange_use_nd_nc = True
+        invoice = self._post(self._create_invoice("2026-01-01"))
+        invoice_bs = abs(invoice.amount_residual_signed)
+
+        with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
+            pay_form.journal_id = self.vef_bank_journal
+            pay_form.currency_id = self.company.currency_id
+            pay_form.payment_date = "2026-08-01"
+            pay_form.indexed_default = False
+            self.assertAlmostEqual(pay_form.amount, invoice_bs, places=2)
+        wizard = pay_form.record
+        self.assertEqual(wizard.l10n_ve_exchange_mode, "note")
+
+        result = wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+        self.assertEqual(result.get("res_model"), wizard._name, "The alternate difference is reviewed.")
+        with Form(wizard) as review:
+            self.assertTrue(review.l10n_ve_exchange_message)
+            self.assertFalse(review.l10n_ve_exchange_native)
+            self.assertTrue(review.l10n_ve_exchange_foreign)
+            self.assertEqual(review.l10n_ve_exchange_document, "Journal entry")
+            self.assertTrue(review._get_modifier("l10n_ve_exchange_mode", "invisible"))
+            review.l10n_ve_review_acknowledged = True
+        wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+
+        self.env.invalidate_all()
+        self.assertIn(invoice.payment_state, ("paid", "in_payment"))
+        self.assertFalse(self._notes(invoice))
+        alternate_entries = self.env["account.move"].search([
+            ("l10n_ve_exchange_foreign_diff_entry", "=", True),
+            ("line_ids.partner_id", "=", invoice.partner_id.id),
+            ("state", "=", "posted"),
+        ])
+        self.assertTrue(alternate_entries)
+        self.assertEqual(set(alternate_entries.mapped("move_type")), {"entry"})
+
+    def test_bs_difference_offers_the_note(self):
+        """The same invoice paid in Bs. indexed has a difference in Bs.: the review offers
+        «Record exchange difference as»."""
+        self.company.indexaxion_payment_mode = "to_agreed"
+        self.company.l10n_ve_exchange_use_nd_nc = True
+        invoice = self._post(self._create_invoice("2026-01-01"))
+
+        with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
+            pay_form.journal_id = self.vef_bank_journal
+            pay_form.currency_id = self.company.currency_id
+            pay_form.payment_date = "2026-08-01"
+            self.assertTrue(pay_form.indexed_default)
+        wizard = pay_form.record
+        result = wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+        self.assertEqual(result.get("res_model"), wizard._name)
+        with Form(wizard) as review:
+            self.assertTrue(review.l10n_ve_exchange_native)
+            self.assertFalse(review._get_modifier("l10n_ve_exchange_mode", "invisible"))
+            review.l10n_ve_review_acknowledged = True
+        wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+        self.env.invalidate_all()
+        self.assertTrue(self._notes(invoice))

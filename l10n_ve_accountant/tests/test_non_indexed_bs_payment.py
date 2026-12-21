@@ -420,8 +420,8 @@ class TestNonIndexedBsPayment(TestIndexedPayments):
                     pay_form.indexed_default = False
 
     def test_box_follows_the_currency_change(self):
-        """Changing the payment currency in the wizard: in USD the box is checked; back to
-        Bs. it takes the company's choice again."""
+        """Changing the payment currency in the wizard: in USD the box is checked; in Bs.,
+        with no choice of the user yet, it takes the company's choice."""
         self.company.indexed_default = False
         invoice = self._create_document(self.currency_usd, 100.0)
         pay_form = self._open_payment_form(invoice, self.currency_usd)
@@ -430,6 +430,27 @@ class TestNonIndexedBsPayment(TestIndexedPayments):
         pay_form.currency_id = self.currency_vef
         self.assertFalse(pay_form.indexed_default)
         self.assertAlmostEqual(pay_form.amount, self._invoice_bs_residual(invoice), places=2)
+
+    def test_box_keeps_the_user_choice_after_a_currency_change(self):
+        """In "To be agreed" with the company indexed, the user unchecks the box paying in Bs.,
+        switches to USD (the box is checked: a foreign payment is indexed) and back
+        to Bs.: the box is unchecked again, as the user chose, and the payment is non-indexed."""
+        self.company.indexed_default = True
+        invoice = self._create_document(self.currency_usd, 100.0)
+        invoice_bs = self._invoice_bs_residual(invoice)
+
+        pay_form = self._open_payment_form(invoice, self.currency_vef)
+        self.assertTrue(pay_form.indexed_default)
+        pay_form.indexed_default = False
+        # Choosing a USD journal changes the payment currency, which is what the box follows.
+        # Only the currency changes here: the fixture's journals share one payment method line.
+        pay_form.currency_id = self.currency_usd
+        self.assertTrue(pay_form.indexed_default)
+        pay_form.currency_id = self.currency_vef
+        self.assertFalse(pay_form.indexed_default, "Back in Bs. the box keeps the user's choice.")
+        self.assertAlmostEqual(pay_form.amount, invoice_bs, places=2)
+        self._pay(pay_form)
+        self._assert_settled_without_bs_difference(invoice)
 
     def test_foreign_payment_ignores_the_not_indexed_company(self):
         """Company in "Not indexed" mode: a USD invoice paid in USD is indexed. It is
