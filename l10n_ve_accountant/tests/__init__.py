@@ -32,4 +32,16 @@ from . import test_cash_basis_foreign
 from . import test_entry_deferred_rate
 from . import test_invoice_details_report
 from . import test_invoice_list_columns
+from . import test_entry_foreign_total
 from . import test_invoice_due_date_display
+from . import test_account_move_unique_name_index
+from . import test_bank_statement_foreign_balance
+from . import test_reversal_payment_term_balance
+from . import test_draft_residual_after_line_write
+from . import test_show_journal_always
+from . import test_payment_lock_warning_88008
+from . import test_import_invoice_currency_rate
+from . import test_entry_foreign_balance
+from . import test_usd_bill_single_save
+from . import test_archived_tax_support_access
+from . import test_exchange_review_translations_89944

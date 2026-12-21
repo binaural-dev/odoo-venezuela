@@ -1,5 +1,5 @@
 from odoo import api, fields, models, _
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 
 
 class ResCompany(models.Model):
@@ -56,6 +56,117 @@ class ResCompany(models.Model):
              "a Debit/Credit Note, same as before this option existed.",
     )
 
+    l10n_ve_exchange_use_nd_nc_vendor = fields.Boolean(
+        string='Use Debit/Credit Notes for Vendor Bill Exchange Difference',
+        default=False,
+        help="Default for VENDOR bills and refunds when the payment or the "
+             "reconciliation leaves an exchange difference: a Debit Note "
+             "(loss) or a Credit Note (gain) for the vendor instead of "
+             "Odoo's automatic entry. The user can change it on each payment.",
+    )
+
+    def _l10n_ve_exchange_note_configured(self):
+        """True si la compañía tiene lo necesario para emitir una nota de
+        diferencial: el producto y la tarifa (TA-89944). Sin eso la opción
+        «Nota de débito/crédito» no se ofrece al pagar."""
+        self.ensure_one()
+        return bool(self.l10n_ve_exchange_note_product_id and self.l10n_ve_exchange_note_pricelist_id)
+
+    def _l10n_ve_exchange_debit_journal(self, side='customer'):
+        """Diario de las ND de diferencial de `side`: el de la compañía con
+        «Débito» (`is_debit`) y del tipo del lado, ventas en clientes y
+        compras en proveedores, como el asistente de nota de débito de la
+        localización. Nunca el diario de la factura, que numera facturas.
+
+        `sudo()`: la regla de compañías filtra por las permitidas del usuario,
+        no por la de la factura (cron, otra sucursal); es una búsqueda de solo
+        lectura de configuración."""
+        self.ensure_one()
+        return self.env['account.journal'].sudo().search([
+            ('company_id', '=', self.id),
+            ('is_debit', '=', True),
+            ('type', '=', 'purchase' if side == 'vendor' else 'sale'),
+        ], order='id', limit=1)
+
+    def _l10n_ve_exchange_debit_journal_missing(self, side, journal):
+        """Lo que le falta a `journal` para las ND de diferencial de `side`;
+        lista vacía si está completo. Clientes y proveedores: la secuencia
+        propia de ND de diferencial (numera la nota) y la secuencia de NC del
+        diario, que numera la reversión de la ND si se rompe el cruce."""
+        if not journal:
+            return [_("a %(type)s journal with 'Is Debit' enabled",
+                      type=_("purchase") if side == 'vendor' else _("sale"))]
+        missing = []
+        if not journal.l10n_ve_exchange_debit_note_sequence_id:
+            missing.append(_("its dedicated Exchange Difference Debit Note sequence"))
+        if not journal._l10n_ve_exchange_has_refund_sequence(side):
+            missing.append(_("its own 'Refund Sequence' (Credit Note sequence)"))
+        return missing
+
+    def _l10n_ve_exchange_check_debit_journal(self, side):
+        """Diario de ND de diferencial de `side` listo para usar, o
+        `UserError` que dice qué falta."""
+        self.ensure_one()
+        journal = self._l10n_ve_exchange_debit_journal(side)
+        # Both sides need the refund sequence too: without it the note could be issued but
+        # never reversed, so the reconciliation could not be undone.
+        missing = self._l10n_ve_exchange_debit_journal_missing(side, journal)
+        if missing:
+            raise UserError(self._l10n_ve_exchange_debit_journal_message(side, journal, missing))
+        return journal
+
+    def _l10n_ve_exchange_debit_journal_message(self, side, journal, missing):
+        if side == 'vendor':
+            if not journal:
+                return _(
+                    "Configure a purchase journal with 'Is Debit' enabled before registering the "
+                    "exchange difference of a vendor bill as a Debit Note -- a Debit Note must never "
+                    "be recorded in the bill's own journal.")
+            return _(
+                "The vendor Exchange Difference Debit Note journal (%(journal)s) is missing: %(missing)s.",
+                journal=journal.display_name, missing=", ".join(missing))
+        if journal and journal.l10n_ve_exchange_debit_note_sequence_id:
+            return _(
+                "The customer Exchange Difference Debit Note journal (%(journal)s) is missing: %(missing)s.",
+                journal=journal.display_name, missing=", ".join(missing))
+        return _(
+            "Configure a sale journal with 'Is Debit' enabled and "
+            "its dedicated Exchange Difference Debit Note sequence "
+            "assigned before reconciling foreign-currency invoices "
+            "with the exchange difference Debit/Credit Note mode "
+            "enabled -- a Debit Note must never be numbered with "
+            "the invoice journal's own sequence.")
+
+    def _l10n_ve_exchange_note_available(self, side, partners=None):
+        """Si se puede ofrecer «Nota de débito/crédito» para `side`
+        (`customer` o `vendor`) y los contactos `partners`: producto y tarifa
+        configurados, el diario de ND con su secuencia de diferencial, y los
+        contactos que la permiten si la compañía lo valida."""
+        self.ensure_one()
+        if side not in ('customer', 'vendor') or not self._l10n_ve_exchange_note_configured():
+            return False
+        debit_journal = self._l10n_ve_exchange_debit_journal(side)
+        if self._l10n_ve_exchange_debit_journal_missing(side, debit_journal):
+            return False
+        if self._l10n_ve_exchange_note_tax_error(side):
+            return False
+        return self._l10n_ve_exchange_note_allowed_for_any(partners)
+
+    def _l10n_ve_exchange_note_allowed_for_any(self, partners=None):
+        """Con varios contactos (pago en lote) basta con que uno permita la
+        nota: a los demás se les registra el asiento
+        (`account.move._l10n_ve_exchange_wants_note`)."""
+        self.ensure_one()
+        partners = partners or self.env['res.partner']
+        return not partners or any(self._l10n_ve_exchange_note_allowed_for_partner(p) for p in partners)
+
+    def _l10n_ve_exchange_default_mode(self, side):
+        """Cómo se registra el diferencial si el usuario no eligió otra cosa:
+        `note` o `entry`, según el ajuste de clientes o de proveedores."""
+        self.ensure_one()
+        enabled = self.l10n_ve_exchange_use_nd_nc if side == 'customer' else self.l10n_ve_exchange_use_nd_nc_vendor
+        return 'note' if enabled else 'entry'
+
     def _l10n_ve_exchange_note_allowed_for_partner(self, partner):
         """True if `partner` (the CUSTOMER of the invoice being settled)
         may receive an exchange difference Debit/Credit Note issued by
@@ -78,7 +189,10 @@ class ResCompany(models.Model):
 
 
 
-    @api.constrains('l10n_ve_exchange_use_nd_nc', 'l10n_ve_exchange_note_product_id', 'l10n_ve_exchange_note_pricelist_id')
+    @api.constrains(
+        'l10n_ve_exchange_use_nd_nc', 'l10n_ve_exchange_use_nd_nc_vendor',
+        'l10n_ve_exchange_note_product_id', 'l10n_ve_exchange_note_pricelist_id',
+    )
     def _check_l10n_ve_exchange_use_nd_nc_requires_config(self):
         """With the ND/NC toggle enabled, both the note product and the
         note pricelist are mandatory -- catches an inconsistent
@@ -122,7 +236,7 @@ class ResCompany(models.Model):
         on `_check_l10n_ve_exchange_use_nd_nc_requires_config` above
         for why it can't run in place."""
         self.ensure_one()
-        if not self.l10n_ve_exchange_use_nd_nc:
+        if not (self.l10n_ve_exchange_use_nd_nc or self.l10n_ve_exchange_use_nd_nc_vendor):
             return
         missing = []
         if not self.l10n_ve_exchange_note_product_id:
@@ -131,13 +245,13 @@ class ResCompany(models.Model):
             missing.append(_("Exchange Difference Note Pricelist"))
         if missing:
             raise ValidationError(_(
-                "With 'Use Debit/Credit Notes for Customer Invoice Exchange "
-                "Difference' enabled, the following must also be configured: "
-                "%(missing)s.",
+                "With Debit/Credit Notes for the exchange difference enabled "
+                "(customers or vendors), the following must also be "
+                "configured: %(missing)s.",
                 missing=", ".join(missing),
             ))
 
-    @api.constrains('l10n_ve_exchange_use_nd_nc')
+    @api.constrains('l10n_ve_exchange_use_nd_nc', 'l10n_ve_exchange_use_nd_nc_vendor')
     def _check_l10n_ve_exchange_debit_journal_sequences(self):
         """Con el toggle activado, valida en el momento de GUARDAR la
         compañía que exista un diario dedicado de ND (`is_debit=True`,
@@ -160,13 +274,17 @@ class ResCompany(models.Model):
         `account.journal`). La defensa en profundidad en tiempo real
         (`_reverse_moves`) sigue siendo la última línea, no se retira."""
         for company in self:
+            if company.l10n_ve_exchange_use_nd_nc_vendor:
+                vendor_journal = company._l10n_ve_exchange_debit_journal('vendor')
+                missing = company._l10n_ve_exchange_debit_journal_missing('vendor', vendor_journal)
+                if missing:
+                    raise ValidationError(_(
+                        "With 'Use Debit/Credit Notes for Vendor Bill Exchange Difference' enabled, "
+                        "configure: %(missing)s.",
+                        missing=", ".join(missing) if vendor_journal else missing[0]))
             if not company.l10n_ve_exchange_use_nd_nc:
                 continue
-            debit_journal = self.env['account.journal'].sudo().search([
-                ('company_id', '=', company.id),
-                ('is_debit', '=', True),
-                ('type', '=', 'sale'),
-            ], order='id', limit=1)
+            debit_journal = company._l10n_ve_exchange_debit_journal('customer')
             if not debit_journal or not debit_journal.l10n_ve_exchange_debit_note_sequence_id:
                 # Ya cubierto, con el mismo mensaje, por la defensa en
                 # profundidad de `_create_exchange_difference_note`
@@ -217,6 +335,7 @@ class ResCompany(models.Model):
         'income_currency_exchange_account_id',
         'expense_currency_exchange_account_id',
         'exent_aliquot_sale',
+        'exent_aliquot_purchase',
     )
     def _check_l10n_ve_exchange_note_product_id(self):
         """The exchange difference note product must be a service whose
@@ -254,11 +373,41 @@ class ResCompany(models.Model):
                     product=product.display_name,
                 ))
 
-            if not company.exent_aliquot_sale or product.taxes_id != company.exent_aliquot_sale:
-                raise ValidationError(_(
-                    "The Customer Invoice Exchange Difference Note Product "
-                    "('%(product)s') must have the default sale Exempt tax "
-                    "assigned (Settings > Binaural Settings > Exempt "
-                    "Aliquot).",
-                    product=product.display_name,
-                ))
+            # Vendor side only once its Exempt tax is configured: until then vendor notes are not
+            # offered (`_l10n_ve_exchange_note_available`) and companies that only use customer
+            # notes keep saving their settings.
+            sides = ('customer', 'vendor') if company.exent_aliquot_purchase else ('customer',)
+            for side in sides:
+                error = company._l10n_ve_exchange_note_tax_error(side)
+                if error:
+                    raise ValidationError(error)
+
+    def _l10n_ve_exchange_note_tax_error(self, side):
+        """Error message if the note product does not carry the company's Exempt tax of
+        `side` (sale for customers, purchase for vendors), or False. Checked when the
+        settings are saved and again when a note is built, because the product can be
+        edited afterwards: any other tax would add VAT to an exchange difference."""
+        self.ensure_one()
+        product = self.l10n_ve_exchange_note_product_id
+        if side == 'vendor':
+            exempt = self.exent_aliquot_purchase
+            taxes = product.supplier_taxes_id.filtered_domain(self.env['account.tax']._check_company_domain(self))
+            if exempt and taxes == exempt:
+                return False
+            return _(
+                "The Exchange Difference Note Product ('%(product)s') must have only the default "
+                "purchase Exempt tax as its vendor tax (Settings > Binaural Settings > Exempt "
+                "Aliquot), so a vendor note carries no VAT.",
+                product=product.display_name,
+            )
+        exempt = self.exent_aliquot_sale
+        taxes = product.taxes_id.filtered_domain(self.env['account.tax']._check_company_domain(self))
+        if exempt and taxes == exempt:
+            return False
+        return _(
+            "The Customer Invoice Exchange Difference Note Product "
+            "('%(product)s') must have the default sale Exempt tax "
+            "assigned (Settings > Binaural Settings > Exempt "
+            "Aliquot).",
+            product=product.display_name,
+        )

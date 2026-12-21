@@ -679,12 +679,101 @@ class StockPicking(models.Model):
                 picking_id._update_order_sale_invoiced()
             return invoice
 
+    def _get_delivered_qty_by_sale_line(self):
+        """Quantity this picking delivered for each line of its sale order,
+        in the line's UoM (only done moves linked to the line)."""
+        self.ensure_one()
+        qty_by_line = {}
+        for move in self.move_ids.filtered(
+            lambda move: move.state == "done" and move.sale_line_id
+        ):
+            line = move.sale_line_id
+            qty_by_line[line] = qty_by_line.get(line, 0.0) + (
+                move.product_uom._compute_quantity(move.quantity, line.product_uom_id)
+            )
+        return qty_by_line
+
     def _update_order_sale_invoiced(self):
+        """Add what this picking delivered to `qty_invoiced` of its sale order.
+
+        Only the picking's own delivery is added (not the whole order's
+        `qty_delivered`), so an order shipped in several guides does not count
+        the earlier deliveries again on every new guide invoice.
+        """
         for picking in self:
             if picking.sale_id:
                 picking.sale_id.write({"invoice_status": "invoiced"})
-                for line in picking.sale_id.order_line:
-                    line.write({"qty_invoiced": line.qty_invoiced + line.qty_delivered})
+                for line, qty in picking._get_delivered_qty_by_sale_line().items():
+                    line.write({"qty_invoiced": line.qty_invoiced + qty})
+
+    def _get_remaining_valid_invoices(self, cancelled_invoice_id=False):
+        """Customer guide invoices (`from_picking`) still active on this
+        picking, excluding `cancelled_invoice_id`."""
+        self.ensure_one()
+        domain = [
+            ("transfer_ids", "in", self.id),
+            ("state", "!=", "cancel"),
+            ("from_picking", "=", True),
+            ("move_type", "=", "out_invoice"),
+        ]
+        if cancelled_invoice_id:
+            domain.append(("id", "!=", cancelled_invoice_id))
+        return self.env["account.move"].search(domain)
+
+    def _revert_order_sale_invoiced(self, cancelled_invoice_id, cancelled_qty_by_product):
+        """Reverse what `_update_order_sale_invoiced` added for this picking.
+
+        `_update_order_sale_invoiced` bumps `qty_invoiced` by hand (outside the
+        native invoicing flow), so cancelling or deleting the invoice never
+        recomputes it on its own. Only the quantity the cancelled invoice billed
+        (`cancelled_qty_by_product`) is subtracted, capped by what this picking
+        delivered and not still covered by another active invoice of the guide.
+        Other guides of the same order are not touched.
+        """
+        for picking in self:
+            if not picking.sale_id:
+                continue
+            remaining_invoices = picking._get_remaining_valid_invoices(cancelled_invoice_id)
+            cancelled_left = dict(cancelled_qty_by_product)
+            remaining_left = {}
+            for inv_line in remaining_invoices.invoice_line_ids:
+                if inv_line.product_id:
+                    remaining_left[inv_line.product_id.id] = (
+                        remaining_left.get(inv_line.product_id.id, 0.0) + inv_line.quantity
+                    )
+            for line, picking_qty in picking._get_delivered_qty_by_sale_line().items():
+                product_id = line.product_id.id
+                cancelled_qty = cancelled_left.get(product_id, 0.0)
+                if not cancelled_qty:
+                    continue
+                remaining_qty = min(remaining_left.get(product_id, 0.0), picking_qty)
+                remaining_left[product_id] = remaining_left.get(product_id, 0.0) - remaining_qty
+                uncovered_qty = picking_qty - remaining_qty
+                over_invoiced_qty = max(line.qty_invoiced - line.qty_delivered, 0.0)
+                to_subtract = min(cancelled_qty, uncovered_qty + over_invoiced_qty)
+                cancelled_left[product_id] = cancelled_qty - to_subtract
+                if to_subtract:
+                    line.write({
+                        "qty_invoiced": max(line.qty_invoiced - to_subtract, 0.0)
+                    })
+
+    def _reapply_guide_invoicing_state(self):
+        """Restore `state_guide_dispatch` and sale-order `qty_invoiced` when a
+        cancelled invoice linked to these pickings is reset to draft."""
+        for picking in self:
+            picking.write({"state_guide_dispatch": "invoiced"})
+            picking._update_order_sale_invoiced()
+        self.invalidate_recordset(["invoice_ids", "invoice_count"])
+
+    def _revert_guide_dispatch_state(self, cancelled_invoice_id):
+        """Set `state_guide_dispatch` back to a state consistent with the
+        invoices that remain valid after the cancelled or deleted one."""
+        for picking in self:
+            remaining_invoices = picking._get_remaining_valid_invoices(cancelled_invoice_id)
+            picking.state_guide_dispatch = (
+                "invoiced_partial" if remaining_invoices else "to_invoice"
+            )
+        self.invalidate_recordset(["invoice_ids", "invoice_count"])
 
     def _get_invoice_lines_for_invoice(self, from_picking_line=False):
         self.ensure_one()
@@ -1028,7 +1117,11 @@ class StockPicking(models.Model):
                 ]
             )
 
-    @api.depends("picking_type_id", "partner_id", "sale_id")
+    # Sin "sale_id": depende de move_ids, y editar una línea desde el formulario
+    # recalcularía la ubicación de origen de sus movimientos (p. ej. la de
+    # subcontratación de una recepción). La venta ya se lee al elegir el tipo de
+    # operación, y la ubicación solo se llena si está vacía.
+    @api.depends("picking_type_id", "partner_id")
     def _compute_location_id(self):
         for picking in self:
             location_dest_id = None
@@ -1039,26 +1132,31 @@ class StockPicking(models.Model):
 
             if not picking.location_id:
                 if picking.sale_id and picking.sale_id.is_consignation:
+                    # is_consignation_warehouse de stock.location no se guarda y no
+                    # se puede buscar: se filtra por el almacén de la ubicación.
                     location_id = (
                         self.env["stock.location"]
                         .search(
                             [
                                 ("partner_id", "=", picking.sale_id.partner_id.id),
                                 ("usage", "=", "internal"),
-                                ("is_consignation_warehouse", "=", True),
+                                ("warehouse_id.is_consignation_warehouse", "=", True),
                             ],
                             limit=1,
                         )
                         .id
                     )
-                elif picking.picking_type_id.default_location_src_id:
-                    location_id = picking.picking_type_id.default_location_src_id.id
-                elif picking.partner_id:
-                    location_id = picking.partner_id.property_stock_supplier.id
-                else:
-                    _customerloc, location_id = self.env[
-                        "stock.warehouse"
-                    ]._get_partner_locations()
+                # Sin ubicación del cliente en el almacén de consignación, la del
+                # tipo de operación, como cualquier traslado.
+                if not location_id:
+                    if picking.picking_type_id.default_location_src_id:
+                        location_id = picking.picking_type_id.default_location_src_id.id
+                    elif picking.partner_id:
+                        location_id = picking.partner_id.property_stock_supplier.id
+                    else:
+                        _customerloc, location_id = self.env[
+                            "stock.warehouse"
+                        ]._get_partner_locations()
                 picking.location_id = location_id
 
             if not picking.location_dest_id:
@@ -1068,7 +1166,6 @@ class StockPicking(models.Model):
                     location_dest_id, _supplierloc = self.env[
                         "stock.warehouse"
                     ]._get_partner_locations()
-                picking.location_id = location_id
                 picking.location_dest_id = location_dest_id
 
     @api.depends(
@@ -1105,7 +1202,10 @@ class StockPicking(models.Model):
     def _compute_invoice_count(self):
         for picking_id in self:
             move_ids = self.env["account.move"].search(
-                [("transfer_ids", "in", picking_id.id)]
+                [
+                    ("transfer_ids", "in", picking_id.id),
+                    ("state", "!=", "cancel"),
+                ]
             )
             picking_id.invoice_count = len(move_ids)
 
@@ -1327,10 +1427,16 @@ class StockPicking(models.Model):
                     and warehouse
                     and warehouse.is_consignation_warehouse
                 ):
-                    picking.transfer_reason_id = consignment_reason.id
-                    picking.is_consignment_readonly = True
+                    # Solo se asigna lo que cambia: asignar un campo no calculado
+                    # dentro del compute hace un write() completo por albaran
+                    # (fill_historical_transfer_reasons recalcula todos al instalar).
+                    if picking.transfer_reason_id != consignment_reason:
+                        picking.transfer_reason_id = consignment_reason.id
+                    if not picking.is_consignment_readonly:
+                        picking.is_consignment_readonly = True
                 else:
-                    picking.is_consignment_readonly = False
+                    if picking.is_consignment_readonly:
+                        picking.is_consignment_readonly = False
                     # Sin una razon valida, el respaldo generico de abajo tomaba la
                     # primera permitida (consignacion) en almacenes que no lo son:
                     # se usa la de la compania o, si no hay, traslado entre almacenes.
@@ -1338,9 +1444,14 @@ class StockPicking(models.Model):
                         default_reason = picking._get_default_internal_transfer_reason(
                             picking.picking_type_id, picking.company_id, picking.location_dest_id
                         )
-                        picking.transfer_reason_id = (
-                            default_reason or transfer_between_warehouses_reason
-                        )
+                        reason = default_reason or transfer_between_warehouses_reason
+                        # Al instalar el modulo sobre albaranes existentes, este calculo
+                        # corre antes de cargar data/transfer_reason.xml: no hay motivo
+                        # que asignar, y escribir uno vacio dispara
+                        # _check_transfer_reason_required y aborta la instalacion. El
+                        # post_init_hook rellena los historicos cuando los motivos existen.
+                        if reason:
+                            picking.transfer_reason_id = reason
 
             # Force update of transfer_reason_id field to avoid inconsistencies
             if allowed_reason_ids:

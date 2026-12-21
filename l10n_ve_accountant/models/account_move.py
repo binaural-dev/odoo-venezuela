@@ -6,8 +6,8 @@ from lxml import etree
 from contextlib import ExitStack, contextmanager
 from odoo import _, api, fields, models,Command
 from odoo.exceptions import UserError, ValidationError
-from odoo.tools import float_compare, format_date, index_exists
-from odoo.tools.sql import drop_index
+from odoo.tools import float_compare, format_date
+from odoo.tools.sql import drop_index, index_definition
 from odoo.tools.float_utils import float_round, float_is_zero
 from odoo.tools.misc import formatLang
 from odoo.tools.misc import clean_context
@@ -22,6 +22,18 @@ class AccountMove(models.Model):
     invoice_date = fields.Date(copy=True, string="Rate Date")
     invoice_date_display = fields.Date(string="Invoice Date", default=fields.Date.context_today, copy=True)
     is_purchase_international = fields.Boolean(related="journal_id.is_purchase_international")
+    
+    @api.depends()
+    def _compute_show_journal(self):
+        """El diario se muestra siempre.
+
+        Odoo (commit 6dca29109, 24-10-2026) lo oculta cuando solo hay un diario adecuado.
+        La localización lo necesita visible en la factura: es el que define la serie, el libro fiscal y la
+        numeración, y así lo ven los usuarios y escriben los formularios de prueba (Form) desde siempre.
+        """
+        for move in self:
+            move.show_journal = True
+            
 
     @api.depends('invoice_date_display', 'company_id', 'move_type', 'taxable_supply_date')
     def _compute_date(self):
@@ -65,62 +77,71 @@ class AccountMove(models.Model):
                 move.company_currency_rate = 1.0
 
     def _auto_init(self):
-        res = super()._auto_init()
-        if not index_exists(self.env.cr, "account_move_unique_name_ve"):
-            drop_index(self.env.cr, "account_move_unique_name", self._table)
-            # Make all values of `name` different (naming them `name (1)`, `name (2)`...) so that
-            # we can add the following UNIQUE INDEX
-            self.env.cr.execute(
-                """
-                WITH duplicated_sequence AS (
-                    SELECT name, partner_id, state, journal_id
-                    FROM account_move
-                    WHERE state = 'posted'
-                    AND name != '/'
-                    AND move_type IN ('in_invoice', 'in_refund', 'in_receipt')
-                GROUP BY partner_id, journal_id, name, state
-                    HAVING COUNT(*) > 1
-                ),
-                to_update AS (
-                    SELECT move.id,
-                        move.name,
-                        move.state,
-                        move.date,
-                        row_number() OVER(PARTITION BY move.name, move.partner_id, move.partner_id, move.date) AS row_seq
-                        FROM duplicated_sequence
-                        JOIN account_move move ON move.name = duplicated_sequence.name
-                                            AND move.partner_id = duplicated_sequence.partner_id
-                                            AND move.state = duplicated_sequence.state
-                                            AND move.journal_id = duplicated_sequence.journal_id
-                ),
-                new_vals AS (
-                    SELECT id,
-                            name || ' (' || (row_seq-1)::text || ')' AS name
-                        FROM to_update
-                        WHERE row_seq > 1
-                )
-                UPDATE account_move
-                SET name = new_vals.name
-                FROM new_vals
-                WHERE account_move.id = new_vals.id;
-            """
-            )
+        """Check that the wider unique index declared in _unique_name can be created.
 
-            self.env.cr.execute(
-                """
-                CREATE UNIQUE INDEX account_move_unique_name
-                    ON account_move(
-                        name, partner_id, company_id, journal_id
-                    )
-                WHERE state = 'posted' AND name != '/';
-                CREATE UNIQUE INDEX account_move_unique_name_ve
-                    ON account_move(
-                        name, partner_id, company_id, journal_id
-                    )
-                WHERE state = 'posted' AND name != '/';
+        _unique_name replaces core's index on (name, journal_id) by one that also includes
+        partner_id and company_id. The ORM applies it at the end of super()._auto_init(); with
+        duplicates it would only log an error during an install and leave account_move without a
+        unique index. So, while the index in the database is not the wider one yet, look for
+        posted entries with the same number for the same partner/journal/company first and stop
+        with the list of cases. Nothing is renamed: renaming them changed the number of correct
+        vendor bills.
+        """
+        cr = self.env.cr
+        definition, _comment = index_definition(cr, "account_move_unique_name")
+        if not definition or "partner_id" not in definition:
+            self._check_unique_name_duplicates()
+            # An index of that name without comment would be kept by the ORM as it is (it is
+            # how support tweaks indexes): drop it so super() creates the wider one.
+            drop_index(cr, "account_move_unique_name", self._table)
+        # Marker of the previous implementation, which created the wider index by hand: the
+        # declared _unique_name replaces it.
+        drop_index(cr, "account_move_unique_name_ve", self._table)
+        return super()._auto_init()
+
+    def _check_unique_name_duplicates(self):
+        """Raise if posted entries share number, partner, journal and company (first 20 cases)."""
+        self.env.cr.execute(
             """
+            SELECT partner.name, COALESCE(journal.name->>'en_US', journal.name::text),
+                   move.name, COUNT(*)
+              FROM account_move move
+              JOIN res_partner partner ON partner.id = move.partner_id
+              JOIN account_journal journal ON journal.id = move.journal_id
+             WHERE move.state = 'posted'
+               AND move.name != '/'
+               AND move.partner_id IS NOT NULL
+             GROUP BY move.partner_id, move.journal_id, move.company_id,
+                      move.name, partner.name, journal.name
+            HAVING COUNT(*) > 1
+             ORDER BY COUNT(*) DESC
+             LIMIT 20
+            """
+        )
+        collisions = self.env.cr.fetchall()
+        if not collisions:
+            return
+        cases = [
+            self.env._(
+                "- %(partner)s / %(journal)s / %(name)s: %(count)s entries",
+                partner=partner,
+                journal=journal,
+                name=name,
+                count=count,
             )
-        return res
+            for partner, journal, name, count in collisions
+        ]
+        if len(collisions) == 20:
+            cases.append(self.env._("- ... (showing the first 20, there may be more)"))
+        raise UserError(
+            self.env._(
+                "l10n_ve_accountant: cannot create the unique index on the number of the "
+                "accounting entries because there are posted entries with the same number for "
+                "the same partner/journal/company. No data was changed -- review these cases "
+                "manually before installing or updating the module:\n%(cases)s",
+                cases="\n".join(cases),
+            )
+        )
 
     def default_alternate_currency(self):
         """
@@ -143,6 +164,44 @@ class AccountMove(models.Model):
     def _onchange_move_type(self):
         self.invoice_date = False if self.move_type == "entry" else fields.Date.context_today(self)
         self.invoice_date_display = False if self.move_type == "entry" else fields.Date.context_today(self)
+
+    @api.depends("partner_id", "company_id")
+    def _compute_pricelist_id(self):
+        """account_invoice_pricelist recomputes the pricelist when `partner_id`
+        or `company_id` change, and changing the journal recomputes
+        `company_id` (core `_compute_company_id`), and the web client also
+        sends `company_id` in the write. The pricelist of an invoice created
+        from a sales order in USD was replaced by the customer's default one
+        (VEF) while the client still sent the USD currency, so saving failed
+        with "Pricelist and Invoice need to use the same currency" (task
+        16820): `_check_currency` of account_invoice_pricelist, and
+        `_compute_currency_id`, make the currency follow the pricelist.
+
+        An invoice that already has a pricelist only gets it recomputed when
+        its customer changes: in the form (onchange) by comparing with the
+        saved customer, in `write` through the marks set there (each mark is
+        consumed here, so a later journal change in the same transaction keeps
+        the pricelist). The pricelist is also recomputed when it does not belong
+        to the invoice company or one of its parents.
+        """
+        partner_changed = self.env.cr.cache.get("_pricelist_partner_changed", set())
+        keep = {}
+        for invoice in self:
+            pricelist = invoice.pricelist_id
+            changed = invoice.id in partner_changed
+            partner_changed.discard(invoice.id)
+            if not pricelist:
+                continue
+            if pricelist.company_id and pricelist.company_id not in invoice.company_id.parent_ids:
+                continue
+            if invoice.id:
+                if not changed:
+                    keep[invoice] = pricelist
+            elif invoice._origin and invoice._origin.partner_id == invoice.partner_id:
+                keep[invoice] = pricelist
+        super()._compute_pricelist_id()
+        for invoice, pricelist in keep.items():
+            invoice.pricelist_id = pricelist
 
     @api.onchange("journal_id")
     def _onchange_journal_id_reset_international_exempt(self):
@@ -880,6 +939,10 @@ class AccountMove(models.Model):
         if vals.get("foreign_rate", False):
             for move in self:
                 vals.update({"last_foreign_rate": move.foreign_rate})
+        # The pricelist is only recomputed when the customer changes (task 16820).
+        if "partner_id" in vals:
+            marks = self.env.cr.cache.setdefault("_pricelist_partner_changed", set())
+            marks.update(move.id for move in self if move.partner_id.id != vals["partner_id"])
         res = super().write(vals)
         for move in self:
             if (
@@ -1313,15 +1376,25 @@ class AccountMove(models.Model):
                     "base_amount_foreign_currency", 0
                 )
 
-    @api.depends("tax_totals", "currency_id", "invoice_date", "amount_total")
+    @api.depends(
+        "tax_totals",
+        "currency_id",
+        "invoice_date",
+        "amount_total",
+        "move_type",
+        "line_ids.foreign_debit",
+    )
     def _compute_foreign_total_billed(self):
         for move in self:
             move.foreign_total_billed = 0
-            if not (
-                move.invoice_line_ids
-                and move.is_invoice(include_receipts=True)
-                and move.tax_totals
-            ):
+            if not move.is_invoice(include_receipts=True):
+                # Asientos que no son factura (pagos, cierres del PdV, diversos): no
+                # tienen tax_totals. Se usa la suma del debe en moneda alterna, el mismo
+                # criterio con el que Odoo calcula amount_total de un asiento (suma del
+                # debe), para que la columna "Total USD" equivalga al "Total" en Bs.
+                move.foreign_total_billed = sum(move.line_ids.mapped("foreign_debit"))
+                continue
+            if not (move.invoice_line_ids and move.tax_totals):
                 continue
             # Una sola via de conversion: tax_totals ya trae el total en
             # moneda alterna, tambien cuando el documento esta en una tercera
@@ -2374,19 +2447,31 @@ class AccountMove(models.Model):
     # ── Sync dynamic lines: distribute foreign in PT ─────────────────────
     @contextmanager
     def _sync_dynamic_lines(self, container):
-        with super()._sync_dynamic_lines(container):
-            yield
-        records = container['records']
+        """The moves are marked as in progress from the start, not only once
+        the core sync is done: while it runs, a write on the move itself
+        (e.g. the core assigning `tax_country_id` while it creates the
+        payment term line) opens a nested sync on an entry that is still
+        incomplete. Distributing there takes the whole entry as a rounding
+        residual and puts it on the product lines. The outer sync does it
+        when the entry is complete. Moves created inside the sync have no id
+        on entry: they are not marked and are distributed at the end."""
         in_progress = self.env.cr.cache.setdefault('_dynamic_lines_in_progress', set())
-        pending = records.filtered(lambda m: m.id not in in_progress)
-        if not pending:
-            return
-        in_progress.update(pending.ids)
+        owned_ids = set(container['records'].ids) - in_progress
+        in_progress.update(owned_ids)
         try:
+            with super()._sync_dynamic_lines(container):
+                yield
+            pending = container['records'].filtered(
+                lambda m: m.id in owned_ids or m.id not in in_progress
+            )
+            if not pending:
+                return
+            owned_ids.update(pending.ids)
+            in_progress.update(pending.ids)
             self._distribute_final_real_portion(pending)
             self._distribute_foreign_pt_residual(pending)
         finally:
-            in_progress.difference_update(pending.ids)
+            in_progress.difference_update(owned_ids)
 
     def _distribute_foreign_pt_residual(self, moves):
         """Distributes foreign_debit/foreign_credit across payment term
@@ -2502,6 +2587,11 @@ class AccountMove(models.Model):
                 if move.state != 'draft':
                     continue
                 if move.currency_id == move.company_currency_id:
+                    continue
+                if self.env.context.get('skip_real_portion_distribution'):
+                    # Reversal copies balances that were already distributed
+                    # on the original entry; redistributing over the
+                    # half-built credit note corrupts the term lines.
                     continue
                 key = ('_real_portion_distributed', move.id)
                 if self.env.cr.cache.get(key):
@@ -2632,12 +2722,54 @@ class AccountMove(models.Model):
     # `_compute_payments_widget_reconciled_info` variant calls (core's,
     # and `l10n_ve_igtf`'s from-scratch reimplementation that never calls
     # `super()`) -- the only honest hook to surface the standalone entry.
+    def _l10n_ve_alt_diff_closing_line(self):
+        """The "closing" line of an alt-diff entry: the one on the settled
+        account (receivable/payable, or the advance account when the entry
+        comes from crossing an advance), i.e. not the gain/loss counterpart."""
+        self.ensure_one()
+        company = self.company_id
+        exchange_accounts = (
+            company.income_currency_exchange_account_id
+            | company.expense_currency_exchange_account_id
+        )
+        return self.line_ids.filtered(lambda l: l.account_id not in exchange_accounts)[:1]
+
+    @api.depends('move_type', 'line_ids.amount_residual')
+    def _compute_payments_widget_reconciled_info(self):
+        """EXTENDS core: core gives every `is_exchange` row the COMPANY
+        currency, but the standalone alt-diff row carries an amount in the
+        ALTERNATE currency (its Bs are zero): it would read "0,43 Bs.F" for
+        0.43 USD. Those rows get their own currency and amount text back."""
+        super()._compute_payments_widget_reconciled_info()
+        for move in self:
+            widget = move.invoice_payments_widget
+            if not widget or not widget.get('content'):
+                continue
+            entries = self.env['account.move'].browse(
+                [v['move_id'] for v in widget['content'] if v.get('move_id')]
+            ).filtered('l10n_ve_exchange_foreign_source_move_id')
+            if not entries:
+                continue
+            by_id = {e.id: e for e in entries}
+            content = []
+            for vals in widget['content']:
+                entry = by_id.get(vals.get('move_id'))
+                if entry and vals.get('is_exchange') and entry.foreign_currency_id:
+                    vals = dict(
+                        vals,
+                        currency_id=entry.foreign_currency_id.id,
+                        amount_company_currency=formatLang(
+                            self.env, abs(vals['amount']), currency_obj=entry.foreign_currency_id),
+                    )
+                content.append(vals)
+            move.invoice_payments_widget = {**widget, 'content': content}
+
     def _get_all_reconciled_invoice_partials(self):
         """Adds the standalone alt-diff entry as a synthetic partial (it
         never reconciles by design, so core's own SQL never finds it).
-        `is_exchange=True` hides the dead "Unreconcile" button; accepted
-        cost is the row's currency getting hardcoded to VEF downstream
-        (see openspec for the full trade-off and the combined-case gap).
+        `is_exchange=True` hides the dead "Unreconcile" button. Core would
+        render the row in the company currency; `_compute_payments_widget_
+        reconciled_info` above restores the alternate currency on it.
         """
         self.ensure_one()
         res = super()._get_all_reconciled_invoice_partials()
@@ -2651,8 +2783,19 @@ class AccountMove(models.Model):
         # `account_move_see_all` rules grant any Billing/Accountant user
         # blanket read access to every journal entry in that same company
         # -- there is no narrower ACL this would be bypassing.
+        # Also the entries whose SETTLING document is one of the moves that
+        # settled this invoice (advance cross, payment...) and whose source is
+        # another ENTRY (the advance payment): that is the alt difference born
+        # when an advance is crossed against this invoice (ticket 88205).
+        settling_moves = self.env['account.move'].browse(
+            [p['aml'].move_id.id for p in res if p.get('aml')]
+        )
         standalone_entries = self.env['account.move'].search([
+            '|',
             ('l10n_ve_exchange_foreign_source_move_id', '=', origin_id),
+            '&',
+            ('l10n_ve_exchange_foreign_payment_move_id', 'in', settling_moves.ids),
+            ('l10n_ve_exchange_foreign_source_move_id.move_type', '=', 'entry'),
             ('state', '=', 'posted'),
             # A reversed entry stays `posted` by design (see
             # `account_partial_reconcile.py`, "reversed, not cancelled")
@@ -2661,9 +2804,7 @@ class AccountMove(models.Model):
             ('reversal_move_ids', '=', False),
         ])
         for entry in standalone_entries:
-            closing_line = entry.line_ids.filtered(
-                lambda l: l.account_id.account_type in ('asset_receivable', 'liability_payable')
-            )[:1]
+            closing_line = entry._l10n_ve_alt_diff_closing_line()
             if not closing_line:
                 continue
             alt_amount = abs(closing_line.foreign_debit - closing_line.foreign_credit)
@@ -2692,7 +2833,13 @@ class AccountMove(models.Model):
         `foreign_*` computation untouched (see openspec for the full
         failure analysis).
         """
-        reverse_moves = super()._reverse_moves(default_values_list=default_values_list, cancel=cancel)
+        # The reversal only copies balances that already add up: skip the
+        # real-portion distribution while the credit note is being created.
+        reverse_moves = super(
+            AccountMove, self.with_context(skip_real_portion_distribution=True)
+        )._reverse_moves(default_values_list=default_values_list, cancel=cancel)
+        # Drop the flag from the returned records' environment.
+        reverse_moves = reverse_moves.with_env(self.env)
         for original, reversal in zip(self, reverse_moves):
             if not original.l10n_ve_exchange_foreign_diff_entry:
                 continue

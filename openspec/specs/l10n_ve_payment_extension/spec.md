@@ -8,7 +8,7 @@ Módulo de retenciones venezolanas (IVA, ISLR y municipales): define el comproba
 
 ### Requirement: Comprobante de retención con tipos y ciclo de estados
 
-El comprobante `account.retention` DEBE (MUST) tener un tipo de retención (`type_retention`: `iva`, `islr`, `municipal`), un tipo de documento origen (`type`: variantes in/out de factura, nota de crédito, débito y contingencia) y un estado (`state`) con ciclo `draft` → `emitted` → `cancel`: `action_post` lo emite, `action_cancel` lo cancela y `action_draft` lo devuelve a borrador. Un comprobante en estado `emitted` NO puede eliminarse: `unlink` DEBE (MUST) lanzar un error exigiendo cancelarlo primero.
+El comprobante `account.retention` DEBE (MUST) tener un tipo de retención (`type_retention`: `iva`, `islr`, `municipal`, `stamp` —Timbre Fiscal 1x1000— y `social_resp` —Responsabilidad Social—), un tipo de documento origen (`type`: variantes in/out de factura, nota de crédito, débito y contingencia) y un estado (`state`) con ciclo `draft` → `emitted` → `cancel`: `action_post` lo emite, `action_cancel` lo cancela y `action_draft` lo devuelve a borrador. Un comprobante en estado `emitted` NO puede eliminarse: `unlink` DEBE (MUST) lanzar un error exigiendo cancelarlo primero.
 
 #### Scenario: Eliminación de comprobante emitido
 
@@ -65,7 +65,7 @@ En `create` el sistema DEBE (MUST) ejecutar `_set_sequence` sobre todo comproban
 
 ### Requirement: Formato de 14 dígitos del número de comprobante IVA
 
-El sistema DEBE (MUST) validar en `action_post` que el `number` de todo comprobante IVA sea exactamente 14 dígitos numéricos, y el constraint `_check_number` DEBE (MUST) aplicar el mismo formato a los comprobantes de cliente (`out_invoice`, `out_refund`) con número fuera del estado borrador.
+El sistema DEBE (MUST) validar en `action_post` que el `number` de todo comprobante IVA sea exactamente 14 dígitos numéricos, y el constraint `_check_number` DEBE (MUST) aplicar el mismo formato a los comprobantes de cliente (`out_invoice`, `out_refund`) con número fuera del estado borrador, salvo los de Timbre Fiscal y Responsabilidad Social, cuyo número es el documento que identifica el ente público (por ejemplo, su orden de pago) y no tiene formato fijo.
 
 #### Scenario: Número IVA con formato inválido
 
@@ -112,7 +112,7 @@ Al cambiar el partner, `onchange_partner_id` DEBE (MUST) primero validar los dia
 
 ### Requirement: Cálculo de la retención IVA por grupo de impuestos
 
-El sistema DEBE (MUST) calcular cada línea de retención IVA por grupo de impuesto de la factura, recorriendo solo los grupos que tengan impuestos con monto mayor a cero en las líneas de la factura: `iva_amount` es el impuesto del grupo, `invoice_amount` su base imponible, `invoice_total` el total de la factura, `aliquot` la alícuota del primer impuesto del grupo, `related_percentage_tax_base` el porcentaje del tipo de retención y `retention_amount = |iva_amount × porcentaje / 100|`, con los equivalentes en moneda alterna calculados con el mismo porcentaje (sin valor absoluto). El porcentaje se toma del `withholding_type_id.value` del partner **de la factura** en `compute_retention_lines_data`, mientras que el onchange por línea (`_onchange_move_id`) prefiere el partner del comprobante y cae en el de la factura solo si el comprobante no tiene partner; si no hay tipo de retención el porcentaje usado es 0 y la línea queda en 0 sin error. El módulo instala los tipos de retención `75%` y `100%` como data. Una factura sin impuestos con monto mayor a cero DEBE (MUST) interrumpir el cálculo, aunque el mensaje de error se arma con `invoice_id.number` —campo inexistente en `account.move`— por lo que la interrupción se manifiesta como error de atributo y no como el `UserError` previsto; en el onchange de la línea el mismo caso solo devuelve un aviso "The invoice has no tax." sin bloquear. El error explícito por partner sin tipo de retención existe únicamente en la creación de retenciones IVA desde la factura (`_create_retention`).
+El sistema DEBE (MUST) calcular cada línea de retención IVA por grupo de impuesto de la factura, recorriendo solo los grupos que tengan impuestos con monto mayor a cero en las líneas de la factura: `iva_amount` es el impuesto del grupo, `invoice_amount` su base imponible, `invoice_total` el total de la factura, `aliquot` la alícuota del primer impuesto del grupo, `related_percentage_tax_base` el porcentaje del tipo de retención y `retention_amount = |iva_amount × porcentaje / 100|`, con los equivalentes en moneda alterna calculados con el mismo porcentaje (sin valor absoluto). El porcentaje se toma del `withholding_type_id.value` del partner fiscal de la factura (`_get_iva_withholding_partner`, ver el requisito de fuente fiscal) en `compute_retention_lines_data`, mientras que el onchange por línea (`_onchange_move_id`) prefiere el partner del comprobante y cae en el de la factura solo si el comprobante no tiene partner; si no hay tipo de retención el porcentaje usado es 0 y la línea queda en 0 sin error. El módulo instala los tipos de retención `75%` y `100%` como data. Una factura sin impuestos con monto mayor a cero DEBE (MUST) interrumpir el cálculo, aunque el mensaje de error se arma con `invoice_id.number` —campo inexistente en `account.move`— por lo que la interrupción se manifiesta como error de atributo y no como el `UserError` previsto; en el onchange de la línea el mismo caso solo devuelve un aviso "The invoice has no tax." sin bloquear. El error explícito por partner sin tipo de retención existe únicamente en la creación de retenciones IVA desde la factura (`_create_retention`).
 
 #### Scenario: Contribuyente especial al 75%
 
@@ -121,7 +121,7 @@ El sistema DEBE (MUST) calcular cada línea de retención IVA por grupo de impue
 
 #### Scenario: Partner sin tipo de retención al crear desde la factura
 
-- **WHEN** se genera la retención IVA desde una factura (`_create_retention`) cuyo partner no tiene `withholding_type_id`
+- **WHEN** se genera la retención IVA desde una factura (`_create_retention`) cuyo partner fiscal no tiene `withholding_type_id`
 - **THEN** se lanza un `UserError` indicando que el partner no tiene tipo de retención
 
 #### Scenario: Partner sin tipo de retención al cargar líneas
@@ -155,7 +155,7 @@ El respeto del flag `auto_fill_retention_amount_iva` DEBE (MUST) depender de la 
 
 ### Requirement: Parámetros ISLR según el tipo de persona del sujeto retenido
 
-Al asignar un concepto de pago a una línea ISLR, el sistema DEBE (MUST) tomar los parámetros (`pay_from`, `percentage_tax_base`, porcentaje y sustraendo de la tarifa) de la línea de concepto (`payment.concept.line`) cuyo `type_person_id` coincide con el tipo de persona del sujeto: el del partner del comprobante (o de la factura) en retenciones de proveedor, y el del partner de la propia compañía en retenciones de cliente (`out_invoice`). Emitir una retención ISLR DEBE (MUST) exigir que el sujeto tenga `type_person_id` y que las líneas tengan concepto de pago.
+Al asignar un concepto de pago a una línea ISLR, el sistema DEBE (MUST) tomar los parámetros (`pay_from`, `percentage_tax_base`, porcentaje y sustraendo de la tarifa) de la línea de concepto (`payment.concept.line`) cuyo `type_person_id` coincide con el tipo de persona del sujeto: el del partner del comprobante (o de la factura) en retenciones de proveedor, y el del partner de la propia compañía en retenciones de cliente (`out_invoice`). Si el contacto del comprobante es hijo de una empresa, se usa el tipo de persona de la empresa a la que pertenece (`_get_retention_partner`). Emitir una retención ISLR DEBE (MUST) exigir que el sujeto tenga `type_person_id` y que las líneas tengan concepto de pago.
 
 #### Scenario: Concepto con línea para el tipo de persona
 
@@ -250,12 +250,18 @@ El sistema DEBE (MUST) impedir guardar una tarifa con `accumulated_rate` activo 
 
 ### Requirement: Unicidad y vigencia de la unidad tributaria
 
-El modelo `tax.unit` (extendido con `available_date` obligatoria) DEBE (MUST): impedir dos unidades tributarias con la misma fecha de publicación; mantener activa (`status`) únicamente la de fecha de publicación más reciente, desactivando las demás automáticamente; impedir editar una unidad tributaria inactiva (salvo su propio `status`); y, al cambiar el valor o la vigencia, reasignar la UT y recalcular el sustraendo de las tarifas activas con `apply_subtracting`, dejando constancia en el chatter.
+El modelo `tax.unit` (extendido con `available_date` obligatoria) DEBE (MUST): impedir dos unidades tributarias con la misma fecha de publicación (fecha de gaceta), sin distinguir compañía, porque la unidad tributaria es global; mantener activa (`status`) únicamente la de fecha de publicación más reciente, desactivando las demás automáticamente; impedir editar una unidad tributaria inactiva (salvo su propio `status`); y, al cambiar el valor o la vigencia, reasignar la UT y recalcular el sustraendo de las tarifas activas con `apply_subtracting`, dejando constancia en el chatter.
 
 #### Scenario: Dos unidades con la misma fecha
 
 - **WHEN** se crea una unidad tributaria con la misma `available_date` que otra existente
 - **THEN** se lanza un error indicando que no puede haber dos unidades tributarias con la misma fecha
+
+#### Scenario: Misma fecha de gaceta desde otra compañía
+
+- **GIVEN** una unidad tributaria creada con la compañía A activa
+- **WHEN** se crea, con la compañía B activa, otra unidad tributaria con la misma `available_date`
+- **THEN** se lanza el mismo error de fecha duplicada
 
 #### Scenario: Nueva unidad más reciente
 
@@ -278,7 +284,7 @@ Una factura DEBE (MUST) considerarse elegible para retención ISLR (`is_isrl_ret
 
 ### Requirement: Validaciones para generar la retención ISLR desde la factura
 
-El método `validate_islr` DEBE (MUST) exigir que la factura esté publicada, que tenga al menos una línea cuyo producto tenga concepto de pago (aquí **sin** exigir que el producto sea de tipo servicio, a diferencia del cálculo de `is_isrl_retention_available`), que el sujeto (el partner de la compañía en facturas de cliente `out_invoice`, el proveedor en las demás) exista y tenga tipo de persona, y que la factura no tenga ya una retención ISLR emitida (considerando solo retenciones no canceladas); si existe una en borrador, se reutiliza y se abre en lugar de crear otra.
+El método `validate_islr` DEBE (MUST) exigir que la factura esté publicada, que tenga al menos una línea cuyo producto tenga concepto de pago (aquí **sin** exigir que el producto sea de tipo servicio, a diferencia del cálculo de `is_isrl_retention_available`), que el sujeto (el partner de la compañía en facturas de cliente `out_invoice`, el proveedor en las demás, o la empresa a la que pertenece si es un contacto hijo) exista y tenga tipo de persona, y que la factura no tenga ya una retención ISLR emitida (considerando solo retenciones no canceladas); si existe una en borrador, se reutiliza y se abre en lugar de crear otra.
 
 #### Scenario: Factura con retención ISLR ya emitida
 
@@ -398,7 +404,7 @@ Al emitir un comprobante que aún no tiene pagos, el sistema DEBE (MUST) crear u
 
 ### Requirement: Nombre identificable del asiento del pago de retención
 
-El asiento del pago de retención DEBE (MUST) renombrarse (`_synchronize_to_moves`) con el prefijo `RIV` (IVA), `RIS` (ISLR) o `RM` (municipal), seguido del número del comprobante y del nombre de la factura de su **primera** línea; en ISLR se agregan los primeros 5 caracteres del nombre del concepto de pago y en municipal el nombre de la actividad económica y de su ramo. El asiento también queda marcado como `is_manually_modified`. El renombrado se omite cuando el pago no tiene líneas de retención o su comprobante no tiene número.
+El asiento del pago de retención DEBE (MUST) renombrarse (`_synchronize_to_moves`) con el prefijo `RIV` (IVA), `RIS` (ISLR), `RM` (municipal), `RTF` (Timbre Fiscal) o `RRS` (Responsabilidad Social), seguido del número del comprobante y del nombre de la factura de su **primera** línea; en ISLR se agregan los primeros 5 caracteres del nombre del concepto de pago y en municipal el nombre de la actividad económica y de su ramo. El asiento también queda marcado como `is_manually_modified`. El renombrado se omite cuando el pago no tiene líneas de retención o su comprobante no tiene número.
 
 #### Scenario: Pago de retención IVA emitido
 
@@ -412,7 +418,7 @@ El asiento del pago de retención DEBE (MUST) renombrarse (`_synchronize_to_move
 
 ### Requirement: Escritura del número de comprobante en la factura
 
-Al emitir un comprobante, el sistema DEBE (MUST) escribir su número en las facturas de sus líneas: `iva_voucher_number`, `islr_voucher_number` o `municipal_voucher_number` según el tipo de retención; al cancelar el comprobante esos campos DEBEN (MUST) limpiarse.
+Al emitir un comprobante, el sistema DEBE (MUST) escribir su número en las facturas de sus líneas: `iva_voucher_number`, `islr_voucher_number`, `municipal_voucher_number`, `stamp_voucher_number` o `social_resp_voucher_number` según el tipo de retención; al cancelar el comprobante esos campos DEBEN (MUST) limpiarse.
 
 #### Scenario: Emisión de comprobante IVA
 
@@ -673,7 +679,7 @@ Las relaciones de `account.retention.line` DEBEN (MUST) declararse con `ondelete
 
 ### Requirement: Propagación de la condición de retención de la compañía al contacto
 
-Al escribir `condition_withholding_id` en `res.company`, el sistema DEBE (MUST) copiar ese valor al `withholding_type_id` del partner de la compañía, de modo que el porcentaje usado en las retenciones IVA de cliente (que se lee del partner) quede alineado con la configuración de la compañía.
+Al escribir `condition_withholding_id` en `res.company`, el sistema DEBE (MUST) copiar ese valor al `withholding_type_id` del partner de la compañía, de modo que el porcentaje usado en las retenciones IVA de cliente (que se lee del partner de la compañía) quede alineado con la configuración de la compañía. La copia ocurre solo en el `write` de la compañía: una compañía que nunca se editó queda sin tipo de retención y no puede generar retenciones IVA de cliente hasta configurarla.
 
 #### Scenario: Cambio de la condición de retención en ajustes
 
@@ -684,6 +690,119 @@ Al escribir `condition_withholding_id` en `res.company`, el sistema DEBE (MUST) 
 
 - **WHEN** se escribe la condición de retención en una compañía sin partner asociado
 - **THEN** la escritura se completa sin propagar el valor
+
+### Requirement: Tipo de persona permitido según el tipo de contacto
+
+El dominio de `type_person_id` en el formulario del contacto DEBE (MUST) ofrecer solo los tipos de persona activos que corresponden a `is_company`, calculados en `allowed_type_person_ids`: una persona (`is_company` falso) solo puede ser `PN Residente` o `PN No Residente`; una compañía solo puede ser alguno de los demás tipos, todos personas jurídicas (`PJ Domiciliada`, `PJ No Domiciliada`, `Instituciones Financieras No Domiciliadas`, `Otras PJ No Domiciliada` y `PJ Empresa Emisora De Radio Domiciliada`). Al cambiar `is_company`, el `onchange` DEBE (MUST) vaciar `type_person_id` si el tipo elegido deja de estar permitido.
+
+#### Scenario: Contacto de tipo persona
+
+- **WHEN** se abre el selector de tipo de persona de un contacto con `is_company` falso
+- **THEN** solo se ofrecen `PN Residente` y `PN No Residente`
+
+#### Scenario: Contacto de tipo compañía
+
+- **WHEN** se abre el selector de tipo de persona de un contacto con `is_company` verdadero
+- **THEN** se ofrecen los cinco tipos de persona jurídica y no los dos de persona natural
+
+#### Scenario: Cambio de persona a compañía
+
+- **WHEN** un contacto con tipo `PN Residente` cambia a compañía
+- **THEN** `type_person_id` queda vacío
+
+### Requirement: Tipo de contribuyente según el tipo de persona
+
+El campo `taxpayer_type` del contacto DEBE (MUST) ofrecer solo `ordinary` y `formal` cuando el tipo de persona es `PN Residente` (`allowed_taxpayer_types`, aplicado con el widget `filterable_selection`), y al elegir `PN Residente` con contribuyente `special` el `onchange` DEBE (MUST) pasarlo a `ordinary`. Para un tipo de persona no residente (`PN No Residente`, `PJ No Domiciliada`, `Instituciones Financieras No Domiciliadas` y `Otras PJ No Domiciliada`) el campo DEBE (MUST) ocultarse y quedar en `ordinary` al elegir el tipo, y una restricción (`_check_non_resident_taxpayer_type`) DEBE (MUST) rechazar el guardado de un no residente con contribuyente `special`, también por importación o API. El contacto de la propia compañía no se modifica por estas reglas.
+
+#### Scenario: PN Residente no ofrece contribuyente especial
+
+- **WHEN** el tipo de persona del contacto es `PN Residente`
+- **THEN** el selector de tipo de contribuyente ofrece solo `ordinary` y `formal`
+
+#### Scenario: Elegir PN Residente con contribuyente especial
+
+- **WHEN** un contacto con contribuyente `special` cambia su tipo de persona a `PN Residente`
+- **THEN** `taxpayer_type` pasa a `ordinary`
+
+#### Scenario: Tipo de persona no residente
+
+- **WHEN** se elige un tipo de persona no residente
+- **THEN** el campo de contribuyente se oculta y `taxpayer_type` queda en `ordinary`
+
+#### Scenario: No residente con contribuyente especial
+
+- **WHEN** se guarda un contacto no residente con `taxpayer_type` en `special`
+- **THEN** se lanza un `ValidationError` indicando que un contacto no residente no puede ser contribuyente especial
+
+### Requirement: Tipo de retención por defecto del contacto según la tabla de retención de IVA
+
+El método `_apply_default_withholding_type`, disparado por el `onchange` de `type_person_id` y de `taxpayer_type`, DEBE (MUST) fijar `withholding_type_id` según la tabla de retención de IVA validada por funcional en la tarea 86944: no se propone ningún valor mientras el contacto no tenga tipo de persona; con contribuyente `formal` queda vacío porque no cobra IVA; un tipo de persona no residente tiene siempre 100 %; `PN Residente` tiene 100 % por defecto; cualquier otro residente (`PJ Domiciliada` y `PJ Empresa Emisora De Radio Domiciliada`) tiene 75 % por defecto. Un valor ya elegido (75 % o 100 %) DEBE (MUST) conservarse al cambiar el tipo de persona o de contribuyente, salvo para un no residente o un contribuyente `formal`. El contacto de la propia compañía NO DEBE (MUST NOT) modificarse, porque su tipo de retención viene de la configuración de la compañía. La regla vive en el formulario: la creación por importación o API no ejecuta los `onchange`.
+
+En la vista, `withholding_type_id` DEBE (MUST) ocultarse únicamente con contribuyente `formal`, ser obligatorio para un contribuyente `special` residente y para `PN Residente` (siempre que no sea el contacto de la compañía, donde es de solo lectura) y opcional en el resto.
+
+#### Scenario: Contacto nuevo sin tipo de persona
+
+- **WHEN** se abre un contacto nuevo y todavía no se elige el tipo de persona
+- **THEN** `withholding_type_id` queda vacío
+
+#### Scenario: PJ Domiciliada con contribuyente ordinario o especial
+
+- **WHEN** un contacto con tipo `PJ Domiciliada` tiene contribuyente `ordinary` o `special` y el campo está vacío
+- **THEN** `withholding_type_id` toma el valor de 75 % y el campo es visible y editable a 100 %
+
+#### Scenario: Contribuyente formal
+
+- **WHEN** un contacto residente tiene contribuyente `formal`
+- **THEN** `withholding_type_id` queda vacío y el campo se oculta
+
+#### Scenario: PN Residente
+
+- **WHEN** un contacto de tipo `PN Residente` con contribuyente `ordinary` tiene el campo vacío
+- **THEN** `withholding_type_id` toma el valor de 100 % y el campo es obligatorio
+
+#### Scenario: Tipo de persona no residente
+
+- **WHEN** se elige un tipo de persona no residente
+- **THEN** `withholding_type_id` queda en 100 %, aunque tuviera otro valor, para que la retención de IVA de sus facturas pueda generarse
+
+#### Scenario: Valor elegido a mano
+
+- **WHEN** un contacto `PJ Domiciliada` con 100 % elegido a mano pasa de contribuyente `special` a `ordinary`
+- **THEN** `withholding_type_id` se conserva en 100 %
+
+#### Scenario: Del contribuyente formal al ordinario
+
+- **WHEN** un contacto `PJ Domiciliada` pasa de contribuyente `formal` a `ordinary`
+- **THEN** `withholding_type_id`, vacío, vuelve a tomar el valor por defecto de 75 %
+
+#### Scenario: Contacto de la propia compañía
+
+- **WHEN** se evalúa el contacto de la propia compañía
+- **THEN** `withholding_type_id` no se modifica y el campo es de solo lectura
+
+### Requirement: Fuente de la información fiscal de la retención según el flujo y el contacto
+
+La información fiscal que usa una retención DEBE (MUST) resolverse en tiempo de ejecución, sin copiar datos al contacto hijo ni agregar campos. Para la retención de IVA, `account.move._get_iva_withholding_partner(partner=None)` DEBE (MUST) devolver el partner de la compañía en facturas de venta (`out_invoice`, `out_refund`, `out_receipt`), porque el porcentaje lo define la condición de retención de la compañía (`condition_withholding_id`), y en facturas de compra el contacto de la factura (o `partner`, si se indica) resuelto con `res.partner._get_retention_partner()`. `_get_retention_partner()` DEBE (MUST) devolver el `commercial_partner_id` del contacto, o el propio contacto si no pertenece a una empresa. Este partner fiscal se usa en `_create_retention`, `compute_retention_lines_data`, el onchange de la línea de retención y el reporte de líneas de retención (`retention_line_report`, que une la compañía en ventas y el partner comercial en compras). Para el ISLR, el tipo de persona (`_get_islr_type_person_id`, `validate_islr`, `_validate_islr_retention_fields` y el TXT del wizard) se toma del contacto resuelto con `_get_retention_partner()` en compras, y de la compañía en `out_invoice`. Un contacto hijo NO DEBE (MUST NOT) recibir un error por no tener datos fiscales propios mientras su empresa los tenga. Las notas de crédito de cliente (`out_refund`) siguen hoy la rama del cliente en el ISLR; ese caso queda fuera de este requisito.
+
+#### Scenario: Compra a un contacto hijo de una empresa
+
+- **WHEN** se publica una factura de proveedor de un contacto hijo sin tipo de retención propio, cuya empresa tiene 75 %
+- **THEN** la retención de IVA se genera con 75 % y la factura se publica sin error
+
+#### Scenario: Venta a un cliente con retención de IVA
+
+- **WHEN** se genera la retención de IVA de una factura de venta
+- **THEN** el porcentaje sale del tipo de retención del partner de la compañía, aunque el cliente tenga otro valor en su ficha
+
+#### Scenario: Venta con la compañía sin condición de retención
+
+- **WHEN** se genera la retención de IVA de una factura de venta y el partner de la compañía no tiene `withholding_type_id`
+- **THEN** se lanza un `UserError` indicando que el partner no tiene tipo de retención
+
+#### Scenario: ISLR de un contacto hijo
+
+- **WHEN** se valida la retención ISLR de una factura de proveedor de un contacto hijo sin tipo de persona propio
+- **THEN** se usa el tipo de persona de su empresa para emparejar el concepto de pago y no se lanza error por tipo de persona
 
 ### Requirement: Los montos de una línea de retención de IVA de proveedor deben ser de solo lectura
 
@@ -875,3 +994,286 @@ El importe alterno (`foreign_amount`) de un pago de retención (`is_retention`) 
 - **WHEN** el pago no es una retención (creado con el formulario del pago o con el asistente "Registrar pago")
 - **THEN** `foreign_amount` se calcula con `payment.date` como antes
 - **AND** coincide con el monto alterno de cada línea de su asiento
+
+### Requirement: Las sucursales heredan los datos fiscales del contacto de su compañía raíz
+
+El sistema DEBE (MUST) mantener iguales, en el contacto de cada sucursal y en el
+de su compañía raíz, los campos `type_person_id`, `withholding_type_id` y
+`taxpayer_type`:
+
+- Al escribir cualquiera de esos campos en el contacto de una compañía
+  raíz, el sistema DEBE (MUST) escribir en los contactos de todas sus sucursales
+  (descendientes, activas o archivadas) solo los campos que se escribieron,
+  con el mismo valor, incluido el vaciado explícito de un campo. Los
+  campos que no se escribieron NO DEBE (MUST NOT) tocarse en las sucursales.
+- Al crear una sucursal, el sistema DEBE (MUST) aplicar al contacto de esa
+  sucursal los campos que tienen valor en el contacto de la raíz, y NO DEBE (MUST NOT)
+  tocar los contactos de las demás sucursales.
+- El sistema DEBE (MUST) bloquear con `ValidationError` (vía `@api.constrains`)
+  cualquier escritura que deje en el contacto de una sucursal un valor
+  distinto al de su raíz, indicando que se edite en la compañía raíz. Un
+  campo vacío en la raíz NO DEBE (MUST NOT) compararse: la raíz no tiene valor que
+  imponer en él.
+
+#### Scenario: Cambiar el tipo de persona en la matriz lo propaga
+
+- **GIVEN** una compañía raíz con dos niveles de sucursales
+- **WHEN** se cambia `type_person_id` en el contacto de la raíz
+- **THEN** los contactos de las sucursales de ambos niveles tienen el mismo
+  `type_person_id`
+
+#### Scenario: Editar el tipo de persona de una sucursal está bloqueado
+
+- **GIVEN** una sucursal cuyo contacto tiene los valores de su raíz
+- **WHEN** se escribe un `type_person_id` distinto en el contacto de la
+  sucursal
+- **THEN** se lanza `ValidationError`
+- **AND** el cambio no se persiste
+
+#### Scenario: Una sucursal nueva nace con los valores de la raíz
+
+- **GIVEN** una compañía raíz con `type_person_id`, `withholding_type_id` y
+  `taxpayer_type` configurados
+- **WHEN** se crea una sucursal con esa raíz como padre
+- **THEN** el contacto de la sucursal tiene los tres valores de la raíz
+
+#### Scenario: Escribir un campo en la matriz no toca los demás en las sucursales
+
+- **GIVEN** una raíz con `type_person_id` vacío y sucursales que conservan
+  su propio `type_person_id`
+- **WHEN** se escribe `withholding_type_id` en el contacto de la raíz
+- **THEN** las sucursales tienen el nuevo `withholding_type_id`
+- **AND** conservan su `type_person_id`
+
+#### Scenario: Crear una sucursal no toca las existentes
+
+- **GIVEN** una raíz con `type_person_id` vacío y sucursales que conservan
+  su propio `type_person_id`
+- **WHEN** se crea una sucursal nueva con esa raíz como padre
+- **THEN** la sucursal nueva tiene los campos con valor en la raíz
+- **AND** las sucursales existentes conservan su `type_person_id`
+
+#### Scenario: Vaciar un campo en la matriz lo vacía en las sucursales
+
+- **GIVEN** una raíz con `withholding_type_id` configurado y sus sucursales
+- **WHEN** se vacía `withholding_type_id` en el contacto de la raíz
+- **THEN** los contactos de las sucursales quedan con `withholding_type_id`
+  vacío
+
+#### Scenario: La constraint no compara los campos vacíos en la raíz
+
+- **GIVEN** una raíz con `type_person_id` vacío y una sucursal que conserva
+  su propio `type_person_id`
+- **WHEN** se escribe en el contacto de la sucursal un `taxpayer_type` igual
+  al de la raíz
+- **THEN** la escritura se acepta
+
+### Requirement: La migración iguala las sucursales a su raíz
+
+La migración 19.0.2.2.14 DEBE (MUST) escribir en los contactos de las sucursales
+existentes los valores del contacto de su raíz, sobrescribiendo los que
+tuvieran, solo para los campos que tienen valor en la raíz. Un campo vacío
+en la raíz NO DEBE (MUST NOT) tocarse en ninguna sucursal, para no borrar valores
+configurados a mano. El sistema DEBE (MUST) registrar un `warning` por cada valor
+de sucursal que se sobrescriba con uno distinto y por cada sucursal que
+conserve un valor no vacío porque la raíz tiene ese campo vacío (con el
+campo, el valor y la raíz, indicando que debe configurarse la matriz).
+
+Con los campos vacíos en la raíz la sucursal queda distinta a su raíz a
+propósito. Ese valor se respeta en todo el módulo: ni la propagación de
+otros campos, ni la creación de otras sucursales, ni la constraint lo
+tocan, hasta que se configure el contacto de la matriz.
+
+#### Scenario: Raíz con valor y sucursal con otro valor
+
+- **GIVEN** una raíz con `type_person_id` configurado y una sucursal con
+  otro `type_person_id`
+- **WHEN** se ejecuta la migración
+- **THEN** la sucursal queda con el `type_person_id` de la raíz
+- **AND** se registra un `warning` con la sucursal y el campo
+
+#### Scenario: Raíz sin tipo de persona y sucursal con tipo de persona
+
+- **GIVEN** una raíz con `type_person_id` vacío y una sucursal con
+  `type_person_id` configurado
+- **WHEN** se ejecuta la migración
+- **THEN** la sucursal conserva su `type_person_id`
+- **AND** se registra un `warning` con la sucursal, el campo, el valor y la
+  raíz que debe configurarse
+- **AND** los demás campos con valor en la raíz sí se propagan a la sucursal
+
+### Requirement: La retención ISLR de cliente de una sucursal calcula con los datos de la raíz
+
+El sistema DEBE (MUST) calcular la línea de una retención ISLR de cliente con la
+sucursal como empresa activa igual que con la compañía raíz, porque el
+tipo de persona de la sucursal es el de su raíz.
+
+#### Scenario: Tipo de persona de la línea con la sucursal activa
+
+- **GIVEN** una raíz con `type_person_id` configurado y su sucursal
+- **WHEN** se evalúa `_get_islr_type_person_id()` de una línea ISLR de
+  cliente con la sucursal como `company_id`
+- **THEN** devuelve el `type_person_id` de la raíz
+
+#### Scenario: Retención automática al publicar la factura
+
+- **GIVEN** una raíz con los tres campos configurados y la sucursal como
+  empresa activa
+- **WHEN** se publica una factura de venta con un concepto de ISLR y se
+  genera la retención automática
+- **THEN** el total de la factura, el % de base, el % de tarifa y el monto
+  retenido son distintos de 0 e iguales a los que da la compañía raíz
+
+#### Scenario: Retención manual desde su vista
+
+- **GIVEN** una raíz con los tres campos configurados y la sucursal como
+  empresa activa
+- **WHEN** se crea la retención ISLR de cliente con `action_retention_islr_client`
+  y su vista
+- **THEN** el total de la factura, el % de base, el % de tarifa y el monto
+  retenido son distintos de 0 e iguales a los que da la compañía raíz
+
+#### Scenario: Sin datos propagados la retención queda en 0
+
+- **GIVEN** una sucursal sin `type_person_id` ni `withholding_type_id`
+- **WHEN** se generan las retenciones ISLR de cliente de los dos flujos
+- **THEN** el monto retenido queda en 0 (control del bug original)
+
+### Requirement: Configuración de las retenciones de entes públicos
+
+La compañía DEBE (MUST) tener diarios de retención de Timbre Fiscal 1x1000 y de Responsabilidad Social para clientes (`stamp_customer_retention_journal_id`, `social_resp_customer_retention_journal_id`), editables en Ajustes como los de IVA, ISLR y municipal. El lado proveedor (la compañía como ente que retiene) no existe todavía: no hay diarios de proveedor para estos tipos y el comprobante es siempre de clientes. Estos diarios DEBEN (MUST) ser de tipo banco y estar marcados como diario de retención de entes públicos (`is_public_entity_retention`, visible solo en diarios de tipo banco): los campos de diario de clientes de ambos tipos solo ofrecen esos diarios, y solo en ellos la cuenta del diario puede ser de gasto, porque lo retenido es un costo para la compañía. La cuenta que recibe el gasto es la del método de pago entrante del diario, que toma la cuenta del diario. Emitir una retención con un diario sin métodos de pago del sentido del pago (por ejemplo, uno de tipo varios) DEBE (MUST) lanzar un `UserError` que indique que el diario debe ser de tipo banco. La compañía DEBE (MUST) tener además los valores por defecto `stamp_default_rate` (tasa por mil, 1,00 por defecto), `stamp_default_base` (base del timbre: `base_minus_advance` por defecto, `advance`, `base` o `total`) y `social_resp_default_rate` (3,00 % por defecto). La tasa del timbre DEBE (MUST) ser mayor que 0 y como máximo 1 por mil, y el porcentaje de Responsabilidad Social DEBE (MUST) estar entre 1 % y 5 %. Emitir o crear desde la factura una retención de estos tipos sin su diario de clientes DEBE (MUST) lanzar un `UserError`.
+
+#### Scenario: Tasa fuera de rango en la compañía
+
+- **WHEN** se guarda una tasa de timbre de 0 o mayor que 1 por mil, o un porcentaje de Responsabilidad Social menor que 1 % o mayor que 5 %
+- **THEN** se lanza un `ValidationError`
+
+#### Scenario: Diario de retención de entes públicos con cuenta de gasto
+
+- **WHEN** se crea un diario de tipo banco marcado como diario de retención de entes públicos con una cuenta de gasto
+- **THEN** el diario acepta la cuenta, su método de pago entrante la toma y el diario se puede elegir para el Timbre Fiscal y la Responsabilidad Social de clientes
+
+#### Scenario: Diario de tipo varios
+
+- **WHEN** se emite una retención de Timbre Fiscal cuyo diario de clientes es de tipo varios
+- **THEN** se lanza un `UserError` que indica que el diario debe ser de tipo banco y la retención sigue en borrador
+
+#### Scenario: Factura sin diario configurado
+
+- **WHEN** se usa el botón de la factura para crear la retención de Timbre Fiscal y la compañía no tiene diario de clientes para ese tipo
+- **THEN** se lanza un `UserError` y no se crea la retención
+
+### Requirement: Contacto ente público
+
+El contacto DEBE (MUST) poder marcarse como ente público contratante (`is_public_entity`) y, como tal, como agente de retención del timbre (`is_stamp_agent`, con jurisdicción `stamp_state_id`, tasa `stamp_rate` y base `stamp_base`) y como agente de Responsabilidad Social (`withholds_social_resp`, con porcentaje `social_resp_rate`), además del porcentaje de anticipo de su contrato (`contract_advance_percentage`). Al activar cada retención, el contacto DEBE (MUST) proponer los valores por defecto de la compañía sin pisar un valor ya cargado. Los límites de la compañía DEBEN (MUST) aplicarse en el contacto solo si es ente público y solo para las retenciones que tiene activas; en un ente público el anticipo DEBE (MUST) estar entre 0 % y 100 %. Sin la marca de ente público no se activa nada de estas retenciones: ni los campos de la factura, ni sus botones, ni su comprobante. No existe un modelo de contrato: los porcentajes del contrato vigente se cargan a mano en el contacto.
+
+#### Scenario: Contacto que pasa a ser agente
+
+- **WHEN** se marca un contacto como agente del timbre y de Responsabilidad Social sin tasas propias
+- **THEN** toma la tasa, la base y el porcentaje por defecto de la compañía
+
+#### Scenario: Porcentaje de una retención que el contacto no aplica
+
+- **WHEN** el contacto no retiene Responsabilidad Social y su porcentaje queda fuera de rango
+- **THEN** se guarda sin error
+
+#### Scenario: Contacto que deja de ser ente público
+
+- **WHEN** se desmarca `is_public_entity` y la tasa del timbre que queda oculta está fuera de rango
+- **THEN** se guarda sin error, y al volver a marcarlo como ente público se exige una tasa válida
+
+### Requirement: Valores de las retenciones de entes públicos en la factura
+
+Una factura de cliente (`out_invoice`) de un ente público DEBE (MUST) copiar del contacto comercial, al elegirlo, la tasa y la base del timbre y el porcentaje de Responsabilidad Social (`stamp_rate`, `stamp_base`, `social_resp_rate`), y DEBE (MUST) proponer mientras está en borrador el anticipo amortizado (`advance_amortized_amount`) como base imponible × porcentaje de anticipo del contrato, redondeado a la moneda. La base imponible es el subtotal de las líneas con un impuesto mayor que cero: el monto exento no forma parte de ella. Los cuatro valores DEBEN (MUST) poder editarse en la factura mientras está en borrador y NO DEBEN (MUST NOT) poder editarse una vez publicada; un anticipo amortizado editado a mano NO DEBE (MUST NOT) recalcularse al cambiar las líneas, y uno sin editar sigue a la base imponible; el anticipo amortizado solo DEBE (MUST) mostrarse cuando el timbre aplica y su base usa el anticipo (anticipo amortizado o base imponible menos anticipo); cambiar después el contacto NO DEBE (MUST NOT) cambiar las facturas ya hechas. En la factura una tasa en cero significa usar la del contacto (y si no, la de la compañía); una tasa distinta de cero DEBE (MUST) respetar los mismos límites, y el anticipo amortizado DEBE (MUST) estar entre 0 y la base imponible.
+
+#### Scenario: Factura con anticipo y monto exento
+
+- **WHEN** se factura a un ente con anticipo del 50 % una base imponible de 34.948.774,76 más 0,01 exento
+- **THEN** el anticipo amortizado propuesto es 17.474.387,38
+
+#### Scenario: Anticipo editado a mano
+
+- **WHEN** en una factura en borrador se cambia a mano el anticipo amortizado y después se agrega una línea
+- **THEN** el anticipo conserva el valor escrito, también al publicar la factura
+
+#### Scenario: Anticipo mayor que la base
+
+- **WHEN** se escribe un anticipo amortizado mayor que la base imponible de la factura
+- **THEN** se lanza un `ValidationError`
+
+### Requirement: Cálculo por factura de las retenciones de entes públicos
+
+Cada línea de retención de Timbre Fiscal o de Responsabilidad Social DEBE (MUST) calcularse por factura y redondearse a la moneda: el timbre como `round(base × tasa / 1000, 2)`, donde la base es, según `stamp_base`, la base imponible menos el anticipo amortizado, el anticipo amortizado, la base imponible o el total de la factura; la Responsabilidad Social como `round(base imponible × porcentaje / 100, 2)`. La línea DEBE (MUST) guardar además la base imponible (`taxable_base_amount`) y el anticipo (`advance_amount`) de la factura. Al elegir la factura en la línea los montos se cargan solos, y al editar la base o la tasa de la línea el monto retenido se recalcula. El ente retiene en bolívares: en una compañía cuya moneda no es el bolívar, el monto en bolívares DEBE (MUST) calcularse primero sobre la base en bolívares y redondearse, y el monto en la moneda de la compañía DEBE (MUST) ser su contravalor a la tasa de la factura; la base editable de la línea es la de bolívares.
+
+#### Scenario: Orden de pago de un ente con cuatro facturas
+
+- **WHEN** un ente con anticipo del 50 %, tasa de 1 por mil y Responsabilidad Social del 3 % retiene en un mismo comprobante cuatro facturas con bases imponibles 34.948.774,76, 35.328.356,78, 38.400.356,45 y 94.324.959,86
+- **THEN** el timbre da 17.474,39, 17.664,18, 19.200,18 y 47.162,48 (101.501,23 en total) y la Responsabilidad Social 1.048.463,24, 1.059.850,70, 1.152.010,69 y 2.829.748,80 (6.090.073,43 en total)
+
+#### Scenario: Compañía en dólares
+
+- **WHEN** una compañía en USD, con el bolívar como moneda alterna y tasa de 400, emite el timbre de una factura en bolívares con base imponible 34.948.774,76 y anticipo del 50 %
+- **THEN** la línea retiene 17.474,39 Bs sobre una base de 17.474.387,38 Bs, y su contravalor es 43,69 USD
+
+#### Scenario: Factura sin anticipo
+
+- **WHEN** el contacto no tiene anticipo de contrato
+- **THEN** la base del timbre es la base imponible completa
+
+### Requirement: Emisión de las retenciones de entes públicos
+
+Una factura de cliente publicada a un ente que retiene el timbre o la Responsabilidad Social DEBE (MUST) ofrecer un botón por cada tipo que abre la retención en borrador de ese tipo, creándola con la línea de la factura si no existe, sin número: el número lo da el ente y el usuario lo escribe antes de emitir. La retención también puede crearse desde su menú en Clientes, agrupando varias facturas del mismo ente, incluidas las facturas a sus contactos (por ejemplo, su dirección de administración): el comprobante va siempre a nombre del ente, también cuando se crea desde la factura de uno de sus contactos, y el comprobante DEBE (MUST) ofrecer como cliente solo entes públicos que retienen ese tipo y como líneas solo facturas de cliente, no notas de crédito ni de débito. Al emitirlo DEBE (MUST) rechazar un cliente que no retiene ese tipo o un documento que no es factura, aunque el comprobante llegue por importación o por API. Al emitirla, el pago de cada factura DEBE (MUST) debitar la cuenta de gasto del diario del tipo y acreditar la cuenta por cobrar del cliente, conciliándose con la factura; la factura muestra la pestaña y el botón inteligente de cada tipo. Una factura NO DEBE (MUST NOT) estar dos veces en retenciones no canceladas del mismo tipo, ni repetirse dentro de una misma retención, y deja de ofrecerse para un nuevo comprobante de ese tipo una vez emitido. En una compañía cuya moneda no es el bolívar, el pago de estos tipos DEBE (MUST) hacerse en bolívares por el monto del comprobante, para que la factura se rebaje exactamente en lo que retuvo el ente. Cancelar la retención DEBE (MUST) revertir sus pagos y limpiar el número en la factura, que puede retenerse de nuevo. Cancelar la factura DEBE (MUST) cancelar antes sus retenciones de estos tipos, salvo que la factura tenga aplicado un pago que no sea de retención: en ese caso la cancelación DEBE (MUST) rechazarse con un `UserError`. Estos tipos no tienen comprobante imprimible: el comprobante lo emite el ente.
+
+#### Scenario: Retención emitida desde la factura
+
+- **WHEN** se usa el botón de Timbre Fiscal de una factura publicada, se escribe el número del ente y se aprueba
+- **THEN** la factura queda con `stamp_voucher_number`, el gasto del timbre debitado y la cuenta por cobrar acreditada por el monto retenido
+
+#### Scenario: La factura queda pagada con el cobro del neto
+
+- **WHEN** después de emitir el timbre y la Responsabilidad Social se registra el cobro del saldo de la factura
+- **THEN** la factura queda pagada sin diferencias
+
+#### Scenario: Pago completo del ente con IVA, anticipo y neto
+
+- **WHEN** a una factura de 40.540.578,73 (base imponible 34.948.774,76) se le emiten la retención de IVA al 100 % (5.591.803,96), el timbre (17.474,39) y la Responsabilidad Social (1.048.463,24), y se concilia el anticipo del contrato (17.474.387,38)
+- **THEN** el saldo es exactamente el neto pagado por el ente (16.408.449,76) y, al cobrarlo, la factura queda pagada sin diferencias
+
+#### Scenario: Factura a un contacto del ente
+
+- **WHEN** se arma desde el menú un comprobante de Responsabilidad Social del ente con una factura al ente y otra a su dirección de administración
+- **THEN** ambas facturas se ofrecen, el comprobante se emite y ambas quedan con `social_resp_voucher_number`
+
+#### Scenario: Compañía en dólares cobra el neto en bolívares
+
+- **WHEN** en una compañía en USD se emiten el timbre y la Responsabilidad Social de una factura en bolívares y se cobra el neto en bolívares
+- **THEN** los pagos de las retenciones son en bolívares por el monto de cada comprobante, la factura queda pagada y no queda saldo abierto en la cuenta por cobrar del ente
+
+#### Scenario: Cancelación de la factura
+
+- **WHEN** se cancela una factura con timbre y Responsabilidad Social emitidos y sin otros pagos
+- **THEN** ambos comprobantes quedan cancelados, sus pagos cancelados y sin conciliar, y la factura sin números de comprobante
+
+#### Scenario: Cancelación de una factura ya cobrada
+
+- **WHEN** se intenta cancelar una factura con timbre emitido y el neto ya cobrado
+- **THEN** se lanza un `UserError` y la factura y el comprobante quedan como estaban
+
+#### Scenario: Comprobante a quien no retiene ese tipo
+
+- **WHEN** se intenta emitir una retención de Responsabilidad Social a un ente que solo retiene el timbre, o una retención de timbre con una nota de crédito como línea
+- **THEN** la emisión se rechaza con un mensaje que indica qué falta configurar o qué documento sobra
+
+#### Scenario: Cancelación de un comprobante emitido
+
+- **WHEN** se cancela una retención de Responsabilidad Social emitida
+- **THEN** la factura recupera su saldo, pierde `social_resp_voucher_number` y puede retenerse en otro comprobante
+
+### Requirement: El reporte de análisis de retenciones incluye los tipos de entes públicos
+
+El reporte de análisis de retenciones (`retention.line.report`) DEBE (MUST) incluir, además del IVA, las líneas de Timbre Fiscal y de Responsabilidad Social, con el tipo de retención (`type_retention`) para filtrar y agrupar. Para el timbre la alícuota se muestra por mil (‰) y el porcentaje de retención queda vacío. Las líneas de IVA siguen exigiendo el tipo de retención del contacto, como antes, y el reporte abre filtrado por IVA.
+
+#### Scenario: Filtro por Timbre Fiscal
+
+- **WHEN** se filtra el reporte por el tipo Timbre Fiscal
+- **THEN** se ven las líneas de las retenciones de timbre con su tasa por mil y su monto retenido

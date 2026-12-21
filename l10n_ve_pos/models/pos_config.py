@@ -3,6 +3,10 @@ from odoo.exceptions import ValidationError
 
 # Integra 16 tiene varios campos con readonly=True, revisar para migrar
 
+# Customers the PoS loads up front (point_of_sale.limited_customer_count). Odoo ships 100,
+# which leaves out most of the customers of a store with a real customer base.
+L10N_VE_LIMIT_LOAD_PARTNER = 5000
+
 
 class PosConfig(models.Model):
     _inherit = "pos.config"
@@ -48,6 +52,24 @@ class PosConfig(models.Model):
         default=False,
         help="Allow creating products from the PoS screen",
     )
+    require_zero_change = fields.Boolean(
+        string="Require Zero Change to Validate",
+        help="When enabled, the Validate button in Point of Sale is only enabled "
+        "when the order has zero remaining due and zero pending change.",
+    )
+
+    @api.model
+    def _load_pos_data_fields(self, config):
+        """Keep the core contract (empty list = every field).
+
+        If another module returns an explicit list, ``require_zero_change`` is
+        appended so the PoS always receives it; otherwise the frontend would
+        read it as undefined and silently allow validating with pending change.
+        """
+        fields_list = super()._load_pos_data_fields(config)
+        if fields_list and "require_zero_change" not in fields_list:
+            fields_list = list(fields_list) + ["require_zero_change"]
+        return fields_list
 
     @api.depends("foreign_currency_id", "foreign_inverse_rate", "foreign_rate")
     def _compute_rate(self):
@@ -462,3 +484,29 @@ class PosConfig(models.Model):
             for product in products
             if product.uom_id.compare(qty_by_product[product.id], product.qty_available) > 0
         ]
+
+    @api.model
+    def _l10n_ve_set_default_pos_partner_load_limit(self):
+        """Raise point_of_sale.limited_customer_count to L10N_VE_LIMIT_LOAD_PARTNER.
+
+        Odoo sets the parameter to 100 when point_of_sale is installed
+        (pos.config._set_default_pos_load_limit) and the PoS only loads that many customers,
+        ordered by number of orders: the rest cannot be picked at the register until they are
+        searched for. A value already at or above the limit is kept, so an instance where the
+        parameter was raised by hand does not go down. A missing or non-numeric value is
+        treated as 0, as Odoo would fall back to 100 for it.
+
+        Runs once per database: on install (data/ir_config_parameter_data.xml, noupdate) or on
+        the upgrade to 19.0.1.32.0 (migrations/19.0.1.32.0). After that, the parameter is the
+        administrator's: updates of the module do not touch it again.
+        """
+        param_model = self.env["ir.config_parameter"]
+        current = param_model.get_param("point_of_sale.limited_customer_count")
+        try:
+            current = int(current)
+        except (TypeError, ValueError, OverflowError):
+            current = 0
+        if current < L10N_VE_LIMIT_LOAD_PARTNER:
+            param_model.set_param(
+                "point_of_sale.limited_customer_count", L10N_VE_LIMIT_LOAD_PARTNER
+            )
