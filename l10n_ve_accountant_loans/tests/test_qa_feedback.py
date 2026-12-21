@@ -5,7 +5,7 @@ revaluación estándar de Odoo) y no inflan nada en moneda alterna."""
 
 from datetime import date
 
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools.misc import format_date
 from odoo.tests import Form, freeze_time, tagged
 
@@ -197,7 +197,7 @@ class TestQaFeedback(LoanCommon):
                 for move, line in zip(payments, lines):
                     rate = loan._get_table_rate(move.date, exact=True)
                     self.assertAlmostEqual(line.rate, rate, 4)
-                    due = move.line_ids.filtered(lambda l: l.account_id == self.short_term)
+                    due = move.line_ids.filtered(lambda l: l.account_id == loan.short_term_account_id)
                     # el pago sale a la cuenta de pagos pendientes; el extracto la concilia después
                     paid = move.line_ids.filtered(lambda l: l.account_id == self.pending_payments)
                     self.assertTrue(paid, "el pago debe acreditar la cuenta de pagos pendientes")
@@ -217,7 +217,7 @@ class TestQaFeedback(LoanCommon):
                 self.assertAlmostEqual(loan.outstanding_balance, loan.amount_borrowed - paid_principal, 2)
                 # deuda en la cuenta de corto plazo = principal pendiente (intereses ya pagados)
                 debt = self.env["account.move.line"].search(
-                    [("account_id", "=", self.short_term.id), ("parent_state", "=", "posted"),
+                    [("account_id", "=", loan.short_term_account_id.id), ("parent_state", "=", "posted"),
                      ("move_id", "in", loan.line_ids.generated_move_ids.ids)]
                 )
                 if foreign:
@@ -295,3 +295,147 @@ class TestQaFeedback(LoanCommon):
         # el pago queda esperando el extracto en la cuenta de pagos pendientes
         pending = payment.line_ids.filtered(lambda l: l.account_id == self.pending_payments)
         self.assertFalse(pending.reconciled)
+
+    def _loan_form(self):
+        form = Form(self.env["account.loan"])
+        form.name = "cuenta"
+        form.journal_id = self.journal
+        form.long_term_account_id = self.long_term
+        form.short_term_account_id = self.short_term
+        form.expense_account_id = self.expense
+        return form
+
+    def test_disbursement_account_follows_the_payment_journal(self):
+        """UX-06: con diario de pago, la cuenta de desembolso es la del banco de ese diario y no
+        se puede cambiar; sin diario sigue siendo libre."""
+        usd_journal = self._bank_journal(self.bank_usd, "UXA")
+        bs_journal = self._bank_journal(self.bank_bs, "UXB")
+        form = self._loan_form()
+        form.disbursement_account_id = self.bank_bs  # sin diario se elige libremente
+        form.payment_journal_id = usd_journal
+        self.assertEqual(form.disbursement_account_id, self.bank_usd)
+        with self.assertRaises(AssertionError):
+            form.disbursement_account_id = self.bank_bs  # solo lectura con diario de pago
+        form.payment_journal_id = bs_journal
+        self.assertEqual(form.disbursement_account_id, self.bank_bs)
+        loan = form.save()
+        self.assertEqual(loan.disbursement_account_id, self.bank_bs)
+        self.assertEqual(loan.payment_journal_account_id, self.bank_bs)
+
+    def _unrated_eur_wizard(self):
+        """Préstamo del 24/11 con alterna EUR sin tasa EUR el 30/11 (primera cuota)."""
+        self.env["res.currency.rate"].search([("currency_id", "=", self.eur.id), ("name", "=", "2026-11-30")]).unlink()
+        loan = self._new_loan(name="sin tasa")
+        action = loan.action_open_compute_wizard()
+        wizard = self.env["account.loan.compute.wizard"].browse(action["res_id"])
+        with Form(wizard) as form:
+            form.loan_currency_id = self.vef
+            form.alternate_currency_id = self.eur
+            form.loan_amount = 100000
+            form.interest_rate = 1
+            form.loan_term = 12
+            form.term_unit = "months"
+            form.start_date = date(2026, 11, 24)
+            form.installment_rate_mode = "fixed"
+            form.disbursement_rate = 989.719
+        return wizard
+
+    def test_preview_warns_about_missing_rates_before_applying(self):
+        """UX-15: la vista previa trae el mismo aviso con el que Aplicar rechaza el plan."""
+        with freeze_time(TODAY):
+            wizard = self._unrated_eur_wizard()
+            missing = wizard._get_missing_rate_dates(wizard._get_plan_rows())
+            self.assertEqual(missing, [date(2026, 11, 30)])
+            message = wizard._get_missing_rates_message(missing)
+            self.assertIn("30", message)
+            self.assertTrue(wizard.preview.startswith("(!) " + message))
+            with self.assertRaises(ValidationError) as caught:
+                wizard.action_save()
+            self.assertEqual(str(caught.exception), message)
+            # con la tasa cargada ya no hay aviso
+            set_rate(self.env, self.eur, "2026-11-30", self.company, 1000.0)
+            wizard.invalidate_recordset()
+            self.assertNotIn("(!)", wizard.preview)
+
+    def test_wizard_term_defaults_to_months(self):
+        """UX-02: el plazo se captura en meses por defecto (12 = un año, no 144 cuotas)."""
+        loan = self._new_loan(name="plazo")
+        action = loan.action_open_compute_wizard()
+        wizard = self.env["account.loan.compute.wizard"].browse(action["res_id"])
+        self.assertEqual(wizard.term_unit, "months")
+
+    def test_scheduled_entries_count_the_future_drafts(self):
+        """UX-05: el aviso cuenta los borradores programados; 'Asientos registrados' solo los publicados."""
+        loan, _wizard = self._full_flow(10000, 12, 12, term_unit="months", currency=self.usd, mode="bcv")
+        drafts = loan.line_ids.generated_move_ids.filtered(lambda m: m.state == "draft")
+        posted = loan.line_ids.generated_move_ids.filtered(lambda m: m.state == "posted")
+        self.assertTrue(drafts)
+        self.assertEqual(loan.nb_scheduled_entries, len(drafts))
+        self.assertEqual(loan.nb_posted_entries, len(posted))
+        draft_loan = self._new_loan(name="borrador")
+        self.assertEqual(draft_loan.nb_scheduled_entries, 0)
+
+    def test_permissions_use_the_native_accounting_groups(self):
+        """Solo el Administrador de contabilidad crea y confirma préstamos; los demás grupos de
+        contabilidad los leen (permisos nativos de account_loans, el módulo no define otros)."""
+        loan = self._new_loan(name="permisos")
+        Group = self.env.ref
+        manager = self.env["res.users"].create({
+            "name": "Admin conta", "login": "loan_manager",
+            "group_ids": [(6, 0, [Group("base.group_user").id, Group("account.group_account_manager").id])],
+        })
+        reader = self.env["res.users"].create({
+            "name": "Contador", "login": "loan_reader",
+            "group_ids": [(6, 0, [Group("base.group_user").id, Group("account.group_account_user").id])],
+        })
+        loan.with_user(manager).check_access("write")
+        loan.with_user(manager).check_access("create")
+        loan.with_user(reader).check_access("read")
+        for operation in ("write", "create", "unlink"):
+            with self.assertRaises(AccessError, msg=operation):
+                loan.with_user(reader).check_access(operation)
+
+    def test_scheduled_entries_button_lists_the_drafts(self):
+        loan, _wizard = self._full_flow(10000, 12, 12, term_unit="months", currency=self.usd, mode="bcv")
+        action = loan.action_open_scheduled_entries()
+        moves = self.env["account.move"].search(action["domain"])
+        self.assertEqual(set(moves.mapped("state")), {"draft"})
+        self.assertEqual(len(moves), loan.nb_scheduled_entries)
+
+    def test_payment_journal_requires_the_rate_of_today_with_a_clear_message(self):
+        """PB-01: con diario de pago falta la tasa de hoy -> aviso claro antes de crear nada;
+        sin diario de pago se confirma igual."""
+        self.env["res.currency.rate"].search([("currency_id", "=", self.usd.id), ("name", "=", "2026-11-30")]).unlink()  # "hoy" en Caracas al congelar el 01/12 UTC
+        journal = self._bank_journal(self.bank_usd, "PB1")
+        with self.assertRaises(UserError) as caught:
+            self._full_flow(10000, 12, 12, term_unit="months", currency=self.usd, mode="bcv", payment="at_anniversary", loan_values={"payment_journal_id": journal})
+        self.assertIn("11/30/2026", str(caught.exception))
+        self.assertFalse(self.env["account.move"].search([("loan_entry_type", "=", "payment")]))
+        loan, _wizard = self._full_flow(10000, 12, 12, term_unit="months", currency=self.usd, mode="bcv", payment="at_anniversary")
+        self.assertEqual(loan.state, "running")
+
+    def test_foreign_loan_requires_accounts_with_the_loan_currency(self):
+        """PB-02: la revaluación estándar solo incluye cuentas con moneda; el préstamo en divisa
+        exige cuentas de corto y largo plazo con su moneda, y el de Bs no."""
+        no_currency = self._new_loan(name="sin moneda")
+        self._compute_loan(no_currency, 10000, 12, 12, term_unit="months", currency=self.usd)
+        (no_currency.short_term_account_id | no_currency.long_term_account_id).currency_id = False
+        with self.assertRaises(UserError) as caught:
+            with freeze_time(TODAY):
+                no_currency.action_confirm()
+        self.assertIn("USD", str(caught.exception))
+        self.assertIn(self.short_term.display_name, str(caught.exception))
+        # con la moneda en las cuentas confirma y la revaluación estándar incluye la deuda
+        loan, _wizard = self._full_flow(
+            10000, 12, 12, term_unit="months", currency=self.usd, mode="bcv",
+            loan_values={"disbursement_account_id": self.bank_usd},
+        )
+        self.assertEqual(loan.short_term_account_id.currency_id, self.usd)
+        report = self.env.ref("account_reports.multicurrency_revaluation_report")
+        with freeze_time("2026-12-31 16:00:00"):
+            options = report.get_options({"date": {"mode": "single", "date_to": "2026-12-31", "filter": "custom"}})
+            lines = report._get_lines(options)
+        self.assertIn(loan.short_term_account_id.display_name, " ".join(line["name"] for line in lines))
+        # un préstamo en Bs no lleva moneda en las cuentas
+        bs_loan, _wizard = self._full_flow(1000000, 12, 12, term_unit="months", currency=self.vef, alternate=self.usd, mode="fixed", disbursement_rate=FIXED_RATE, loan_values={"name": "bs"})
+        self.assertFalse(bs_loan.short_term_account_id.currency_id)

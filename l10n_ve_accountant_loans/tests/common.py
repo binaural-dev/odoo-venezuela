@@ -166,7 +166,26 @@ class LoanCommon(TransactionCase):
             if disbursement_rate:
                 form.disbursement_rate = disbursement_rate
         wizard.action_save()
+        self._set_loan_account_currency(loan)
         return wizard
+
+    def _set_loan_account_currency(self, loan):
+        """La revaluación estándar solo incluye cuentas con moneda: las de un préstamo en divisa
+        la llevan (una pareja por divisa); las de un préstamo en Bs no. Si la cuenta ya se usó con
+        otra moneda en el mismo test se usa su pareja de esa divisa."""
+        currency = loan.loan_currency_id if loan.is_foreign_loan else self.env["res.currency"]
+        for field in ("short_term_account_id", "long_term_account_id"):
+            account = loan[field]
+            if account.currency_id == currency:
+                continue
+            if not account.currency_id and not self.env["account.move.line"].search_count([("account_id", "=", account.id)]):
+                account.currency_id = currency
+                continue
+            code = f"{account.code}.{currency.name or 'VEF'}"
+            sibling = self.env["account.account"].search([("code", "=", code)], limit=1) or account.copy(
+                {"code": code, "currency_id": currency.id}
+            )
+            loan[field] = sibling
 
     def _full_flow(self, amount, rate, term, **kwargs):
         loan_values = kwargs.pop("loan_values", {})

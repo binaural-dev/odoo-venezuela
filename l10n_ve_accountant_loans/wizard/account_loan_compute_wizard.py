@@ -35,7 +35,7 @@ class AccountLoanComputeWizard(models.TransientModel):
     term_unit = fields.Selection(
         [("years", "Years"), ("months", "Months")],
         string="Term Unit",
-        default="years",
+        default="months",
         required=True,
     )
     disbursement_rate = fields.Float(
@@ -234,6 +234,8 @@ class AccountLoanComputeWizard(models.TransientModel):
         "alternate_currency_id",
         "disbursement_rate",
         "installment_rate_mode",
+        "loan_id.rate_source",
+        "loan_id.skip_until_date",
     )
     def _compute_preview(self):
         for wizard in self:
@@ -244,7 +246,12 @@ class AccountLoanComputeWizard(models.TransientModel):
             if not rows:
                 wizard.preview = ""
                 continue
-            wizard.preview = wizard._render_preview(rows)
+            warning = ""
+            missing = wizard._get_missing_rate_dates(rows)
+            if missing:
+                # El mismo aviso con el que Aplicar rechazaría el plan, antes de pulsarlo.
+                warning = "(!) %s\n\n" % wizard._get_missing_rates_message(missing)
+            wizard.preview = warning + wizard._render_preview(rows)
 
     def _render_preview(self, rows):
         """Texto de ancho fijo con TODAS las cuotas (el estándar muestra solo 5 + 5). El ancho de
@@ -332,34 +339,37 @@ class AccountLoanComputeWizard(models.TransientModel):
         self._absorb_principal_rounding(lines)
         return action
 
-    def _check_past_rates(self):
-        """Las cuotas ya vencidas se publican al confirmar con la tasa BCV exacta de su día: se
-        revisa al aplicar que todas las pasadas estén cargadas (las futuras no importan, se
-        reemplazan por la real al publicar su asiento)."""
+    def _get_missing_rate_dates(self, rows):
+        """Fechas de cuotas ya vencidas (y del desembolso) sin tasa BCV exacta cargada: se
+        publican al confirmar con la tasa de su día. Las futuras no importan, se reemplazan por
+        la real al publicar su asiento."""
         self.ensure_one()
         loan = self.loan_id
         if not self._get_rate_currency() or loan.rate_source != "company":
-            return
+            return []
         today = fields.Date.context_today(self)
         skip = loan.skip_until_date
-        dates = [row["date"] for row in self._get_plan_rows() if row["date"] <= today and not (skip and row["date"] <= skip)]
+        dates = [row["date"] for row in rows if row["date"] <= today and not (skip and row["date"] <= skip)]
         if self.start_date <= today and not skip:
             dates.append(self.start_date)
-        missing = [
-            date
-            for date in sorted(set(dates))
-            if not self._lookup_exact_rate(date)
-        ]
+        return [date for date in sorted(set(dates)) if not self._lookup_exact_rate(date)]
+
+    def _get_missing_rates_message(self, missing):
+        self.ensure_one()
+        return _(
+            "There is no %(currency)s rate for these dates: %(dates)s. Load them in the "
+            "currency rates before applying (the future installments do not need one: "
+            "their entries use the real rate when they are posted).",
+            currency=self._get_rate_currency().name,
+            dates=", ".join(format_date(self.env, d) for d in missing[:12]) + ("..." if len(missing) > 12 else ""),
+        )
+
+    def _check_past_rates(self):
+        """Al aplicar deben estar cargadas las tasas de todas las cuotas ya vencidas."""
+        self.ensure_one()
+        missing = self._get_missing_rate_dates(self._get_plan_rows())
         if missing:
-            raise ValidationError(
-                _(
-                    "There is no %(currency)s rate for these dates: %(dates)s. Load them in the "
-                    "currency rates before applying (the future installments do not need one: "
-                    "their entries use the real rate when they are posted).",
-                    currency=self._get_rate_currency().name,
-                    dates=", ".join(format_date(self.env, d) for d in missing[:12]) + ("..." if len(missing) > 12 else ""),
-                )
-            )
+            raise ValidationError(self._get_missing_rates_message(missing))
 
     def _lookup_exact_rate(self, date):
         self.ensure_one()
