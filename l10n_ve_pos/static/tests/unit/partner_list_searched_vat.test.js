@@ -4,11 +4,10 @@ import { PosStore } from "@point_of_sale/app/services/pos_store";
 import "@l10n_ve_pos/overrides/screens/partner_list/partner_list";
 import "@l10n_ve_pos/overrides/services/pos_store";
 
+// Hereda de PartnerList.prototype: `editPartner` lee `this.searchedVat`, que es
+// un getter del prototipo; en un objeto plano daría `undefined`.
 function makeList(query, liveValue) {
-    return {
-        get searchedVat() {
-            return searchedVat(this);
-        },
+    return Object.assign(Object.create(PartnerList.prototype), {
         state: { query },
         searchInputRef: () => (liveValue === undefined ? null : { value: liveValue }),
         pos: {
@@ -16,7 +15,7 @@ function makeList(query, liveValue) {
             editPartner: async () => false,
         },
         clickPartner() {},
-    };
+    });
 }
 
 function searchedVat(list) {

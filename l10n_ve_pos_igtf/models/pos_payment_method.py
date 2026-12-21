@@ -50,6 +50,30 @@ class PosPaymentMethod(models.Model):
             or accounting_partner.with_company(company).property_account_receivable_id
         )
         igtf = currency.round(metadata["igtf_amount"])
+        company_currency = company.currency_id
+        company_igtf = metadata.get("company_igtf_amount") or 0.0
+        receivable_amounts = {"balance": igtf}
+        igtf_amounts = {"balance": -igtf}
+        if currency != company_currency:
+            if not company_currency.is_zero(company_igtf):
+                balance = company_currency.round(company_igtf)
+            else:
+                balance = currency._convert(
+                    igtf,
+                    company_currency,
+                    company,
+                    fields.Date.context_today(order, order.date_order),
+                )
+            receivable_amounts = {
+                "currency_id": currency.id,
+                "amount_currency": igtf,
+                "balance": balance,
+            }
+            igtf_amounts = {
+                "currency_id": currency.id,
+                "amount_currency": -igtf,
+                "balance": -balance,
+            }
         foreign_igtf = abs(metadata["foreign_igtf_amount"])
         foreign_currency = company.foreign_currency_id
         if foreign_currency:
@@ -71,7 +95,7 @@ class PosPaymentMethod(models.Model):
                         "name": self.name,
                         "account_id": receivable.id,
                         "partner_id": accounting_partner.id,
-                        "balance": igtf,
+                        **receivable_amounts,
                     }
                 ),
                 Command.create(
@@ -79,7 +103,7 @@ class PosPaymentMethod(models.Model):
                         "name": self.name,
                         "account_id": company.customer_account_igtf_id.id,
                         "partner_id": accounting_partner.id,
-                        "balance": -igtf,
+                        **igtf_amounts,
                     }
                 ),
             ],

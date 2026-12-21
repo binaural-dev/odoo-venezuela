@@ -40,6 +40,54 @@ class TestOutstandingWidgetAmount(CurrencyFixtureCommon):
         self.assertAlmostEqual(shown, 80.0 * 36.0, places=2)
         self.assertAlmostEqual(applied, shown, places=2)
 
+    def _usd_credit_booked_at(self, bs, usd, date):
+        """Crédito pendiente en USD cuyos Bs ya están fijados por el apunte (`bs`), con una tasa implícita
+        distinta de la del día por el redondeo a centavos: como un pago registrado por el monto de la factura."""
+        misc = self.env["account.journal"].search(
+            [("type", "=", "general"), ("company_id", "=", self.company.id)], limit=1)
+        move = self.env["account.move"].create({
+            "move_type": "entry", "date": date, "journal_id": misc.id,
+            "line_ids": [
+                Command.create({"account_id": self.bank["USD"].default_account_id.id, "partner_id": self.partner.id,
+                                "debit": bs, "credit": 0.0, "currency_id": self.usd.id, "amount_currency": usd}),
+                Command.create({"account_id": self.acc_receivable.id, "partner_id": self.partner.id,
+                                "debit": 0.0, "credit": bs, "currency_id": self.usd.id, "amount_currency": -usd}),
+            ],
+        })
+        move.action_post()
+        return move.line_ids.filtered(lambda l: l.account_id == self.acc_receivable)
+
+    def test_usd_payment_after_vef_invoice_is_not_devalued(self):
+        """Pago en USD posterior a la factura en VEF: se ofrece y se aplica el saldo en Bs del apunte (4.000,00),
+        no los 111,11 USD reconvertidos a la tasa del día (3.999,96): la divisa no se devalúa."""
+        invoice = self._invoice("2026-01-01", 4000.0)
+        line = self._usd_credit_booked_at(4000.0, 111.11, "2026-08-01")
+        shown, applied = self._shown_and_applied(invoice, line)
+        self.assertAlmostEqual(shown, 4000.0, places=2)
+        self.assertAlmostEqual(applied, 4000.0, places=2)
+        self.assertTrue(self.vef.is_zero(invoice.amount_residual))
+        self.assertEqual(invoice.payment_state, "paid")
+        self.assertTrue(self.usd.is_zero(line.amount_residual_currency))
+        self.assertTrue(self.vef.is_zero(line.amount_residual))
+        self.assertFalse(self.env["account.move"].search([("journal_id", "=", self.company.currency_exchange_journal_id.id),
+                                                          ("partner_id", "=", self.partner.id)]),
+                         "No hay diferencial de cambio: el pago cubre la factura exacta")
+
+    def test_usd_payment_same_day_as_vef_invoice_is_not_devalued(self):
+        invoice = self._invoice("2026-08-01", 4000.0)
+        line = self._usd_credit_booked_at(4000.0, 111.11, "2026-08-01")
+        shown, applied = self._shown_and_applied(invoice, line)
+        self.assertAlmostEqual(shown, 4000.0, places=2)
+        self.assertAlmostEqual(applied, 4000.0, places=2)
+        self.assertTrue(self.vef.is_zero(invoice.amount_residual))
+
+    def test_usd_payment_before_vef_invoice_keeps_the_invoice_rate(self):
+        """Pago anterior a la factura: no cambia, sigue valorándose a la tasa de la factura (36)."""
+        invoice = self._invoice("2026-08-01", 4000.0)
+        line = self._usd_credit_booked_at(4000.0, 100.0, "2026-01-01")
+        shown, _applied = self._shown_and_applied(invoice, line)
+        self.assertAlmostEqual(shown, 100.0 * 36.0, places=2)
+
     def test_usd_payment_exceeding_vef_invoice_leaves_payment_balance(self):
         """El pago (USD) vale más de lo que cubre la factura en VEF: se aplica
         solo lo de la factura y el resto del pago queda disponible."""

@@ -7,7 +7,7 @@
     "author": "binaural-dev",
     "website": "https://www.binauraldev.com",
     "category": "Stock Account",
-    "version": "20.0.1.0.1",
+    "version": "20.0.1.0.2",
     "depends": [
         "l10n_ve_stock",
         "l10n_ve_invoice",
@@ -45,6 +45,7 @@
     "application": True,
     "auto_install": False,
     "pre_init_hook": "pre_init_hook",
+    "post_init_hook": "post_init_hook",
     "installable": True,
     "binaural_migrated": True,
 }

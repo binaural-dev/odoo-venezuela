@@ -1182,3 +1182,208 @@ msgstr "cuenta de pagos salientes"
 #: model:ir.model,name:l10n_ve_pos.model_report_l10n_ve_pos_payment_report_pos
 msgid "report.l10n_ve_pos.payment_report_pos"
 msgstr ""
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/screens/payment_screen/payment_screen.js:0
+msgid "Change of the sale"
+msgstr "Vuelto de la venta"
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/services/pos_store.js:0
+msgid "Connection Lost"
+msgstr "Conexión perdida"
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/screens/payment_screen/payment_screen.js:0
+msgid "Payment method not available"
+msgstr "Método de pago no disponible"
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/screens/payment_screen/payment_screen.js:0
+msgid "The payment method %(method)s is not available in this register."
+msgstr "El método de pago %(method)s no está disponible en esta caja."
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/services/pos_store.js:0
+msgid "The register cannot be opened while offline. Please try again."
+msgstr "La caja no se puede abrir sin conexión. Inténtelo de nuevo."
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/screens/payment_screen/payment_screen.js:0
+msgid "There is nothing left to refund."
+msgstr "No queda nada por devolver."
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/screens/payment_screen/payment_screen.js:0
+msgid "This payment is the change given in the sale: it is not refunded."
+msgstr "Ese pago es el vuelto de la venta: no se devuelve."
+
+#. module: l10n_ve_pos
+#. odoo-python
+#: code:addons/l10n_ve_pos/models/pos_session.py:0
+msgid ""
+"The register cannot be opened: there is no %(currency)s rate for %(date)s. "
+"Load the rate of the day and try again."
+msgstr ""
+"No se puede abrir la caja: no hay tasa de %(currency)s para el %(date)s. "
+"Carga la tasa del día y vuelve a intentarlo."
+
+#. module: l10n_ve_pos
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_pos_session__foreign_rate_date
+msgid "Rate Date"
+msgstr "Fecha de la tasa"
+
+#. module: l10n_ve_pos
+#: model:ir.model.fields,help:l10n_ve_pos.field_pos_session__foreign_rate_date
+msgid ""
+"Day of the rate the session works with: the day it was opened. Every order "
+"of the session uses the rate of that day, even after midnight."
+msgstr ""
+"Día de la tasa con la que trabaja la sesión: el día en que se abrió. Todas "
+"las órdenes de la sesión usan la tasa de ese día, aun después de medianoche."
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/services/pos_store.js:0
+msgid "Session from a previous day"
+msgstr "Sesión de un día anterior"
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/services/pos_store.js:0
+msgid "No rate of the day"
+msgstr "Sin tasa del día"
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/services/pos_store.js:0
+msgid ""
+"There is no %(currency)s rate for %(date)s. Load the rate of the day before "
+"opening the register."
+msgstr ""
+"No hay tasa de %(currency)s para el %(date)s. Carga la tasa del día antes de "
+"abrir la caja."
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/services/pos_store.js:0
+msgid "Outdated rate"
+msgstr "Tasa desactualizada"
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/services/pos_store.js:0
+msgid ""
+"This register has an old rate loaded. The rate of the day is %(rate)s "
+"(%(currency)s, %(date)s). The data will be reloaded before opening the "
+"register."
+msgstr ""
+"Esta caja tiene cargada una tasa vieja. La tasa del día es %(rate)s "
+"(%(currency)s, %(date)s). Se recargarán los datos antes de abrir la caja."
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/services/pos_store.js:0
+msgid ""
+"This session was opened on %(date)s and every sale uses the rate of that "
+"day. Close it and open a new one to sell with today's rate."
+msgstr ""
+"Esta sesión se abrió el %(date)s y todas sus ventas usan la tasa de ese día. "
+"Ciérrala y abre una nueva para vender con la tasa de hoy."
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/services/pos_store.js:0
+msgid ""
+"This register has an old rate loaded and paid orders that were not sent "
+"yet. The register will open to send them and then reload its data with the "
+"rate of the day, %(rate)s (%(currency)s, %(date)s). Do not sell before the "
+"reload."
+msgstr ""
+"Esta caja tiene cargada una tasa vieja y órdenes pagadas sin enviar. La caja "
+"se abrirá para enviarlas y enseguida recargará sus datos con la tasa del "
+"día, %(rate)s (%(currency)s, %(date)s). No vendas antes de la recarga."
+
+#. module: l10n_ve_pos
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_report_pos_order__foreign_untaxed_total
+msgid "Foreign Untaxed Total"
+msgstr "Subtotal alterno"
+
+#. module: l10n_ve_pos
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_report_pos_order__foreign_total_billed
+msgid "Foreign Total Billed"
+msgstr "Total alterno"
+
+#. module: l10n_ve_pos
+#. odoo-python
+#: code:addons/l10n_ve_pos/report/pos_order_report.py:0
+msgid "Subtotal %s"
+msgstr "Subtotal %s"
+
+#. module: l10n_ve_pos
+#. odoo-python
+#: code:addons/l10n_ve_pos/report/pos_order_report.py:0
+msgid "Total %s"
+msgstr "Total %s"
+
+#. module: l10n_ve_pos
+#. odoo-python
+#: code:addons/l10n_ve_pos/models/pos_payment_method.py:0
+msgid ""
+"The journal %(journal)s and the cross journal %(cross_journal)s of the "
+"payment method %(method)s use the same suspense account %(account)s. Each "
+"journal must have its own suspense account."
+msgstr ""
+"El diario %(journal)s y el diario afectado de banco o efectivo "
+"%(cross_journal)s del método de pago %(method)s usan la misma cuenta "
+"transitoria %(account)s. Cada diario debe tener su propia cuenta transitoria."
+
+#. module: l10n_ve_pos
+#. odoo-python
+#: code:addons/l10n_ve_pos/models/pos_payment_method.py:0
+msgid ""
+"The journal %(journal)s of the payment method %(method)s is in "
+"%(journal_currency)s, but the Point of Sale %(pos)s works in "
+"%(pos_currency)s. The journal of a payment method must be in the currency "
+"of its Point of Sale."
+msgstr ""
+"El diario %(journal)s del método de pago %(method)s está en "
+"%(journal_currency)s, pero el punto de venta %(pos)s trabaja en "
+"%(pos_currency)s. El diario de un método de pago debe estar en la moneda de "
+"su punto de venta."
+
+#. module: l10n_ve_pos
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_pos_config__require_zero_change
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_res_config_settings__pos_require_zero_change
+msgid "Require Zero Change to Validate"
+msgstr "Exigir vuelto en cero para validar"
+
+#. module: l10n_ve_pos
+#: model:ir.model.fields,help:l10n_ve_pos.field_pos_config__require_zero_change
+#: model:ir.model.fields,help:l10n_ve_pos.field_res_config_settings__pos_require_zero_change
+msgid "When enabled, the Validate button in Point of Sale is only enabled when the order has zero remaining due and zero pending change."
+msgstr "Al activarse, el botón Validar en el Punto de Venta solo se habilita cuando el pedido queda sin saldo restante ni vuelto pendiente."
+
+#. module: l10n_ve_pos
+#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.pos_config_view_form_inherit
+msgid "Only enable the Validate button when the order has zero remaining due and zero pending change (after recording how change is given)."
+msgstr "Solo habilita el botón Validar cuando el pedido queda sin saldo restante ni vuelto pendiente (luego de marcar cómo se dará el vuelto)."
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/utils/order_payment_validation.js:0
+msgid "Pending change"
+msgstr "Vuelto pendiente"
+
+#. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/utils/order_payment_validation.js:0
+msgid "You must pay the exact amount or record how the change will be given before validating the order."
+msgstr "Debe cobrar el monto exacto o marcar cómo se dará el vuelto antes de validar el pedido."

@@ -17,7 +17,11 @@ class AccountMove(models.Model):
     _inherit = "account.move"
 
     correlative = fields.Char(
-        "Control Number", copy=False, help="Sequence control number"
+        "Control Number",
+        copy=False,
+        help="Control number assigned by the authorised printer. Leave it empty "
+        "on vendor bills issued by a fiscal machine or fiscal printer: they "
+        "have no control number.",
     )
     declaration_unique_of_customs = fields.Char(
         "Declaration unique of customs", copy=False
@@ -170,6 +174,16 @@ class AccountMove(models.Model):
         # config.discount_product_id, loyalty rewards, display_type
         # 'discount', ...). Those are legitimate price <= 0 lines.
         discount_lines = invoice_lines._get_discount_lines()
+        # A down payment already invoiced is deducted with an
+        # is_downpayment line whose subtotal is negative (quantity -1): the
+        # final invoice of a sale order (`sale`) and the PoS order that
+        # settles a sale order (`pos_sale`). The field comes from `sale`,
+        # which this module does not depend on. A zero subtotal stays
+        # blocked.
+        if "is_downpayment" in invoice_lines._fields:
+            discount_lines |= invoice_lines.filtered(
+                lambda line: line.is_downpayment and line.price_subtotal < 0
+            )
         # 'line_subsection' joined the layout-only family in Odoo 19. It
         # has price_unit = 0 by definition, so leaving it out of the skip
         # list below made any document using a subsection impossible to
@@ -595,48 +609,152 @@ class AccountMove(models.Model):
                         )
                     )
 
-            if move.correlative and not move.is_contingency:
-                base_domain = [
-                    ("id", "!=", move.id),
-                    ("company_id", "=", move.company_id.id),
-                    ("correlative", "=", move.correlative),
-                    ("state", "=", "posted"),
-                ]
-
-                if move.move_type in ("out_invoice", "out_refund"):
-                    repeated_moves = AccountMove.search(
-                        base_domain
-                        + [("move_type", "in", ("out_invoice", "out_refund"))],
-                        limit=1,
-                    )
-                elif move.move_type in ("in_invoice", "in_refund"):
-                    # Unlike sales, the control number of a vendor bill is
-                    # assigned by the vendor's own numbering, so uniqueness
-                    # is scoped per vendor, not company-wide.
-                    repeated_moves = AccountMove.search(
-                        base_domain
-                        + [
-                            ("move_type", "in", ("in_invoice", "in_refund")),
-                            (
-                                "commercial_partner_id",
-                                "=",
-                                move.commercial_partner_id.id,
-                            ),
-                        ],
-                        limit=1,
-                    )
-                else:
-                    repeated_moves = AccountMove
-
+            if (
+                move.correlative
+                and not move.is_contingency
+                and move.move_type in ("out_invoice", "out_refund")
+            ):
+                repeated_moves = AccountMove.search(
+                    [
+                        ("id", "!=", move.id),
+                        ("company_id", "=", move.company_id.id),
+                        ("correlative", "=", move.correlative),
+                        ("state", "=", "posted"),
+                        ("move_type", "in", ("out_invoice", "out_refund")),
+                    ],
+                    limit=1,
+                )
                 if repeated_moves:
-                    raise ValidationError(
-                        _(
-                            "The control number %(correlative)s is already in use "
-                            "by the confirmed invoice %(invoice)s.",
-                            correlative=move.correlative,
-                            invoice=repeated_moves.name,
-                        )
-                    )
+                    move._raise_repeated_correlative(repeated_moves)
+
+        self._check_vendor_duplicates()
+
+    @api.constrains("name")
+    def _check_vendor_correlative_on_name(self):
+        """A vendor bill without control number (fiscal machine) is told
+        apart by its invoice number, so the check also runs when the number
+        changes. It is kept apart from ``_check_correlative`` so that the
+        contingency rules do not run every time the number of a draft is
+        assigned."""
+        self.filtered(lambda move: not move.correlative)._check_vendor_duplicates()
+
+    def _get_vendor_duplicate_key(self):
+        """Return the ``(field, value)`` that identifies this vendor document
+        among the posted ones of the same vendor, or ``None`` when it does not
+        apply.
+
+        - With a control number (free form, digital printer or the vendor's
+          contingency forms), the control number identifies the document: it
+          is assigned by an authorised printer and is never repeated for the
+          same vendor.
+        - Fiscal machine documents have no control number (Providencia
+          SNAT/2011/00071): the field is left empty and the document is
+          identified by the invoice number (``name``) the machine assigned.
+          Drafts without number (``/``) are numbered by the sequence when
+          posted and cannot repeat.
+        """
+        self.ensure_one()
+        if self.is_contingency or self.move_type not in ("in_invoice", "in_refund"):
+            return None
+        if self.correlative:
+            return ("correlative", self.correlative)
+        if self.name and self.name != "/":
+            return ("name", self.name)
+        return None
+
+    def _get_repeated_vendor_bill(self):
+        """Return a posted vendor document that duplicates this one, if any.
+
+        A document with control number is a duplicate of another of the same
+        vendor with the same control number, whatever its invoice number. A
+        document without control number is a duplicate of another of the
+        same vendor, also without control number, with the same invoice
+        number. Only posted documents count, so drafts and cancelled ones
+        never block.
+
+        The vendor numbers its invoices regardless of which branch receives
+        them, and branches share the fiscal identity of the main company, so
+        the whole company tree is searched. The search is done with ``sudo``
+        because a user restricted to one branch cannot see the documents of
+        the others, and the duplicate would go unnoticed.
+        """
+        self.ensure_one()
+        key = self._get_vendor_duplicate_key()
+        if not key:
+            return self.browse()
+        field_name, value = key
+        domain = [
+            ("id", "!=", self.id),
+            ("company_id", "child_of", self.company_id.root_id.id),
+            ("state", "=", "posted"),
+            ("move_type", "in", ("in_invoice", "in_refund")),
+            ("commercial_partner_id", "=", self.commercial_partner_id.id),
+            (field_name, "=", value),
+        ]
+        if field_name == "name":
+            domain += ["|", ("correlative", "=", False), ("correlative", "=", "")]
+        return self.env["account.move"].sudo().search(domain, limit=1)
+
+    def _check_vendor_duplicates(self):
+        for move in self:
+            repeated_move = move._get_repeated_vendor_bill()
+            if repeated_move:
+                move._raise_repeated_correlative(repeated_move)
+
+    def _raise_repeated_correlative(self, repeated_move):
+        if not self.correlative:
+            raise ValidationError(
+                _(
+                    "The invoice number %(number)s of this vendor, without control "
+                    "number, is already registered in the confirmed document %(invoice)s.",
+                    number=self.name,
+                    invoice=repeated_move.name,
+                )
+            )
+        raise ValidationError(
+            _(
+                "The control number %(correlative)s is already in use "
+                "by the confirmed invoice %(invoice)s.",
+                correlative=self.correlative,
+                invoice=repeated_move.name,
+            )
+        )
+
+    def _check_vendor_correlative_before_post(self):
+        """Validate vendor duplicates when the documents are confirmed.
+
+        ``_check_correlative`` only runs when the control number or the invoice
+        number is written, so bills created as drafts and confirmed later
+        skipped the check. It runs before the posting so that this message,
+        and not the database unique index, is the one the user gets. Documents
+        confirmed together are compared against each other too.
+        """
+        batch = {}
+        for move in self:
+            key = move._get_vendor_duplicate_key()
+            if not key:
+                continue
+            repeated_move = move._get_repeated_vendor_bill()
+            if not repeated_move:
+                batch_key = (move.company_id.root_id.id, move.commercial_partner_id.id, *key)
+                repeated_move = batch.setdefault(batch_key, move)
+                if repeated_move == move:
+                    continue
+            move._raise_repeated_correlative(repeated_move)
+
+    def _is_debit_note(self):
+        """True si el documento es una nota de débito.
+
+        La ND nativa de Odoo (`account.debit.note`) se crea en el mismo diario
+        que su factura de origen, que normalmente no tiene `is_debit`; lo que la
+        identifica es `debit_origin_id`. El diario `is_debit` sigue valiendo
+        (NDs de cliente en diarios dedicados, sin factura de origen).
+        Una nota de crédito nunca es nota de débito.
+        """
+        self.ensure_one()
+        if self.move_type in ("out_refund", "in_refund"):
+            return False
+        return bool(self.debit_origin_id) or bool(self.journal_id.is_debit)
 
     def _is_debit_note(self):
         """Whether the document is a debit note: an invoice issued against
@@ -759,6 +877,7 @@ class AccountMove(models.Model):
             return self
 
         draft_moves._check_refund_against_origin()
+        draft_moves._check_vendor_correlative_before_post()
         res = super(AccountMove, draft_moves)._post(soft)
 
         for move in res:
@@ -770,7 +889,13 @@ class AccountMove(models.Model):
                 else:
                     invoice_print_type = None
 
-                if move.is_valid_to_sequence() and invoice_print_type != "fiscal":
+                # In a rehearsal that may be rolled back the control number would be lost
+                # (`nextval` is not undone): it is taken in the real run.
+                if (
+                    move.is_valid_to_sequence()
+                    and invoice_print_type != "fiscal"
+                    and not move._l10n_ve_skip_external()
+                ):
                     move.correlative = move.get_sequence()
 
         return res
@@ -825,7 +950,9 @@ class AccountMove(models.Model):
             [
                 ("code", "=", "invoice.correlative"),
                 ("company_id", "=", self.env.company.id),
-            ]
+            ],
+            order="id",
+            limit=1,
         )
         if not correlative:
             correlative = sequence.create(

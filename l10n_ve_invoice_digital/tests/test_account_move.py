@@ -7,13 +7,14 @@ from unittest.mock import patch, MagicMock
 from datetime import datetime, timedelta
 import logging
 import requests
+from odoo.addons.l10n_ve_invoice.tests.common import ForeignRateTransactionCase
 
 from .common import seed_daily_rates
 
 _logger = logging.getLogger(__name__)
 
 @tagged("post_install", "-at_install", "l10n_ve_invoice_digital", "invoice_digital") 
-class TestAccountMoveApiCalls(TransactionCase):
+class TestAccountMoveApiCalls(ForeignRateTransactionCase):
 
     def setUp(self):
         super().setUp()
@@ -191,6 +192,7 @@ class TestAccountMoveApiCalls(TransactionCase):
             'name': 'Cliente Prueba',
             'vat': 'J12345678',
             'prefix_vat': 'J',
+            'is_company': True,
             'country_id': self.env.ref('base.ve').id,
             'phone': '04141234567',
             'email': 'cliente@prueba.com',
@@ -1185,6 +1187,7 @@ class TestAccountMoveApiCalls(TransactionCase):
             'name': 'Sin Email',
             'vat': 'G12345679',
             'prefix_vat': 'G',
+            'is_company': True,
             'country_id': self.env.ref('base.ve').id,
             'phone': '04141234567',
             'street': 'Calle',
@@ -3704,6 +3707,7 @@ class TestAccountMoveSequenceValidation(TransactionCase):
             "name": "Cliente Test",
             "vat": "J12345678",
             "prefix_vat": "J",
+            "is_company": True,
             "country_id": self.env.ref("base.ve").id,
             "phone": "04141234567",
             "email": "test@test.com",
@@ -3886,6 +3890,7 @@ class TestAccountMovePaymentModeRequired(TransactionCase):
             "name": "Cliente Test",
             "vat": "J12345678",
             "prefix_vat": "J",
+            "is_company": True,
             "country_id": self.env.ref("base.ve").id,
             "phone": "04141234567",
             "email": "test@test.com",

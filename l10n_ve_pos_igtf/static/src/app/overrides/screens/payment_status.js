@@ -17,6 +17,8 @@ patch(PaymentScreenStatus.prototype, {
   get foreignTotalWithIgtfAmount() {
     return this.pos.formatForeignCurrency(this.props.order.get_foreign_total_with_igtf());
   },
+  // Un reembolso con IGTF fijo (el cobrado en la venta) muestra el desglose
+  // aunque ningún método de pago aplique IGTF.
   get isIgtf() {
     const order = this.props.order;
     return (

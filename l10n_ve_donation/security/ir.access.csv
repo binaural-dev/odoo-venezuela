@@ -1,0 +1,6 @@
+id,name,model_id,group_id/id,operation,domain
+access_donation_report_accountant,l10n_ve_donation.report accountant,l10n_ve_donation.report,account.group_account_readonly,r,
+access_donation_report_manager,l10n_ve_donation.report donation manager,l10n_ve_donation.report,l10n_ve_donation.group_donation_manager,r,
+access_donation_report_wizard_accountant,l10n_ve_donation.report.wizard accountant,l10n_ve_donation.report.wizard,account.group_account_readonly,crud,
+access_donation_report_wizard_manager,l10n_ve_donation.report.wizard donation manager,l10n_ve_donation.report.wizard,l10n_ve_donation.group_donation_manager,crud,
+donation_report_company_rule,Donations Report: multi-company,l10n_ve_donation.report,,r,"[('company_id', 'in', company_ids)]"

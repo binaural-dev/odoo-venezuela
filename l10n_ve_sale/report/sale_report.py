@@ -19,7 +19,11 @@ class SaleReport(models.Model):
                 "SUM(%s + (%s / COALESCE(NULLIF(%s, 0.0), 1.0) * (%s - %s)))",
                 subtotal, subtotal, table.price_subtotal, table.price_total, table.price_subtotal,
             ),
-            "foreign_currency_id": table.order_id.foreign_currency_id,
+            "foreign_currency_id": SQL(
+                "COALESCE(%s, %s)",
+                table.order_id.foreign_currency_id,
+                table.order_id.company_id.foreign_currency_id,
+            ),
         }
 
     @api.model
