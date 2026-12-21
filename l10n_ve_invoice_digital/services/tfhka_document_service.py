@@ -21,6 +21,9 @@ EXEMPT_TAX_GROUPS = ("Exento", "IVA 0%")
 # (HD-15696).
 TFHKA_MAX_INVOICE_AGE_DAYS = 45
 
+# Máximo de formas de pago que TFHKA acepta en el bloque formasPago.
+TFHKA_MAX_PAYMENT_FORMS = 5
+
 # Mapeo de grupo de impuesto de Odoo -> código/alícuota de TFHKA.
 TFHKA_TAX_CODE = {
     "IVA 8%": "R",
@@ -586,7 +589,18 @@ class TfhkaDocumentService(models.AbstractModel):
                 if due_date_obj >= emission_date:
                     due_date = due_date_obj.strftime("%d/%m/%Y")
                 else:
-                    raise TfhkaDataError(_("The expiration date cannot be less than the digitization date."))
+                    raise TfhkaDataError(
+                        _(
+                            "The due date (%(due_date)s) is earlier than the invoice date "
+                            "(%(invoice_date)s). Change the invoice's \"Due Date\" or its "
+                            "payment terms so it is not earlier than the invoice date, "
+                            "then retry the digitalization."
+                        )
+                        % {
+                            "due_date": due_date_obj.strftime("%d/%m/%Y"),
+                            "invoice_date": emission_date.strftime("%d/%m/%Y"),
+                        }
+                    )
             else:
                 due_date = emission_date.strftime("%d/%m/%Y")
 
@@ -895,10 +909,25 @@ class TfhkaDocumentService(models.AbstractModel):
                 payment_forms = self._prepare_payments(record, ctx)
 
                 if payment_forms:
-                    if len(payment_forms) > 5:
-                        raise TfhkaDataError(_("The maximum number of payment methods is 5. Please check your payment methods."))
+                    if len(payment_forms) > TFHKA_MAX_PAYMENT_FORMS:
+                        raise TfhkaDataError(
+                            _(
+                                "The invoice has %(count)s payments reconciled and The Factory "
+                                "HKA accepts at most %(max)s in the payment box. Unreconcile "
+                                "payments until %(max)s or fewer remain, or uncheck \"Show "
+                                "Payment Box\" on the invoice, then retry the digitalization."
+                            )
+                            % {"count": len(payment_forms), "max": TFHKA_MAX_PAYMENT_FORMS}
+                        )
                     if any(not method.get('forma') for method in payment_forms):
-                        raise TfhkaDataError(_("The payment method code is not configured in the journal."))
+                        raise TfhkaDataError(
+                            _(
+                                "A payment reconciled with the invoice comes from a journal "
+                                "without a TFHKA payment method. Set the \"Payment Method "
+                                "Code\" field on the journal of each payment, then retry the "
+                                "digitalization."
+                            )
+                        )
                     totals["formasPago"] = payment_forms
 
             if amounts_foreign:

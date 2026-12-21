@@ -185,6 +185,70 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
         self.assertIn("Some unrelated business error", inv.tfhka_digitalization_error)
 
     # ------------------------------------------------------------------
+    # Language of the digitalization (HT-14): the cron runs as the system
+    # user, usually en_US, so the document is always processed in es_VE for
+    # its error messages to come out in Spanish.
+    # ------------------------------------------------------------------
+
+    def _capture_lang_on_generate(self, inv):
+        seen = {}
+
+        def fake_generate(self):
+            seen["lang"] = self.env.lang
+            raise TfhkaDataError("sentinel")
+
+        with patch(GENERATE_DIGITAL_PATCH, fake_generate):
+            inv.with_context(lang="en_US")._tfhka_process_digitalization()
+        return seen.get("lang")
+
+    def test_process_digitalization_always_in_es_ve(self):
+        # Even with the company (and the cron) in English, the document is
+        # digitalized in es_VE.
+        self.env["res.lang"]._activate_lang("es_VE")
+        self.company.partner_id.lang = "en_US"
+        inv = self._create_invoice()
+        inv._tfhka_enqueue_digitalization()
+
+        self.assertEqual(self._capture_lang_on_generate(inv), "es_VE")
+        self.assertEqual(inv.tfhka_digitalization_state, "data_error")
+
+    def test_process_digitalization_keeps_language_without_es_ve(self):
+        # es_VE not installed: nothing to switch to, the current language stays.
+        with patch.object(type(self.env["res.lang"]), "get_installed", return_value=[("en_US", "English")]):
+            inv = self._create_invoice()
+            inv._tfhka_enqueue_digitalization()
+            self.assertEqual(self._capture_lang_on_generate(inv), "en_US")
+
+    def test_process_digitalization_message_is_translated(self):
+        # The text stored on the document and posted in the chatter must
+        # come out in Spanish even when the cron's and the company's own
+        # language is en_US.
+        self.env["res.lang"]._activate_lang("es_VE")
+        self.env["ir.module.module"]._load_module_terms(["l10n_ve_invoice_digital"], ["es_VE"], overwrite=True)
+        self.company.partner_id.lang = "en_US"
+        inv = self._create_invoice()
+        inv._tfhka_enqueue_digitalization()
+
+        def fake_generate(self):
+            # Same msgid tfhka.document.service raises for a due date earlier
+            # than the invoice date, translated with the record's own env.
+            raise TfhkaDataError(self.env._(
+                "The due date (%(due_date)s) is earlier than the invoice date "
+                "(%(invoice_date)s). Change the invoice's \"Due Date\" or its "
+                "payment terms so it is not earlier than the invoice date, "
+                "then retry the digitalization.",
+                due_date="01/01/2026",
+                invoice_date="02/01/2026",
+            ))
+
+        with patch(GENERATE_DIGITAL_PATCH, fake_generate):
+            inv.with_context(lang="en_US")._tfhka_process_digitalization()
+
+        self.assertEqual(inv.tfhka_digitalization_state, "data_error")
+        self.assertIn("Fecha de vencimiento", inv.tfhka_digitalization_error)
+        self.assertIn("reintente la digitalización", inv.tfhka_digitalization_error)
+
+    # ------------------------------------------------------------------
     # error vs data_error classification (by TFHKA business code)
     # ------------------------------------------------------------------
 

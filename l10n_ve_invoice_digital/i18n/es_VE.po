@@ -1276,9 +1276,15 @@ msgstr ""
 #. module: l10n_ve_invoice_digital
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
-msgid "The expiration date cannot be less than the digitization date."
+msgid ""
+"The due date (%(due_date)s) is earlier than the invoice date "
+"(%(invoice_date)s). Change the invoice's \"Due Date\" or its payment terms "
+"so it is not earlier than the invoice date, then retry the digitalization."
 msgstr ""
-"La fecha de vencimiento no puede ser menor que la fecha de digitalización."
+"La fecha de vencimiento (%(due_date)s) es anterior a la fecha de la factura "
+"(%(invoice_date)s). Cambie la «Fecha de vencimiento» o los «Términos de "
+"pago» de la factura para que no sea anterior a la fecha de la factura y "
+"reintente la digitalización."
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
@@ -1296,11 +1302,15 @@ msgstr "La fecha de la factura no está definida."
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
 msgid ""
-"The maximum number of payment methods is 5. Please check your payment "
-"methods."
+"The invoice has %(count)s payments reconciled and The Factory HKA accepts at "
+"most %(max)s in the payment box. Unreconcile payments until %(max)s or fewer "
+"remain, or uncheck \"Show Payment Box\" on the invoice, then retry the "
+"digitalization."
 msgstr ""
-"El número máximo de formas de pago es 5. Por favor, revise sus formas de "
-"pago."
+"La factura tiene %(count)s pagos conciliados y The Factory HKA acepta como "
+"máximo %(max)s en el cuadro de pago. Rompa la conciliación de pagos hasta "
+"dejar %(max)s o menos, o desmarque «Mostrar cuadro de pago» en la factura, y"
+" reintente la digitalización."
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
@@ -1317,8 +1327,14 @@ msgstr "El código de forma de pago ya existe"
 #. module: l10n_ve_invoice_digital
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
-msgid "The payment method code is not configured in the journal."
-msgstr "El código de forma de pago no está configurado en el diario."
+msgid ""
+"A payment reconciled with the invoice comes from a journal without a TFHKA "
+"payment method. Set the \"Payment Method Code\" field on the journal of each "
+"payment, then retry the digitalization."
+msgstr ""
+"Un pago conciliado con la factura viene de un diario sin forma de pago TFHKA."
+" Configure el campo «Código de forma de pago» en el diario de cada pago y "
+"reintente la digitalización."
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python

@@ -67,6 +67,11 @@ CLOCK_SKEW_MARGIN = timedelta(seconds=30)
 # in flight.
 STUCK_PROCESSING_GRACE_PERIOD = timedelta(minutes=1)
 
+# Language every queued document is digitalized in, regardless of the cron
+# user's or the company's language: the messages it produces (errors stored
+# on the document, chatter notes) are read by Venezuelan users (HT-14).
+TFHKA_DIGITALIZATION_LANG = "es_VE"
+
 
 class TfhkaDigitalizationMixin(models.AbstractModel):
     """Digitalization queue fields, shared by every TFHKA-digitalizable
@@ -189,6 +194,18 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 "tfhka_digitalization_error": False,
             })
 
+    def _tfhka_get_digitalization_lang(self):
+        """Language the queue uses to digitalize this document: always es_VE,
+        whatever the language of the cron user or of the company (HT-14:
+        TFHKA is Venezuelan fiscal printing, its users read Spanish). False
+        when es_VE is not installed, and then the current language is kept.
+
+        The digitalization always runs in the cron, never in the request of
+        the user who confirmed the document, so the user's own language is
+        not available here."""
+        installed = {code for code, _name in self.env["res.lang"].get_installed()}
+        return TFHKA_DIGITALIZATION_LANG if TFHKA_DIGITALIZATION_LANG in installed else False
+
     def _tfhka_process_digitalization(self):
         """Digitalize this single document. Returns True/False (success/failure).
 
@@ -208,6 +225,13 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         an attempt already in flight.
         """
         self.ensure_one()
+        # The cron runs as the system user, whose language is usually en_US:
+        # every message built here (TfhkaDataError, chatter notes, the text
+        # stored in tfhka_digitalization_error) would come out in English.
+        # Process the document in Spanish instead (HT-14).
+        lang = self._tfhka_get_digitalization_lang()
+        if lang and lang != self.env.lang:
+            return self.with_context(lang=lang)._tfhka_process_digitalization()
         if self.tfhka_digitalization_state != "queued":
             _logger.warning(
                 "TFHKA: refusing to digitalize %s #%s -- state is %r, not "
