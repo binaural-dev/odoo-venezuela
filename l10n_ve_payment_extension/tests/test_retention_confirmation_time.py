@@ -30,8 +30,23 @@ class TestRetentionConfirmationTime(RetentionTestCommon):
 
     def test_time_is_shown_in_caracas_timezone(self):
         retention = self._create_iva_retention()
-        retention.confirmation_datetime = datetime(2026, 10, 21, 15, 30, 5)
-        self.assertEqual(retention._get_confirmation_time_display(), "11:30:05")
+        retention.write({
+            "state": "emitted",
+            "confirmation_datetime": datetime(2026, 10, 21, 15, 30, 5),
+        })
+        caracas = retention.with_context(tz="America/Caracas")
+        self.assertEqual(caracas._get_confirmation_time_display(), "11:30:05")
+        # Another timezone must give another time: it follows the context tz.
+        madrid = retention.with_context(tz="Europe/Madrid")
+        self.assertEqual(madrid._get_confirmation_time_display(), "17:30:05")
+
+    def test_draft_does_not_show_time(self):
+        retention = self._create_iva_retention()
+        retention.write({
+            "confirmation_datetime": datetime(2026, 10, 21, 15, 30, 5),
+        })
+        self.assertEqual(retention.state, "draft")
+        self.assertEqual(retention._get_confirmation_time_display(), "")
 
     def test_draft_and_legacy_have_no_time(self):
         retention = self._create_iva_retention()
@@ -60,8 +75,21 @@ class TestRetentionConfirmationTime(RetentionTestCommon):
         self.assertTrue(retention._get_confirmation_time_display())
         self.assertFalse(retention.copy().confirmation_datetime)
 
+        # Back to draft clears the time; confirming again stamps a new one.
+        retention.action_cancel()
+        self.assertEqual(retention._get_confirmation_time_display(), "")
+        retention.action_draft()
+        self.assertEqual(retention.state, "draft")
+        self.assertFalse(retention.confirmation_datetime)
+        self.assertEqual(retention._get_confirmation_time_display(), "")
+        retention.action_post()
+        self.assertEqual(retention.state, "emitted")
+        self.assertTrue(retention.confirmation_datetime)
+
     def _render_voucher(self, retention):
-        html = self.env["ir.actions.report"]._render_qweb_html(
+        html = self.env["ir.actions.report"].with_context(
+            tz=retention.env.context.get("tz")
+        )._render_qweb_html(
             "l10n_ve_payment_extension.retention_voucher_template", retention.ids
         )[0]
         return html.decode() if isinstance(html, bytes) else html
@@ -88,4 +116,6 @@ class TestRetentionConfirmationTime(RetentionTestCommon):
                 retention.write({"state": "emitted"})
                 self.assertNotIn("11:30:05", self._render_voucher(retention))
                 retention.confirmation_datetime = datetime(2026, 10, 21, 15, 30, 5)
-                self.assertIn("11:30:05", self._render_voucher(retention))
+                self.assertIn(
+                    "11:30:05", self._render_voucher(retention.with_context(tz="America/Caracas"))
+                )

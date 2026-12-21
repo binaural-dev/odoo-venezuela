@@ -53,6 +53,8 @@
                                 readonly="type == 'in_invoice'" />
                             <field name="date"
                                 readonly="type == 'in_invoice' or state in ['emitted', 'cancel']" />
+                            <field name="confirmation_datetime"
+                                invisible="state != 'emitted' or not confirmation_datetime" />
                         </group>
                         <notebook colspan="4">
                             <page name="retention_lines" string="Retention Lines">
