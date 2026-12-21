@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from odoo import _, fields, models, tools
 from odoo.exceptions import AccessError, UserError
+from odoo.tools.misc import get_lang
 
 from ..services.tfhka_client import TFHKA_ENDPOINTS, TfhkaConnectionError, _is_rate_limit_message
 from ..services.tfhka_service_base import TfhkaDataError
@@ -66,11 +67,6 @@ CLOCK_SKEW_MARGIN = timedelta(seconds=30)
 # duplicate resubmission or wrongly erroring out a call that may still be
 # in flight.
 STUCK_PROCESSING_GRACE_PERIOD = timedelta(minutes=1)
-
-# Language every queued document is digitalized in, regardless of the cron
-# user's or the company's language: the messages it produces (errors stored
-# on the document, chatter notes) are read by Venezuelan users (HT-14).
-TFHKA_DIGITALIZATION_LANG = "es_VE"
 
 
 class TfhkaDigitalizationMixin(models.AbstractModel):
@@ -195,16 +191,25 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             })
 
     def _tfhka_get_digitalization_lang(self):
-        """Language the queue uses to digitalize this document: always es_VE,
-        whatever the language of the cron user or of the company (HT-14:
-        TFHKA is Venezuelan fiscal printing, its users read Spanish). False
-        when es_VE is not installed, and then the current language is kept.
+        """Language the queue uses for this document: the one of its
+        company's partner (HT-14). ``get_lang`` falls back to an installed
+        language when that one is empty or not installed.
 
-        The digitalization always runs in the cron, never in the request of
-        the user who confirmed the document, so the user's own language is
-        not available here."""
-        installed = {code for code, _name in self.env["res.lang"].get_installed()}
-        return TFHKA_DIGITALIZATION_LANG if TFHKA_DIGITALIZATION_LANG in installed else False
+        The digitalization always runs in the cron (as OdooBot, usually
+        en_US), never in the request of the user who confirmed the document,
+        so the user's own language is not available here. Resolved per
+        document, since one cron run processes documents of every company."""
+        self.ensure_one()
+        company = self.company_id if "company_id" in self._fields else self.env.company
+        return get_lang(self.env, company.partner_id.lang).code
+
+    def _tfhka_with_digitalization_lang(self):
+        """This document in its company's language (see
+        ``_tfhka_get_digitalization_lang``): every message built from it
+        (TfhkaDataError, chatter notes, tfhka_digitalization_error) and the
+        translatable fields read for the payload come out in that language."""
+        self.ensure_one()
+        return self.with_context(lang=self._tfhka_get_digitalization_lang())
 
     def _tfhka_process_digitalization(self):
         """Digitalize this single document. Returns True/False (success/failure).
@@ -225,13 +230,9 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         an attempt already in flight.
         """
         self.ensure_one()
-        # The cron runs as the system user, whose language is usually en_US:
-        # every message built here (TfhkaDataError, chatter notes, the text
-        # stored in tfhka_digitalization_error) would come out in English.
-        # Process the document in Spanish instead (HT-14).
-        lang = self._tfhka_get_digitalization_lang()
-        if lang and lang != self.env.lang:
-            return self.with_context(lang=lang)._tfhka_process_digitalization()
+        # The cron runs as OdooBot, usually en_US: process the document in its
+        # company's language instead, so its messages are translated (HT-14).
+        self = self._tfhka_with_digitalization_lang()
         if self.tfhka_digitalization_state != "queued":
             _logger.warning(
                 "TFHKA: refusing to digitalize %s #%s -- state is %r, not "
@@ -407,6 +408,9 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         False if it's still within STUCK_PROCESSING_GRACE_PERIOD and was
         left untouched in 'processing'."""
         self.ensure_one()
+        # Same language as the digitalization itself (HT-14): these are the
+        # messages that warn about a possible duplicate document.
+        self = self._tfhka_with_digitalization_lang()
         log_entry = self.env["tfhka.api.log"].sudo().search(
             [
                 ("res_model", "=", self._name),

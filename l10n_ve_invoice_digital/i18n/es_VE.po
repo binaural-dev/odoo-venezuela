@@ -1278,13 +1278,14 @@ msgstr ""
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
 msgid ""
 "The due date (%(due_date)s) is earlier than the invoice date "
-"(%(invoice_date)s). Change the invoice's \"Due Date\" or its payment terms "
-"so it is not earlier than the invoice date, then retry the digitalization."
+"(%(invoice_date)s). Reset the invoice to draft, change its \"Due Date\" or "
+"its payment terms so it is not earlier than the invoice date, confirm it "
+"again and retry the digitalization."
 msgstr ""
 "La fecha de vencimiento (%(due_date)s) es anterior a la fecha de la factura "
-"(%(invoice_date)s). Cambie la «Fecha de vencimiento» o los «Términos de "
-"pago» de la factura para que no sea anterior a la fecha de la factura y "
-"reintente la digitalización."
+"(%(invoice_date)s). Pase la factura a borrador, cambie su «Fecha de "
+"vencimiento» o sus «Términos de pago» para que no sea anterior a la fecha "
+"de la factura, vuelva a confirmarla y reintente la digitalización."
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
@@ -1303,14 +1304,15 @@ msgstr "La fecha de la factura no está definida."
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
 msgid ""
 "The invoice has %(count)s payments reconciled and The Factory HKA accepts at "
-"most %(max)s in the payment box. Unreconcile payments until %(max)s or fewer "
-"remain, or uncheck \"Show Payment Box\" on the invoice, then retry the "
-"digitalization."
+"most %(max)s in the payment box. Uncheck \"Show Payment Box\" on the invoice "
+"and retry the digitalization. If the payment box must be printed, "
+"unreconcile payments until %(max)s or fewer remain instead."
 msgstr ""
 "La factura tiene %(count)s pagos conciliados y The Factory HKA acepta como "
-"máximo %(max)s en el cuadro de pago. Rompa la conciliación de pagos hasta "
-"dejar %(max)s o menos, o desmarque «Mostrar cuadro de pago» en la factura, y"
-" reintente la digitalización."
+"máximo %(max)s en el cuadro de pago. Desmarque «Mostrar cuadro de pago» en "
+"la factura y reintente la digitalización. Si el cuadro de pago debe salir "
+"impreso, rompa en su lugar la conciliación de pagos hasta dejar %(max)s o "
+"menos."
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python

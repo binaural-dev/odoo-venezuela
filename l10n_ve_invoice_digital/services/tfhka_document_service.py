@@ -579,9 +579,10 @@ class TfhkaDocumentService(models.AbstractModel):
                     raise TfhkaDataError(
                         _(
                             "The due date (%(due_date)s) is earlier than the invoice date "
-                            "(%(invoice_date)s). Change the invoice's \"Due Date\" or its "
-                            "payment terms so it is not earlier than the invoice date, "
-                            "then retry the digitalization."
+                            "(%(invoice_date)s). Reset the invoice to draft, change its "
+                            "\"Due Date\" or its payment terms so it is not earlier than "
+                            "the invoice date, confirm it again and retry the "
+                            "digitalization."
                         )
                         % {
                             "due_date": due_date_obj.strftime("%d/%m/%Y"),
@@ -900,9 +901,10 @@ class TfhkaDocumentService(models.AbstractModel):
                         raise TfhkaDataError(
                             _(
                                 "The invoice has %(count)s payments reconciled and The Factory "
-                                "HKA accepts at most %(max)s in the payment box. Unreconcile "
-                                "payments until %(max)s or fewer remain, or uncheck \"Show "
-                                "Payment Box\" on the invoice, then retry the digitalization."
+                                "HKA accepts at most %(max)s in the payment box. Uncheck "
+                                "\"Show Payment Box\" on the invoice and retry the "
+                                "digitalization. If the payment box must be printed, "
+                                "unreconcile payments until %(max)s or fewer remain instead."
                             )
                             % {"count": len(payment_forms), "max": TFHKA_MAX_PAYMENT_FORMS}
                         )
