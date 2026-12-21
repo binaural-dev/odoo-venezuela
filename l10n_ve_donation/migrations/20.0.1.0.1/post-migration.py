@@ -1,3 +1,4 @@
+import json
 from ast import literal_eval
 
 from odoo import SUPERUSER_ID, api
@@ -23,7 +24,10 @@ def migrate(cr, version):
     try:
         domain = literal_eval(action.domain)
     except (ValueError, SyntaxError):
-        return
+        try:
+            domain = json.loads(action.domain)
+        except ValueError:
+            return
     if not isinstance(domain, list):
         return
     if [tuple(leaf) if isinstance(leaf, list) else leaf for leaf in domain] == OLD_SCRAP_DOMAIN:

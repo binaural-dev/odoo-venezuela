@@ -40,7 +40,7 @@
                     <td t-out="row['line'].product_id.default_code or ''" />
                     <td t-out="row['line'].product_id.name" />
                     <td class="text-end" t-out="row['line'].quantity" t-options="{'widget': 'float', 'decimal_precision': 'Product Unit'}" />
-                    <td t-out="row['line'].product_uom_id.name" />
+                    <td t-out="row['line'].uom_id.name" />
                     <td t-out="row['line'].lot_id.name or ''" />
                     <td><span t-if="row.get('expiration_date')" t-out="row['expiration_date']" /></td>
                     <t t-if="row.get('no_value')">

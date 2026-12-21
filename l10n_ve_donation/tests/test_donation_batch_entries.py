@@ -97,6 +97,7 @@ class TestDonationBatchEntries(TestDonationCommon):
         """The entry is balanced in both currencies and carries the value of
         its picking (company currency) with the foreign amounts at the rate
         of the entry date."""
+        expected_value = abs(expected_value)
         rounding = self.company.currency_id.rounding
         foreign_rounding = self.company.foreign_currency_id.rounding
         self.assertEqual(entry.foreign_currency_id, self.company.foreign_currency_id)

@@ -58,6 +58,7 @@ class AccountMove(models.Model):
         for move in self:
             move.is_stock_valuation_entry = bool(move.stock_move_ids)
 
+    @api.depends_context("uid")
     def _compute_can_reverse_donation_move(self):
         for move in self:
             move.can_reverse_donation_move = (

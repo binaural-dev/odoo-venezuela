@@ -1,7 +1,9 @@
 import re
+from datetime import timedelta
 
+from odoo import fields
 from odoo.exceptions import UserError
-from odoo.tests import tagged
+from odoo.tests import freeze_time, tagged
 from odoo.tools import float_compare
 
 from .common import TestDonationReceptionCommon
@@ -42,8 +44,14 @@ class TestDonationDeclaredValue(TestDonationReceptionCommon):
         self._assert_value(sum(income.mapped("credit")), 30000.0)
 
     def test_02_the_average_cost_is_recomputed_with_the_declared_value(self):
-        """10 u at 5.000 in stock and 10 u declared at 4.000: the cost is 4.500."""
-        self.product_average.standard_price = 5000.0
+        """10 u at 5.000 in stock and 10 u declared at 4.000: the cost is 4.500.
+
+        The cost is loaded before the receptions, as a user does. The average
+        cost of the core starts from the last manual cost and ignores the moves
+        dated at or before it (to the second), so a cost and a reception in the
+        same second would leave the reception out of the average."""
+        with freeze_time(fields.Datetime.now() - timedelta(seconds=1)):
+            self.product_average.standard_price = 5000.0
         self._stock_in(self.product_average, 10)
         self.assertEqual(self.product_average.standard_price, 5000.0)
         picking = self._support(self._reception(quantity=10, price=4000.0))
