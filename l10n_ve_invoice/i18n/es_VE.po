@@ -464,6 +464,20 @@ msgid "Is Debit"
 msgstr "Débito"
 
 #. module: l10n_ve_invoice
+#: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_journal__digital_invoice_provider
+msgid "Digital Invoice Provider"
+msgstr "Imprenta digital"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,help:l10n_ve_invoice.field_account_journal__digital_invoice_provider
+msgid ""
+"Digital invoice printer (imprenta digital) that processes the invoices of "
+"this journal. Each printer module adds its own option."
+msgstr ""
+"Imprenta digital que procesa las facturas de este diario. Cada módulo de "
+"imprenta agrega su propia opción."
+
+#. module: l10n_ve_invoice
 #: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_bank_statement_line__is_debit_journal
 #: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_move__is_debit_journal
 msgid "Is Debit Journal"

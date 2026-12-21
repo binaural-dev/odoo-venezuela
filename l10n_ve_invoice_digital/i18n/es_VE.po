@@ -323,15 +323,12 @@ msgid "Digital invoicing with payment registration"
 msgstr "Facturación digital con registro de pagos"
 
 #. module: l10n_ve_invoice_digital
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
 msgid "Digitalization Error"
 msgstr "Error de Digitalización"
 
 #. module: l10n_ve_invoice_digital
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_invoice_tree_inherit_tfhka_digitalization
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_list_inherit_tfhka_digitalization
@@ -347,11 +344,16 @@ msgstr "Digitalización con Pago Tfhka"
 
 #. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__is_digitalized
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
 msgid "Digitized"
 msgstr "Digitalizado"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__is_digitalized
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
+msgid "Digitized (TFHKA)"
+msgstr "Digitalizado (TFHKA)"
 
 #. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_res_config_settings__dispatch_guide_digital_tfhka
@@ -615,6 +617,12 @@ msgstr "Asiento contable"
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__journal_digital_invoice
 msgid "Journal Is Digital"
 msgstr "Diario es digital"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__journal_is_tfhka
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__journal_is_tfhka
+msgid "Journal Is TFHKA"
+msgstr "Diario es de TFHKA"
 
 #. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention_alert_wizard__write_uid
@@ -953,6 +961,7 @@ msgstr "Asistente de Anulación TFHKA"
 #. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_digitalization_error
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_digitalization_error
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
 msgid "TFHKA Digitalization Error"
 msgstr "Error de Digitalización TFHKA"
 
@@ -965,6 +974,8 @@ msgstr "Campos de Cola de Digitalización TFHKA"
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_digitalization_state
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_digitalization_state
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_account_invoice_filter_inherit_tfhka_digitalization
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_invoice_tree_inherit_tfhka_digitalization
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
 msgid "TFHKA Digitalization Status"
 msgstr "Estado de Digitalización TFHKA"
 
@@ -1172,6 +1183,11 @@ msgstr ""
 "Las siguientes facturas deben tener el pago en proceso, estar pagadas, o "
 "haber sido revertidas antes de poder digitalizarse:\n"
 "%s"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields.selection,name:l10n_ve_invoice_digital.selection__account_journal__digital_invoice_provider__tfhka
+msgid "The Factory HKA"
+msgstr "The Factory HKA"
 
 #. module: l10n_ve_invoice_digital
 #: model:ir.model,name:l10n_ve_invoice_digital.model_tfhka_api_log
@@ -1458,12 +1474,20 @@ msgstr "URL Tfhka"
 #. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__journal_digital_invoice
 #: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__journal_digital_invoice
+msgid "Whether the journal has digital invoicing enabled (any printer)."
+msgstr ""
+"Indica si el diario tiene la facturación digital activada (de cualquier "
+"imprenta)."
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__journal_is_tfhka
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__journal_is_tfhka
 msgid ""
-"Used to hide the TFHKA digitalization fields when the journal is not "
-"digital."
+"Used to hide the TFHKA digitalization fields when the journal is not digital "
+"or is processed by another digital printer."
 msgstr ""
 "Se usa para ocultar los campos de digitalización TFHKA cuando el diario no "
-"es digital."
+"es digital o lo procesa otra imprenta digital."
 
 #. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_res_config_settings__username_tfhka
@@ -1729,9 +1753,31 @@ msgstr "Las siguientes facturas no están confirmadas (posted): %(names)s"
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_batch_service.py:0
 msgid ""
-"The following invoices belong to a journal that is not digital: %(names)s"
+"The following invoices belong to a journal that is not digital or is not "
+"processed by TFHKA: %(names)s"
 msgstr ""
-"Las siguientes facturas pertenecen a un diario que no es digital: %(names)s"
+"Las siguientes facturas pertenecen a un diario que no es digital o que no "
+"procesa TFHKA: %(names)s"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/account_move.py:0
+msgid ""
+"The following invoices belong to a journal that is not digital or is not "
+"processed by TFHKA: %(names)s"
+msgstr ""
+"Las siguientes facturas pertenecen a un diario que no es digital o que no "
+"procesa TFHKA: %(names)s"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/account_journal.py:0
+msgid ""
+"The journal %(journal)s has digital invoicing enabled but no Digital Invoice "
+"Provider. Please select one."
+msgstr ""
+"El diario %(journal)s tiene la facturación digital activada pero no tiene "
+"Imprenta digital. Por favor seleccione una."
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python

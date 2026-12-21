@@ -62,6 +62,7 @@ class TestTfhkaBatchService(TransactionCase):
             "type": "sale",
             "company_id": self.company.id,
             "digital_invoice": True,
+            "digital_invoice_provider": "tfhka",
             "sequence_id": seq.id,
         })
         self.partner = self.env["res.partner"].create({

@@ -2260,6 +2260,7 @@ class TestAccountMoveApiCalls(TransactionCase):
             'type': 'general',
             'company_id': self.company.id,
             'digital_invoice': True,
+            'digital_invoice_provider': 'tfhka',
         })
         entry = self.env['account.move'].create({
             'move_type': 'entry',
@@ -2268,7 +2269,7 @@ class TestAccountMoveApiCalls(TransactionCase):
         })
         self.assertFalse(entry._is_eligible_for_tfhka())
 
-        self.journal.digital_invoice = True
+        self.journal.write({"digital_invoice": True, "digital_invoice_provider": "tfhka"})
         inv = self._create_invoice(
             products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
         )
@@ -2391,7 +2392,7 @@ class TestAccountMoveApiCalls(TransactionCase):
         # alerta de l10n_ve_accountant (devuelve la accion del wizard en vez
         # de contabilizar); hay que pasar move_action_post_alert=True para
         # que la factura llegue realmente a "posted".
-        self.journal.digital_invoice = True
+        self.journal.write({"digital_invoice": True, "digital_invoice_provider": "tfhka"})
         inv1 = self._create_invoice(
             products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
             post_context={"move_action_post_alert": True},
@@ -2440,7 +2441,7 @@ class TestAccountMoveApiCalls(TransactionCase):
         # action_post() sin contexto queda interceptado por el wizard de
         # alerta de l10n_ve_accountant; hace falta move_action_post_alert=True
         # para que la factura llegue a "posted".
-        self.journal.digital_invoice = True
+        self.journal.write({"digital_invoice": True, "digital_invoice_provider": "tfhka"})
         inv = self._create_invoice(
             products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
             post_context={"move_action_post_alert": True},
@@ -2451,7 +2452,7 @@ class TestAccountMoveApiCalls(TransactionCase):
         self.assertTrue(inv.show_digital_credit_note)
 
     def test_155_compute_invisible_check_digital_journal_credit_note(self):
-        self.journal.digital_invoice = True
+        self.journal.write({"digital_invoice": True, "digital_invoice_provider": "tfhka"})
         inv = self._create_invoice(
             products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
             post_context={"move_action_post_alert": True},
@@ -2467,7 +2468,7 @@ class TestAccountMoveApiCalls(TransactionCase):
         self.assertFalse(credit.show_digital_credit_note)
 
     def test_156_compute_invisible_check_digital_journal_debit_note(self):
-        self.journal.digital_invoice = True
+        self.journal.write({"digital_invoice": True, "digital_invoice_provider": "tfhka"})
         inv = self._create_invoice(
             products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
             post_context={"move_action_post_alert": True},
@@ -3560,7 +3561,7 @@ class TestAccountMoveApiCalls(TransactionCase):
             products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
             do_post=False,
         )
-        self.journal.digital_invoice = True
+        self.journal.write({"digital_invoice": True, "digital_invoice_provider": "tfhka"})
         self.assertTrue(inv.journal_digital_invoice)
         self.journal.digital_invoice = False
         self.assertFalse(inv.journal_digital_invoice)
@@ -3698,6 +3699,7 @@ class TestAccountMoveSequenceValidation(TransactionCase):
             "type": "sale",
             "company_id": self.company.id,
             "digital_invoice": True,
+            "digital_invoice_provider": "tfhka",
             "sequence_id": seq.id,
         })
         self.partner = self.env["res.partner"].create({
@@ -3787,6 +3789,7 @@ class TestAccountMoveSequenceValidation(TransactionCase):
             "type": "sale",
             "company_id": self.company.id,
             "digital_invoice": True,
+            "digital_invoice_provider": "tfhka",
             "sequence_id": shared_seq.id,
         })
         inv_a = self._create_invoice()
@@ -3880,6 +3883,7 @@ class TestAccountMovePaymentModeRequired(TransactionCase):
             "type": "sale",
             "company_id": self.company.id,
             "digital_invoice": True,
+            "digital_invoice_provider": "tfhka",
             "sequence_id": seq.id,
         })
         self.partner = self.env["res.partner"].create({
