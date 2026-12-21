@@ -35,7 +35,13 @@
                  above the whole Rate Date row, matching the ticket's order:
                  Invoice Date, Reception Date, Rate Date -->
             <xpath expr="//label[@for='invoice_date'][@invisible=&quot;move_type not in ('out_invoice', 'out_refund', 'out_receipt')&quot;]" position="before">
-                <field name="invoice_date_display" readonly="state != 'draft'" invisible="move_type == 'entry'" required="move_type in ('in_invoice', 'out_invoice', 'in_refund', 'out_refund')"/>
+                <!-- With "Purchase Invoice Date Follows the Rate Date" the purchase
+                     Invoice Date takes the Rate Date (onchange of `invoice_date`):
+                     read-only but saved, except for the dates group. -->
+                <field name="invoice_date_display"
+                    readonly="state != 'draft' or (l10n_ve_purchase_date_follows_rate and move_type in ('in_invoice', 'in_refund', 'in_receipt') and not l10n_ve_can_edit_purchase_dates)"
+                    force_save="1"
+                    invisible="move_type == 'entry'" required="move_type in ('in_invoice', 'out_invoice', 'in_refund', 'out_refund')"/>
             </xpath>
             <xpath expr="//div[@name='currency_div']" position="replace">
                 <div name="currency_div"

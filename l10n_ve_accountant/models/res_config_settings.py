@@ -104,6 +104,10 @@ class ResConfigSettings(models.TransientModel):
         related="company_id.l10n_ve_use_foreign_exchange_diff", readonly=False
     )
 
+    l10n_ve_purchase_date_follows_rate = fields.Boolean(
+        related="company_id.l10n_ve_purchase_date_follows_rate", readonly=False
+    )
+
     @api.onchange('indexaxion_payment_mode','index_payment_in_wizard')
     def _onchange_indexaxion_payment_mode(self):
         for rec in self:
