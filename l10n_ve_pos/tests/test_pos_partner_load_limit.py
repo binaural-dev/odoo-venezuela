@@ -12,14 +12,17 @@ class TestPosPartnerLoadLimit(TransactionCase):
 
     def _run_with(self, value):
         param_model = self.env["ir.config_parameter"].sudo()
-        param_model.set_param(PARAM, value)
+        if value is False:
+            param_model.search([("key", "=", PARAM)]).unlink()
+        else:
+            param_model.set_str(PARAM, str(value))
         self.env["pos.config"]._l10n_ve_set_default_pos_partner_load_limit()
-        return param_model.get_param(PARAM)
+        return param_model.get_str(PARAM)
 
     def test_module_install_raises_odoo_default(self):
         # After installing the module, the parameter is no longer Odoo's 100.
-        value = self.env["ir.config_parameter"].sudo().get_param(PARAM)
-        self.assertGreaterEqual(int(value), L10N_VE_LIMIT_LOAD_PARTNER)
+        value = self.env["ir.config_parameter"].sudo().get_int(PARAM)
+        self.assertGreaterEqual(value, L10N_VE_LIMIT_LOAD_PARTNER)
 
     def test_raises_odoo_default(self):
         self.assertEqual(self._run_with(100), str(L10N_VE_LIMIT_LOAD_PARTNER))
@@ -28,7 +31,7 @@ class TestPosPartnerLoadLimit(TransactionCase):
         self.assertEqual(self._run_with(1000), str(L10N_VE_LIMIT_LOAD_PARTNER))
 
     def test_sets_missing_parameter(self):
-        # set_param(False) deletes the parameter.
+        # A missing parameter is set too.
         self.assertEqual(self._run_with(False), str(L10N_VE_LIMIT_LOAD_PARTNER))
 
     def test_replaces_non_numeric_value(self):

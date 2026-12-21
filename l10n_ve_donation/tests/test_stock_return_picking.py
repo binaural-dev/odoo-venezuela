@@ -74,29 +74,21 @@ class TestStockReturnPicking(TestDonationCommon):
         self._validate(picking)
         return picking
 
-    def _return_wizard(self, picking, quantity=2.0):
-        wizard = self.env["stock.return.picking"].with_context(
-            active_id=picking.id, active_model="stock.picking"
-        ).create({})
-        wizard.product_return_moves.write({"quantity": quantity})
-        return wizard
 
     def _returns_of(self, picking):
         return self.env["stock.picking"].search([("return_id", "=", picking.id)])
 
     def test_01_donation_delivery_cannot_be_returned(self):
         picking = self._done_donation_delivery()
-        wizard = self._return_wizard(picking)
         with self.assertRaisesRegex(UserError, "donations are not returned"):
-            wizard.action_create_returns()
+            picking.action_return()
         self.assertFalse(self._returns_of(picking))
 
     def test_02_donation_sale_delivery_can_be_returned(self):
         picking = self._done_donation_sale_delivery()
         self.assertTrue(picking.sale_id)
         self.assertTrue(picking.is_donation)
-        wizard = self._return_wizard(picking)
-        wizard.action_create_returns()
+        picking.action_return()
         self.assertTrue(self._returns_of(picking))
 
     def test_03_donation_receipt_cannot_be_returned(self):
@@ -125,9 +117,8 @@ class TestStockReturnPicking(TestDonationCommon):
         })
         self._validate(picking)
         self.assertEqual(picking.picking_type_code, "incoming")
-        wizard = self._return_wizard(picking)
         with self.assertRaisesRegex(UserError, "donations are not returned"):
-            wizard.action_create_returns()
+            picking.action_return()
         self.assertFalse(self._returns_of(picking))
 
     def test_04_return_button_hidden_for_donations_without_sale(self):
@@ -147,7 +138,7 @@ class TestStockReturnPicking(TestDonationCommon):
         picking.transfer_reason_id = donation_reason
         self.assertEqual(picking.transfer_reason_id, donation_reason)
 
-        self._return_wizard(picking).action_create_returns()
+        picking.action_return()
 
         return_picking = self._returns_of(picking)
         self.assertTrue(return_picking)
@@ -178,7 +169,7 @@ class TestStockReturnPicking(TestDonationCommon):
         sale_reason = self.env.ref("l10n_ve_stock_account.transfer_reason_sale")
         picking.transfer_reason_id = sale_reason
 
-        self._return_wizard(picking).action_create_returns()
+        picking.action_return()
 
         return_picking = self._returns_of(picking)
         self.assertTrue(return_picking)

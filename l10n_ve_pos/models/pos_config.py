@@ -361,12 +361,8 @@ class PosConfig(models.Model):
         administrator's: updates of the module do not touch it again.
         """
         param_model = self.env["ir.config_parameter"]
-        current = param_model.get_param("point_of_sale.limited_customer_count")
-        try:
-            current = int(current)
-        except (TypeError, ValueError, OverflowError):
-            current = 0
+        current = param_model.get_int("point_of_sale.limited_customer_count")
         if current < L10N_VE_LIMIT_LOAD_PARTNER:
-            param_model.set_param(
+            param_model.set_int(
                 "point_of_sale.limited_customer_count", L10N_VE_LIMIT_LOAD_PARTNER
             )

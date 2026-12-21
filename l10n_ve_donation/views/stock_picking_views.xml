@@ -23,7 +23,7 @@
             <!-- Declared value of each line of a donation reception, in the
                  list of operations. Read only once the reception is done: its
                  value is already in the move and in the journal entry. -->
-            <xpath expr="//field[@name='move_ids']/list/field[@name='description_picking']" position="after">
+            <xpath expr="//field[@name='move_ids']/list/column[field[@name='description_picking']]" position="after">
                 <field name="donation_price_unit"
                        column_invisible="not parent.is_donation or parent.sale_id or parent.picking_type_code != 'incoming' or not parent.has_donation_income_accounts"
                        readonly="state in ('done', 'cancel') or donation_no_reliable_value"
@@ -100,10 +100,10 @@
                 <attribute name="readonly">is_donation or state == 'done'</attribute>
             </xpath>
 
-            <!-- Donations are not returned (see stock.return.picking). The
-                 base condition already hides the button for returns. -->
-            <xpath expr="//button[@name='%(stock.act_stock_return_picking)d']" position="attributes">
-                <attribute name="invisible">state != 'done' or is_return or (is_donation and not sale_id)</attribute>
+            <!-- Donations are not returned (see stock.picking._create_return).
+                 The base condition already hides the button for returns. -->
+            <xpath expr="//button[@name='action_return']" position="attributes">
+                <attribute name="invisible">not show_return or state != 'done' or is_return or (is_donation and not sale_id)</attribute>
             </xpath>
             <xpath expr="//button[@name='do_print_picking']" position="after">
                 <button

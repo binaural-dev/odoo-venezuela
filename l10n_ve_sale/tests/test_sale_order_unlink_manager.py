@@ -1,6 +1,6 @@
 """El gerente de ventas elimina cotizaciones con el permiso nativo (tarea 87425).
 
-l10n_ve_sale ya no redefine sale.access_sale_order_manager. El gerente borra
+l10n_ve_sale ya no redefine sale.sale_order_see_all_1. El gerente borra
 borradores y órdenes canceladas, Odoo sigue impidiendo borrar órdenes enviadas
 o confirmadas, y el vendedor no tiene permiso de borrado.
 """
@@ -13,7 +13,10 @@ from odoo.tests import tagged
 from odoo.tests.common import TransactionCase, new_test_user
 from odoo.tools.misc import file_path
 
-MIGRATION = "l10n_ve_sale/migrations/19.0.1.0.12/post-restore_sale_manager_unlink.py"
+MIGRATIONS = (
+    "l10n_ve_sale/migrations/19.0.1.0.12/post-restore_sale_manager_unlink.py",
+    "l10n_ve_sale/migrations/20.0.1.0.1/post-restore_sale_manager_unlink.py",
+)
 
 
 @tagged("post_install", "-at_install", "l10n_ve_sale")
@@ -95,9 +98,9 @@ class TestSaleOrderUnlinkManager(TransactionCase):
     def test_acl_values(self):
         """El gerente tiene borrado nativo sobre sale.order y sigue sin borrado
         sobre pickings."""
-        self.assertTrue(self.env.ref("sale.access_sale_order_manager").perm_unlink)
+        self.assertTrue(self.env.ref("sale.sale_order_see_all_1").for_unlink)
         self.assertFalse(
-            self.env.ref("sale_stock.access_stock_picking_sales").perm_unlink
+            self.env.ref("sale_stock.access_stock_picking_sales").for_unlink
         )
 
     def test_manager_unlinks_draft_with_lines(self):
@@ -144,19 +147,22 @@ class TestSaleOrderUnlinkManager(TransactionCase):
         self.assertTrue(order.exists())
 
     def test_migration_restores_manager_unlink(self):
-        """La migración 19.0.1.0.12 devuelve el permiso de borrado que el
-        override anterior dejaba en 0."""
-        acl = self.env.ref("sale.access_sale_order_manager")
-        acl.perm_unlink = False
-        self.assertFalse(acl.perm_unlink)
+        """Las migraciones 19.0.1.0.12 y 20.0.1.0.1 devuelven el permiso de
+        borrado que el override anterior quitaba."""
+        acl = self.env.ref("sale.sale_order_see_all_1")
+        for path in MIGRATIONS:
+            with self.subTest(migration=path):
+                acl.for_unlink = False
+                self.assertEqual(acl.operation, "cru")
 
-        # La carpeta de la versión tiene puntos: no se importa como paquete.
-        spec = importlib.util.spec_from_file_location(
-            "l10n_ve_sale_post_restore_sale_manager_unlink", file_path(MIGRATION)
-        )
-        migration = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(migration)
-        migration.migrate(self.env.cr, "19.0.1.0.11")
+                # La carpeta de la versión tiene puntos: no se importa como paquete.
+                spec = importlib.util.spec_from_file_location(
+                    "l10n_ve_sale_post_restore_sale_manager_unlink", file_path(path)
+                )
+                migration = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(migration)
+                migration.migrate(self.env.cr, "20.0.1.0.0")
 
-        acl.invalidate_recordset()
-        self.assertTrue(acl.perm_unlink)
+                acl.invalidate_recordset()
+                self.assertTrue(acl.for_unlink)
+                self.assertEqual(acl.operation, "crud")

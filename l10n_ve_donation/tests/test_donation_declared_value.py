@@ -262,10 +262,8 @@ class TestDonationDeclaredValue(TestDonationReceptionCommon):
         """Donations are not returned, so there is no return value to reverse."""
         picking = self._support(self._reception(quantity=10, price=3000.0))
         self._validate(picking)
-        wizard = self.env["stock.return.picking"].with_context(
-            active_id=picking.id, active_ids=picking.ids, active_model="stock.picking").create({})
         with self.assertRaisesRegex(UserError, "cannot be returned"):
-            wizard.action_create_returns()
+            picking.action_return()
 
     def test_25_without_a_reliable_value_a_product_with_a_cost_and_no_stock_enters_at_zero(self):
         """Average cost with nothing in stock: there is no cost to dilute."""

@@ -271,11 +271,8 @@ class TestDonationStockPicking(TestDonationCommon):
 
     def test_donation_delivery_cannot_be_returned(self):
         picking = self._create_donation_picking(partner=self.partner, validate=True)
-        wizard = self.env["stock.return.picking"].with_context(
-            active_id=picking.id, active_model="stock.picking"
-        ).create({})
         with self.assertRaises(UserError):
-            wizard._create_return()
+            picking._create_return()
 
     def test_donation_delivery_is_not_listed_in_the_dispatch_guides(self):
         """The donation delivery receipt replaces the dispatch guide: a
