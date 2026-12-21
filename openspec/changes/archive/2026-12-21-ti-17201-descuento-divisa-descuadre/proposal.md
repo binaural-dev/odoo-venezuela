@@ -8,7 +8,7 @@ Causa: el núcleo crea las líneas dinámicas en este orden: IVA, luego las lín
 
 - `_distribute_final_real_portion` no reparte ni marca como repartida una factura que todavía no tiene línea de condición de pago. El sync que la completa hace el reparto, que solo ajusta el redondeo sobre la condición de pago.
 - Pruebas en `tests/test_real_portion.py`: factura de venta en USD con 10 %, 3,33 % y 25 % de descuento; factura de compra con la cuenta de asignación de ingresos; facturación de un pedido de venta desde el asistente. Fallan sin el cambio y pasan con él.
-- Versión de `l10n_ve_accountant`: 19.0.1.0.69.
+- Versión de `l10n_ve_accountant`: 19.0.1.0.70.
 
 ## Impact
 
