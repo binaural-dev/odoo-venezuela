@@ -1691,3 +1691,65 @@ msgstr "Recibidas"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
 msgid "Current Donations"
 msgstr "Vigentes"
+
+#. module: l10n_ve_donation
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+#, python-format
+msgid "the In-Kind Donation Expense Account of the company"
+msgstr "la Cuenta de gasto de donaciones en especie de la compañía"
+
+#. module: l10n_ve_donation
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+#, python-format
+msgid "the Received Donations Accounts of the company"
+msgstr "las Cuentas de donaciones recibidas de la compañía"
+
+#. module: l10n_ve_donation
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+#, python-format
+msgid "the account of the location %s"
+msgstr "la cuenta de la ubicación %s"
+
+#. module: l10n_ve_donation
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+#, python-format
+msgid "Donation configuration pending: %s."
+msgstr "Configuración de donaciones pendiente: %s."
+
+#. module: l10n_ve_donation
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+#, python-format
+msgid "Mark the warehouse as a donation warehouse first."
+msgstr "Marque primero el almacén como almacén de donación."
+
+#. module: l10n_ve_donation
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+#, python-format
+msgid "The warehouse cannot stop being a donation warehouse: its donation operation types have %(count)s pending transfers (neither done nor cancelled). Validate or cancel them first."
+msgstr "El almacén no puede dejar de ser almacén de donación: sus tipos de operación de donación tienen %(count)s traslados pendientes (ni hechos ni cancelados). Valídelos o cancélelos primero."
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_stock_warehouse__donation_config_warning
+msgid "Pending Donation Configuration"
+msgstr "Configuración de donaciones pendiente"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_stock_picking__donation_config_warning
+msgid "Donation Config Warning"
+msgstr "Aviso de configuración de donaciones"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,help:l10n_ve_donation.field_stock_picking__donation_config_warning
+msgid "Pending configuration of the donation warehouse of a draft donation."
+msgstr "Configuración pendiente del almacén de donación de una donación en borrador."
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.view_stock_warehouse_inherit_l10n_ve_donation
+msgid "Create Donation Operations"
+msgstr "Crear operaciones de donación"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.view_stock_warehouse_inherit_l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.stock_picking_form_view_donation
+msgid "Go to Settings"
+msgstr "Ir a Ajustes"
