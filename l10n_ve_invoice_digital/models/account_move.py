@@ -26,7 +26,7 @@ class AccountMove(models.Model):
     # for the other way out (retry instead of giving up).
     _TFHKA_EDIT_LOCKED_STATES = ("queued", "processing", "success")
 
-    is_digitalized = fields.Boolean(default=False, copy=False, tracking=True)
+    is_digitalized = fields.Boolean(string="Digitized (TFHKA)", default=False, copy=False, tracking=True)
     tfhka_batch_ref = fields.Char(
         copy=False,
         tracking=True,
@@ -67,8 +67,21 @@ class AccountMove(models.Model):
     journal_digital_invoice = fields.Boolean(
         related="journal_id.digital_invoice",
         string="Journal Is Digital",
-        help="Used to hide the TFHKA digitalization fields when the journal is not digital.",
+        help="Whether the journal has digital invoicing enabled (any printer).",
     )
+    journal_is_tfhka = fields.Boolean(
+        compute="_compute_journal_is_tfhka",
+        string="Journal Is TFHKA",
+        help="Used to hide the TFHKA digitalization fields when the journal is "
+        "not digital or is processed by another digital printer.",
+    )
+
+    @api.depends("journal_id.digital_invoice", "journal_id.digital_invoice_provider")
+    def _compute_journal_is_tfhka(self):
+        for move in self:
+            move.journal_is_tfhka = bool(
+                move.journal_id and move.journal_id._is_tfhka_journal()
+            )
 
     # --- Serie de proveedor (ticket helpdesk #15078) ---
     # No todos los proveedores usan serie, por lo tanto el campo no es
@@ -199,6 +212,7 @@ class AccountMove(models.Model):
         domain = [
             ("state", "=", "posted"),
             ("journal_id.digital_invoice", "=", True),
+            ("journal_id.digital_invoice_provider", "=", "tfhka"),
             ("journal_id", "=", self.journal_id.id),
             ("move_type", "=", self.move_type),
             ("is_digitalized", "=", True),
@@ -234,7 +248,8 @@ class AccountMove(models.Model):
         self.ensure_one()
         return (
             not self.is_digitalized
-            and self.journal_id.digital_invoice
+            and self.company_id.invoice_digital_tfhka
+            and self.journal_id._is_tfhka_journal()
             and not self.company_id.digitalization_with_payment_tfhka
         )
 
@@ -257,7 +272,7 @@ class AccountMove(models.Model):
         return (
             self.company_id.invoice_digital_tfhka
             and self.move_type in ("out_invoice", "out_refund")
-            and not self.journal_id.digital_invoice
+            and not self.journal_id._is_tfhka_journal()
         )
 
     def _tfhka_enqueue_eligible_for_digitalization(self):
@@ -327,7 +342,7 @@ class AccountMove(models.Model):
         """Check if the invoice should process TFHKA logic."""
         self.ensure_one()
         config_invoice_can_be_digitalized = self.company_id.invoice_digital_tfhka
-        if not self.journal_id.digital_invoice or not config_invoice_can_be_digitalized:
+        if not self.journal_id._is_tfhka_journal() or not config_invoice_can_be_digitalized:
             return False
         if self.move_type not in ("out_invoice", "out_refund"):
             return False
@@ -355,6 +370,12 @@ class AccountMove(models.Model):
         'queued'. Validated BEFORE calling super() (the mixin's write to the
         queue) so a failure here never touches tfhka_digitalization_state."""
         self._check_tfhka_posted_state()
+        not_tfhka = self.filtered(lambda m: not m.journal_id._is_tfhka_journal())
+        if not_tfhka:
+            raise UserError(
+                _("The following invoices belong to a journal that is not digital or is not processed by TFHKA: %(names)s")
+                % {"names": ", ".join(not_tfhka.mapped("display_name"))}
+            )
         for move in self:
             move._tfhka_validate_sequence_before_queue()
         self._check_tfhka_payment_required()
@@ -827,7 +848,7 @@ class AccountMove(models.Model):
                 record.state != "posted"
                 or record.is_digitalized
                 or not record.company_id.invoice_digital_tfhka
-                or not record.journal_id.digital_invoice
+                or not record.journal_id._is_tfhka_journal()
             ):
                 continue
 

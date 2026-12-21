@@ -45,6 +45,7 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
             "type": "sale",
             "company_id": self.company.id,
             "digital_invoice": True,
+            "digital_invoice_provider": "tfhka",
             "sequence_id": seq.id,
         })
         # Segundo diario digital, para probar que el encolado por diario
@@ -56,6 +57,7 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
             "type": "sale",
             "company_id": self.company.id,
             "digital_invoice": True,
+            "digital_invoice_provider": "tfhka",
             "sequence_id": seq2.id,
         })
         self.partner = self.env["res.partner"].create({

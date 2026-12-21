@@ -66,10 +66,10 @@ class TfhkaBatchService(models.AbstractModel):
                 % {"names": ", ".join(already_queued.mapped("name"))}
             )
 
-        not_digital_journal = moves.filtered(lambda m: not m.journal_id.digital_invoice)
+        not_digital_journal = moves.filtered(lambda m: not m.journal_id._is_tfhka_journal())
         if not_digital_journal:
             raise UserError(
-                _("The following invoices belong to a journal that is not digital: %(names)s")
+                _("The following invoices belong to a journal that is not digital or is not processed by TFHKA: %(names)s")
                 % {"names": ", ".join(not_digital_journal.mapped("name"))}
             )
 
