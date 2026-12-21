@@ -1,3 +1,5 @@
+from odoo import fields
+from odoo.exceptions import UserError
 from odoo.tests import tagged
 
 from odoo.addons.l10n_ve_accountant.tests.test_non_indexed_bs_payment import TestNonIndexedBsPayment
@@ -32,6 +34,31 @@ class TestNonIndexedBsPaymentWithIgtf(TestNonIndexedBsPayment):
             self.assertEqual(len(payment), 1)
             self.assertAlmostEqual(payment.amount, invoices_bs[invoice], places=2)
             self.assertTrue(self.currency_vef.is_zero(self._payment_residual_of(payment)))
+
+    def test_both_pay_buttons_apply_the_same_checks(self):
+        """The invoice form button and the "Pay" button of the list refuse the same mixes:
+        different rates, different currencies and different partners."""
+        other_date = fields.Date.subtract(self.invoice_date, days=2)
+        self._set_rate(self.currency_usd, other_date, 60.0)
+        usd_invoice = self._create_document(self.currency_usd, 100.0)
+        eur_invoice = self._create_document(self.currency_eur, 100.0)
+        self.assertEqual(usd_invoice.foreign_rate, eur_invoice.foreign_rate)
+        issue_date, self.invoice_date = self.invoice_date, other_date
+        other_rate_invoice = self._create_document(self.currency_usd, 100.0)
+        self.invoice_date = issue_date
+        partner, self.partner = self.partner, self.partner.copy({"name": "Other partner"})
+        other_partner_invoice = self._create_document(self.currency_usd, 100.0)
+        self.partner = partner
+
+        for other_invoice, message in (
+            (other_rate_invoice, "one foreign rate at a time"),
+            (eur_invoice, "multiple currencies"),
+            (other_partner_invoice, "different partners"),
+        ):
+            for button in ("action_register_payment", "action_force_register_payment"):
+                with self.subTest(message=message, button=button):
+                    with self.assertRaisesRegex(UserError, message):
+                        getattr(usd_invoice | other_invoice, button)()
 
     def test_igtf_is_always_indexed(self):
         """The IGTF never uses the invoice rate: with the company not indexed, the IGTF of

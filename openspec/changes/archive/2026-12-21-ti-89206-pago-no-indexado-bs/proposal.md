@@ -23,5 +23,5 @@ Tarea 89206 (https://binaural.odoo.com/odoo/action-341/89206). Según la NIC 21 
 
 ## Fuera de alcance
 
-- **Facturas con distinta tasa en un mismo pago:** desde las facturas no ocurre. `account.move.action_register_payment` no abre el asistente si los documentos tienen más de una `foreign_rate` («Solo puedes registrar pagos para una tasa alterna a la vez»), así que un pago agrupado siempre lleva documentos de una sola tasa y la `rate` de `_reconcile_payments` es la de todos.
+- **Facturas con distinta tasa en un mismo pago:** no se permite, ni desde el formulario ni desde el botón «Pagar» de la lista. `account.move.action_force_register_payment`, por donde pasan los dos, no abre el asistente si los documentos tienen más de una `foreign_rate` («Solo puedes registrar pagos para una tasa alterna a la vez»), así que un pago agrupado siempre lleva documentos de una sola tasa y la `rate` de `_reconcile_payments` es la de todos.
 - **Registro de pagos desde los apuntes contables:** no entra en este cambio. Se trabaja en tareas aparte, que se están preparando.

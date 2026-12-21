@@ -51,3 +51,17 @@ Cuando el pago es en la moneda de la compañía (Bs), todos los documentos a pag
 
 - **WHEN** se pagan en Bs, sin indexar, varias facturas en divisa con la misma tasa
 - **THEN** agrupadas, el pago es por los Bs de emisión de todas; separadas, cada pago es por los Bs de emisión de su factura; en ambos casos sin diferencial en Bs ni excedente
+
+### Requirement: Registro de pago para una sola tasa a la vez
+
+El registro de pagos de `account.move` DEBE (MUST) rechazar la operación cuando los documentos seleccionados tienen más de una `foreign_rate` distinta. La validación vive en `action_force_register_payment`, por donde pasan el botón del formulario de la factura (`action_register_payment`) y el botón «Pagar» de la lista. `action_register_payment` DEBE (MUST) además propagar `default_foreign_rate` y `default_foreign_inverse_rate` al contexto del wizard.
+
+#### Scenario: Facturas con tasas distintas
+
+- **WHEN** se registran pagos sobre facturas con dos tasas alternas diferentes
+- **THEN** se lanza un error "You can only register payments for one foreign rate at a time."
+
+#### Scenario: Facturas de distinta tasa desde la lista
+
+- **WHEN** se seleccionan en la lista facturas con distinta tasa y se pulsa «Pagar»
+- **THEN** no se abre el wizard y se muestra «Solo puedes registrar pagos para una tasa alterna a la vez»

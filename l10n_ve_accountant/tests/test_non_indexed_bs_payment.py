@@ -1,4 +1,5 @@
 from odoo import Command, fields
+from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
 
 from .test_indexed_payments import TestIndexedPayments
@@ -393,6 +394,90 @@ class TestNonIndexedBsPayment(TestIndexedPayments):
         for invoice in invoices:
             self._assert_settled_without_bs_difference(invoice)
         self.assertAlmostEqual(self._last_payment(invoices[0]).amount, invoices_bs, places=2)
+
+    def test_invoices_of_different_rates_cannot_be_paid_together(self):
+        """Invoices of different rates are refused from the invoice form button and from the
+        "Pay" button of the list, for customers and vendors. Otherwise a grouped non-indexed
+        payment would settle them at an average rate, with a difference in Bs. on each one."""
+        self.company.indexed_default = False
+        issue_date = self.invoice_date
+        other_date = fields.Date.subtract(issue_date, days=2)
+        self._set_rate(self.currency_usd, other_date, 60.0)
+        for move_type in ("out_invoice", "in_invoice"):
+            self.invoice_date = issue_date
+            invoices = self._create_document(self.currency_usd, 100.0, move_type)
+            self.invoice_date = other_date
+            invoices |= self._create_document(self.currency_usd, 100.0, move_type)
+            for button in ("action_register_payment", "action_force_register_payment"):
+                with self.subTest(move_type=move_type, button=button):
+                    with self.assertRaisesRegex(UserError, "one foreign rate at a time"):
+                        getattr(invoices, button)()
+            self.assertEqual(set(invoices.mapped("payment_state")), {"not_paid"})
+
+    def test_list_button_pays_invoices_of_the_same_rate_together(self):
+        """The "Pay" button of the list pays together invoices of the same rate, with no
+        difference in Bs."""
+        self.company.indexed_default = False
+        invoices = self._create_document(self.currency_usd, 100.0) | self._create_document(self.currency_usd, 50.0)
+        invoices_bs = sum(self._invoice_bs_residual(invoice) for invoice in invoices)
+
+        pay_form = Form.from_action(self.env, invoices.action_force_register_payment())
+        pay_form.group_payment = True
+        pay_form.journal_id = self._get_foreign_bank_journal(self.currency_vef)
+        pay_form.currency_id = self.currency_vef
+        pay_form.payment_date = self.payment_date
+        self.assertAlmostEqual(pay_form.amount, invoices_bs, places=2)
+        self._pay(pay_form)
+        for invoice in invoices:
+            self._assert_settled_without_bs_difference(invoice)
+
+    def _pay_from_list(self, invoices):
+        """Selects the invoices in the list, "Pay", grouped, in Bs. at the payment date."""
+        pay_form = Form.from_action(self.env, invoices.action_force_register_payment())
+        if len(invoices) > 1:
+            pay_form.group_payment = True
+        pay_form.journal_id = self._get_foreign_bank_journal(self.currency_vef)
+        pay_form.currency_id = self.currency_vef
+        pay_form.payment_date = self.payment_date
+        return pay_form
+
+    def test_grouped_invoices_with_different_amounts_due(self):
+        """Several invoices of the same partner and rate, each with a different amount due (one
+        of them already partially paid), in one non-indexed Bs. payment: every invoice is
+        closed with no difference in Bs. and nothing of the payment is left open. Amounts and
+        rates with decimals, so the rounding of each invoice is covered."""
+        self.company.indexed_default = False
+        for currency, move_type in (
+            (self.currency_usd, "out_invoice"), (self.currency_usd, "in_invoice"), (self.currency_eur, "out_invoice"),
+        ):
+            with self.subTest(currency=currency.name, move_type=move_type):
+                self._set_rate(self.currency_usd, self.invoice_date, 855.6625)
+                self._set_rate(self.currency_usd, self.payment_date, 857.0058)
+                self._set_rate(self.currency_eur, self.invoice_date, 991.3377)
+                self._set_rate(self.currency_eur, self.payment_date, 1003.4519)
+                invoices = self.env["account.move"]
+                for amount in (1000.0, 33.33, 0.07, 1234.56, 7.77):
+                    invoices |= self._create_document(currency, amount, move_type)
+                partial = invoices[0]
+                pay_form = self._pay_from_list(partial)
+                pay_form.amount = 300000.0
+                self._pay(pay_form)
+                partial.invalidate_recordset()
+                self.assertEqual(partial.payment_state, "partial")
+                self.assertTrue(self.currency_vef.is_zero(self._bs_exchange_difference(partial)))
+
+                invoices_bs = sum(self._invoice_bs_residual(invoice) for invoice in invoices)
+                pay_form = self._pay_from_list(invoices)
+                self.assertAlmostEqual(pay_form.amount, invoices_bs, places=2)
+                self._pay(pay_form)
+
+                payment = self._last_payment(partial)
+                self.assertAlmostEqual(payment.amount, invoices_bs, places=2)
+                self.assertTrue(self.currency_vef.is_zero(
+                    sum(self._open_lines(payment.move_id).mapped("amount_residual"))))
+                for invoice in invoices:
+                    self._assert_settled_without_bs_difference(invoice)
+                    self.assertTrue(currency.is_zero(invoice.amount_residual))
 
     # -- where it does not apply -----------------------------------------------
 
