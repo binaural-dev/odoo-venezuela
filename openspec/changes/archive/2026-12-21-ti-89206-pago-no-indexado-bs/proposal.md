@@ -8,7 +8,7 @@ Tarea 89206 (https://binaural.odoo.com/odoo/action-341/89206). Según la NIC 21 
 - El asistente propone el residual en Bs de los documentos, aunque cambie la fecha, y concilia con la proporción divisa/Bs de los documentos (`rate` de `_reconcile_payments`): no hay diferencial en Bs.
 - El pago conserva la tasa alterna de su fecha; nada del pago se ajusta. El diferencial en moneda alterna se registra como siempre.
 - Pago de más o de menos: el excedente queda abierto o se ajusta como elija el usuario. Si el ajuste va a la cuenta de diferencial («Marcar como pagado»), se respeta la tasa que fuerza Odoo y la diferencia va a diferencial.
-- Varias facturas: agrupadas, un pago por los Bs de emisión de todas; separadas, cada pago por los Bs de emisión de su factura (`_l10n_ve_residual_in_wizard_currency`, que usa `l10n_ve_igtf` al armar cada pago no agrupado).
+- Varias facturas: agrupadas, un pago por los Bs de emisión de todas; separadas, cada pago por los Bs de emisión de su factura (`l10n_ve_igtf` lo arma en `_create_payment_vals_from_batch` con `_l10n_ve_fixed_invoice_rate`).
 - El asiento de diferencial alterno lleva `company_id` explícito (sucursales).
 - Se quita del asistente la conversión a la fecha de la factura para pagos en divisa (`_get_conversion_date` devuelve la fecha del pago, el asistente ya no pasa `l10n_ve_conversion_date` y no reconvierte el write-off). `account.payment` sigue respetando `l10n_ve_conversion_date` para las integraciones que lo envían.
 
@@ -18,3 +18,8 @@ Tarea 89206 (https://binaural.odoo.com/odoo/action-341/89206). Según la NIC 21 
 - **Código**: wizard de `l10n_ve_accountant` (Python y vista), `account_move_line.py`; en `l10n_ve_igtf`, el monto de cada pago no agrupado y el IGTF siempre a la fecha del pago; en `l10n_ve_igtf_note_debit`, la ND de IGTF a la fecha del pago; en `l10n_ve_exchange_difference`, solo pruebas. Sin textos nuevos ni migración.
 - **Cambio de comportamiento**: con la compañía en «No indexado», un pago en divisa y su IGTF pasan a la tasa de la fecha del pago.
 - **Otros repos**: `binaural_payment_multi_subsidiary` (integra-addons) tiene una prueba que espera pagos en divisa no indexados.
+
+## Fuera de alcance
+
+- **Facturas con distinta tasa en un mismo pago:** desde las facturas no ocurre. `account.move.action_register_payment` no abre el asistente si los documentos tienen más de una `foreign_rate` («Solo puedes registrar pagos para una tasa alterna a la vez»), así que un pago agrupado siempre lleva documentos de una sola tasa y la `rate` de `_reconcile_payments` es la de todos.
+- **Registro de pagos desde los apuntes contables:** no entra en este cambio. Se trabaja en tareas aparte, que se están preparando.
