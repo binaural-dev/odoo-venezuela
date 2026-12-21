@@ -510,6 +510,11 @@ class AccountMove(models.Model):
                 # The note keeps the pricelist of the invoice, so that both agree.
                 if "pricelist_id" in move._fields and move.pricelist_id:
                     move_vals["pricelist_id"] = move.pricelist_id.id
+                # `binaural_subsidiary` defaults the subsidiary of the note to the
+                # one of the user and rejects a journal from another subsidiary:
+                # the note keeps the subsidiary of the invoice so both match.
+                if "account_analytic_id" in move._fields and move.account_analytic_id:
+                    move_vals["account_analytic_id"] = move.account_analytic_id.id
                 # The exemption from the origin validation of
                 # `l10n_ve_invoice` is decided by the stored `is_donation`
                 # (see `_l10n_ve_skip_refund_origin_validation()`), not by a
