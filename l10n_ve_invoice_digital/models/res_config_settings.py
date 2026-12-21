@@ -19,6 +19,9 @@ class ResConfigSettings(models.TransientModel):
         related="company_id.mix_invoicing_type_tfhka",
         readonly=False
     )
+    batch_invoicing_tfhka = fields.Boolean(
+        related="company_id.batch_invoicing_tfhka", string="Batch Invoicing", readonly=False
+    )
 
 
     def action_generate_token_tfhka(self):
@@ -40,6 +43,13 @@ class ResConfigSettings(models.TransientModel):
     def _onchange_invoice_digital_tfhka(self):
         if not self.invoice_digital_tfhka:
             self.dispatch_guide_digital_tfhka = False
+            self.batch_invoicing_tfhka = False
+
+    @api.onchange('digitalization_with_payment_tfhka')
+    def _onchange_digitalization_with_payment_tfhka(self):
+        # El lote solo aplica en modo pago (ver res.company.batch_invoicing_tfhka).
+        if not self.digitalization_with_payment_tfhka:
+            self.batch_invoicing_tfhka = False
 
     def set_values(self):
         res = super().set_values()

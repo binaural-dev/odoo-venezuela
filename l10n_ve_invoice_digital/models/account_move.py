@@ -111,6 +111,23 @@ class AccountMove(models.Model):
              "Cleared once the document digitalizes successfully.",
     )
 
+    # --- Digitalización por lotes TFHKA (ver tfhka.batch.service) ---
+    tfhka_batch_ref = fields.Char(
+        copy=False,
+        tracking=True,
+        string="TFHKA Batch Reference",
+        help="Identifies the TFHKA digitalization batch this invoice belongs to. "
+             "Only set when the invoice was assigned via 'Generate TFHKA "
+             "Digitalization Batch'.",
+    )
+    tfhka_batch_document_number = fields.Integer(
+        copy=False,
+        string="TFHKA Batch Document Number",
+        help="Document number reserved for this invoice within its batch (via "
+             "/AsignarNumeraciones). When set, it is the number sent to The "
+             "Factory HKA at emission time.",
+    )
+
     show_digital_invoice = fields.Boolean(compute="_compute_invisible_check", copy=False)
     show_digital_debit_note = fields.Boolean(string="Show Digital Note Debit", compute="_compute_invisible_check", copy=False)
     show_digital_credit_note = fields.Boolean(string="Show Digital Note Credit", compute="_compute_invisible_check", copy=False)
@@ -367,6 +384,31 @@ class AccountMove(models.Model):
             move._tfhka_check_sequence_gap()
         self._check_tfhka_payment_required()
         self._tfhka_enqueue_digitalization()
+
+    def action_tfhka_create_batch(self):
+        """Acción de lista 'Generate TFHKA Digitalization Batch'. Toda la
+        lógica vive en la capa de servicios (tfhka.batch.service)."""
+        return self.env["tfhka.batch.service"].create_batch(self)
+
+    def _tfhka_batch_find_previous_document(self):
+        """Documento posteado inmediatamente anterior a este (por nombre) en
+        su diario y tipo: el mismo criterio de
+        _tfhka_validate_previous_document_queued y _tfhka_check_sequence_gap.
+        Lo usa tfhka.batch.service para comprobar que las facturas de un
+        lote son consecutivas entre sí."""
+        self.ensure_one()
+        return self.env["account.move"].search(
+            [
+                ("id", "!=", self.id),
+                ("company_id", "=", self.company_id.id),
+                ("journal_id", "=", self.journal_id.id),
+                ("move_type", "=", self.move_type),
+                ("state", "=", "posted"),
+                ("name", "<", self.name),
+            ],
+            order="name desc",
+            limit=1,
+        )
 
     def _tfhka_validate_document_type_determinable(self):
         """Hard block: raises before this document reaches the queue if no
