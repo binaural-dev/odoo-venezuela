@@ -63,6 +63,21 @@
                             <div class="o_setting_box" invisible="not digitalization_with_payment_tfhka">
                                 <field name="payment_mode_tfhka" widget="radio" class="oe_inline"/>
                             </div>
+                            <!-- Facturación por lotes: reserva el rango de numeración vía
+                                 /AsignarNumeraciones y habilita la acción "Generate TFHKA
+                                 Digitalization Batch" en la lista de facturas. Solo bajo
+                                 "Digital invoicing with payment registration". -->
+                            <div class="o_setting_box" invisible="not digitalization_with_payment_tfhka">
+                                <div class="o_setting_left_pane">
+                                    <field name="batch_invoicing_tfhka"/>
+                                </div>
+                                <div class="o_setting_right_pane">
+                                    <label for="batch_invoicing_tfhka"/>
+                                    <div class="text-muted">
+                                        Allows grouping posted invoices into a TFHKA digitalization batch (esLote).
+                                    </div>
+                                </div>
+                            </div>
                             <!-- Multi-moneda: toggle maestro que habilita el checkbox
                                  por factura. Solo visible si invoice_digital_tfhka está activo. -->
                             <div class="o_setting_box" invisible="not invoice_digital_tfhka">

@@ -14,6 +14,7 @@ TFHKA_ENDPOINTS = {
     "emision": "/Emision",
     "ultimo_documento": "/UltimoDocumento",
     "consulta_numeraciones": "/ConsultaNumeraciones",
+    "asignar_numeraciones": "/AsignarNumeraciones",
     "anular": "/Anular",
     "autenticacion": "/Autenticacion",
 }
@@ -229,6 +230,14 @@ class TfhkaApiClient(models.AbstractModel):
         else:
             document_number = response["numeroDocumento"] if response["numeroDocumento"] else response
             return document_number
+
+    def assign_numbering(self, company, detalle_asignacion, origin=None):
+        """POST /AsignarNumeraciones. Reserva por adelantado un rango de
+        ``numeroDocumento`` para una emisión por lotes. Devuelve la respuesta
+        completa de TFHKA; cualquier rechazo llega como ``UserError`` desde
+        ``_request``."""
+        payload = {"detalleAsignacion": detalle_asignacion}
+        return self._request(company, "asignar_numeraciones", payload, origin=origin)
 
     def query_numbering(self, company, series="", origin=None):
         """POST /ConsultaNumeraciones. Valida que la serie exista y tenga rango."""
