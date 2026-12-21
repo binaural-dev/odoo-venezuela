@@ -54,7 +54,7 @@ class TestKioskSessionRate(TzBoundaryMixin, TransactionCase):
             }
         )
         return self.env["pos.payment.method"].create(
-            {"name": "Tarjeta kiosko 16351", "journal_id": journal.id, "company_id": self.company.id}
+            {"name": "Tarjeta kiosko 16351", "type": "bank", "journal_id": journal.id, "company_id": self.company.id}
         )
 
     def _served_usd_rate(self):

@@ -103,7 +103,7 @@ class TestForeignSupplierRequiredFields(TransactionCase):
         form.municipality = municipality
         form.parish_id = parish
         if company:
-            form.company_type = "company"
+            form.prefix_vat = "J"
             type_person = type_person or self.type_person_pj
         form.type_person_id = type_person or self.type_person
         if form.is_non_resident_person:
@@ -302,7 +302,7 @@ class TestForeignSupplierRequiredFields(TransactionCase):
     def test_changing_to_company_clears_a_person_type(self):
         form = self._fill_form(supplier=False, taxpayer_type="ordinary")
         self.assertEqual(form.type_person_id, self.type_person)
-        form.company_type = "company"
+        form.prefix_vat = "J"
         self.assertFalse(form.type_person_id)
 
     def test_non_resident_hides_taxpayer_and_defaults_withholding_to_100(self):
@@ -338,6 +338,6 @@ class TestForeignSupplierRequiredFields(TransactionCase):
             supplier=False, taxpayer_type="special", company=True
         )
         self.assertEqual(form.taxpayer_type, "special")
-        form.company_type = "person"
+        form.prefix_vat = "V"
         form.type_person_id = self.type_person
         self.assertEqual(form.taxpayer_type, "ordinary")

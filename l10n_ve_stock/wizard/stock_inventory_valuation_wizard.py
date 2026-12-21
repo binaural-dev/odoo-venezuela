@@ -3,7 +3,7 @@ from ast import literal_eval
 from odoo import _, fields, models
 from odoo.fields import Domain
 
-from odoo.tools.float_utils import float_round, float_is_zero
+from odoo.tools.float_utils import float_round
 
 import logging
 
@@ -96,9 +96,7 @@ class StockInventoryValuationWizard(models.TransientModel):
             domain = Domain.AND([domain, [("qty_available", "!=", 0)]])
         products = self.env["product.product"].with_context(**context)
         product_ids = products.search(domain)
-        rounding_by_product = {
-            product.id: product.uom_id.rounding for product in product_ids
-        }
+        uom_by_product = {product.id: product.uom_id for product in product_ids}
 
         product_fields = self.env["product.product"]._fields
         last_cost_installed = "latest_standard_price" in product_fields
@@ -134,9 +132,7 @@ class StockInventoryValuationWizard(models.TransientModel):
         products_filter = []
         for prod in product_ids:
             qty_available = prod["qty_available"]
-            is_zero = float_is_zero(
-                qty_available, precision_rounding=rounding_by_product[prod["id"]]
-            )
+            is_zero = uom_by_product[prod["id"]].is_zero(qty_available)
             if except_product and is_zero:
                 continue
             # Costo/valor de la fila: total_value (ya prorrateado por almacén

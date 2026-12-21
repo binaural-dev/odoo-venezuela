@@ -47,7 +47,7 @@ class PosLineForeignPriceHelpers:
                     "company_id": self.company.id,
                     "categ_id": self.product_category.id,
                     "taxes_id": [Command.set(self.tax.ids)],
-                    "supplier_taxes_id": [Command.set(self.tax.ids)],
+                    "supplier_taxes_id": [Command.set(self.purchase_tax.ids)],
                     **extra,
                 }
             )
@@ -101,7 +101,6 @@ class PosLineForeignPriceHelpers:
             "amount_tax": 0.0,
             "amount_paid": 0.0,
             "amount_return": 0.0,
-            "last_order_preparation_change": "{}",
         }
         vals.update(extra)
         return self.env["pos.order"].create(vals)
@@ -163,7 +162,6 @@ class PosLineForeignPriceHelpers:
             "foreign_currency_rate": rate,
             "lines": lines,
             "payment_ids": [],
-            "last_order_preparation_change": "{}",
         }
         payload.update(extra)
         return payload
@@ -372,7 +370,7 @@ class TestPosLineForeignPriceBackfill(PosLineForeignPriceHelpers, TestPosSession
     def test_invoice_lines_created_without_foreign_price(self):
         self._create_rate_of_day(40.0)
         order = self._full_order()
-        invoice = order._create_invoice(order._prepare_invoice_vals())
+        invoice = order.with_context(generate_pdf=False)._generate_pos_order_invoice()
         self._assert_invoice(invoice, order)
         tax_line = invoice.line_ids.filtered(lambda l: l.display_type == "tax")
         self.assertAlmostEqual(sum(tax_line.mapped("foreign_credit")), 584.0)
@@ -381,7 +379,7 @@ class TestPosLineForeignPriceBackfill(PosLineForeignPriceHelpers, TestPosSession
         self._create_rate_of_day(40.0)
         order = self._full_order()
         self._force_zero(order.lines)
-        invoice = order._create_invoice(order._prepare_invoice_vals())
+        invoice = order.with_context(generate_pdf=False)._generate_pos_order_invoice()
         self._assert_invoice(invoice, order)
         self.assertEqual(order.lines.foreign_price, 0.0)
 
@@ -423,7 +421,7 @@ class TestPosLineForeignPriceBackfill(PosLineForeignPriceHelpers, TestPosSession
             )
         for line in order.lines:
             self.assertAlmostEqual(line.foreign_price, 100.0 * POS_RATE)
-        invoice = order._create_invoice(order._prepare_invoice_vals())
+        invoice = order.with_context(generate_pdf=False)._generate_pos_order_invoice()
         product_lines = invoice.invoice_line_ids.filtered(lambda l: l.display_type == "product")
         self.assertEqual(len(product_lines), 2)
         for line in product_lines:

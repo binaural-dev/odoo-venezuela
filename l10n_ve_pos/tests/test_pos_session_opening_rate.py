@@ -30,6 +30,7 @@ DAY_1_UTC = "2026-03-10 18:00:00"
 DAY_2_UTC = "2026-03-11 14:00:00"
 DAY_2 = date(2026, 3, 11)
 DAY_2_RATE = 41.0
+CACHED_WRITE_DATE = 32503680000
 
 
 @tagged("post_install", "-at_install", "l10n_ve_pos")
@@ -58,13 +59,22 @@ class TestPosSessionOpeningRate(TzBoundaryMixin, TransactionCase):
     def _served_usd_rate(self):
         """``rate`` de USD que recibe el PdV, con la carga limitada de una caché
         posterior a la última modificación de la moneda."""
-        currencies = (
-            self.env["res.currency"]
-            .with_context(
-                pos_last_server_date="2999-01-01 00:00:00", pos_limited_loading=True
-            )
-            ._load_pos_data_search_read({"product.pricelist": []}, self.config)
-        )
+        currencies = self.env["res.currency"]
+        data = currencies._load_pos_metadata(
+            {
+                "pos.config": {"records": self.config},
+                "product.pricelist": {"records": self.env["product.pricelist"]},
+            }
+        )["res.currency"]
+        local_data = {
+            "models": ["res.currency"],
+            "records": {
+                "res.currency": {
+                    str(currency.id): CACHED_WRITE_DATE for currency in data["records"]
+                }
+            },
+        }
+        currencies = currencies._read_pos_data_from_metadata(data, local_data, self.config)["records"]
         return {entry["id"]: entry["rate"] for entry in currencies}.get(
             self.currency_usd.id
         )
@@ -200,7 +210,7 @@ class TestPosSessionOpeningRate(TzBoundaryMixin, TransactionCase):
     def test_closing_move_of_a_session_after_midnight_takes_its_rate(self):
         """El asiento de la sesión que se cierra el 11/03 lleva la tasa del día
         de la sesión (10/03, 40), la misma con la que se vendió, y no la del
-        día del cierre (41). Se aísla el override de ``_create_account_move``:
+        día del cierre (41). Se aísla el override de ``_create_session_account_move``:
         el core solo crea el asiento."""
         journal = self.env["account.journal"].search(
             [("company_id", "=", self.company.id), ("type", "=", "general")], limit=1
@@ -208,25 +218,34 @@ class TestPosSessionOpeningRate(TzBoundaryMixin, TransactionCase):
             {"name": "POS 16351", "code": "P1635", "type": "general", "company_id": self.company.id}
         )
 
-        def fake_create_account_move(session, *args, **kwargs):
-            session.move_id = session.env["account.move"].create(
+        def fake_create_session_account_move(session, orders):
+            return session.env["account.move"].create(
                 {"journal_id": journal.id, "move_type": "entry"}
             )
-            return {}
 
         with freeze_time(DAY_1_UTC):
             session = self._new_session()
             session.set_opening_control(0, "")
+        order = self.env["pos.order"].create(
+            {
+                "session_id": session.id,
+                "company_id": self.company.id,
+                "amount_tax": 0.0,
+                "amount_total": 0.0,
+                "amount_paid": 0.0,
+                "amount_return": 0.0,
+            }
+        )
         set_rate(self.env, self.currency_usd, DAY_2, self.company, DAY_2_RATE)
 
         with freeze_time(DAY_2_UTC), patch.object(
-            CorePosSession, "_create_account_move", fake_create_account_move
+            CorePosSession, "_create_session_account_move", fake_create_session_account_move
         ):
             self.config.invalidate_recordset(["foreign_rate", "foreign_inverse_rate"])
-            session._create_account_move()
+            move = session._create_session_account_move(order)
 
-        self.assertEqual(session.move_id.date, DAY_2)
-        self.assertAlmostEqual(session.move_id.foreign_rate, USD_PER_VEF_INVERSE, places=4)
+        self.assertEqual(move.date, DAY_2)
+        self.assertAlmostEqual(move.foreign_rate, USD_PER_VEF_INVERSE, places=4)
 
     def test_check_opening_rate_ignores_malformed_input(self):
         with freeze_time(DAY_1_UTC):

@@ -59,7 +59,7 @@ class AccountMove(models.Model):
         """
         self.ensure_one()
         return bool(
-            self.transfer_ids
+            self.sudo().transfer_ids
             and self.from_picking
             and self.move_type == "out_invoice"
         )
@@ -77,13 +77,14 @@ class AccountMove(models.Model):
                     qty_by_product[line.product_id.id] = (
                         qty_by_product.get(line.product_id.id, 0.0) + line.quantity
                     )
-            revert_data.append((move.id, move.transfer_ids, qty_by_product))
+            revert_data.append((move.id, move.sudo().transfer_ids, qty_by_product))
         return revert_data
 
     def _apply_picking_revert(self, revert_data):
         """Revert dispatch-guide state and sale order invoiced quantities for
         moves that were just cancelled or deleted."""
         for move_id, pickings, qty_by_product in revert_data:
+            pickings = pickings.sudo()
             pickings._revert_guide_dispatch_state(move_id)
             pickings._revert_order_sale_invoiced(move_id, qty_by_product)
 
@@ -114,9 +115,9 @@ class AccountMove(models.Model):
             lambda move: move.state == "cancel" and move._has_picking_invoicing_effects()
         )
         for move in cancelled_guide_moves:
-            for picking in move.transfer_ids:
+            for picking in move.sudo().transfer_ids:
                 other_moves_reset = (cancelled_guide_moves - move).filtered(
-                    lambda other: picking in other.transfer_ids
+                    lambda other: picking in other.sudo().transfer_ids
                 )
                 if other_moves_reset or picking._get_remaining_valid_invoices(move.id):
                     raise UserError(
@@ -129,10 +130,10 @@ class AccountMove(models.Model):
                             guide=picking.display_name,
                         )
                     )
-        pickings_per_move = [move.transfer_ids for move in cancelled_guide_moves]
+        pickings_per_move = [move.sudo().transfer_ids for move in cancelled_guide_moves]
         res = super().button_draft()
         for pickings in pickings_per_move:
-            pickings._reapply_guide_invoicing_state()
+            pickings.sudo()._reapply_guide_invoicing_state()
         return res
 
     def unlink(self):

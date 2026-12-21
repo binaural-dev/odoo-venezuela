@@ -227,6 +227,7 @@ class PosPaymentMethod(models.Model):
             return lines
         payments = entry["metadata"]["payments"]
         foreign_amount = abs(entry["metadata"]["foreign_amount"])
+        self._restore_term_foreign_amounts_once(session, data, payments)
         for payment_move in lines.move_id:
             self._set_payment_move_rate(payment_move, payments, data["session_closing"])
             for line in payment_move.line_ids:
@@ -238,6 +239,31 @@ class PosPaymentMethod(models.Model):
                     }
                 )
         return lines
+
+    def _restore_term_foreign_amounts_once(self, session, data, payments):
+        """Give the ``payment_term`` lines of the entry being settled their
+        alternate amount before the first of them is reconciled.
+
+        The closing entry is not linked to its session yet (core does it when
+        the closing returns): ``account.move._post`` keeps it in ``data`` when
+        core posts it.
+
+        ``l10n_ve_accountant`` nets the alternate amount of both lines when it
+        reconciles them: with the term line still valued at the rate of its
+        date, and the payment line at the rate of the sale, the difference is
+        booked as an alternate currency exchange difference entry.
+        """
+        if data.get("term_lines_restored"):
+            return
+        data["term_lines_restored"] = True
+        if data["session_closing"]:
+            move = data.get("move")
+            if move:
+                session._restore_closing_foreign_amounts(move, data["entries"])
+            return
+        move = payments.pos_order_id.account_move[:1]
+        if move:
+            payments.pos_order_id[:1]._restore_term_foreign_amounts(move, data["entries"])
 
     def _get_payments_entry(self, session, amount, foreign_currency):
         """The entry of ``l10n_ve_pos_payments_data`` that groups the payments

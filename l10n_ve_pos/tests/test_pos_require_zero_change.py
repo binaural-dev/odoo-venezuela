@@ -16,14 +16,14 @@ class TestPosRequireZeroChange(TransactionCase):
         cls.config = cls.env["pos.config"].create(
             {
                 "name": "Orden Cuadrada POS",
-                "journal_id": Journal.create(
-                    {"name": "Orden Cuadrada Journal", "code": "OCJ", "type": "general"}
+                "closing_journal_id": Journal.create(
+                    {"name": "Orden Cuadrada Journal", "code": "OCJ", "type": "sale"}
                 ).id,
-                "invoice_journal_id": Journal.create(
+                "journal_id": Journal.create(
                     {"name": "Orden Cuadrada Invoices", "code": "OCI", "type": "sale"}
                 ).id,
                 "payment_method_ids": [
-                    (0, 0, {"name": "Orden Cuadrada Cash", "is_cash_count": True})
+                    (0, 0, {"name": "Orden Cuadrada Cash", "type": "cash"})
                 ],
             }
         )

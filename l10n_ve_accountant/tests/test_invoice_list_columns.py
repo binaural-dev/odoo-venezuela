@@ -65,7 +65,8 @@ class TestInvoiceListColumns(TransactionCase):
                 root = etree.fromstring(arch)
                 partner_cols = [
                     f for f in root.iter("field")
-                    if f.get("name") == "invoice_partner_display_name"
+                    if f.get("name") == "partner_id"
+                    and f.get("column_invisible") != "1"
                 ]
                 self.assertTrue(partner_cols)
                 for col in partner_cols:

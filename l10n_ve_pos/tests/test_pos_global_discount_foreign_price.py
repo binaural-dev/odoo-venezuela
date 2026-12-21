@@ -77,7 +77,6 @@ class TestPosGlobalDiscountForeignPrice(TestPosSessionAccountingBase):
                 "amount_tax": amount_tax,
                 "amount_paid": 0.0,
                 "amount_return": 0.0,
-                "last_order_preparation_change": "{}",
                 "lines": [Command.create(self._line_vals(**vals)) for vals in lines],
             }
         )
@@ -171,7 +170,7 @@ class TestPosGlobalDiscountForeignPrice(TestPosSessionAccountingBase):
         self._create_rate_of_day(40.0)
         order = self._order(self._new_session(), [self._sale(), self._discount()])
 
-        invoice = order._create_invoice(order._prepare_invoice_vals())
+        invoice = order.with_context(generate_pdf=False)._generate_pos_order_invoice()
 
         # La línea de descuento lleva su precio alterno a la factura, y la base
         # alterna queda descontada: (100 - 15) a la tasa de la orden, no 100.

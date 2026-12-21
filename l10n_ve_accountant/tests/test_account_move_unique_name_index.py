@@ -4,8 +4,7 @@ from unittest.mock import patch
 from odoo import fields
 from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
-from odoo.tools import index_exists
-from odoo.tools.sql import add_index, drop_index, index_definition
+from odoo.tools.sql import add_index, drop_index, index_definition, index_exists
 
 CORE_DEFINITION = "(name, journal_id) WHERE (state = 'posted'AND name != '/')"
 WIDE_DEFINITION = "(name, partner_id, company_id, journal_id) WHERE (state = 'posted' AND name != '/')"

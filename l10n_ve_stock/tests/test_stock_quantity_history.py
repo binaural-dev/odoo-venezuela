@@ -5,7 +5,7 @@ from unittest.mock import patch
 from odoo import fields
 from odoo.tests import TransactionCase, tagged
 
-from odoo.addons.l10n_ve_stock.wizard.stock_quantity_history import FIELDSPRODUCTS
+from odoo.addons.l10n_ve_stock.wizard.stock_inventory_valuation_wizard import FIELDSPRODUCTS
 
 
 @tagged("post_install", "-at_install", "l10n_ve_stock")
@@ -199,7 +199,7 @@ class TestStockQuantityHistoryWarehouseFilter(TransactionCase):
         # Sin almacén elegido, no debe pasarse la clave "location" al core
         # (si se pasa el recordset vacío, el core intenta resolverlo como id
         # y rompe el cálculo de qty_available: queda todo en 0).
-        wizard = self.env["stock.quantity.history"].create({})
+        wizard = self.env["stock.inventory.valuation.wizard"].create({})
         result = wizard.open_at_date()
         self.assertNotIn("location", result["context"])
 
@@ -207,7 +207,7 @@ class TestStockQuantityHistoryWarehouseFilter(TransactionCase):
         warehouse, product_with_stock, product_without_stock, product_negative = (
             self._create_warehouse_with_products()
         )
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "warehouse_search_id": warehouse.lot_stock_id.id,
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
         })
@@ -224,7 +224,7 @@ class TestStockQuantityHistoryWarehouseFilter(TransactionCase):
         warehouse, product_with_stock, product_without_stock, product_negative = (
             self._create_warehouse_with_products()
         )
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "warehouse_search_id": warehouse.lot_stock_id.id,
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
             "except_products_at_zero": False,
@@ -251,7 +251,7 @@ class TestStockQuantityHistoryWarehouseFilter(TransactionCase):
             "type": "consu",
             "is_storable": True,
         })
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
             "except_products_at_zero": False,
         })
@@ -301,7 +301,7 @@ class TestStockQuantityHistoryWarehouseFilter(TransactionCase):
         self.env["stock.quant"]._update_available_quantity(
             product_in_both, child_location, 3.0
         )
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "warehouse_search_id": warehouse.lot_stock_id.id,
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
             "except_products_at_zero": False,
@@ -344,7 +344,7 @@ class TestStockQuantityHistoryWarehouseFilter(TransactionCase):
         self.env["stock.quant"]._update_available_quantity(
             product_with_stock, other_warehouse.lot_stock_id, 5.0
         )
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
             "except_products_at_zero": True,
         })
@@ -399,7 +399,7 @@ class TestStockQuantityHistoryWarehouseFilter(TransactionCase):
         picking.button_validate()
 
         inventory_datetime = fields.Datetime.now() + timedelta(days=1)
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "warehouse_search_id": warehouse.lot_stock_id.id,
             "inventory_datetime": inventory_datetime,
             "except_products_at_zero": False,
@@ -438,7 +438,7 @@ class TestStockQuantityHistoryWarehouseFilter(TransactionCase):
         self.env["stock.quant"]._update_available_quantity(
             product_negative, other_warehouse.lot_stock_id, -4.0
         )
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
             "except_products_at_zero": True,
         })
@@ -467,6 +467,9 @@ class TestStockQuantityHistoryValuation(TransactionCase):
             return wizard.generate_report()
 
     def _validate_move(self, product, location_id, location_dest_id, qty, price_unit, date):
+        """Odoo 20 replays the value of a receipt without a source document when
+        its date is edited, at the cost of the product of that moment: the
+        receipt keeps its own value."""
         picking_type = self.env.ref(
             "stock.picking_type_in" if location_id == self.supplier_location else "stock.picking_type_out"
         )
@@ -502,6 +505,8 @@ class TestStockQuantityHistoryValuation(TransactionCase):
         move.quantity = qty
         picking.button_validate()
         move.sudo().write({"date": date})
+        if location_id == self.supplier_location:
+            self.env["product.value"].sudo().create({"move_id": move.id, "value": qty * price_unit})
         return move
 
     def setUp(self):
@@ -546,7 +551,7 @@ class TestStockQuantityHistoryValuation(TransactionCase):
         self._validate_move(product, stock_location, self.customer_location, 15, 0, "2026-01-03 10:00:00")
         self._validate_move(product, self.supplier_location, stock_location, 10, 200, "2026-01-04 10:00:00")
 
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "inventory_datetime": "2026-01-03 12:00:00",
             "except_products_at_zero": False,
         })
@@ -566,7 +571,7 @@ class TestStockQuantityHistoryValuation(TransactionCase):
         self.env["stock.quant"]._update_available_quantity(
             product, self.warehouse.lot_stock_id, 5.0
         )
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
         })
         data = self._report_data(wizard)
@@ -587,7 +592,7 @@ class TestStockQuantityHistoryValuation(TransactionCase):
         self._validate_move(
             product, self.supplier_location, self.warehouse.lot_stock_id.id, 10, 10, "2026-01-01 10:00:00"
         )
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "warehouse_search_id": self.warehouse.lot_stock_id.id,
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
         })
@@ -605,7 +610,7 @@ class TestStockQuantityHistoryValuation(TransactionCase):
         self._validate_move(
             product, self.warehouse.lot_stock_id.id, self.customer_location, 10, 0, "2026-01-02 10:00:00"
         )
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
         })
         data = self._report_data(wizard)
@@ -622,7 +627,7 @@ class TestStockQuantityHistoryValuation(TransactionCase):
         self._validate_move(
             product, self.warehouse.lot_stock_id.id, self.customer_location, 15, 0, "2026-01-02 10:00:00"
         )
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
         })
         data = self._report_data(wizard)
@@ -632,7 +637,7 @@ class TestStockQuantityHistoryValuation(TransactionCase):
         self.assertLess(row["total_cost"], 0.0)
 
     def test_two_runs_same_columns_no_field_growth(self):
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
         })
         initial_len = len(FIELDSPRODUCTS)
@@ -660,7 +665,7 @@ class TestStockQuantityHistoryValuation(TransactionCase):
             "name": rate_date,
             "rate": 1 / 40.0,
         })
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
         })
         data_before = self._report_data(wizard)
@@ -684,7 +689,7 @@ class TestStockQuantityHistoryValuation(TransactionCase):
             "rate": 1 / 40.0,
         })
         weekend = friday + timedelta(days=2)
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "inventory_datetime": fields.Datetime.to_datetime(weekend) + timedelta(hours=12),
         })
         data = self._report_data(wizard)
@@ -696,7 +701,7 @@ class TestStockQuantityHistoryValuation(TransactionCase):
             self.skipTest("l10n_ve_contact no esta instalado en esta base")
         company.partner_id.prefix_vat = "J"
         company.vat = "123456789"
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
         })
         data = self._report_data(wizard)
@@ -715,7 +720,7 @@ class TestStockQuantityHistoryValuation(TransactionCase):
         self.env["stock.quant"]._update_available_quantity(
             product, self.warehouse.lot_stock_id, 100000.0
         )
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
         })
 
@@ -750,7 +755,7 @@ class TestStockQuantityHistoryValuation(TransactionCase):
                 k: v for k, v in type(company.partner_id)._fields.items() if k != "prefix_vat"
             }
         ):
-            wizard = self.env["stock.quantity.history"].create({
+            wizard = self.env["stock.inventory.valuation.wizard"].create({
                 "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
             })
             data = self._report_data(wizard)

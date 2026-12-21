@@ -42,7 +42,7 @@ class TestPosSaleForeignPriceScenarios(PosLineForeignPriceHelpers, TestPosSessio
         return order, created
 
     def _invoice(self, order):
-        return order._create_invoice(order._prepare_invoice_vals())
+        return order.with_context(generate_pdf=False)._generate_pos_order_invoice()
 
     # ------------------------------------------------------------------
     # 1. Anticipo
@@ -242,6 +242,7 @@ class TestPosSaleForeignPriceVesCompany(PosLineForeignPriceHelpers, TestPosSessi
             uuid=uuid,
             rate=self.SALE_RATE,
             lines=lines,
+            partner_id=self.company.partner_id.id,
             currency_id=self.company.currency_id.id,
             date_order=fields.Datetime.now(),
             amount_total=2154.16,
@@ -253,7 +254,7 @@ class TestPosSaleForeignPriceVesCompany(PosLineForeignPriceHelpers, TestPosSessi
         self.assertEqual(len(order.lines), 2)
         self.assertEqual(order.lines.mapped("foreign_price"), [1.0, 2.06])
 
-        invoice = order._create_invoice(order._prepare_invoice_vals())
+        invoice = order.with_context(generate_pdf=False)._generate_pos_order_invoice()
 
         product_lines = self._invoice_product_lines(invoice).sorted("price_unit")
         self.assertEqual(len(product_lines), 2)

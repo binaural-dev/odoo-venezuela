@@ -88,19 +88,35 @@ class TestPosPaymentMethodValidations(TestPosSessionAccountingBase):
             yield
         self.assertIn(message, str(catcher.exception))
 
+    def _set_cross_journal(self, method, cross_journal):
+        """Guarda el diario afectado en la configuración de USD del método,
+        creándola si el método todavía no la tiene."""
+        setting = method.currency_setting_ids.filtered(lambda s: s.currency_id == self.usd)
+        if setting:
+            setting.write({"cross_journal": cross_journal})
+        else:
+            self.env["pos.payment.method.currency"].create(
+                {
+                    "payment_method_id": method.id,
+                    "currency_id": self.usd.id,
+                    "cross_journal": cross_journal,
+                }
+            )
+
     def _foreign_method(self, **vals):
         """Método de efectivo con la configuración de USD y su diario afectado."""
         cross_journal = vals.pop("cross_journal", self.real_journal.id)
         method = self.env["pos.payment.method"].create(
             {
                 "name": "T Efectivo USD",
+                "type": "cash",
                 "company_id": self.company.id,
                 "journal_id": self.method_journal.id,
                 "currency_ids": [Command.set(self.usd.ids)],
                 **vals,
             }
         )
-        method.currency_setting_ids.write({"cross_journal": cross_journal})
+        self._set_cross_journal(method, cross_journal)
         return method
 
     # ------------------------------------------------------------------
@@ -151,6 +167,7 @@ class TestPosPaymentMethodValidations(TestPosSessionAccountingBase):
         method = self.env["pos.payment.method"].create(
             {
                 "name": "T Banco Bs",
+                "type": "bank",
                 "company_id": self.company.id,
                 "journal_id": self._cash_journal(
                     "T Banco Bs", "TG150", suspense=self.suspense_method, journal_type="bank"
@@ -158,7 +175,7 @@ class TestPosPaymentMethodValidations(TestPosSessionAccountingBase):
                 "currency_ids": [Command.set(self.usd.ids)],
             }
         )
-        method.currency_setting_ids.write({"cross_journal": self.real_journal.id})
+        self._set_cross_journal(method, self.real_journal.id)
         self.assertEqual(method.currency_setting_ids.cross_journal, self.real_journal)
 
     def test_method_saved_before_the_rule(self):
@@ -173,7 +190,7 @@ class TestPosPaymentMethodValidations(TestPosSessionAccountingBase):
         self.env.invalidate_all()
         method.name = "T Efectivo USD renombrado"
         with self._rejected(SAME_SUSPENSE):
-            method.currency_setting_ids.write({"cross_journal": self.real_journal.id})
+            self._set_cross_journal(method, self.real_journal.id)
 
     # ------------------------------------------------------------------
     # 2. Diario del método en la moneda de sus cajas
@@ -186,18 +203,23 @@ class TestPosPaymentMethodValidations(TestPosSessionAccountingBase):
             self.combined_bank_method.journal_id = usd_journal
 
     def test_pos_added_from_method_rejected(self):
-        usd_journal = self._cash_journal("T Efectivo USD sin caja", "TF150", currency=self.usd)
+        usd_journal = self._cash_journal(
+            "T Efectivo USD sin caja", "TF150", currency=self.usd, journal_type="bank"
+        )
         method = self.env["pos.payment.method"].create(
-            {"name": "T USD sin caja", "company_id": self.company.id, "journal_id": usd_journal.id}
+            {"name": "T USD sin caja", "type": "bank", "company_id": self.company.id, "journal_id": usd_journal.id}
         )
         with self._rejected(OTHER_CURRENCY):
             method.config_ids = [Command.link(self.config.id)]
 
     def test_journal_in_pos_currency_is_saved(self):
-        journal = self._cash_journal("T Efectivo Bs", "TV150", currency=self.company.currency_id)
+        journal = self._cash_journal(
+            "T Efectivo Bs", "TV150", currency=self.company.currency_id, journal_type="bank"
+        )
         method = self.env["pos.payment.method"].create(
             {
                 "name": "T Efectivo Bs",
+                "type": "bank",
                 "company_id": self.company.id,
                 "journal_id": journal.id,
                 "config_ids": [Command.link(self.config.id)],
@@ -206,10 +228,11 @@ class TestPosPaymentMethodValidations(TestPosSessionAccountingBase):
         self.assertIn(method, self.config.payment_method_ids)
 
     def test_journal_without_currency_is_saved(self):
-        journal = self._cash_journal("T Efectivo sin moneda", "TN150")
+        journal = self._cash_journal("T Efectivo sin moneda", "TN150", journal_type="bank")
         method = self.env["pos.payment.method"].create(
             {
                 "name": "T Efectivo sin moneda",
+                "type": "bank",
                 "company_id": self.company.id,
                 "journal_id": journal.id,
                 "config_ids": [Command.link(self.config.id)],
@@ -220,7 +243,9 @@ class TestPosPaymentMethodValidations(TestPosSessionAccountingBase):
     def test_method_without_pos_accepts_any_journal_currency(self):
         """Sin caja no se valida la moneda, tampoco en un método en moneda
         alterna; se valida cuando se le agrega una caja."""
-        usd_journal = self._cash_journal("T Efectivo USD alterna", "TA150", currency=self.usd)
-        method = self._foreign_method(journal_id=usd_journal.id)
+        usd_journal = self._cash_journal(
+            "T Efectivo USD alterna", "TA150", currency=self.usd, journal_type="bank"
+        )
+        method = self._foreign_method(journal_id=usd_journal.id, type="bank")
         with self._rejected(OTHER_CURRENCY):
             method.config_ids = [Command.link(self.config.id)]

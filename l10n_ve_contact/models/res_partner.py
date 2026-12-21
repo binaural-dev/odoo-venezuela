@@ -122,6 +122,15 @@ class ResPartner(models.Model):
             own_ids = self._get_own_company_partner_ids()
         return self._origin.id in own_ids
 
+    def _is_venezuelan_main_contact(self):
+        """The prefix-by-type rule only judges the RIF of a Venezuelan main
+        contact. In Odoo 20 the contacts of a company are persons that share the
+        RIF of the company, and partners of other countries keep the core rule."""
+        self.ensure_one()
+        if self.country_id and self.country_id.code != "VE":
+            return False
+        return not self.parent_id
+
     def _get_forbidden_prefix_vat(self):
         """Prefixes that do not fit the contact type: a company is J (legal), G
         (government) or C (communal); a person is V (Venezuelan), E (foreigner)
@@ -134,7 +143,7 @@ class ResPartner(models.Model):
         the contact types that must not use it (return a new collection, never
         mutate the one received)."""
         self.ensure_one()
-        if self._is_own_company_partner():
+        if self._is_own_company_partner() or not self._is_venezuelan_main_contact():
             return set()
         if self.is_company:
             return {"V", "E", "P"}
@@ -175,6 +184,30 @@ class ResPartner(models.Model):
                         name=partner.display_name,
                     )
                 )
+
+    @api.model
+    def _check_declared_type_prefix_vat(self, vals):
+        """Odoo 20 derives is_company from the prefix and overwrites the one
+        given at creation, so the constraint would never see a mismatch. The
+        type declared in the values is judged before that happens."""
+        prefix = vals.get("prefix_vat")
+        if "is_company" not in vals or not (vals.get("vat") and prefix):
+            return
+        declared = self.new(
+            {
+                key: vals[key]
+                for key in ("is_company", "prefix_vat", "vat", "country_id", "parent_id")
+                if key in vals
+            }
+        )
+        if prefix in declared._get_forbidden_prefix_vat():
+            raise ValidationError(
+                _(
+                    "The prefix %(prefix)s is not valid for %(name)s.",
+                    prefix=prefix,
+                    name=vals.get("name") or declared.display_name,
+                )
+            )
 
     @api.constrains("name")
     def _check_name_immutable(self):
@@ -305,6 +338,8 @@ class ResPartner(models.Model):
                     vals.get("prefix_vat"), vals.get("vat"))
             if "email" in vals and vals.get("type", "contact") == "contact":
                 self.check_duplicate_email(vals.get("email"))
+        for vals in vals_list:
+            self._check_declared_type_prefix_vat(vals)
         partners = super(ResPartner, self).create(vals_list)
         # The check above only sees partners already in the database, so two
         # contacts of the same batch (an import) with the same email let each

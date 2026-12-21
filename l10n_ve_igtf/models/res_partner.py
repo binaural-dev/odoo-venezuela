@@ -195,9 +195,10 @@ class ResPartner(models.Model):
         # a company the user is not allowed raises. The check against company.parent_ids keeps
         # an account of another company out.
         partner = self.sudo()
-        for candidate in reversed(company.parent_ids):
+        parent_companies = company.sudo().parent_ids
+        for candidate in reversed(parent_companies):
             account = partner.with_company(candidate)[fname]
-            if account and account.company_ids & company.parent_ids:
+            if account and account.company_ids & parent_companies:
                 return account.with_env(self.env)
         return self.env["account.account"]
 

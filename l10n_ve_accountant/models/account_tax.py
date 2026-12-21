@@ -581,20 +581,21 @@ class AccountTax(models.Model):
             foreign_lines = [
                 line._prepare_foreign_base_line_for_taxes_computation()
                 for line in record.order_line
-                if hasattr(line, '_prepare_foreign_base_line_for_taxes_computation')
+                if foreign_currency_id
+                and hasattr(line, '_prepare_foreign_base_line_for_taxes_computation')
             ]
             
             self._add_tax_details_in_base_lines(foreign_lines, company_id)
             self._round_base_lines_tax_details(foreign_lines, company_id)
         foreign_res = super()._get_tax_totals_summary(
             foreign_lines,
-            foreign_currency_id,
+            foreign_currency_id or currency_id or company.currency_id,
             company,
             cash_rounding
         )
         self._fix_foreign_summary_from_lines(foreign_res, record)
         #amounts in foreign currency
-        res['foreign_currency_id'] = foreign_res['currency_id']
+        res['foreign_currency_id'] = foreign_currency_id.id if foreign_currency_id else False
         res['ves_currency_id'] = company.currency_id.id
         res['base_amount_foreign_currency'] = foreign_res['base_amount_currency']
         res['tax_amount_foreign_currency'] = foreign_res['tax_amount_currency']

@@ -114,6 +114,7 @@ class TestPosSaleReport(TransactionCase):
             {
                 "name": "SR Cash",
                 "type": "cash",
+                "type": "cash",
                 "code": "SRC",
                 "company_id": cls.company.id,
                 "default_account_id": cls.account_cash.id,
@@ -128,6 +129,7 @@ class TestPosSaleReport(TransactionCase):
         cash_method = cls.env["pos.payment.method"].create(
             {
                 "name": "SR Cash",
+                "type": "cash",
                 "company_id": cls.company.id,
                 "receivable_account_id": cls.account_pos_receivable.id,
                 "journal_id": cash_journal.id,
@@ -137,6 +139,7 @@ class TestPosSaleReport(TransactionCase):
             {
                 "name": "SR Config",
                 "company_id": cls.company.id,
+                "default_partner_id": cls.company.partner_id.id,
                 "journal_id": invoice_journal.id,
                 "closing_journal_id": sale_journal.id,
                 "payment_method_ids": [Command.set(cash_method.ids)],
@@ -314,6 +317,7 @@ class TestPosSaleReport(TransactionCase):
                 {
                     "name": "USD POS",
                     "company_id": self.company.id,
+                    "default_partner_id": self.company.partner_id.id,
                     "journal_id": usd_journal.id,
                     "closing_journal_id": usd_journal.id,
                     "pricelist_id": usd_pricelist.id,

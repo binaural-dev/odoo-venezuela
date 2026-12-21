@@ -7,6 +7,7 @@ de la precisión registra el cambio.
 """
 
 from odoo.tests import TransactionCase, tagged
+from odoo.tools import html2plaintext
 
 FISCAL_PRECISIONS = {
     "Product Price": "product.decimal_price",
@@ -29,18 +30,19 @@ class TestProductPricePrecision(TransactionCase):
         for name, xmlid in FISCAL_PRECISIONS.items():
             with self.subTest(precision=name):
                 precision = self.env.ref(xmlid)
-                previous_tracking = precision.message_ids.tracking_value_ids
+                previous_messages = precision.message_ids
                 precision.digits = 4
                 self.env.flush_all()
                 self.env.cr.flush()
 
                 self.assertEqual(self.env["decimal.precision"].precision_get(name), 4)
-                tracking = (
-                    precision.message_ids.tracking_value_ids - previous_tracking
-                ).filtered(lambda value: value.field_id.name == "digits")
+                tracking = (precision.message_ids - previous_messages).filtered(
+                    lambda message: message.message_type == "tracking"
+                )
                 self.assertEqual(len(tracking), 1)
-                self.assertEqual(tracking.old_value_integer, 2)
-                self.assertEqual(tracking.new_value_integer, 4)
+                body = html2plaintext(tracking.body)
+                self.assertIn(precision._fields["digits"]._description_string(self.env), body)
+                self.assertRegex(body, r"2\s*\S+\s*\*?4\*?")
 
     def test_onchange_warns_when_leaving_two_digits(self):
         for name, xmlid in FISCAL_PRECISIONS.items():

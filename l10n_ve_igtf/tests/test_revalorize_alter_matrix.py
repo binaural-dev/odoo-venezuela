@@ -216,13 +216,14 @@ class TestRevalorizeAlterMatrix(_Base):
     def test_alt_diff_row_in_payments_widget_keeps_alternate_currency(self):
         invoice, payment, cross, entry = self._revalorized_invoice()
         invoice.invalidate_recordset()
-        rows = [c for c in invoice.invoice_payments_widget["content"] if c.get("move_id") == entry.id]
-        self.assertEqual(len(rows), 1, "El diferencial alterno aparece en el widget de pagos")
-        self.assertTrue(rows[0]["is_exchange"])
-        self.assertEqual(rows[0]["currency_id"], self.usd.id, "La moneda es la alterna, no la de la compañía")
-        self.assertAlmostEqual(abs(rows[0]["amount"]), 0.43, 2)
-        self.assertIn("0,43", rows[0]["amount_company_currency"].replace(".", ","))
-        self.assertNotIn("Bs", rows[0]["amount_company_currency"])
+        widget = invoice.invoice_payments_widget
+        self.assertFalse([c for c in widget["content"] if c.get("move_id") == entry.id])
+        info = widget.get("l10n_ve_foreign_exchange_info")
+        self.assertTrue(info, "El diferencial alterno aparece en el widget de pagos")
+        self.assertTrue(set(info["line_ids"]) & set(entry.line_ids.ids))
+        self.assertAlmostEqual(abs(info["exchange_amount"]), 0.43, 2)
+        self.assertIn("0,43", info["exchange_amount_formatted"].replace(".", ","))
+        self.assertNotIn("Bs", info["exchange_amount_formatted"])
 
     def test_alt_diff_disappears_when_unapplied(self):
         invoice, payment, cross, entry = self._revalorized_invoice()

@@ -80,8 +80,8 @@ class TestRetentionCurrencyPrecisionWriteoff(RetentionTestCommon):
 
         # Actividad economica minima para las retenciones municipales.
         country = self.env["res.country"].search(
-            [("code", "=", "TC-PREC")], limit=1
-        ) or self.env["res.country"].create({"name": "Pais Precision", "code": "TC-PREC"})
+            [("code", "=", "ZZ")], limit=1
+        ) or self.env["res.country"].create({"name": "Pais Precision", "code": "ZZ"})
         state = self.env["res.country.state"].search(
             [("code", "=", "TS-PREC")], limit=1
         ) or self.env["res.country.state"].create(

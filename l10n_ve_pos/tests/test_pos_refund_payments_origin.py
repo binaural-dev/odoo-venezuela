@@ -51,7 +51,6 @@ class TestPosRefundPaymentsOrigin(TestPosSessionAccountingBase):
                 "amount_tax": tax_amount,
                 "amount_paid": 0.0,
                 "amount_return": 0.0,
-                "last_order_preparation_change": "{}",
                 "lines": [
                     Command.create(
                         {

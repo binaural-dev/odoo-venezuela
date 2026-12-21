@@ -166,7 +166,7 @@ class TestInvoiceDetailsReport(TransactionCase):
         # failed to assign").
         amounts = [move.detailed_amounts for move in moves]
         self.assertAlmostEqual(amounts[0]["gross_amount"], 1000.0, places=2)
-        self.assertEqual(amounts[1], {})
+        self.assertFalse(amounts[1])
         self.assertAlmostEqual(amounts[2]["gross_amount"], 150.0, places=2)
 
     def test_detailed_amounts_values(self):

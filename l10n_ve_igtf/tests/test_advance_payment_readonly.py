@@ -46,5 +46,6 @@ class TestAdvancePaymentReadonly(TransactionCase):
         for state in ("paid", "reconciled", "canceled", "rejected"):
             with self.subTest(state=state):
                 payment = self._payment()
+                payment.action_post()
                 payment.state = state
                 self.assertTrue(self._is_readonly(payment))

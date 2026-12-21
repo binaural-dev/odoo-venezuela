@@ -132,7 +132,9 @@ class TestArchivedTaxSupportAccess(TransactionCase):
         return invoice
 
     def _assert_support_user_sees(self, invoice, user):
-        invoice_user = invoice.with_user(user).with_company(invoice.company_id)
+        invoice_user = invoice.with_user(user).with_context(
+            allowed_company_ids=invoice.company_id.ids
+        )
         move_form = Form(invoice_user)
         self.assertEqual(move_form.state, "posted")
         self.assertEqual(

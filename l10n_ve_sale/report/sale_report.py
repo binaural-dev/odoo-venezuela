@@ -26,6 +26,10 @@ class SaleReport(models.Model):
             ),
         }
 
+    def _groupby_list(self, table):
+        """The company's alternate currency is the fallback of the order's one."""
+        return super()._groupby_list(table) + [table.order_id.company_id.foreign_currency_id]
+
     @api.model
     def get_view(self, view_id=None, view_type="form", **options):
         foreign_currency_id = self.env.company.foreign_currency_id

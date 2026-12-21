@@ -79,7 +79,7 @@ class TestPosSaleTraceability(PosLineForeignPriceHelpers, TestPosSessionAccounti
         # El albarán no es parte de la prueba: la compañía del fixture no
         # tiene el almacén completo.
         with patch.object(type(order), "_create_order_picking", lambda self: None):
-            order._process_saved_order(False)
+            order.with_company(self.company)._process_saved_order(False)
         self.assertTrue(order.account_move, "la orden del PdV debe quedar facturada")
         return order
 
@@ -137,7 +137,7 @@ class TestPosSaleTraceability(PosLineForeignPriceHelpers, TestPosSessionAccounti
             company_id=self.company.id,
             company_ids=[Command.set(self.company.ids)],
         )
-        sale = self.sale.with_user(salesman).with_company(self.company)
+        sale = self.sale.with_user(salesman).with_context(allowed_company_ids=self.company.ids)
         self.assertEqual(sale.invoice_count, 1)
         self.assertEqual(sale.action_view_invoice()["res_id"], order.account_move.id)
 
@@ -150,7 +150,9 @@ class TestPosSaleTraceability(PosLineForeignPriceHelpers, TestPosSessionAccounti
         payment = order.payment_ids
 
         self.assertEqual(invoice.payment_state, "paid")
-        self.assertEqual(invoice.payment_count, 0, "el PdV no crea account.payment")
+        self.assertEqual(
+            invoice.payment_count, 1, "en 20 el PdV crea un account.payment por método de pago"
+        )
         self.assertEqual(invoice.pos_payment_count, 1)
         action = invoice.action_view_pos_payments()
         self.assertEqual(action["res_model"], "pos.payment")
@@ -161,8 +163,16 @@ class TestPosSaleTraceability(PosLineForeignPriceHelpers, TestPosSessionAccounti
         order = self._settle_in_pos(self.sale_line)
         invoice = order.account_move
         session = order.session_id
-        session.action_pos_session_open()
-        session._validate_session()
+        self.env.flush_all()
+        self.env.cr.execute(
+            "DELETE FROM pos_config_pos_payment_method_rel "
+            "WHERE pos_config_id = %s AND pos_payment_method_id = %s",
+            (self.config.id, self.split_cash_method.id),
+        )
+        self.env.invalidate_all()
+        session.write({"state": "opened"})
+        result = session.close_session_from_ui({})
+        self.assertTrue(result["status"], result)
         self.assertEqual(session.state, "closed")
 
         invoice.invalidate_recordset(["pos_payment_count"])

@@ -13,6 +13,8 @@ class TestVendorCorrelativeBranches(TransactionCase):
 
     @classmethod
     def setUpClass(cls):
+        """Odoo 20 loads the chart of each new company at the next flush and it
+        overwrites the fiscal country: that is settled first, then fixed."""
         super().setUpClass()
         cls.parent = cls.env.ref("base.main_company")
         cls.parent.currency_id = cls.env.ref("base.VEF")
@@ -25,6 +27,11 @@ class TestVendorCorrelativeBranches(TransactionCase):
              "foreign_currency_id": cls.env.ref("base.USD").id}
         )
         cls.env.user.company_ids |= cls.branch_a | cls.branch_b | cls.other_company
+        cls.env.flush_all()
+        cls.env.cr.precommit.run()
+        (cls.branch_a | cls.branch_b).write(
+            {"account_fiscal_country_id": cls.env.ref("base.ve").id}
+        )
         Account = cls.env["account.account"]
         cls.expense = Account.create(
             {"name": "Gasto sucursales", "code": "992003", "account_type": "expense",

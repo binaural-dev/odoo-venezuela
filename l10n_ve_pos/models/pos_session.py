@@ -1118,14 +1118,10 @@ class PosSession(models.Model):
         if not orders:
             return super()._create_session_account_move(orders)
         payments_data = orders._prepare_account_move_line_data_for_payments()
-        move = super()._create_session_account_move(
-            orders.with_context(
-                l10n_ve_pos_payments_data={
-                    "session_closing": True,
-                    "entries": payments_data,
-                }
-            )
-        )
+        data = {"session_closing": True, "entries": payments_data}
+        move = super(
+            PosSession, self.with_context(l10n_ve_pos_payments_data=data)
+        )._create_session_account_move(orders.with_context(l10n_ve_pos_payments_data=data))
         if move:
             self._restore_closing_foreign_amounts(move, payments_data)
             move.write(

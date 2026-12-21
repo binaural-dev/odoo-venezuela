@@ -38,6 +38,8 @@ class TestPosPaymentMethodFiscalCode(TransactionCase):
         return self.env["pos.payment.method"].create(
             {
                 "name": name,
+                "type": "cash",
+                "currency_ids": [(6, 0, self.foreign_currency.ids)],
                 "journal_id": self.journal.id,
                 "company_id": self.env.company.id,
                 "code_fiscal_printer": code,

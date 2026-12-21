@@ -1,6 +1,7 @@
 from datetime import date
 
 from odoo.tests import TransactionCase, tagged
+from odoo.tools import BinaryBytes
 
 from .common_rates import set_rate
 
@@ -128,7 +129,7 @@ class ImportInvoiceRateCase(TransactionCase):
         wizard = self.env["base_import.import"].create(
             {
                 "res_model": "account.move",
-                "file": "\n".join(lines).encode(),
+                "file": BinaryBytes("\n".join(lines).encode()),
                 "file_type": "text/csv",
             }
         )
@@ -335,7 +336,7 @@ class TestImportInvoiceCurrencyRate(ImportInvoiceRateCase):
         wizard = self.env["base_import.import"].create(
             {
                 "res_model": "account.move",
-                "file": (",".join(fields) + "\n" + ",".join(row)).encode(),
+                "file": BinaryBytes((",".join(fields) + "\n" + ",".join(row)).encode()),
                 "file_type": "text/csv",
             }
         )
