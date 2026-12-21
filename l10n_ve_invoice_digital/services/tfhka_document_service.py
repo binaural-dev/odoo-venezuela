@@ -1190,7 +1190,7 @@ class TfhkaDocumentService(models.AbstractModel):
                         payment = self._get_payment(item.get('account_payment_id'))
 
                         if payment:
-                            payment_info = self._build_payment_info(record, payment, ctx)
+                            payment_info = self._build_payment_info(record, payment, ctx, item)
                         else:
                             # Sin account.payment de por medio: puede ser un
                             # asiento contable manual (move_type='entry')
@@ -1224,10 +1224,7 @@ class TfhkaDocumentService(models.AbstractModel):
         pagos, así que nunca llegaba a ``formasPago`` y no se avisaba (tarea
         90605, HT-06). Se bloquea el envío nombrando el pago y su diario."""
         for record in invoice:
-            without_entry = record.matched_payment_ids.filtered(
-                lambda payment: not payment.move_id
-                and payment.state not in ("draft", "canceled", "rejected")
-            )
+            without_entry = self._get_payments_without_entry(record)
             if without_entry:
                 raise TfhkaDataError(
                     _(
@@ -1250,6 +1247,48 @@ class TfhkaDocumentService(models.AbstractModel):
                     }
                 )
 
+    def _get_payments_without_entry(self, invoice):
+        """Pagos sin asiento de la factura cuyo dinero no llega a ``formasPago``.
+
+        Odoo marca ``reconciled`` un pago sin asiento cuando una conciliación
+        de la factura (por ejemplo, con una línea de extracto) cubre su monto
+        exacto (``account.partial.reconcile._get_to_update_payments``): ese
+        dinero ya viaja en ``formasPago`` por el asiento que se concilió, así
+        que el pago no se cuenta. Se aplica la misma regla, una conciliación
+        por pago. «Validar» (``action_validate``) también lo deja
+        ``reconciled``, pero sin conciliar nada: ese sí se bloquea.
+        """
+        invoice.ensure_one()
+        without_entry = invoice.matched_payment_ids.filtered(
+            lambda payment: not payment.move_id and payment.state in ("paid", "reconciled")
+        )
+        if not without_entry.filtered(lambda payment: payment.state == "reconciled"):
+            return without_entry
+        covering = [
+            partial["amount"]
+            for partial in invoice._get_all_reconciled_invoice_partials()
+            if not partial["is_exchange"]
+            and not partial["aml"].payment_id
+            and not partial["aml"].move_id.is_invoice(include_receipts=True)
+        ]
+        uncovered = self.env["account.payment"]
+        for payment in without_entry.sorted("id"):
+            match = None
+            if payment.state == "reconciled":
+                match = next(
+                    (
+                        index
+                        for index, amount in enumerate(covering)
+                        if not payment.currency_id.compare_amounts(abs(payment.amount_signed), abs(amount))
+                    ),
+                    None,
+                )
+            if match is None:
+                uncovered |= payment
+            else:
+                covering.pop(match)
+        return uncovered
+
     def _check_payment_forms_total(self, invoice, payment_forms, igtf_ves):
         """La suma de ``formasPago`` en bolívares debe ser lo pagado de la
         factura más el IGTF (tarea 90605, HT-06). El IGTF viaja dentro del
@@ -1263,9 +1302,11 @@ class TfhkaDocumentService(models.AbstractModel):
         tipo de cambio a 4) y la diferencia de cambio que registra la propia
         factura.
 
-        Bloquea, a propósito, un pago aplicado solo en parte a la factura
-        (se informa por su monto completo) y uno en divisa registrado a otra
-        tasa: hay que revisarlos antes de enviar."""
+        Cada pago se informa por lo aplicado a la factura
+        (``_get_payment_amount_for_invoice``), así que un pago que cubre
+        varias facturas o que cobra de más cuadra. Bloquea, a propósito, uno
+        en divisa registrado a una tasa que no cuadra con lo conciliado: hay
+        que revisarlo antes de enviar."""
         invoice.ensure_one()
         currency = invoice.company_id.currency_id
         reported = 0.0
@@ -1297,9 +1338,8 @@ class TfhkaDocumentService(models.AbstractModel):
                 _(
                     "The payment methods reported to TFHKA (formasPago) add up to "
                     "%(reported)s, but %(invoice)s was paid %(paid)s plus %(igtf)s of "
-                    "IGTF (%(expected)s). Check its payments: a payment applied only in "
-                    "part to this invoice is reported for its full amount, and one in "
-                    "another currency is converted at its own rate."
+                    "IGTF (%(expected)s). Check its payments: one in another currency "
+                    "is converted at its own rate."
                 )
                 % {
                     "reported": currency.format(reported),
@@ -1352,12 +1392,46 @@ class TfhkaDocumentService(models.AbstractModel):
 
         return payment_info
 
-    def _build_payment_info(self, invoice, payment, ctx=None):
+    def _build_payment_info(self, invoice, payment, ctx=None, widget_item=None):
         ctx = ctx or self._get_currency_context(invoice)
         payment_currency = payment.currency_id or invoice.company_id.currency_id
         return self._build_payment_info_values(
-            payment.journal_id, payment_currency, payment.date, payment.amount, payment.foreign_rate,
+            payment.journal_id,
+            payment_currency,
+            payment.date,
+            self._get_payment_amount_for_invoice(payment, widget_item),
+            payment.foreign_rate,
         )
+
+    def _get_payment_amount_for_invoice(self, payment, widget_item=None):
+        """Parte del pago que corresponde a la factura, en la moneda del pago.
+
+        Un pago que cubre varias facturas, o que cobra de más, se informaba
+        por su monto completo en cada factura (tarea 90605). Lo aplicado sale
+        de la conciliación de la línea del widget (``partial_id``), del lado
+        del asiento del pago, que está en la moneda del pago. l10n_ve_igtf
+        deja el IGTF del pago en otra cuenta, sin conciliar con la factura:
+        a lo aplicado se le suma su parte proporcional del IGTF. Un pago de
+        una sola factura queda igual que antes, por su monto completo.
+        """
+        partial = self.env["account.partial.reconcile"].browse(
+            (widget_item or {}).get("partial_id")
+        ).exists()
+        payment_lines = payment.move_id.line_ids
+        if not partial or not payment_lines:
+            return payment.amount
+        if partial.debit_move_id in payment_lines:
+            applied = partial.debit_amount_currency
+        elif partial.credit_move_id in payment_lines:
+            applied = partial.credit_amount_currency
+        else:
+            return payment.amount
+        currency = payment.currency_id or payment.company_id.currency_id
+        igtf = payment.igtf_amount or 0.0
+        base = payment.amount - igtf
+        if igtf and not currency.is_zero(base):
+            applied += igtf * applied / base
+        return currency.round(applied)
 
     def _build_payment_info_from_move(self, invoice, entry, widget_item):
         payment_currency = (
