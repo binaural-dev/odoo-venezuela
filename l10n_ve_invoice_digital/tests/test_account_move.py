@@ -4115,3 +4115,138 @@ class TestAccountMovePaymentModeRequired(TransactionCase):
         self.assertEqual(invoice.tfhka_digitalization_state, "none")
 
 
+
+
+@tagged("post_install", "-at_install", "l10n_ve_invoice_digital", "tfhka_posted_state")
+class TestAccountMovePostedStateRequired(TransactionCase):
+    """_check_tfhka_posted_state() (tarea 90607, HC-05): llamado por RPC o
+    desde una integración, el botón «Generar Factura Digital» encolaba un
+    borrador o una factura cancelada ya numerada sin ningún error. Mismo
+    fixture liviano que TestAccountMovePaymentModeRequired: el estado y el
+    nombre se asignan a mano, porque la validación solo lee ``state``."""
+
+    def setUp(self):
+        super().setUp()
+        self.company = self.env.ref("base.main_company")
+        self.company.write({
+            "invoice_digital_tfhka": True,
+            "digitalization_with_payment_tfhka": False,
+            "url_tfhka": "https://api.tfhka.com",
+            "token_auth_tfhka": "token_fake",
+            "country_id": self.env.ref("base.ve").id,
+        })
+        seq = self.env["ir.sequence"].create({"name": "Sec Posted", "prefix": "INVP/", "padding": 4})
+        self.journal = self.env["account.journal"].create({
+            "name": "Diario Digital Posted",
+            "code": "DDP",
+            "type": "sale",
+            "company_id": self.company.id,
+            "digital_invoice": True,
+            "sequence_id": seq.id,
+        })
+        self.partner = self.env["res.partner"].create({
+            "name": "Cliente Posted",
+            "vat": "J12345679",
+            "prefix_vat": "J",
+            "country_id": self.env.ref("base.ve").id,
+        })
+        self.acc_income = self.env["account.account"].create({
+            "name": "Ingresos Posted",
+            "code": "4002",
+            "account_type": "income",
+            "company_ids": [Command.link(self.company.id)],
+        })
+
+    def _create_invoice(self, state="draft"):
+        product = self.env["product.product"].create({"name": "Servicio", "type": "service"})
+        inv = self.env["account.move"].create({
+            "move_type": "out_invoice",
+            "partner_id": self.partner.id,
+            "journal_id": self.journal.id,
+            "invoice_date": fields.Date.today(),
+            "invoice_line_ids": [(0, 0, {
+                "product_id": product.id,
+                "quantity": 1,
+                "price_unit": 100,
+                "account_id": self.acc_income.id,
+            })],
+        })
+        if state in ("posted", "cancel"):
+            inv.write({"state": "posted", "name": self.journal.sequence_id.next_by_id()})
+        if state == "cancel":
+            # Caso de la tarea: publicada y numerada, luego cancelada sin enviar.
+            inv.write({"state": "cancel"})
+        return inv
+
+    def test_generate_digital_blocks_draft(self):
+        invoice = self._create_invoice()
+        with self.assertRaisesRegex(ValidationError, "not posted"):
+            invoice.action_tfhka_generate_digital()
+        self.assertEqual(invoice.tfhka_digitalization_state, "none")
+
+    def test_generate_digital_blocks_numbered_cancelled(self):
+        invoice = self._create_invoice(state="cancel")
+        self.assertTrue(invoice.name.startswith("INVP/"))
+        with self.assertRaisesRegex(ValidationError, "not posted"):
+            invoice.action_tfhka_generate_digital()
+        self.assertEqual(invoice.tfhka_digitalization_state, "none")
+
+    def test_generate_digital_blocks_draft_in_payment_mode(self):
+        """En modo «digitalización con pago» el error de estado sale antes
+        que las validaciones de secuencia y de pago."""
+        self.company.write({
+            "digitalization_with_payment_tfhka": True,
+            "payment_mode_tfhka": "cash",
+        })
+        invoice = self._create_invoice()
+        with self.assertRaisesRegex(ValidationError, "not posted"):
+            invoice.action_tfhka_generate_digital()
+        self.assertEqual(invoice.tfhka_digitalization_state, "none")
+
+    def test_generate_digital_mixed_batch_queues_nothing(self):
+        posted = self._create_invoice(state="posted")
+        draft = self._create_invoice()
+        with self.assertRaisesRegex(ValidationError, "not posted"):
+            (posted | draft).action_tfhka_generate_digital()
+        self.assertEqual(posted.tfhka_digitalization_state, "none")
+        self.assertEqual(draft.tfhka_digitalization_state, "none")
+
+    def test_generate_digital_posted_is_queued(self):
+        invoice = self._create_invoice(state="posted")
+        invoice.action_tfhka_generate_digital()
+        self.assertEqual(invoice.tfhka_digitalization_state, "queued")
+
+    def test_enqueue_blocks_unposted_from_any_caller(self):
+        """La cola tampoco acepta un borrador ni una cancelada, aunque se
+        encole sin pasar por el botón (asistente, lote, integración)."""
+        for invoice in (self._create_invoice(), self._create_invoice(state="cancel")):
+            with self.assertRaisesRegex(ValidationError, "not posted"):
+                invoice._tfhka_enqueue_digitalization()
+            self.assertEqual(invoice.tfhka_digitalization_state, "none")
+
+    def test_enqueue_posted_still_queued(self):
+        invoice = self._create_invoice(state="posted")
+        invoice._tfhka_enqueue_digitalization()
+        self.assertEqual(invoice.tfhka_digitalization_state, "queued")
+
+    def test_enqueue_eligible_skips_unposted(self):
+        """Confirmar no siempre publica: con hijas de terceros en borrador,
+        ``action_post`` devuelve su asistente y la padre sigue en borrador
+        cuando el asistente base la quiere encolar. No es un error: no se
+        encola todavía. Con el error, la confirmación se deshacía."""
+        draft = self._create_invoice()
+        posted = self._create_invoice(state="posted")
+        (draft | posted)._tfhka_enqueue_eligible_for_digitalization()
+        self.assertEqual(draft.tfhka_digitalization_state, "none")
+        self.assertEqual(posted.tfhka_digitalization_state, "queued")
+
+    def test_post_wizard_with_unposted_invoice_does_not_fail(self):
+        """El asistente base, cuando ``action_post`` devuelve otra acción sin
+        publicar (caso de binaural_third_party_invoice)."""
+        invoice = self._create_invoice()
+        action = {"type": "ir.actions.act_window", "res_model": "third.party.move.action.post.alert.wizard"}
+        wizard = self.env["move.action.post.alert.wizard"].create({"move_id": invoice.id})
+        with patch.object(type(self.env["account.move"]), "action_post", return_value=action):
+            wizard.action_confirm()
+        self.assertEqual(invoice.state, "draft")
+        self.assertEqual(invoice.tfhka_digitalization_state, "none")

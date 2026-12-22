@@ -216,15 +216,22 @@ class AccountMove(models.Model):
 
     def _tfhka_is_eligible_for_digitalization(self):
         """True when this move should be queued for normal digitalization:
-        digital journal, not already digitalized, and not in "digitalization
-        with payment" mode (driven by payment reconciliation instead -- see
-        ``digitalization_with_payment_tfhka``). Extracted from
+        posted, digital journal, not already digitalized, and not in
+        "digitalization with payment" mode (driven by payment reconciliation
+        instead -- see ``digitalization_with_payment_tfhka``).
+
+        ``posted`` matters because confirming does not always post: with
+        draft third-party children, ``action_post`` returns their wizard and
+        leaves the parent in draft (binaural_third_party_invoice). Queuing it
+        there would raise the "not posted" error and undo the confirmation;
+        that wizard queues it once it is posted. Extracted from
         ``_tfhka_enqueue_eligible_for_digitalization`` so
         ``_tfhka_should_mark_not_applicable`` can reason about the same
         criteria without duplicating them."""
         self.ensure_one()
         return (
-            not self.is_digitalized
+            self.state == "posted"
+            and not self.is_digitalized
             and self.journal_id.digital_invoice
             and not self.company_id.digitalization_with_payment_tfhka
         )
@@ -330,10 +337,41 @@ class AccountMove(models.Model):
         sequence gap or an un-queued predecessor before the document reaches
         'queued'. Validated BEFORE calling super() (the mixin's write to the
         queue) so a failure here never touches tfhka_digitalization_state."""
+        self._check_tfhka_posted_state()
         for move in self:
             move._tfhka_validate_sequence_before_queue()
         self._check_tfhka_payment_required()
         return super().action_tfhka_generate_digital()
+
+    def _tfhka_enqueue_digitalization(self):
+        """Override: an invoice only enters the TFHKA queue if it is posted.
+
+        The mixin is shared with retentions and dispatch guides, which have
+        their own states, so the check lives here and not in the mixin.
+        Covers every path that queues an invoice (the button, the post
+        wizard, batches, third-party children), not only the button."""
+        self._check_tfhka_posted_state()
+        return super()._tfhka_enqueue_digitalization()
+
+    def _check_tfhka_posted_state(self):
+        """Only posted invoices can reach TFHKA.
+
+        The "Generate Digital ..." buttons are hidden unless the move is
+        posted (see ``_compute_invisible_check``), but the method can still
+        be called directly (RPC or an integration). Without this guard a
+        draft invoice, or a cancelled one that already got a number, was
+        queued and sent to TFHKA. The whole recordset is checked before
+        anything is queued: in a mixed batch nothing is queued, and the
+        error lists every offending invoice."""
+        unposted = self.filtered(lambda move: move.state != "posted")
+        if unposted:
+            raise ValidationError(
+                _(
+                    "The following invoices are not posted and cannot be "
+                    "sent to TFHKA:\n%s",
+                    "\n".join(unposted.mapped("display_name")),
+                )
+            )
 
     def _check_tfhka_payment_required(self):
         """In 'cash' mode, block digitalization until the invoice is paid.
