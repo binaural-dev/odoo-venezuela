@@ -35,6 +35,26 @@ class TestNonIndexedBsPaymentWithIgtf(TestNonIndexedBsPayment):
             self.assertAlmostEqual(payment.amount, invoices_bs[invoice], places=2)
             self.assertTrue(self.currency_vef.is_zero(self._payment_residual_of(payment)))
 
+    def test_early_payment_discount_in_separate_bs_payments(self):
+        """One payment per invoice (the IGTF override): no early payment discount when paying
+        in Bs., each payment is the Bs. of issue of its invoice."""
+        self.company.indexed_default = False
+        term = self._early_discount_term()
+        invoices = (
+            self._create_document(self.currency_usd, 100.0, payment_term=term)
+            | self._create_document(self.currency_usd, 50.0, payment_term=term)
+        )
+        invoices_bs = {invoice: self._invoice_bs_residual(invoice) for invoice in invoices}
+
+        pay_form = self._open_payment_form(invoices, self.currency_vef, group_payment=False)
+        self.assertAlmostEqual(pay_form.amount, sum(invoices_bs.values()), places=2)
+        self._pay(pay_form)
+
+        for invoice in invoices:
+            self._assert_settled_without_bs_difference(invoice)
+            payment = self.env["account.payment"].search([("invoices_origin_ids", "in", invoice.ids)])
+            self.assertAlmostEqual(payment.amount, invoices_bs[invoice], places=2)
+
     def test_both_pay_buttons_apply_the_same_checks(self):
         """The invoice form button and the "Pay" button of the list refuse the same mixes:
         different rates, different currencies and different partners."""
