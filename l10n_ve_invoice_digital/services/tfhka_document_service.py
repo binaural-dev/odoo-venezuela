@@ -649,19 +649,25 @@ class TfhkaDocumentService(models.AbstractModel):
     def _get_affected_document_amount(self, affected_document, ctx):
         """``montoFacturaAfectada`` de una NC/ND, en la moneda del documento.
 
-        Se toma el total CON IGTF del documento afectado, que es lo que el
-        cliente pagó. 17.0 elegía la clave según la moneda de la compañía, con
-        lo que una factura en divisa reportaba el monto afectado en bolívares.
+        Si el documento afectado tiene IGTF cobrado (``apply_igtf``), se toma
+        su total CON IGTF, que es lo que el cliente pagó. Si no, su total sin
+        más: ``l10n_ve_igtf`` publica ``amount_total_igtf`` también sin pagos
+        en divisa, con un IGTF *sugerido* sobre todo el total, y la NC/ND
+        reportaba un monto 3 % mayor que la factura (tarea 90430). Es el
+        mismo criterio que ``_get_igtf_block``. 17.0 elegía la clave según la
+        moneda de la compañía, con lo que una factura en divisa reportaba el
+        monto afectado en bolívares.
         """
         tax_totals = affected_document.tax_totals or {}
         document_currency = ctx["document_currency"]
+        apply_igtf = (tax_totals.get("igtf") or {}).get("apply_igtf")
 
         if document_currency == affected_document.company_id.currency_id:
-            amount = tax_totals.get("foreign_amount_total_igtf")
+            amount = tax_totals.get("foreign_amount_total_igtf") if apply_igtf else None
             if amount is None:
                 amount = affected_document.amount_total_signed
         else:
-            amount = tax_totals.get("amount_total_igtf")
+            amount = tax_totals.get("amount_total_igtf") if apply_igtf else None
             if amount is None:
                 amount = affected_document.amount_total
             if document_currency != affected_document.currency_id:
