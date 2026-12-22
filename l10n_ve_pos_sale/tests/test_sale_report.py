@@ -114,7 +114,6 @@ class TestPosSaleReport(TransactionCase):
             {
                 "name": "SR Cash",
                 "type": "cash",
-                "type": "cash",
                 "code": "SRC",
                 "company_id": cls.company.id,
                 "default_account_id": cls.account_cash.id,

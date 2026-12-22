@@ -7,7 +7,6 @@ from contextlib import ExitStack, contextmanager
 from odoo import _, api, fields, models,Command
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_compare, format_date
-from odoo.tools import float_compare, format_date
 from odoo.tools.sql import drop_index, index_definition
 from odoo.tools.float_utils import float_round, float_is_zero
 from odoo.tools.misc import formatLang

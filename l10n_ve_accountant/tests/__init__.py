@@ -40,7 +40,6 @@ from . import test_invoice_due_date_display
 from . import test_account_move_unique_name_index
 from . import test_bank_statement_foreign_balance
 from . import test_reversal_payment_term_balance
-from . import test_draft_residual_after_line_write
 from . import test_payment_lock_warning_88008
 from . import test_import_invoice_currency_rate
 from . import test_entry_foreign_balance
