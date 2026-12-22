@@ -1,0 +1,294 @@
+from datetime import timedelta
+
+from odoo import Command
+from odoo.exceptions import UserError
+from odoo.tests import Form, TransactionCase, tagged
+
+from .common_rates import set_rate
+from .test_foreign_exchange_diff import ForeignExchangeDiffMixin
+
+
+@tagged("post_install", "-at_install", "reconcile_journal_items")
+class TestReconcileFromJournalItems(ForeignExchangeDiffMixin, TransactionCase):
+    """«Conciliar» desde Contabilidad > Apuntes contables con las reglas de la factura.
+
+    Factura en USD a tasa 40 y pagos a tasa 50 (compañía en «No indexado»: hay diferencial en Bs),
+    salvo que la prueba diga otra cosa. Todo se hace con `Form`, como el usuario."""
+
+    def setUp(self):
+        super().setUp()
+        self._set_usd_rate(self.booking_date, 40.0)
+        self._set_usd_rate(self.settlement_date, 50.0)
+        self._ensure_usd_rate(self.booking_date + timedelta(days=1), self.settlement_date, self.today)
+        self.product.taxes_id = [Command.set(self.zero_tax.ids)]
+        self.other_partner = self.env["res.partner"].create({"name": "Other Contact"})
+        self.receivable = self.partner.with_company(self.company).property_account_receivable_id
+        self.misc_journal = self.env["account.journal"].search([
+            ("type", "=", "general"), ("company_id", "=", self.company.id)], limit=1)
+
+    # -- fixtures -----------------------------------------------------------------
+
+    def _invoice(self, amount=100.0, partner=None, date=None):
+        with Form(self.env["account.move"].with_context(default_move_type="out_invoice")) as form:
+            form.partner_id = partner or self.partner
+            form.invoice_date = date or self.booking_date
+            form.currency_id = self.currency_usd
+            with form.invoice_line_ids.new() as line:
+                line.product_id = self.product
+                line.price_unit = amount
+        invoice = form.save()
+        invoice.with_context(move_action_post_alert=True).action_post()
+        return invoice
+
+    def _payment(self, amount=100.0, partner=None, date=None):
+        payment = self.env["account.payment"].create({
+            "amount": amount,
+            "date": date or self.settlement_date,
+            "currency_id": self.currency_usd.id,
+            "payment_type": "inbound",
+            "partner_type": "customer",
+            "partner_id": (partner or self.partner).id,
+            "journal_id": self.bank_journal_usd.id,
+            "payment_method_line_id": self.bank_journal_usd.inbound_payment_method_line_ids[:1].id,
+        })
+        payment.action_post()
+        return payment
+
+    def _entry(self, account, amount_bs, partner=None, journal=None, company=None):
+        """Asiento manual en Bs: `amount_bs` > 0 al debe de `account`, < 0 al haber."""
+        company = company or self.company
+        journal = journal or self.misc_journal
+        counterpart = self.env["account.account"].search([
+            ("account_type", "=", "income"), ("company_ids", "in", company.root_id.id)], limit=1)
+        entry = self.env["account.move"].with_company(company).create({
+            "move_type": "entry",
+            "journal_id": journal.id,
+            "date": self.settlement_date,
+            "line_ids": [
+                Command.create({
+                    "account_id": account.id, "partner_id": (partner or self.partner).id,
+                    "debit": max(amount_bs, 0.0), "credit": max(-amount_bs, 0.0),
+                }),
+                Command.create({
+                    "account_id": counterpart.id,
+                    "debit": max(-amount_bs, 0.0), "credit": max(amount_bs, 0.0),
+                }),
+            ],
+        })
+        entry.action_post()
+        return entry
+
+    @staticmethod
+    def _line(record):
+        """The line the user selects: receivable/payable of a document or payment, or the partner's
+        line of a manual entry."""
+        if record._name == "account.move.line":
+            return record
+        move = record.move_id if record._name == "account.payment" else record
+        if move.move_type == "entry" and not move.origin_payment_id:
+            return move.line_ids.filtered("partner_id")
+        return move.line_ids.filtered(lambda l: l.account_type in ("asset_receivable", "liability_payable"))
+
+    def _open(self, *records):
+        lines = self.env["account.move.line"].concat(*[self._line(r) for r in records])
+        action = lines.action_reconcile()
+        self.assertEqual(action.get("res_model"), "l10n_ve.reconcile.wizard")
+        return self.env["l10n_ve.reconcile.wizard"].browse(action["res_id"])
+
+    def _confirm(self, wizard):
+        if wizard.message or wizard.date_message:
+            with Form(wizard) as form:
+                form.acknowledged = True
+        result = wizard.action_reconcile()
+        self.assertNotEqual(result.get("res_model"), "l10n_ve.reconcile.wizard",
+                            "The result changed between the preview and the reconciliation.")
+        return result
+
+    def _exchange_bs(self, invoice):
+        partials = self._line(invoice).matched_credit_ids
+        return sum(partials.exchange_move_id.line_ids.mapped("debit"))
+
+    # -- tests --------------------------------------------------------------------
+
+    def test_payment_gives_the_same_result_as_the_invoice_widget(self):
+        invoice, payment = self._invoice(), self._payment()
+        control, control_payment = self._invoice(), self._payment()
+        control.js_assign_outstanding_line(self._line(control_payment).id)
+
+        wizard = self._open(invoice, payment)
+        self.assertEqual(wizard.document_ids, invoice)
+        self.assertEqual(wizard.plan_ids.line_id, self._line(payment))
+        self.assertTrue(wizard.plan_ids.apply)
+        self.assertFalse(wizard.rejected_ids)
+        # The preview shows the exchange difference before anything is saved.
+        self.assertTrue(wizard.message)
+        self.assertAlmostEqual(wizard.native, self._exchange_bs(control), places=2)
+        self.assertEqual(invoice.payment_state, "not_paid")
+        with self.assertRaises(UserError):
+            wizard.action_reconcile()
+
+        self._confirm(wizard)
+        self.assertEqual(invoice.payment_state, control.payment_state)
+        self.assertAlmostEqual(invoice.amount_residual, control.amount_residual, places=2)
+        self.assertAlmostEqual(self._exchange_bs(invoice), self._exchange_bs(control), places=2)
+        self.assertGreater(self._exchange_bs(invoice), 0.0)
+
+    def test_a_payment_posted_after_the_invoice_was_read_is_offered(self):
+        invoice = self._invoice()
+        self.assertFalse(invoice.invoice_outstanding_credits_debits_widget)  # read and cached before paying
+        payment = self._payment()
+        wizard = self._open(invoice, payment)
+        self.assertEqual(wizard.plan_ids.line_id, self._line(payment))
+        self.assertFalse(wizard.rejected_ids)
+
+    def test_lines_that_cannot_cross_are_left_out_with_their_reason(self):
+        invoice, payment = self._invoice(), self._payment()
+        other_contact = self._payment(partner=self.other_partner)
+        same_side = self._entry(self.receivable, 500.0)
+        other_account = self.env["account.account"].create({
+            "name": "Other reconcilable", "code": "130099", "account_type": "asset_current", "reconcile": True,
+            "company_ids": [Command.set(self.company.ids)],
+        })
+        wrong_account = self._entry(other_account, -500.0)
+        reconciled = self._payment()
+        reconciled_invoice = self._invoice()
+        reconciled_invoice.js_assign_outstanding_line(self._line(reconciled).id)
+
+        wizard = self._open(invoice, payment, other_contact, same_side, wrong_account, reconciled)
+        self.assertEqual(wizard.plan_ids.line_id, self._line(payment))
+        reasons = {row.line_id.move_id: row.reason for row in wizard.rejected_ids}
+        self.assertEqual(set(reasons), {
+            other_contact.move_id, same_side, wrong_account, reconciled.move_id})
+        self.assertIn("Another contact", reasons[other_contact.move_id])
+        self.assertIn("Same side", reasons[same_side])
+        self.assertIn("Another account", reasons[wrong_account])
+        self.assertIn("Already reconciled", reasons[reconciled.move_id])
+
+        self._confirm(wizard)
+        self.assertEqual(invoice.payment_state, "paid")
+        for record in (other_contact.move_id, same_side, wrong_account):
+            self.assertFalse(record.line_ids.matched_debit_ids | record.line_ids.matched_credit_ids)
+
+    def test_only_the_invoice_lists_what_it_offers(self):
+        invoice = self._invoice()
+        first, second = self._payment(60.0), self._payment(40.0)
+        self._payment(50.0, partner=self.other_partner)
+
+        wizard = self._open(invoice)
+        self.assertFalse(wizard.credits_selected)
+        self.assertEqual(set(wizard.plan_ids.line_id.ids), {
+            entry["id"] for entry in invoice.invoice_outstanding_credits_debits_widget["content"]})
+        self.assertEqual(wizard.plan_ids.line_id, self._line(first) | self._line(second))
+        self.assertFalse(any(wizard.plan_ids.mapped("apply")))
+        with self.assertRaises(UserError):
+            wizard.action_reconcile()
+
+        with Form(wizard) as form:
+            for index in range(len(form.plan_ids)):
+                with form.plan_ids.edit(index) as row:
+                    row.apply = row.line_id == self._line(second)
+        wizard.action_preview()
+        self._confirm(wizard)
+        self.assertTrue(self._line(second).reconciled)
+        self.assertFalse(self._line(first).reconciled)
+        self.assertEqual(invoice.payment_state, "partial")
+
+    def test_several_invoices_and_payments_go_oldest_first(self):
+        older = self._invoice(100.0, date=self.booking_date)
+        newer = self._invoice(100.0, date=self.booking_date + timedelta(days=1))
+        big, small = self._payment(120.0), self._payment(80.0)
+
+        wizard = self._open(newer, small, older, big)
+        self.assertEqual(wizard.document_ids, older | newer)
+        self.assertEqual(wizard.plan_ids.sorted("sequence")[0].document_id, older)
+        self._confirm(wizard)
+        self.assertEqual(older.payment_state, "paid")
+        self.assertEqual(newer.payment_state, "paid")
+        self.assertTrue(self._line(big).reconciled)
+        self.assertTrue(self._line(small).reconciled)
+        # The older invoice took the first payment it offers, as applying it from the invoice.
+        older_payments = self._line(older).matched_credit_ids.credit_move_id
+        self.assertIn(self._line(big), older_payments)
+
+    def test_a_credit_note_selected_with_its_invoice_is_a_credit(self):
+        invoice = self._invoice(100.0)
+        with Form(self.env["account.move"].with_context(default_move_type="out_refund")) as form:
+            form.partner_id = self.partner
+            form.invoice_date = self.booking_date
+            form.currency_id = self.currency_usd
+            with form.invoice_line_ids.new() as line:
+                line.product_id = self.product
+                line.price_unit = 30.0
+        refund = form.save()
+        refund.with_context(move_action_post_alert=True).action_post()
+
+        wizard = self._open(invoice, refund)
+        self.assertEqual(wizard.document_ids, invoice)
+        self.assertEqual(wizard.plan_ids.line_id, self._line(refund))
+        self._confirm(wizard)
+        self.assertEqual(refund.payment_state, "paid")
+        self.assertEqual(invoice.payment_state, "partial")
+
+    def test_without_an_invoice_the_native_wizard_is_used(self):
+        payment = self._payment()
+        entry = self._entry(self.receivable, 4000.0)
+        action = (self._line(payment) | entry.line_ids.filtered(
+            lambda l: l.account_id == self.receivable)).action_reconcile()
+        self.assertNotEqual(isinstance(action, dict) and action.get("res_model"), "l10n_ve.reconcile.wizard")
+
+    def test_branch_credit_follows_the_invoice_and_independent_company_is_rejected(self):
+        branch = self.env["res.company"].create({
+            "name": "Branch", "parent_id": self.company.id, "foreign_currency_id": self.currency_usd.id})
+        independent = self.env["res.company"].create({
+            "name": "Independent", "currency_id": self.currency_vef.id,
+            "foreign_currency_id": self.currency_usd.id})
+        self.env.user.write({"company_ids": [Command.link(branch.id), Command.link(independent.id)]})
+        # Rates belong to the root company: the branch uses its parent's.
+        for company in (independent,):
+            for day, rate in ((self.booking_date, 40.0), (self.settlement_date, 50.0), (self.today, 50.0)):
+                set_rate(self.env, self.currency_usd, day, company, rate)
+        branch_journal = self.env["account.journal"].create({
+            "name": "Branch misc", "code": "BRMSC", "type": "general", "company_id": branch.id})
+        independent_journal = self.env["account.journal"].create({
+            "name": "Independent misc", "code": "INMSC", "type": "general", "company_id": independent.id})
+        independent_receivable = self.env["account.account"].create({
+            "name": "Receivable independent", "code": "121099", "account_type": "asset_receivable",
+            "reconcile": True, "company_ids": [Command.set(independent.ids)]})
+        self.env["account.account"].create({
+            "name": "Income independent", "code": "400099", "account_type": "income",
+            "company_ids": [Command.set(independent.ids)]})
+
+        invoice = self._invoice()
+        branch_credit = self._entry(self.receivable, -1000.0, journal=branch_journal, company=branch)
+        independent_credit = self._entry(
+            independent_receivable, -1000.0, journal=independent_journal, company=independent)
+
+        env = self.env(context=dict(self.env.context, allowed_company_ids=(self.company | branch | independent).ids))
+        lines = (self._line(invoice) | self._line(branch_credit) | self._line(independent_credit)).with_env(env)
+        action = lines.action_reconcile()
+        wizard = env["l10n_ve.reconcile.wizard"].browse(action["res_id"])
+
+        offered = {entry["id"] for entry in invoice.with_env(env).invoice_outstanding_credits_debits_widget["content"]}
+        branch_line = self._line(branch_credit)
+        # The branch shares the root company: the same rule as the invoice's widget.
+        self.assertEqual(branch_line.id in offered, branch_line in wizard.plan_ids.line_id)
+        rejected = {row.line_id.move_id: row.reason for row in wizard.rejected_ids}
+        self.assertIn("another company", rejected[independent_credit])
+
+    def test_choosing_the_invoice_in_the_form_recomputes_the_plan(self):
+        older = self._invoice(100.0, date=self.booking_date)
+        newer = self._invoice(100.0, date=self.booking_date + timedelta(days=1))
+        payment = self._payment(100.0)
+
+        wizard = self._open(older, newer, payment)
+        self.assertEqual(wizard.plan_ids.sorted("sequence")[0].document_id, older)
+        with Form(wizard) as form:
+            form.document_ids.clear()
+            form.document_ids.add(newer)
+            self.assertEqual(len(form.plan_ids), 1)
+        self.assertEqual(wizard.plan_ids.document_id, newer)
+        self.assertEqual(wizard.plan_ids.line_id, self._line(payment))
+        wizard.action_preview()
+        self._confirm(wizard)
+        self.assertEqual(newer.payment_state, "paid")
+        self.assertEqual(older.payment_state, "not_paid")

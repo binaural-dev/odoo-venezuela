@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- «Conciliar» desde Apuntes contables con las reglas de la factura. -->
+    <record id="view_l10n_ve_reconcile_wizard_form" model="ir.ui.view">
+        <field name="name">l10n_ve.reconcile.wizard.form</field>
+        <field name="model">l10n_ve.reconcile.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Reconcile">
+                <field name="company_id" invisible="1"/>
+                <field name="company_currency_id" invisible="1"/>
+                <field name="alternate_currency_id" invisible="1"/>
+                <field name="move_line_ids" invisible="1"/>
+                <field name="available_document_ids" invisible="1"/>
+                <field name="credits_selected" invisible="1"/>
+                <field name="key" invisible="1"/>
+                <div role="alert" class="alert alert-info" invisible="credits_selected">
+                    Only invoices were selected: these are the credits and advances each one offers, with the
+                    same filters as the invoice. Tick the ones to apply.
+                </div>
+                <div role="alert" class="alert alert-warning" invisible="not rejected_ids">
+                    Some selected journal items cannot be crossed with an invoice and are left out. The reason is
+                    shown for each one.
+                </div>
+                <div role="alert" class="alert alert-info" invisible="not changed">
+                    <field name="changed" invisible="1"/>
+                    The result changed since it was shown: review it again.
+                </div>
+                <group name="documents">
+                    <field name="document_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                </group>
+                <separator string="Credits to apply"/>
+                <field name="plan_ids" nolabel="1">
+                    <list editable="bottom" create="0" delete="0" no_open="1">
+                        <field name="sequence" column_invisible="1" force_save="1"/>
+                        <field name="currency_id" column_invisible="1"/>
+                        <field name="apply" widget="boolean_toggle"/>
+                        <field name="document_id" options="{'no_open': True}" force_save="1"/>
+                        <field name="credit_move_id" options="{'no_open': True}"/>
+                        <field name="line_id" column_invisible="1" force_save="1"/>
+                        <field name="date"/>
+                        <field name="amount" force_save="1"/>
+                        <field name="applied"/>
+                    </list>
+                </field>
+                <div role="alert" class="alert alert-warning mt-2" invisible="not message">
+                    <field name="message" class="fw-bold"/>
+                </div>
+                <div role="alert" class="alert alert-warning" invisible="not date_message">
+                    <field name="date_message" class="fw-bold"/>
+                </div>
+                <group name="exchange" invisible="not message">
+                    <group name="exchange_amounts">
+                        <field name="native" invisible="not native"/>
+                        <field name="foreign" invisible="not foreign"/>
+                    </group>
+                    <group name="exchange_document">
+                        <field name="exchange_document"/>
+                        <field name="exchange_journal_id" options="{'no_open': True}" invisible="not exchange_journal_id"/>
+                        <field name="exchange_date" invisible="not exchange_date"/>
+                    </group>
+                </group>
+                <div class="d-flex align-items-center gap-2 mt-2" invisible="not message and not date_message">
+                    <label for="acknowledged" class="fw-bold mb-0"/>
+                    <field name="acknowledged" nolabel="1" class="mb-0"/>
+                </div>
+                <separator string="Left out" invisible="not rejected_ids"/>
+                <field name="rejected_ids" nolabel="1" invisible="not rejected_ids">
+                    <list create="0" delete="0" no_open="1">
+                        <field name="line_id" column_invisible="1" force_save="1"/>
+                        <field name="move_id" options="{'no_open': True}"/>
+                        <field name="partner_id" options="{'no_open': True}"/>
+                        <field name="account_id" options="{'no_open': True}"/>
+                        <field name="reason" force_save="1"/>
+                    </list>
+                </field>
+                <footer>
+                    <button name="action_reconcile" string="Reconcile" type="object" class="btn-primary" data-hotkey="q"/>
+                    <button name="action_preview" string="Recalculate" type="object" class="btn-secondary" data-hotkey="r"/>
+                    <button string="Discard" special="cancel" data-hotkey="x"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>
