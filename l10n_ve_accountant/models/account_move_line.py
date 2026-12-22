@@ -178,6 +178,11 @@ class AccountMoveLine(models.Model):
     )
     def _compute_foreign_price(self):
         for line in self:
+            # Checked before reading currency_id: on an unsaved move it is
+            # computed from the journal, which the company may not have.
+            if not line.company_id.foreign_currency_id:
+                line.foreign_price = 0.0
+                continue
             line.foreign_price = line.currency_id._l10n_ve_foreign_price(
                 line.price_unit, line.company_id, line._get_foreign_rate_date()
             )
