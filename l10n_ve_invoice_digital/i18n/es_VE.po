@@ -1787,6 +1787,16 @@ msgstr ""
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/account_move.py:0
+msgid ""
+"The following invoices are not posted and cannot be sent to TFHKA:\n"
+"%s"
+msgstr ""
+"Las siguientes facturas no están publicadas y no se pueden enviar a TFHKA:\n"
+"%s"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
 #: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
 msgid ""
 "Waiting for %(blocker)s, which is in %(state)s: documents are sent to TFHKA "
