@@ -8,7 +8,7 @@ Hallazgo HC-05 de la validación V20 (tarea 90607, casos UNI-18 y DOC-01), que r
 - Se llama primero en `action_tfhka_generate_digital`, antes de las validaciones de secuencia y de pago, para que el error de estado sea el que se ve.
 - Override de `_tfhka_enqueue_digitalization` en `account.move` con la misma validación: cubre toda vía que encola una factura (botón, asistente de confirmación, lotes, hijas de terceros). No va en el mixin porque retenciones y guías de despacho tienen estados propios.
 - El fixture de `test_tfhka_digitalization_mixin` publicaba con `action_post()` sin `move_action_post_alert`, que solo abre el asistente y deja la factura en borrador; ahora publica como el asistente.
-- Traducción es_VE. Versión 20.0.1.0.1 de `l10n_ve_invoice_digital` (20.0.1.0.4 en la rama de despliegue).
+- Traducción es_VE. Versión 20.0.1.0.2 de `l10n_ve_invoice_digital` (20.0.1.0.4 en la rama de despliegue).
 
 La parte de Unidigital del hallazgo va por separado en `binaural_unidigital` (integra-addons #3626).
 
