@@ -38,4 +38,11 @@ from . import test_igtf_rounding_account
 from . import test_igtf_unreconcile_reapply
 from . import test_igtf_advance_bs_invoice
 from . import test_draft_residual_igtf
+from . import test_advance_account_per_company
 from . import test_advance_widget_payment_origin
+
+from . import test_revalorize_alter_config
+from . import test_revalorize_alter_advance_wizard
+from . import test_revalorize_alter_matrix
+from . import test_payment_register_review_88008
+from . import test_advance_payment_readonly

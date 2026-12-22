@@ -94,8 +94,11 @@ class AccountMove(models.Model):
             limit=1,
         )
 
+        # Automatic note: keeps the wizard date as its Invoice Date even with
+        # "Purchase Invoice Date Follows the Rate Date" (only for notes made by hand).
         debit_note_wizard = self.env["account.debit.note"].with_context(
-            active_model="account.move", active_ids=invoice.ids
+            active_model="account.move", active_ids=invoice.ids,
+            l10n_ve_note_keeps_document_date=True,
         ).create({
             "date": fields.Date.context_today(self),
             "reason": _("IGTF Perception (%s%%) on %s") % (company.igtf_percentage, invoice.name),
@@ -372,6 +375,14 @@ class AccountMove(models.Model):
         if not payment:
             raise UserError(_("No associated Payment record found."))
 
+        # Ticket 88205: anticipo en Bs contra factura en otra moneda -> monto y fecha según la opción del wizard
+        # «Ajuste de Conversión de moneda alterna» (contexto), igual que en l10n_ve_igtf.
+        vef_line = lines.filtered(lambda l: l.id == (matched_content or {}).get("id"))[:1] or lines[:1]
+        vef_advance = self._l10n_ve_revalorize_applies(vef_line)
+        if vef_advance:
+            advance_amount, conversion_date = self._l10n_ve_advance_amount_date(
+                vef_line, self._l10n_ve_revalorize_choice(payment))
+
         advance_amount_residual = amount_residual
         is_customer = self.move_type in ("out_invoice", "in_refund")
 
@@ -420,10 +431,7 @@ class AccountMove(models.Model):
             self.company_id, self.partner_id, is_customer, need_account=not advance_line,
         )
         if not advance_line:
-            advance_line = (
-                self.partner_id.default_advance_customer_account_id if is_customer
-                else self.partner_id.default_advance_supplier_account_id
-            )
+            advance_line = self.partner_id._get_advance_account(is_customer, self.company_id)
 
         if is_customer:
             name_rp, name_adv = "CUENTA POR COBRAR CLIENTE", "ANTICIPO/CLIENTE"
@@ -456,7 +464,7 @@ class AccountMove(models.Model):
         advance_journal = self.company_id.advance_payment_igtf_journal_id
         move = self.env["account.move"].create({
             "journal_id": advance_journal.id,
-            "date": conversion_date if not payment.keep_alter_value_vef else payment.date,
+            "date": conversion_date if (vef_advance or not payment.keep_alter_value_vef) else payment.date,
             "partner_id": self.partner_id.id,
             "ref": "CRUCE DE ANTICIPO",
             "line_ids": line_vals,
@@ -784,7 +792,8 @@ class AccountMove(models.Model):
 
         move_reversal = self.env['account.move.reversal'].with_context(
             active_model="account.move",
-            active_ids=target_debit_note.ids
+            active_ids=target_debit_note.ids,
+            l10n_ve_note_keeps_document_date=True,
         ).create({
             'date': fields.Date.context_today(self),
             'journal_id': target_debit_note.journal_id.id,
