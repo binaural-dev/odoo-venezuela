@@ -108,7 +108,7 @@ class AccountRetention(models.Model):
         "Confirmation Date and Time",
         readonly=True,
         copy=False,
-        help="Moment (UTC) in which the retention was confirmed (state changed to Issued).",
+        help="Moment in which the retention was confirmed (state changed to Issued).",
     )
     date_accounting = fields.Date(
         "Accounting Date",

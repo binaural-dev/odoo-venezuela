@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, time, timedelta
 
 from odoo import fields
@@ -160,5 +161,10 @@ class TestRetentionConfirmationTime(RetentionTestCommon):
                 html = self._render_voucher(retention.with_context(tz="Asia/Tokyo"))
                 self.assertIn(expected, html)
                 self.assertRegex(html.upper(), r"FECHA Y HORA DE CONFIRMACI.N")
+                # The value never breaks across lines (date above, time below).
+                self.assertRegex(
+                    html,
+                    r'white-space:\s*nowrap;?"[^>]*>\s*' + re.escape(expected),
+                )
                 self.assertNotIn(f"{printed_date} 11:30:05", html)
                 self.assertNotIn(f"{printed_date}&#160;11:30:05", html)

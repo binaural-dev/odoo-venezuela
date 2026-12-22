@@ -4043,5 +4043,5 @@ msgstr "Fecha y hora de confirmación"
 
 #. module: l10n_ve_payment_extension
 #: model:ir.model.fields,help:l10n_ve_payment_extension.field_account_retention__confirmation_datetime
-msgid "Moment (UTC) in which the retention was confirmed (state changed to Issued)."
-msgstr "Momento (UTC) en que se confirmó la retención (pasó a Emitido)."
+msgid "Moment in which the retention was confirmed (state changed to Issued)."
+msgstr "Momento en que se confirmó la retención (pasó a Emitido)."

@@ -36,7 +36,7 @@
                         <span t-esc="retention.date" t-options='{"widget": "date"}'/>
                     </div>
                     <div t-if="conf_time">
-                        <span>Fecha y hora de confirmación: </span><span t-out="conf_time"/>
+                        <span>Fecha y hora de confirmación: </span><span style="white-space: nowrap;" t-out="conf_time"/>
                     </div>
                 </div>
             </div>
@@ -439,7 +439,7 @@
                         <span>Fecha:</span>
                         <span t-esc="retention.date" t-options='{"widget": "date"}'/>
                         <div t-if="conf_time">
-                            <span>Fecha y hora de confirmación: </span><span t-out="conf_time"/>
+                            <span>Fecha y hora de confirmación: </span><span style="white-space: nowrap;" t-out="conf_time"/>
                         </div>
                     </div>
                     <div class="col-4">
@@ -771,7 +771,7 @@
                     </td>
                     <td>
                         <div><span class="fw-bold">FECHA DE EMISIÓN O TRANSACCIÓN: </span><span t-out="retention.date_accounting.strftime('%d/%m/%Y')"/></div>
-                        <div t-if="conf_time"><span class="fw-bold">FECHA Y HORA DE CONFIRMACIÓN: </span><span t-out="conf_time"/></div>
+                        <div t-if="conf_time"><span class="fw-bold">FECHA Y HORA DE CONFIRMACIÓN: </span><span style="white-space: nowrap;" t-out="conf_time"/></div>
                         <div t-if="not retention.company_id.hide_issue_date_of_municipal_withholding_receipt">
                             <span class="fw-bold">FECHA DE ENTREGA: </span><span t-out="retention.date_emision.strftime('%d/%m/%Y') if retention.date_emision else '--'"/>
                         </div>
