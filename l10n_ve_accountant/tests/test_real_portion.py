@@ -2021,6 +2021,31 @@ class TestRealPortion(TransactionCase):
                     f"amount_currency {line.amount_currency}"
             )
 
+    def test_29c_foreign_price_without_foreign_currency_nor_journal(self):
+        """Without an alternate currency foreign_price is 0 and the currency of
+        the line is not read: on an unsaved invoice it comes from the sales
+        journal, and a company without one raised an error (ticket 16962)."""
+        company = self.env["res.company"].create({
+            "name": "No alternate currency",
+            "currency_id": self.currency_usd.id,
+            "foreign_currency_id": False,
+        })
+        self.assertFalse(self.env["account.journal"].search(
+            [("company_id", "=", company.id), ("type", "=", "sale")]
+        ))
+        move = self.env["account.move"].new({
+            "move_type": "out_invoice",
+            "company_id": company.id,
+            "partner_id": self.partner.id,
+            "invoice_line_ids": [Command.create({
+                "name": "Line",
+                "quantity": 1.0,
+                "price_unit": 100.0,
+                "tax_ids": [Command.set([])],
+            })],
+        })
+        self.assertEqual(move.invoice_line_ids.foreign_price, 0.0)
+
     def test_30_foreign_subtotal_with_price_included_tax(self):
         """Con impuesto incluido en el precio, foreign_subtotal debe ser la
            BASE (sin impuesto), que es lo que devuelve compute_all.
