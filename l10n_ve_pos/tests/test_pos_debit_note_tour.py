@@ -1,0 +1,72 @@
+from odoo import Command
+from odoo.tests import HttpCase, tagged
+
+from .pos_debit_note_common import PosDebitNoteCommon
+
+
+@tagged("post_install", "-at_install", "debit_note", "nd_tour")
+class TestPosDebitNoteTour(PosDebitNoteCommon, HttpCase):
+    def test_debit_note_from_pos_screen(self):
+        admin = self.env.ref("base.user_admin")
+        admin.write(
+            {"company_ids": [Command.link(self.company.id)], "company_id": self.company.id}
+        )
+        concept = self.env["product.product"].create(
+            {
+                "name": "Concepto ND",
+                "type": "service",
+                "available_in_pos": True,
+                "taxes_id": [Command.set(self.tax.ids)],
+            }
+        )
+        self.config.debit_note_product_id = concept
+        concept.with_company(self.company).property_account_income_id = self.account_income
+        # El fixture del PdV toma el tipo de operación y la tarifa de otra compañía.
+        warehouse = self.env["stock.warehouse"].search(
+            [("company_id", "=", self.company.id)], limit=1
+        )
+        self.config.picking_type_id = warehouse.pos_type_id or warehouse.out_type_id
+        self.partner.with_company(self.company).property_product_pricelist = False
+        self.pos_session.action_pos_session_open()
+        origin = self._invoiced_order(rate=36.5)
+        origin.write(
+            {
+                "state": "done",
+                "pricelist_id": False,
+                "pos_reference": "ND-ORIGEN",
+                "amount_total": 116.0,
+                "amount_paid": 116.0,
+                "lines": [
+                    Command.create(
+                        {
+                            "product_id": self.product.id,
+                            "qty": 1.0,
+                            "price_unit": 100.0,
+                            "price_subtotal": 100.0,
+                            "price_subtotal_incl": 116.0,
+                            "tax_ids": [Command.set(self.tax.ids)],
+                        }
+                    )
+                ],
+            }
+        )
+
+        self.start_tour(
+            f"/pos/ui/{self.config.id}", "l10n_ve_pos_debit_note_tour", login="admin"
+        )
+
+        note = self.env["pos.order"].search([("debit_origin_order_id", "=", origin.id)])
+        self.assertEqual(len(note), 1)
+        self.assertAlmostEqual(note.foreign_currency_rate, 36.5)
+        self.assertEqual(note.account_move.debit_origin_id, origin.account_move)
+        self.assertEqual(note.account_move.journal_id, self.debit_journal)
+        self.assertIn("Gasto de envio", note.account_move.invoice_line_ids[0].name)
+        for payment in note.payment_ids:
+            self.assertAlmostEqual(payment.foreign_amount, payment.amount * 36.5, 2)
+
+        # La nota de débito no descuadra el cierre de caja.
+        cash = sum(note.payment_ids.mapped("amount"))
+        self.pos_session.post_closing_cash_details(cash)
+        self.assertAlmostEqual(self.pos_session.cash_register_difference, 0.0)
+        self.pos_session.action_pos_session_closing_control()
+        self.assertEqual(self.pos_session.state, "closed")

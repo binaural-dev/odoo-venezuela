@@ -1,0 +1,20 @@
+<templates xml:space="preserve">
+    <t t-name="l10n_ve_pos.TicketScreen" t-inherit="point_of_sale.TicketScreen" t-inherit-mode="extension">
+        <!-- l10n_ve_pos (ticket_screen.scss) reparte estos botones en dos columnas. -->
+        <xpath expr="//div[hasclass('control-buttons')]" position="inside">
+            <button t-if="canCreateDebitNote(_selectedSyncedOrder)"
+                    class="l10n_ve_debit_note_button control-button btn btn-secondary btn-lg lh-lg flex-grow-1 flex-shrink-1"
+                    t-on-click="() => this.onCreateDebitNote()">
+                <i class="fa fa-plus-circle me-1" aria-hidden="true"/>Nota de débito
+            </button>
+        </xpath>
+    </t>
+    <t t-name="l10n_ve_pos.OrderReceipt" t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('pos-receipt-amount')]" position="before">
+            <div t-if="order?.debit_origin_order_id" class="text-center fw-bold">
+                NOTA DE DÉBITO<br/>
+                Afecta a Factura Nro: <t t-esc="order.debit_affected_number"/>
+            </div>
+        </xpath>
+    </t>
+</templates>

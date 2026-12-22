@@ -1,0 +1,6 @@
+// El core pone los botones del pedido en una sola fila y con uno más el último
+// se sale del panel. Solo se permite que bajen de línea: tamaños y letra quedan
+// para el estilo general de la pantalla.
+.ticket-screen .pads .control-buttons:has(> .l10n_ve_debit_note_button) {
+    flex-wrap: wrap;
+}
