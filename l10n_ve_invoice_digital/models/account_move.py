@@ -216,15 +216,22 @@ class AccountMove(models.Model):
 
     def _tfhka_is_eligible_for_digitalization(self):
         """True when this move should be queued for normal digitalization:
-        digital journal, not already digitalized, and not in "digitalization
-        with payment" mode (driven by payment reconciliation instead -- see
-        ``digitalization_with_payment_tfhka``). Extracted from
+        posted, digital journal, not already digitalized, and not in
+        "digitalization with payment" mode (driven by payment reconciliation
+        instead -- see ``digitalization_with_payment_tfhka``).
+
+        ``posted`` matters because confirming does not always post: with
+        draft third-party children, ``action_post`` returns their wizard and
+        leaves the parent in draft (binaural_third_party_invoice). Queuing it
+        there would raise the "not posted" error and undo the confirmation;
+        that wizard queues it once it is posted. Extracted from
         ``_tfhka_enqueue_eligible_for_digitalization`` so
         ``_tfhka_should_mark_not_applicable`` can reason about the same
         criteria without duplicating them."""
         self.ensure_one()
         return (
-            not self.is_digitalized
+            self.state == "posted"
+            and not self.is_digitalized
             and self.journal_id.digital_invoice
             and not self.company_id.digitalization_with_payment_tfhka
         )

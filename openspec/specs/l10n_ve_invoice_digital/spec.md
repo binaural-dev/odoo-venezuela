@@ -105,6 +105,11 @@ Una factura (`account.move`) DEBE (MUST) estar publicada (`state = 'posted'`) pa
 - **WHEN** se llama el botón o se encola una factura publicada
 - **THEN** la factura queda en estado `queued`, como antes
 
+#### Scenario: Confirmación que no publica la factura
+
+- **WHEN** se confirma una factura con hijas de terceros en borrador y se abre el asistente de facturas de terceros, con la factura aún en borrador
+- **THEN** el sistema no muestra error ni la encola, y entra a la cola cuando ese asistente la publica
+
 ### Requirement: Alerta de documentos bloqueados para usuarios internos
 
 El sistema DEBE (MUST) exponer, para usuarios internos únicamente y respetando los derechos de acceso y las reglas de registro normales (sin `sudo()`), la lista de documentos de `account.move`/`account.retention`/`stock.picking` cuyo `tfhka_digitalization_state` esté en `error` o `data_error`, acotada a las compañías de la sesión actual, para el banner mostrado en toda página (`views/tfhka_digitalization_alert.xml`). Para un usuario no interno (portal/público) el método DEBE (MUST) devolver una lista vacía sin ejecutar ninguna búsqueda.

@@ -4228,3 +4228,25 @@ class TestAccountMovePostedStateRequired(TransactionCase):
         invoice = self._create_invoice(state="posted")
         invoice._tfhka_enqueue_digitalization()
         self.assertEqual(invoice.tfhka_digitalization_state, "queued")
+
+    def test_enqueue_eligible_skips_unposted(self):
+        """Confirmar no siempre publica: con hijas de terceros en borrador,
+        ``action_post`` devuelve su asistente y la padre sigue en borrador
+        cuando el asistente base la quiere encolar. No es un error: no se
+        encola todavía. Con el error, la confirmación se deshacía."""
+        draft = self._create_invoice()
+        posted = self._create_invoice(state="posted")
+        (draft | posted)._tfhka_enqueue_eligible_for_digitalization()
+        self.assertEqual(draft.tfhka_digitalization_state, "none")
+        self.assertEqual(posted.tfhka_digitalization_state, "queued")
+
+    def test_post_wizard_with_unposted_invoice_does_not_fail(self):
+        """El asistente base, cuando ``action_post`` devuelve otra acción sin
+        publicar (caso de binaural_third_party_invoice)."""
+        invoice = self._create_invoice()
+        action = {"type": "ir.actions.act_window", "res_model": "third.party.move.action.post.alert.wizard"}
+        wizard = self.env["move.action.post.alert.wizard"].create({"move_id": invoice.id})
+        with patch.object(type(self.env["account.move"]), "action_post", return_value=action):
+            wizard.action_confirm()
+        self.assertEqual(invoice.state, "draft")
+        self.assertEqual(invoice.tfhka_digitalization_state, "none")
