@@ -18,7 +18,7 @@
                        decoration-warning="tfhka_digitalization_state == 'queued'"
                        decoration-primary="tfhka_digitalization_state == 'none'"/>
                 <field name="tfhka_digitalization_error" string="Digitalization Error"
-                       invisible="tfhka_digitalization_state not in ('error', 'data_error')" readonly="True"
+                       invisible="not tfhka_digitalization_error or tfhka_digitalization_state not in ('error', 'data_error', 'queued')" readonly="True"
                        groups="l10n_ve_invoice_digital.group_l10n_ve_invoice_digital_admin"/>
             </xpath>
             <xpath expr="//button[@name='print_dispatch_guide']" position="after">
