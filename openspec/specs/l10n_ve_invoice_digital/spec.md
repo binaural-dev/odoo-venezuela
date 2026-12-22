@@ -180,7 +180,7 @@ Al construir los totales del documento, si la factura tiene más de 5 formas de 
 
 ### Requirement: Formas de pago completas en el documento TFHKA
 
-Con «Mostrar cuadro de pago» activo, antes de enviar una factura a TFHKA el sistema DEBE (MUST) verificar que todos sus pagos lleguen a `formasPago`. Si la factura tiene pagos sin asiento contable (método de pago sin cuenta de pago) cuyo monto no cubre ninguna conciliación de la factura, el sistema DEBE (MUST) dejarla en error de datos, sin llamar a TFHKA, con un mensaje que nombre cada pago, su diario y su método de pago. Cada pago DEBE (MUST) informarse por lo aplicado a esta factura, en la moneda del pago, más su parte proporcional del IGTF del pago. Un error al armar `formasPago` NO DEBE (MUST NOT) enviar la factura sin ese bloque: DEBE (MUST) dejarla en error de datos con el motivo. La suma de `formasPago` en bolívares (las formas en divisa convertidas con su `tipoCambio`) DEBE (MUST) ser igual a lo pagado de la factura en la moneda de la compañía, sin los cruces con otras facturas o notas de crédito, más el IGTF del documento, con un margen por redondeo y por la diferencia de cambio de la factura; si no coincide, el sistema DEBE (MUST) dejarla en error de datos mostrando ambos montos.
+Con «Mostrar cuadro de pago» activo, antes de enviar una factura a TFHKA el sistema DEBE (MUST) verificar que todos sus pagos lleguen a `formasPago`. Si la factura tiene pagos sin asiento contable (método de pago sin cuenta de pago) cuyo monto no cubre ninguna conciliación de la factura, el sistema DEBE (MUST) dejarla en error de datos, sin llamar a TFHKA, con un mensaje que nombre cada pago, su diario y su método de pago. Cada pago DEBE (MUST) informarse por lo que el cliente pagó de esta factura, en la moneda del pago, más la parte del IGTF que le toca, también si es un anticipo cruzado: sin lo que se llevó a otra cuenta (diferencia marcada como pagada o descuento por pronto pago) y sin el sobrante de un cobro de más. Un error al armar `formasPago` NO DEBE (MUST NOT) enviar la factura sin ese bloque: DEBE (MUST) dejarla en error de datos con el motivo. La suma de `formasPago` en bolívares (las formas en divisa convertidas con su `tipoCambio`) DEBE (MUST) ser igual a lo pagado de la factura en la moneda de la compañía, sin los cruces con otras facturas o notas de crédito ni lo que se llevó a otra cuenta, más el IGTF del documento. El margen DEBE (MUST) cubrir solo el redondeo de cada forma (monto y tipo de cambio), el del IGTF en la moneda del pago y la diferencia de cambio de la factura con su porcentaje de IGTF (con dólares a 860, unos 9 Bs. por forma, cerca de un centavo de dólar, más esa diferencia); si no coincide, el sistema DEBE (MUST) dejarla en error de datos mostrando ambos montos.
 
 #### Scenario: Pago sin asiento
 
@@ -221,6 +221,26 @@ Con «Mostrar cuadro de pago» activo, antes de enviar una factura a TFHKA el si
 
 - **WHEN** un pago en USD con IGTF, a una tasa distinta de la de la factura, paga una o varias facturas
 - **THEN** cada factura informa lo aplicado más su parte del IGTF, y la suma en bolívares cuadra con lo pagado más el IGTF
+
+#### Scenario: Factura en bolívares pagada en USD con IGTF
+
+- **WHEN** una factura de 116.000 Bs. se paga con 138,91 USD, IGTF incluido, a 860,1753
+- **THEN** la factura sale: la diferencia de 6,95 Bs. es el redondeo del pago y del IGTF en dólares
+
+#### Scenario: Diferencia marcada como pagada
+
+- **WHEN** una factura de 116.000 se paga con 115.000 y la diferencia se marca como pagada
+- **THEN** la factura sale e informa 115.000, lo que entró al banco
+
+#### Scenario: Anticipo con IGTF
+
+- **WHEN** un anticipo de 1.030 USD con IGTF se cruza con una factura de 1.000 USD
+- **THEN** la forma informa 1.030, con el IGTF del cruce, y la suma cuadra
+
+#### Scenario: Falta un pago y hay diferencia de cambio
+
+- **WHEN** una factura en USD se pagó con dos pagos a otra tasa y uno no está en `formasPago`
+- **THEN** queda en error de datos: el margen por la diferencia de cambio no tapa el pago que falta
 
 #### Scenario: Cruce con nota de crédito
 
