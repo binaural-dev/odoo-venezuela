@@ -1637,8 +1637,11 @@ class TestAccountMoveApiCalls(TransactionCase):
         )
         invoice.show_payment_box = True
         with patch('odoo.addons.l10n_ve_invoice_digital.services.tfhka_document_service.TfhkaDocumentService._prepare_payments', return_value=[{"forma": "01"}] * 6):
-            with self.assertRaises(UserError):
+            with self.assertRaises(TfhkaDataError) as error:
                 self.env['tfhka.document.service']._prepare_totals(invoice)
+        # HT-14: the message says how many payments there are and what to do.
+        self.assertIn("6 payments", str(error.exception))
+        self.assertIn("Show Payment Box", str(error.exception))
 
     def test_56_get_totals_payment_without_forma(self):
         invoice = self._create_invoice(

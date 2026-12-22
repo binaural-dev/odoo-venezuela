@@ -10,6 +10,9 @@ from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 
 GENERATE_DIGITAL_PATCH = "odoo.addons.l10n_ve_invoice_digital.models.account_move.AccountMove.generate_document_digital"
+TFHKA_CLIENT = "odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient"
+QUERY_NUMBERING_PATCH = TFHKA_CLIENT + ".query_numbering"
+LAST_DOCUMENT_NUMBER_PATCH = TFHKA_CLIENT + ".get_last_document_number"
 SLEEP_PATCH = "odoo.addons.l10n_ve_invoice_digital.models.tfhka_digitalization_mixin.time.sleep"
 
 
@@ -183,6 +186,96 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
         self.assertEqual(len(calls), 1, "A non-rate-limit error must not be retried.")
         self.assertEqual(inv.tfhka_digitalization_state, "error")
         self.assertIn("Some unrelated business error", inv.tfhka_digitalization_error)
+
+    # ------------------------------------------------------------------
+    # Language of the digitalization (HT-14): the cron runs as OdooBot,
+    # usually en_US, so each document is processed in its company's
+    # language for its messages to come out translated.
+    # ------------------------------------------------------------------
+
+    def _set_company_lang_es_ve(self):
+        self.env["res.lang"]._activate_lang("es_VE")
+        self.env["ir.module.module"]._load_module_terms(["l10n_ve_invoice_digital"], ["es_VE"], overwrite=True)
+        self.company.partner_id.lang = "es_VE"
+
+    def _capture_on_generate(self, inv):
+        """Runs the queue step as the cron would (en_US) and returns what
+        generate_document_digital() saw: its language and the product name
+        it would put in the payload."""
+        seen = {}
+
+        def fake_generate(self):
+            seen["lang"] = self.env.lang
+            seen["product_name"] = self.invoice_line_ids.product_id.name
+            raise TfhkaDataError("sentinel")
+
+        with patch(GENERATE_DIGITAL_PATCH, fake_generate):
+            inv.with_context(lang="en_US")._tfhka_process_digitalization()
+        return seen
+
+    def test_process_digitalization_uses_company_language(self):
+        self._set_company_lang_es_ve()
+        inv = self._create_invoice()
+        inv._tfhka_enqueue_digitalization()
+
+        self.assertEqual(self._capture_on_generate(inv)["lang"], "es_VE")
+        self.assertEqual(inv.tfhka_digitalization_state, "data_error")
+
+    def test_process_digitalization_company_in_english_is_not_forced(self):
+        # No language is hardcoded: a company in English digitalizes in English.
+        self.env["res.lang"]._activate_lang("es_VE")
+        self.company.partner_id.lang = "en_US"
+        inv = self._create_invoice()
+        inv._tfhka_enqueue_digitalization()
+
+        self.assertEqual(self._capture_on_generate(inv)["lang"], "en_US")
+
+    def test_process_digitalization_payload_reads_company_language(self):
+        # Side effect declared in the PR: translatable fields that go into the
+        # payload (the product name, in detallesItems) are read in the
+        # company's language too.
+        self._set_company_lang_es_ve()
+        inv = self._create_invoice()
+        product = inv.invoice_line_ids.product_id
+        product.with_context(lang="es_VE").name = "Producto"
+        product.with_context(lang="en_US").name = "Product"
+        inv._tfhka_enqueue_digitalization()
+
+        self.assertEqual(self._capture_on_generate(inv)["product_name"], "Producto")
+
+    def test_process_digitalization_service_message_is_translated(self):
+        # The real tfhka.document.service validation (due date earlier than
+        # the invoice date), run by the queue as the cron would (en_US): the
+        # text stored on the document and posted in the chatter must come out
+        # in the company's language. Only the TFHKA API calls are mocked.
+        self._set_company_lang_es_ve()
+        inv = self._create_invoice()
+        inv.invoice_date_due = inv.invoice_date - timedelta(days=1)
+        inv._tfhka_enqueue_digitalization()
+
+        with patch(QUERY_NUMBERING_PATCH, return_value=None), \
+                patch(LAST_DOCUMENT_NUMBER_PATCH, return_value="0"):
+            inv.with_context(lang="en_US")._tfhka_process_digitalization()
+
+        self.assertEqual(inv.tfhka_digitalization_state, "data_error")
+        self.assertIn("La fecha de vencimiento", inv.tfhka_digitalization_error)
+        self.assertIn("Pase la factura a borrador", inv.tfhka_digitalization_error)
+        self.assertIn("La fecha de vencimiento", inv.message_ids[:1].body)
+
+    def test_recover_stuck_processing_message_in_company_language(self):
+        # The recovery of an interrupted attempt runs before, and apart from,
+        # _tfhka_process_digitalization(): its warning about a possible
+        # duplicate must also come out in the company's language.
+        self._set_company_lang_es_ve()
+        inv = self._create_invoice()
+        inv.write({"tfhka_digitalization_state": "processing"})
+        inv.write({"date_state": fields.Datetime.now() - timedelta(minutes=2)})
+
+        self.env["account.move"].with_context(lang="en_US")._tfhka_recover_stuck_processing()
+
+        self.assertEqual(inv.tfhka_digitalization_state, "error")
+        self.assertIn("se interrumpió", inv.tfhka_digitalization_error)
+        self.assertIn("duplicado", inv.message_ids[:1].body)
 
     # ------------------------------------------------------------------
     # error vs data_error classification (by TFHKA business code)
