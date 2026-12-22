@@ -171,17 +171,31 @@ class TfhkaServiceBase(models.AbstractModel):
         defecto «V». Antes se mandaba el prefijo y el número sin la letra, y
         el tercero con RIF J viajaba como V (tarea 90428). Ahora:
 
+        * Con prefijo P (pasaporte) el número viaja completo, con sus letras:
+          «P1234567» y «1234567» son pasaportes distintos.
         * Si la letra de ``vat`` coincide con ``prefix_vat``, se quita.
         * Si no coincide, no se adivina cuál es el correcto: se rechaza.
-        * Salvo el pasaporte (P), el número que viaja es solo dígitos.
+        * El número que viaja es solo dígitos.
+
+        Las dos últimas reglas son del RIF venezolano, así que solo se exigen
+        a contactos de Venezuela o sin país (el mismo criterio que
+        ``res.partner._compute_is_company`` en ``l10n_ve_contact``). El NIF de
+        un extranjero puede llevar cualquier letra y viaja como siempre: el
+        prefijo y el número sin la letra inicial.
         """
         vat = "".join(partner.vat.upper().split()).replace("-", "").replace(".", "")
         prefix = partner.prefix_vat or ""
+        if prefix == "P":
+            return prefix, vat
 
         letter = ""
-        if vat[:1].isalpha() and (prefix != "P" or vat[0] == "P"):
+        if vat[:1].isalpha():
             letter = vat[0]
             vat = vat[1:]
+
+        identification_type = prefix or letter
+        if partner.country_id and partner.country_id.code != "VE":
+            return identification_type, vat
 
         if letter and prefix and letter != prefix:
             raise TfhkaDataError(_(
@@ -191,7 +205,6 @@ class TfhkaServiceBase(models.AbstractModel):
                 partner=partner.display_name, letter=letter, prefix=prefix,
             ))
 
-        identification_type = prefix or letter
         if identification_type != "P" and not vat.isdigit():
             raise TfhkaDataError(_(
                 "The NIF/RIF of contact '%(partner)s' must contain only digits "

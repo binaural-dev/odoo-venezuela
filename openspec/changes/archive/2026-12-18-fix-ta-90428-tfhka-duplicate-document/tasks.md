@@ -21,9 +21,17 @@
 
 - [x] 4.1 `send_document` envía el número reservado (`tfhka_batch_document_number`) antes que el correlativo local; se retira el hook `_use_printer_numbering` («último de la imprenta + 1»), que en el staging tomó un número de V19 y en producción chocaría con el diario normal
 - [x] 4.2 Campo `tfhka_document_number` guardado en `_register_success`; `_get_tfhka_document_number` en descarga del PDF, NC/ND y retenciones; visible en la factura
-- [x] 4.3 Hook `_tfhka_is_ready_to_process` en los dos crons de la cola
+- [x] 4.3 Hook de espera (hoy `_tfhka_get_blocking_document`) en los dos crons de la cola
 - [x] 4.4 Versión 20.0.1.0.2 y traducciones es_VE
 - [x] 4.5 Pruebas: local en modo con pago, número reservado, número guardado sin renombrar, respaldo en `sequence_number`, NC con el número de la imprenta, documento en espera en ambos crons
 - [x] 4.6 integra-addons: la hija reserva el siguiente número del diario de su padre y espera a su padre, nota de espera una sola vez, pruebas
 - [x] 4.7 Staging: padre e hija en modo con pago; la hija sale con el número de la padre + 1 sin intervención manual (validado por Anderson, 18/12)
-- [x] 4.8 Con la padre en error, la hija queda en cola con la nota de espera y sale después de corregir y reintentar la padre. No se probó en staging: lo cubren las pruebas `test_cron_process_queue_waiting_document_stays_queued` (este módulo, el hook en los dos crons) y `test_child_queued_first_waits_for_parent` (integra-addons, la hija entra antes a la cola, la padre falla, se reintenta y salen en orden)
+- [x] 4.8 Con la padre en error, la hija queda en cola con la nota de espera y sale después de corregir y reintentar la padre. No se probó en staging: lo cubren las pruebas `test_waiting_document_does_not_halt_its_journal` (este módulo, el hook en los dos crons) y `test_child_queued_first_waits_for_parent` (integra-addons, la hija entra antes a la cola, la padre falla, se reintenta y salen en orden)
+
+## 5. Revisión del PR #1798 (22/12)
+
+- [x] 5.1 Letra y dígitos se validan solo a contactos de Venezuela o sin país; el pasaporte viaja completo (`P1234567`)
+- [x] 5.2 `_tfhka_get_blocking_document` reemplaza a `_tfhka_is_ready_to_process`: el que espera no detiene su diario; aviso en la factura, el chatter y el banner
+- [x] 5.3 `tfhka_document_number` se vacía con `is_digitalized` y se rellena en los documentos anteriores (`migrations/20.0.1.0.2`)
+- [x] 5.4 Pruebas de los puntos anteriores, en los dos crons
+- [ ] 5.5 Staging: la hija espera a una padre sin pagar, con su aviso en el banner, y las demás hijas salen

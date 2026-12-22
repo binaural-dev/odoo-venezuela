@@ -3,9 +3,11 @@ from odoo.addons.l10n_ve_invoice_digital.services.tfhka_client import TfhkaBusin
 from odoo.addons.l10n_ve_invoice_digital.services.tfhka_service_base import TfhkaDataError
 from odoo import fields, Command
 from odoo.tests import TransactionCase, tagged
+from odoo.tools.misc import file_path
 from unittest.mock import patch, MagicMock
 from datetime import datetime, timedelta
 import logging
+import runpy
 import requests
 
 from .common import seed_daily_rates
@@ -2254,6 +2256,28 @@ class TestAccountMoveApiCalls(TransactionCase):
         result = self.env['tfhka.document.service']._parse_partner_identification(partner)
         self.assertEqual(result, ('P', 'AB123456'))
 
+    def test_104g_identification_passport_keeps_leading_p(self):
+        # P1234567 y 1234567 son pasaportes distintos.
+        partner = self._identification_partner('P1234567', 'P')
+        result = self.env['tfhka.document.service']._parse_partner_identification(partner)
+        self.assertEqual(result, ('P', 'P1234567'))
+
+    def test_104h_identification_foreign_partner_is_not_validated(self):
+        # La letra y los dígitos son reglas del RIF: a un extranjero no se le
+        # exigen, y viaja como antes (prefijo y número sin la letra inicial).
+        partner = self._identification_partner('B12345678', 'V')
+        partner.country_id = self.env.ref('base.es')
+        service = self.env['tfhka.document.service']
+        self.assertEqual(service._parse_partner_identification(partner), ('V', '12345678'))
+        partner.vat = 'B12-34X'
+        self.assertEqual(service._parse_partner_identification(partner), ('V', '1234X'))
+
+    def test_104i_identification_partner_without_country_is_validated(self):
+        partner = self._identification_partner('B12345678', 'V')
+        partner.country_id = False
+        with self.assertRaises(TfhkaDataError):
+            self.env['tfhka.document.service']._parse_partner_identification(partner)
+
     def test_104f_buyer_with_conflicting_rif_blocks_digitalization(self):
         partner = self._identification_partner('J501234570', 'V')
         partner.write({'phone': '04141234567', 'email': 'rif@test.com', 'street': 'Calle'})
@@ -2704,6 +2728,33 @@ class TestAccountMoveApiCalls(TransactionCase):
             products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
         )
         self.assertEqual(inv._get_tfhka_document_number(), str(inv.sequence_number))
+
+    def test_163f_tfhka_document_number_is_cleared_with_is_digitalized(self):
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        )
+        inv.write({"is_digitalized": True, "tfhka_document_number": "3138"})
+        self.assertEqual(inv.tfhka_document_number, "3138")
+        inv.is_digitalized = False
+        self.assertFalse(inv.tfhka_document_number)
+        self.assertEqual(inv._get_tfhka_document_number(), str(inv.sequence_number))
+
+    def test_163g_migration_backfills_document_number(self):
+        products = [{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        reserved, normal, pending, stored = (self._create_invoice(products=products) for _i in range(4))
+        (reserved | normal | stored).write({"is_digitalized": True, "tfhka_document_number": False})
+        reserved.tfhka_batch_document_number = 3143
+        stored.tfhka_document_number = "77"
+        self.env.flush_all()
+        path = file_path(
+            "l10n_ve_invoice_digital/migrations/20.0.1.0.2/post-tfhka_backfill_document_number.py"
+        )
+        runpy.run_path(path)["migrate"](self.env.cr, "20.0.1.0.1")
+        self.env.invalidate_all()
+        self.assertEqual(reserved.tfhka_document_number, "3143")
+        self.assertEqual(normal.tfhka_document_number, str(normal.sequence_number))
+        self.assertFalse(pending.tfhka_document_number)
+        self.assertEqual(stored.tfhka_document_number, "77")
 
     def test_163e_credit_note_references_printer_number(self):
         inv = self._create_invoice(

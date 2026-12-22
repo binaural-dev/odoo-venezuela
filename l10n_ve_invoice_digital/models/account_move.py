@@ -109,6 +109,10 @@ class AccountMove(models.Model):
                             "linked to this invoice."
                         )
                     )
+        if "is_digitalized" in vals and not vals["is_digitalized"]:
+            # Sin digitalizar ya no hay número aceptado: el que quedaba
+            # saldría en el PDF y como factura afectada de una NC.
+            vals = {"tfhka_document_number": False, **vals}
         res = super().write(vals)
         if not skip_guard:
             self._apply_payment_driven_multi_currency()

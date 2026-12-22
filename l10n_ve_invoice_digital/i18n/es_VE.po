@@ -1808,3 +1808,74 @@ msgstr ""
 "digitaliza. Suele ser el número de la secuencia del diario; difiere cuando "
 "el documento se envió con un número reservado en otro lado (p. ej. una "
 "factura hija de terceros, que toma el siguiente al de su padre)."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "Waiting for %(blocker)s, which is still a draft: confirm it."
+msgstr "Esperando a %(blocker)s, que sigue en borrador: confírmela."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "Waiting for %(blocker)s, which is already in the queue: this document will follow it."
+msgstr "Esperando a %(blocker)s, que ya está en cola: este documento saldrá después."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "Waiting for %(blocker)s, whose digitalization failed: fix it and retry."
+msgstr "Esperando a %(blocker)s, cuya digitalización falló: corríjala y reintente."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "Waiting for %(blocker)s, which has not entered the digitalization queue. If the company digitalizes with payment, it enters once it is paid."
+msgstr "Esperando a %(blocker)s, que no ha entrado a la cola de digitalización. Si la compañía digitaliza con pago, entra al pagarse."
+
+#. module: l10n_ve_invoice_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.tfhka_digitalization_alert
+msgid "<strong>On hold in The Factory HKA queue:</strong>"
+msgstr "<strong>En espera en la cola de The Factory HKA:</strong>"
+
+#. module: l10n_ve_invoice_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.tfhka_digitalization_alert
+msgid "Open the document it waits for"
+msgstr "Abrir el documento al que espera"
+
+#. module: l10n_ve_invoice_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
+msgid "On Hold"
+msgstr "En espera"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_waiting_for
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_waiting_for
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_waiting_for
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_waiting_for
+msgid "TFHKA Waiting For"
+msgstr "Espera a (TFHKA)"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_waiting_since
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_waiting_since
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_waiting_since
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_waiting_since
+msgid "TFHKA Waiting Since"
+msgstr "En espera desde (TFHKA)"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_waiting_needs_action
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_waiting_needs_action
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_waiting_needs_action
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_waiting_needs_action
+msgid "TFHKA Waiting Needs Action"
+msgstr "La espera requiere acción (TFHKA)"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_waiting_reason
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_waiting_reason
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_waiting_reason
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_waiting_reason
+msgid "TFHKA Waiting Reason"
+msgstr "Motivo de la espera (TFHKA)"

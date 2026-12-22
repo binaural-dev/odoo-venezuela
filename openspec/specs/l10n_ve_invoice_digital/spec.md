@@ -315,7 +315,7 @@ Cuando `/Emision` rechaza un documento con el código de negocio 201 («Document
 
 ### Requirement: Tipo y número de identificación del contacto
 
-El tipo y el número de identificación que viajan a TFHKA (comprador, sujeto retenido y el bloque `Tercero` de facturación a terceros) DEBEN (MUST) salir de `prefix_vat` y de los dígitos de `vat`. Si `vat` empieza con una letra igual a `prefix_vat`, la letra DEBE (MUST) quitarse del número. Si empieza con una letra distinta de `prefix_vat`, la digitalización DEBE (MUST) detenerse con un error que nombre el contacto, la letra y el prefijo, sin adivinar cuál es el correcto. Salvo para el pasaporte (P), el número DEBE (MUST) quedar solo con dígitos; si no, la digitalización DEBE (MUST) detenerse con un error que nombre el contacto.
+El tipo y el número de identificación que viajan a TFHKA (comprador, sujeto retenido y el bloque `Tercero` de facturación a terceros) DEBEN (MUST) salir de `prefix_vat` y de los dígitos de `vat`. Si `vat` empieza con una letra igual a `prefix_vat`, la letra DEBE (MUST) quitarse del número. Si empieza con una letra distinta de `prefix_vat`, la digitalización DEBE (MUST) detenerse con un error que nombre el contacto, la letra y el prefijo, sin adivinar cuál es el correcto. El número DEBE (MUST) quedar solo con dígitos; si no, la digitalización DEBE (MUST) detenerse con un error que nombre el contacto. Estas validaciones de letra y dígitos DEBEN (MUST) aplicarse solo a contactos de Venezuela o sin país: un contacto de otro país viaja con su prefijo y el número sin la letra inicial, sin validarse. Con prefijo P (pasaporte) el número DEBE (MUST) viajar completo, con todas sus letras.
 
 #### Scenario: Letra del RIF igual al prefijo
 
@@ -335,12 +335,22 @@ El tipo y el número de identificación que viajan a TFHKA (comprador, sujeto re
 
 #### Scenario: Pasaporte
 
-- **WHEN** el contacto tiene `prefix_vat` P y `vat` «AB123456»
-- **THEN** viaja tipo P y número «AB123456»
+- **WHEN** el contacto tiene `prefix_vat` P y `vat` «AB123456» o «P1234567»
+- **THEN** viaja tipo P y el número completo, «AB123456» o «P1234567»
+
+#### Scenario: Contacto extranjero
+
+- **WHEN** el contacto es de España, con `vat` «B12345678» y `prefix_vat` V
+- **THEN** no se valida y viaja tipo V y número «12345678»
+
+#### Scenario: Contacto sin país
+
+- **WHEN** el contacto no tiene país, con `vat` «B12345678» y `prefix_vat` V
+- **THEN** la digitalización se detiene con el error de la letra distinta del prefijo
 
 ### Requirement: Número reservado y número en TFHKA
 
-En modo «digitalizar con pago», un documento DEBE (MUST) enviar su correlativo local, salvo que tenga un número reservado en `tfhka_batch_document_number` (un lote, o la factura hija de terceros): entonces DEBE (MUST) enviar ese número, sin renombrarse ni mover la secuencia de su propio diario. El número aceptado por TFHKA DEBE (MUST) guardarse en `tfhka_document_number`, y la descarga del PDF y el número de la factura afectada de NC/ND y retenciones DEBEN (MUST) usarlo cuando exista.
+En modo «digitalizar con pago», un documento DEBE (MUST) enviar su correlativo local, salvo que tenga un número reservado en `tfhka_batch_document_number` (un lote, o la factura hija de terceros): entonces DEBE (MUST) enviar ese número, sin renombrarse ni mover la secuencia de su propio diario. El número aceptado por TFHKA DEBE (MUST) guardarse en `tfhka_document_number`, y la descarga del PDF y el número de la factura afectada de NC/ND y retenciones DEBEN (MUST) usarlo cuando exista. Al quitar `is_digitalized`, `tfhka_document_number` DEBE (MUST) vaciarse. Al actualizar a 20.0.1.0.2, los documentos ya digitalizados DEBEN (MUST) recibir su número reservado o, si no tienen, el del diario.
 
 #### Scenario: Factura normal en modo con pago
 
@@ -360,9 +370,24 @@ En modo «digitalizar con pago», un documento DEBE (MUST) enviar su correlativo
 
 ### Requirement: Documento que espera en la cola
 
-Si `_tfhka_is_ready_to_process` devuelve `False`, el cron NO DEBE (MUST NOT) enviar el documento ni cambiar su estado, y DEBE (MUST) detener solo su ámbito (diario) en esa corrida, sin adelantar a los que vienen detrás.
+Si `_tfhka_get_blocking_document` devuelve un documento, el cron NO DEBE (MUST NOT) enviar el que espera ni sacarlo de `queued`, y DEBE (MUST) seguir con los de detrás de su mismo ámbito (diario). El hook DEBE (MUST) ser una consulta, sin escribir ni publicar. El sistema DEBE (MUST) guardar a quién espera y desde cuándo, mostrar el motivo en la factura y publicar una sola nota en el chatter por documento esperado, sin depender del idioma. Mientras el esperado no esté en cola ni procesándose (borrador, sin pagar, en error), el documento DEBE (MUST) salir en un bloque «En espera» del banner, con las mismas reglas de acceso que los bloqueados. El aviso DEBE (MUST) borrarse al dejar de esperar. Los documentos en espera NO DEBEN (MUST NOT) ocupar el lote de la corrida.
 
 #### Scenario: Documento en espera
 
-- **WHEN** el primer documento en cola de un diario no está listo
-- **THEN** sigue en `queued`, los de detrás de su diario no se procesan, y otro diario se procesa normalmente
+- **WHEN** el primer documento en cola de un diario espera a otro
+- **THEN** sigue en `queued` y los de detrás de su diario se procesan en esa corrida
+
+#### Scenario: Aviso de la espera
+
+- **WHEN** el cron corre dos veces, en idiomas distintos, con el documento esperando a una factura sin pagar
+- **THEN** el chatter tiene una sola nota, la factura muestra el motivo y el banner la lista en «En espera» con enlace al documento esperado
+
+#### Scenario: El esperado ya está en cola
+
+- **WHEN** el documento esperado entra a la cola
+- **THEN** el que espera deja de salir en el banner y conserva el motivo en la factura
+
+#### Scenario: Fin de la espera
+
+- **WHEN** el documento esperado se digitaliza
+- **THEN** el que esperaba se envía en la siguiente corrida y su aviso desaparece
