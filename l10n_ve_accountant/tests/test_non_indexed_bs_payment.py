@@ -70,10 +70,11 @@ class TestNonIndexedBsPayment(TestIndexedPayments):
             "outbound_payment_method_line_ids": [(6, 0, self.pm_line_out.ids)],
         })
 
-    def _create_document(self, currency, amount=100.0, move_type="out_invoice", journal=None):
+    def _create_document(self, currency, amount=100.0, move_type="out_invoice", journal=None, payment_term=None):
         is_sale = move_type in ("out_invoice", "out_refund")
         journal = journal or (self.sale_journal if is_sale else self.purchase_journal)
         invoice = self.env["account.move"].with_company(journal.company_id).create({
+            **({"invoice_payment_term_id": payment_term.id} if payment_term else {}),
             "move_type": move_type,
             "partner_id": self.partner.id,
             "journal_id": journal.id,
@@ -91,6 +92,17 @@ class TestNonIndexedBsPayment(TestIndexedPayments):
         })
         invoice.with_context(move_action_post_alert=True).action_post()
         return invoice
+
+    def _early_discount_term(self):
+        """2% off if paid within 30 days, due in 60."""
+        return self.env["account.payment.term"].create({
+            "name": "2% 30 days",
+            "company_id": self.company.id,
+            "early_discount": True,
+            "discount_percentage": 2.0,
+            "discount_days": 30,
+            "line_ids": [Command.create({"value": "percent", "value_amount": 100.0, "nb_days": 60})],
+        })
 
     def _open_payment_form(self, invoices, currency, indexed_default=None, payment_date=None, group_payment=None):
         """Opens "Register payment" with Form, as the user does."""
@@ -584,6 +596,60 @@ class TestNonIndexedBsPayment(TestIndexedPayments):
                 else:
                     self.assertIsNone(rates[0])
                 self._assert_settled_without_bs_difference(invoice)
+
+    def test_early_payment_discount_does_not_apply_to_bs_payment(self):
+        """Odoo only grants the early payment discount when paying in the invoice currency:
+        paid in USD the discount applies (USD 98), paid in Bs. not indexed it does not, and
+        the whole Bs. of issue settle the invoice with no difference in Bs."""
+        invoice = self._create_document(self.currency_usd, 100.0, payment_term=self._early_discount_term())
+        invoice_bs = self._invoice_bs_residual(invoice)
+
+        usd_wizard = self._open_payment_form(invoice, self.currency_usd).save()
+        self.assertTrue(usd_wizard.early_payment_discount_mode)
+        self.assertAlmostEqual(usd_wizard.amount, 98.0, places=2)
+
+        pay_form = self._open_payment_form(invoice, self.currency_vef, indexed_default=False)
+        self.assertAlmostEqual(pay_form.amount, invoice_bs, places=2)
+        wizard = self._pay(pay_form)
+        self.assertFalse(wizard.early_payment_discount_mode)
+        self._assert_settled_without_bs_difference(invoice)
+
+    def test_early_payment_discount_in_grouped_bs_payment(self):
+        """Same with several invoices in one payment."""
+        self.company.indexed_default = False
+        term = self._early_discount_term()
+        invoices = (
+            self._create_document(self.currency_usd, 100.0, payment_term=term)
+            | self._create_document(self.currency_usd, 50.0, payment_term=term)
+        )
+        invoices_bs = sum(self._invoice_bs_residual(invoice) for invoice in invoices)
+
+        pay_form = self._open_payment_form(invoices, self.currency_vef, group_payment=True)
+        self.assertAlmostEqual(pay_form.amount, invoices_bs, places=2)
+        self._pay(pay_form)
+
+        for invoice in invoices:
+            self._assert_settled_without_bs_difference(invoice)
+
+    def test_non_indexed_bs_payment_of_customer_credit_note(self):
+        self._assert_refund_settled_at_issue_rate("out_refund")
+
+    def test_non_indexed_bs_payment_of_vendor_refund(self):
+        self._assert_refund_settled_at_issue_rate("in_refund")
+
+    def _assert_refund_settled_at_issue_rate(self, move_type):
+        """USD 100 credit note at 40 paid in Bs. with the rate at 50: the Bs. 4,000 of issue,
+        with no difference in Bs. and the USD 20 alternate difference recorded."""
+        refund = self._create_document(self.currency_usd, 100.0, move_type=move_type)
+        refund_bs = self._invoice_bs_residual(refund)
+        alt_before = self._alternate_difference_entries(refund)
+
+        pay_form = self._open_payment_form(refund, self.currency_vef, indexed_default=False)
+        self.assertAlmostEqual(pay_form.amount, refund_bs, places=2)
+        self._pay(pay_form)
+
+        self._assert_settled_without_bs_difference(refund, alt_before, refund_bs)
+        self.assertAlmostEqual(self._new_alternate_difference(refund, alt_before), 20.0, places=2)
 
     def test_non_indexed_bs_payment_of_bs_invoice_is_unchanged(self):
         """Bs. invoice paid in Bs.: no foreign currency involved, nothing changes."""
