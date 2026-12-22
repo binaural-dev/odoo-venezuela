@@ -14,6 +14,41 @@
             <!-- <xpath expr="//sheet[1]//sheet[1]//field[@name='inverse']" position="attributes">
                 <attribute name="required">1</attribute>
             </xpath> -->
+            <xpath expr="/form/sheet//field[@name='check_draft_moves']" position="after">
+                <field
+                    name="result_account_id"
+                    readonly="state != 'draft'"
+                    options="{'no_create': True}"
+                    placeholder="First 'Current Year Earnings' account"
+                />
+                <field name="lock_on_post" readonly="state not in ('draft', 'calculated')"/>
+                <field name="lock_date_set" invisible="not lock_date_set"/>
+                <field name="lock_date_before_post" invisible="not lock_date_set"/>
+            </xpath>
+            <!-- Every way back to draft goes through the reset wizard
+                 (permission + reason): Cancel is hidden, and Draft (from a
+                 cancelled closing) needs the permission. -->
+            <xpath expr="//header/button[@name='button_cancel']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <xpath expr="//header/button[@name='button_recover']" position="attributes">
+                <attribute name="groups">l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset</attribute>
+            </xpath>
+            <xpath expr="//header/button[@name='button_cancel']" position="after">
+                <button
+                    name="action_open_reset_to_draft"
+                    type="object"
+                    string="Reset to Draft"
+                    invisible="state not in ('calculated', 'posted')"
+                    groups="l10n_ve_account_fiscalyear_closing.group_fiscalyear_closing_reset"
+                />
+            </xpath>
+            <!-- "/form/sheet" (con slash inicial) ancla en la raiz del arch,
+                 que es el <form> de este documento: solo matchea el sheet
+                 de nivel superior, no el del sub-form de move_config_ids. -->
+            <xpath expr="/form/sheet" position="after">
+                <chatter/>
+            </xpath>
         </field>
     </record>
 
