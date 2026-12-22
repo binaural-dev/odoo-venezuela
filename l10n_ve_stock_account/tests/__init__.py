@@ -1,5 +1,6 @@
 from . import test_account_move_tax_grouped_lines
 from . import test_create_invoice
+from . import test_create_invoice_cancel
 from . import test_stock_account
 from . import test_consignation
 from . import test_wizards
@@ -12,3 +13,4 @@ from . import test_transport_data
 from . import test_transfer_ids_group
 from . import test_picking_location
 from . import test_install_on_existing_pickings
+from . import test_guide_number_view

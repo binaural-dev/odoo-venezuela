@@ -9,6 +9,33 @@
                 <field name="is_donation" readonly="1" invisible="not is_donation" force_save="1"/>
                 <field name="donation_reason" invisible="not is_donation or sale_id or picking_type_code != 'outgoing'" readonly="state in ('done', 'cancel')"/>
                 <field name="has_donation_income_accounts" invisible="1"/>
+                <!-- Support of the declared value of a donation reception: only
+                     where the company receives donations (without the
+                     accounts the reception is handled as any other). -->
+                <field name="donation_support_type"
+                       invisible="not is_donation or sale_id or picking_type_code != 'incoming' or not has_donation_income_accounts"
+                       readonly="state in ('done', 'cancel')"/>
+                <field name="donation_support_attachment_ids" widget="many2many_binary"
+                       invisible="not is_donation or sale_id or picking_type_code != 'incoming' or not has_donation_income_accounts"
+                       readonly="state in ('done', 'cancel')"/>
+            </xpath>
+
+            <!-- Declared value of each line of a donation reception, in the
+                 list of operations. Read only once the reception is done: its
+                 value is already in the move and in the journal entry. -->
+            <xpath expr="//field[@name='move_ids']/list/field[@name='description_picking']" position="after">
+                <field name="donation_price_unit"
+                       column_invisible="not parent.is_donation or parent.sale_id or parent.picking_type_code != 'incoming' or not parent.has_donation_income_accounts"
+                       readonly="state in ('done', 'cancel') or donation_no_reliable_value"
+                       required="not donation_no_reliable_value and parent.is_donation and parent.picking_type_code == 'incoming' and parent.has_donation_income_accounts"/>
+                <field name="donation_no_reliable_value"
+                       column_invisible="not parent.is_donation or parent.sale_id or parent.picking_type_code != 'incoming' or not parent.has_donation_income_accounts"
+                       readonly="state in ('done', 'cancel')"/>
+                <field name="donation_no_value_reason"
+                       column_invisible="not parent.is_donation or parent.sale_id or parent.picking_type_code != 'incoming' or not parent.has_donation_income_accounts"
+                       invisible="not donation_no_reliable_value"
+                       required="donation_no_reliable_value"
+                       readonly="state in ('done', 'cancel')"/>
             </xpath>
 
             <!-- Donation form by steps. Everything is conditioned on

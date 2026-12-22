@@ -1,6 +1,8 @@
 from odoo import api, fields, models, Command, _
 from odoo.exceptions import UserError
 
+RECEIVABLE_PAYABLE = ('asset_receivable', 'liability_payable')
+
 
 class AccountMoveLine(models.Model):
     _inherit = 'account.move.line'
@@ -86,28 +88,25 @@ class AccountMoveLine(models.Model):
         """
         if self.env.context.get('l10n_ve_exchange_is_retention_reconcile'):
             return super().reconcile()
+        # Facturas y notas de cliente o de proveedor (TA-89944) cuyo
+        # diferencial se registra con nota: lo elige el usuario al pagar
+        # (`l10n_ve_exchange_mode`) o, sin elección, el ajuste de la compañía.
+        # Nunca una nota (o la reversión de una nota) generada por este propio
+        # módulo -- ej. al desconciliar y revertir una ND, `_reverse_moves`
+        # reconcilia la reversión contra la ND original; sin este guard, esa
+        # reconciliación calificaría igual como factura y dispararía una
+        # SEGUNDA reversión/nota espuria (`_l10n_ve_exchange_is_source_document`).
         invoice_lines = self.filtered(
             lambda l: (
-                l.account_type == 'asset_receivable'
-                and l.move_id.move_type in ('out_invoice', 'out_refund')
-                and l.company_id.l10n_ve_exchange_use_nd_nc
-                and not l.move_id.debit_origin_id
-                and not l.move_id.reversed_entry_id
-                and not getattr(l.move_id, 'l10n_ve_igtf_note_debit_origin', False)
-                # Nunca una nota (o la reversión de una nota) generada por
-                # este propio módulo -- ej. al desconciliar y revertir una
-                # ND, `_reverse_moves` reconcilia la reversión contra la
-                # ND original; sin este guard, esa reconciliación
-                # calificaría igual como "factura de cliente" y
-                # dispararía una SEGUNDA reversión/nota espuria.
-                and not l.move_id.l10n_ve_exchange_diff_entry
-                and not l.move_id.l10n_ve_exchange_original_id
+                l.account_type in RECEIVABLE_PAYABLE
+                and l.move_id._l10n_ve_exchange_is_source_document()
+                and l.move_id._l10n_ve_exchange_wants_note()
             )
         )
         if not invoice_lines:
             return super().reconcile()
         payment_lines = (self - invoice_lines).filtered(
-            lambda l: l.account_type == 'asset_receivable'
+            lambda l: l.account_type in RECEIVABLE_PAYABLE
         )
 
         return super(AccountMoveLine, self.with_context(
@@ -340,12 +339,8 @@ class AccountMoveLine(models.Model):
 
             company_of_line = invoice.company_id if invoice_line is not None else None
             is_own_invoice_line = invoice_line is not None and (
-                company_of_line.l10n_ve_exchange_use_nd_nc
-                and invoice.move_type in ('out_invoice', 'out_refund')
-                and not invoice.debit_origin_id
-                and not invoice.reversed_entry_id
-                and not getattr(invoice, 'l10n_ve_igtf_note_debit_origin', False)
-                and company_of_line._l10n_ve_exchange_note_allowed_for_partner(invoice.partner_id)
+                invoice._l10n_ve_exchange_is_source_document()
+                and invoice._l10n_ve_exchange_wants_note()
             )
             residual = amounts.get('amount_residual')
             if (
@@ -398,28 +393,12 @@ class AccountMoveLine(models.Model):
         # cualquiera (ver `test_fallback_tags_generic_exchange_move_for_vendor_bill`/
         # `test_fallback_tags_generic_exchange_move_for_misc_entries`).
         company = (remaining.move_id.company_id or company)[:1]
-        if company.l10n_ve_exchange_use_nd_nc:
+        if company.l10n_ve_exchange_use_nd_nc or company.l10n_ve_exchange_use_nd_nc_vendor:
             res['move_values']['l10n_ve_exchange_diff_entry'] = True
 
-        reference_date = self._l10n_ve_exchange_reference_date(counterpart_of | remaining) or exchange_date
-        self._l10n_ve_keep_exchange_entry_date(res, company, reference_date)
+        # La fecha del asiento de diferencial es SIEMPRE la que calcula el nativo
+        # (`journal.accounting_date`, en `super()`): este módulo no la modifica.
         return res
-
-    @api.model
-    def _l10n_ve_keep_exchange_entry_date(self, res, company, exchange_date):
-        """The exchange entry carries the reconciliation date (the later of the two lines).
-
-        Core passes it through `journal.accounting_date`, which on a non-sales journal with
-        an annual sequence returns `max(date, today)`: on purchases the entry got today's
-        date even if the reconciliation was on another date. The reconciliation date is kept
-        unless it falls in a locked period; then the date computed by core applies."""
-        move_values = (res or {}).get('move_values') or {}
-        journal = self.env['account.journal'].browse(move_values.get('journal_id'))
-        if not (exchange_date and move_values.get('line_ids') and journal and company):
-            return
-        if company._get_violated_lock_dates(exchange_date, True, journal):
-            return
-        move_values['date'] = exchange_date
 
     @api.model
     def _create_exchange_difference_moves(self, exchange_diff_values_list):
@@ -458,6 +437,17 @@ class AccountMoveLine(models.Model):
         try:
             exchange_moves = super()._create_exchange_difference_moves(exchange_diff_values_list)
 
+            preview_rows = getattr(self.env.cr, '_l10n_ve_exchange_preview', None)
+            if preview_rows is not None:
+                # Vista previa del diferencial (TA-88008, `l10n_ve_accountant/
+                # models/exchange_preview.py`): se informa la nota sin emitirla.
+                for descriptor in pending_notes:
+                    preview_rows.append(descriptor['line']._l10n_ve_preview_row_from_note(
+                        descriptor['invoice'], descriptor['payment'], descriptor['residual'],
+                        invoice_line=descriptor['invoice_line'],
+                    ))
+                return exchange_moves
+
             for descriptor in pending_notes:
                 descriptor['line']._create_exchange_difference_note(
                     descriptor['invoice'], descriptor['payment'], descriptor['residual'],
@@ -492,12 +482,134 @@ class AccountMoveLine(models.Model):
             # corresponde a nada, sin ningún error visible.
             self.env.cr._l10n_ve_exchange_pending_notes = []
 
+    def _l10n_ve_preview_row_from_note(self, invoice, payment, residual, invoice_line=None):
+        """Fila de la vista previa para una nota de débito/crédito por
+        diferencial. Como en `_create_exchange_difference_note`, un residual
+        positivo es nota de crédito (pérdida) y uno negativo, de débito
+        (ganancia). Lleva el diario y la fecha que tendrá la nota."""
+        if invoice_line is None:
+            invoice_line = self if self.move_id == invoice else self.browse()
+        plan = self._l10n_ve_exchange_note_plan(invoice, residual)
+        dates = self._l10n_ve_exchange_note_dates(invoice, payment, invoice_line, plan)
+        return {
+            'kind': 'note',
+            'native': -residual,
+            'foreign': 0.0,
+            'date': dates['date'],
+            'journal_id': plan['journal'].id,
+            'company_id': invoice.company_id.id,
+        }
+
+    def _l10n_ve_exchange_note_plan(self, invoice, residual):
+        """Tipo, diario e impuestos de la nota de diferencial de `invoice` por
+        `residual`, validando la configuración que necesita. Lo usan la
+        creación de la nota y la vista previa.
+
+        Residual en débito: falta crédito en la CxC/CxP -> pérdida. En clientes
+        eso es una NC; en proveedores, una ND. Residual en crédito: ganancia ->
+        ND de cliente o NC de proveedor."""
+        company = invoice.company_id
+        product = company.l10n_ve_exchange_note_product_id
+        if not product:
+            raise UserError(_(
+                "Configure the 'Exchange Difference Note Product' in "
+                "Settings > Binaural Settings before reconciling "
+                "foreign-currency invoices with the exchange difference "
+                "Debit/Credit Note mode enabled."
+            ))
+        is_vendor = invoice._l10n_ve_exchange_side() == 'vendor'
+        if not company.l10n_ve_exchange_note_pricelist_id and not is_vendor:
+            raise UserError(_(
+                "Configure the 'Exchange Difference Note Pricelist' (in "
+                "the company's own currency) in Settings > Binaural "
+                "Settings before reconciling foreign-currency invoices "
+                "with the exchange difference Debit/Credit Note mode "
+                "enabled."
+            ))
+        is_loss = company.currency_id.compare_amounts(residual, 0.0) > 0
+        is_credit_note = is_loss if not is_vendor else not is_loss
+        if is_credit_note:
+            journal = invoice.journal_id
+            self._l10n_ve_exchange_check_refund_sequence(journal, is_vendor)
+            move_type = 'in_refund' if is_vendor else 'out_refund'
+        else:
+            # ND: en el diario «Débito» del tipo del lado (compras o ventas),
+            # nunca en el de la factura. En proveedores su número es el del proveedor.
+            journal = company._l10n_ve_exchange_check_debit_journal('vendor' if is_vendor else 'customer')
+            move_type = 'in_invoice' if is_vendor else 'out_invoice'
+        tax_error = company._l10n_ve_exchange_note_tax_error('vendor' if is_vendor else 'customer')
+        if tax_error:
+            raise UserError(tax_error)
+        taxes = (product.supplier_taxes_id if is_vendor else product.taxes_id).filtered_domain(
+            self.env['account.tax']._check_company_domain(company)
+        )
+        return {
+            'product': product,
+            'is_vendor': is_vendor,
+            'is_loss': is_loss,
+            'is_credit_note': is_credit_note,
+            'journal': journal,
+            'move_type': move_type,
+            'taxes': taxes,
+        }
+
+    def _l10n_ve_exchange_note_dates(self, invoice, payment, invoice_line, plan):
+        """Fechas de la nota, con la misma regla que el asiento de diferencial.
+
+        La base es la fecha del cruce: la más reciente de los dos documentos,
+        con las facturas a su fecha de factura (`_l10n_ve_exchange_reference_date`,
+        la del asiento de diferencial de la localización, TA-88008). Así la nota
+        nunca queda antes de su factura ni del pago.
+
+        La fecha contable sale de `_get_accounting_date` del tipo y del diario
+        de la nota, la regla de Odoo para cualquier documento y para el asiento
+        de diferencial (`journal.accounting_date`). Si la base cae en un período
+        bloqueado, la lleva al primer período abierto según la secuencia del
+        diario. En compras, además, la mueve según la secuencia del diario (fin
+        de mes o de año, o hoy), como a una factura de proveedor. La revisión del
+        TA-88008 avisa ese movimiento.
+
+        En clientes la fecha de la nota es la contable. En proveedores, como en
+        sus facturas, la fecha de factura queda en la del cruce y solo la
+        contable se mueve."""
+        company = invoice.company_id
+        invoice_side = invoice_line[:1] or invoice.line_ids[:1]
+        base_date = self._l10n_ve_exchange_reference_date([invoice_side, payment.line_ids[:1]])
+        base_date = base_date or fields.Date.context_today(self)
+        temp_note = self.env['account.move'].with_company(company).new({
+            'move_type': plan['move_type'],
+            'journal_id': plan['journal'].id,
+            'company_id': company.id,
+        })
+        accounting_date = temp_note._get_accounting_date(base_date, bool(plan['taxes']))
+        if plan['is_vendor']:
+            return {'invoice_date': base_date, 'date': accounting_date}
+        return {'invoice_date': accounting_date, 'date': accounting_date}
+
+    def _l10n_ve_exchange_check_refund_sequence(self, journal, is_vendor):
+        """La NC de diferencial nunca se numera con la secuencia de facturas
+        del diario: exige su secuencia de notas de crédito. En clientes, la
+        `refund_sequence_id` que usa `_compute_name_by_sequence` de este módulo.
+        En proveedores, la de notas de crédito del diario (`refund_sequence`),
+        y la `refund_sequence_id` si el diario numera con `od_journal_sequence`."""
+        if not journal._l10n_ve_exchange_has_refund_sequence('vendor' if is_vendor else 'customer'):
+            raise UserError(_(
+                "Configure a dedicated 'Refund Sequence' (Credit Note "
+                "sequence) on journal %(journal)s before reconciling "
+                "foreign-currency invoices with the exchange "
+                "difference Debit/Credit Note mode enabled -- a "
+                "Credit Note must never be numbered with the invoice "
+                "journal's own sequence.",
+                journal=journal.display_name,
+            ))
+
     def _create_exchange_difference_note(self, invoice, payment, residual, invoice_line=None):
         """Settles the exchange difference (exact `residual` amount, in
         company currency, taken directly from Odoo's own
         `_prepare_exchange_difference_move_vals` computation) with a real
-        Credit or Debit Note linked to `invoice` and `payment`, dated the
-        day of the PAYMENT (not today), built manually with `create()`:
+        Credit or Debit Note linked to `invoice` and `payment`, dated like
+        Odoo's own exchange difference (`_l10n_ve_exchange_note_dates`),
+        built manually with `create()`:
 
         - Residual on DEBIT ("short"): CREDIT Note, posted to the
           company's exchange LOSS account.
@@ -582,113 +694,20 @@ class AccountMoveLine(models.Model):
         ], order='id desc')
 
         def _closes_against_self(note):
-            note_line = note.line_ids.filtered(lambda l: l.account_type == 'asset_receivable')
+            note_line = note.line_ids.filtered(lambda l: l.account_type in RECEIVABLE_PAYABLE)
             return self in (note_line.matched_debit_ids.debit_move_id | note_line.matched_credit_ids.credit_move_id)
 
         existing_note = candidates.filtered(_closes_against_self)[:1]
         if existing_note:
             return existing_note
 
-        product = company.l10n_ve_exchange_note_product_id
-        if not product:
-            raise UserError(_(
-                "Configure the 'Exchange Difference Note Product' in "
-                "Settings > Binaural Settings before reconciling "
-                "foreign-currency invoices with the exchange difference "
-                "Debit/Credit Note mode enabled."
-            ))
-
-        # `account_invoice_pricelist` requires every invoice/note to have
-        # a `pricelist_id` in its OWN currency -- these notes are always
-        # created in company currency, so the configured pricelist must
-        # be too (enforced by `_check_l10n_ve_exchange_note_pricelist_id`).
+        plan = self._l10n_ve_exchange_note_plan(invoice, residual)
+        product = plan['product']
+        is_vendor = plan['is_vendor']
+        is_loss = plan['is_loss']
+        is_credit_note = plan['is_credit_note']
         pricelist = company.l10n_ve_exchange_note_pricelist_id
-        if not pricelist:
-            raise UserError(_(
-                "Configure the 'Exchange Difference Note Pricelist' (in "
-                "the company's own currency) in Settings > Binaural "
-                "Settings before reconciling foreign-currency invoices "
-                "with the exchange difference Debit/Credit Note mode "
-                "enabled."
-            ))
-
-        is_credit_note = company.currency_id.compare_amounts(residual, 0.0) > 0
-
-        debit_journal = self.env['account.journal']
-        if not is_credit_note:
-            # Requerido -- nunca cae en silencio al diario de venta de la
-            # factura: ese diario numera facturas normales, así que una
-            # ND ahí consumiría un número de FACTURA en vez de uno propio
-            # de ND. `is_debit=True` solo puede marcarse desde la UI en
-            # diarios `type in ('sale', 'purchase')` (l10n_ve_invoice), y
-            # la vista de este módulo solo expone
-            # `l10n_ve_exchange_debit_note_sequence_id` quando ese diario
-            # además tiene `is_debit=True` -- así que exigir AMBOS aquí
-            # (diario Y secuencia configurada) es justo lo que la UI deja
-            # configurar, nunca más.
-            #
-            # `.sudo()` -- `journal_comp_rule` (núcleo,
-            # `account/security/account_security.xml`) filtra
-            # `account.journal` por las compañías PERMITIDAS del usuario
-            # (`allowed_company_ids`), no por `company` (la de la
-            # factura). Si el usuario/proceso que dispara la
-            # conciliación no tiene esa compañía en sus compañías
-            # permitidas (ej. un cron, o un usuario de otra sucursal),
-            # este `search()` devolvía vacío en silencio -- disparando el
-            # `UserError` de abajo por una razón que no era la real
-            # (diario no configurado, cuando en realidad SÍ lo está, solo
-            # que el usuario no puede verlo). Es una búsqueda de solo
-            # lectura sobre infraestructura propia del módulo, no datos
-            # de negocio del usuario -- `sudo()` es seguro acá.
-            debit_journal = self.env['account.journal'].sudo().search([
-                ('company_id', '=', company.id),
-                ('is_debit', '=', True),
-                ('type', '=', 'sale'),
-            ], order='id', limit=1)
-            if not debit_journal or not debit_journal.l10n_ve_exchange_debit_note_sequence_id:
-                raise UserError(_(
-                    "Configure a sale journal with 'Is Debit' enabled and "
-                    "its dedicated Exchange Difference Debit Note sequence "
-                    "assigned before reconciling foreign-currency invoices "
-                    "with the exchange difference Debit/Credit Note mode "
-                    "enabled -- a Debit Note must never be numbered with "
-                    "the invoice journal's own sequence."
-                ))
-        else:
-            # Mismo requisito que la ND arriba, pero para la NC: se
-            # postea en el MISMO diario que la factura de origen (Odoo
-            # numera NC con `refund_sequence_id`, no con un diario
-            # dedicado), así que si ese diario no tiene su propia
-            # `refund_sequence_id` configurada, `_compute_name_by_sequence`
-            # (`account_move.py`) ahora aborta con `UserError` en vez de
-            # caer al numerador NORMAL del diario -- consumir un
-            # correlativo de FACTURA sería exactamente el bug que este
-            # módulo existe para evitar.
-            #
-            # A propósito ya NO se autoprovisiona acá (a diferencia de
-            # una versión anterior): `invoice.journal_id` es el diario de
-            # VENTA del cliente, compartido con cualquier factura/NC de
-            # negocio normal -- autoprovisionar `refund_sequence=True`
-            # ahí es un cambio PERMANENTE y silencioso en la numeración
-            # fiscal de ese diario (correlativo controlado por el
-            # SENIAT), disparado dentro de `reconcile()` por un contador
-            # sin permisos de manager que simplemente registra un pago.
-            # La rama de ND (arriba) ya elige bloquear con `UserError` en
-            # vez de autoprovisionar sobre su diario dedicado -- ser
-            # simétrico acá: fallar ruidoso pidiendo configuración
-            # explícita es peor UX pero infinitamente más barato que
-            # reordenar correlativos de NC de negocio a mitad de
-            # ejercicio.
-            if not invoice.journal_id.refund_sequence_id:
-                raise UserError(_(
-                    "Configure a dedicated 'Refund Sequence' (Credit Note "
-                    "sequence) on journal %(journal)s before reconciling "
-                    "foreign-currency invoices with the exchange "
-                    "difference Debit/Credit Note mode enabled -- a "
-                    "Credit Note must never be numbered with the invoice "
-                    "journal's own sequence.",
-                    journal=invoice.journal_id.display_name,
-                ))
+        debit_journal = plan['journal'] if plan['move_type'] == 'out_invoice' else self.env['account.journal']
 
         # `product.taxes_id` (core `account/models/product.py`) solo
         # filtra por `type_tax_use='sale'` en su dominio -- SIN filtro de
@@ -706,9 +725,7 @@ class AccountMoveLine(models.Model):
         # igualdad estricta esos impuestos se descartaban en silencio,
         # dejando la nota fiscal armada SIN su impuesto exento en vez de
         # abortar (peor: un error silencioso, no uno visible).
-        note_taxes = product.taxes_id.filtered_domain(
-            self.env['account.tax']._check_company_domain(company)
-        )
+        note_taxes = plan['taxes']
         # `account_id` explícito para AMBAS ramas -- no se deja que Odoo
         # lo derive de `product_id` en el `create()` crudo (sin pasar
         # por `Form`/onchange): en la práctica funciona en la mayoría de
@@ -755,10 +772,10 @@ class AccountMoveLine(models.Model):
             'quantity': 1.0,
             'price_unit': abs(residual),
             'tax_ids': [Command.set(note_taxes.ids)],
-            'account_id': (expense_account if is_credit_note else income_account).id,
+            'account_id': (expense_account if is_loss else income_account).id,
             'name': _(
                 'Exchange difference (%(concept)s) on %(invoice)s',
-                concept=_('loss') if is_credit_note else _('gain'),
+                concept=_('loss') if is_loss else _('gain'),
                 invoice=invoice.name,
             ),
         }
@@ -774,23 +791,17 @@ class AccountMoveLine(models.Model):
                 "mode enabled.",
                 account_field=(
                     _("Loss Exchange Rate Account")
-                    if is_credit_note else _("Gain Exchange Rate Account")
+                    if is_loss else _("Gain Exchange Rate Account")
                 ),
                 product_field=(
-                    _("Expense Account") if is_credit_note else _("Income Account")
+                    _("Expense Account") if is_loss else _("Income Account")
                 ),
             ))
-        # With an advance (or its cross) applied to a later invoice, the note carries the same date
-        # as the native exchange entry: the most recent of the two lines being reconciled
-        # (`max` of the dates in `_prepare_reconciliation_single_partial`). So it never ends up
-        # before the invoice. An ordinary payment keeps its own date.
-        note_date = payment.date or fields.Date.context_today(self)
-        is_advance = bool(getattr(payment, 'is_advance_move', False)) or bool(
-            getattr(payment.origin_payment_id, 'is_advance_payment', False))
-        if is_advance:
-            invoice_side_date = max(invoice_line.mapped('date')) if invoice_line else invoice.date
-            if invoice_side_date and invoice_side_date > note_date:
-                note_date = invoice_side_date
+        # Fechas del diferencial nativo: la más reciente de las dos líneas conciliadas, movida por
+        # bloqueo o por la secuencia del diario como cualquier documento (TA-89944).
+        note_dates = self._l10n_ve_exchange_note_dates(invoice, payment, invoice_line, plan)
+        note_date = note_dates['invoice_date']
+        accounting_date = note_dates['date']
 
         # `_create_exchange_difference_moves` runs nested inside the
         # ORIGINAL reconciliation's `_sync_dynamic_lines` context manager
@@ -807,7 +818,11 @@ class AccountMoveLine(models.Model):
         # compose these context managers) unblocks it just for this
         # note's creation/posting.
         with self.env['account.move']._disable_recursion({}, 'skip_invoice_sync', target=False):
-            if not is_credit_note:
+            if is_vendor:
+                note = self._l10n_ve_create_vendor_exchange_note(
+                    invoice, payment, invoice_line, company, line_vals, note_dates, is_credit_note,
+                    plan['journal'])
+            elif not is_credit_note:
                 # `with_company(company)` -- `company` es
                 # `invoice.company_id` (fijado explícito más arriba,
                 # C1), NUNCA `self.env.company`. Sin este `with_company`,
@@ -823,7 +838,7 @@ class AccountMoveLine(models.Model):
                     'partner_id': invoice.partner_id.id,
                     'invoice_date': note_date,
                     'invoice_date_display': note_date,
-                    'date': note_date,
+                    'date': accounting_date,
                     'currency_id': company.currency_id.id,
                     'pricelist_id': pricelist.id,
                     'journal_id': debit_journal.id,
@@ -869,7 +884,7 @@ class AccountMoveLine(models.Model):
                     'partner_id': invoice.partner_id.id,
                     'invoice_date': note_date,
                     'invoice_date_display': note_date,
-                    'date': note_date,
+                    'date': accounting_date,
                     'currency_id': company.currency_id.id,
                     'pricelist_id': pricelist.id,
                     'journal_id': invoice.journal_id.id,
@@ -916,7 +931,7 @@ class AccountMoveLine(models.Model):
                     l10n_ve_skip_future_date_check=True,
                 ).action_post()
 
-        note_line = note.line_ids.filtered(lambda l: l.account_type == 'asset_receivable')
+        note_line = note.line_ids.filtered(lambda l: l.account_type in RECEIVABLE_PAYABLE)
         if not note_line:
             # Defensa en profundidad: nunca debería pasar (la nota es
             # `out_invoice`/`out_refund` con una línea de producto, Odoo
@@ -930,7 +945,7 @@ class AccountMoveLine(models.Model):
             raise UserError(_(
                 "Could not find the receivable line on the newly created "
                 "exchange difference note '%(note)s' -- this should never "
-                "happen for a posted customer invoice/note.",
+                "happen for a posted invoice/note.",
                 note=note.display_name,
             ))
         # `no_exchange_difference=True` -- SAME context key Odoo's own
@@ -996,4 +1011,45 @@ class AccountMoveLine(models.Model):
                 l10n_ve_skip_refund_origin_validation=True,
             ).write({'reversed_entry_id': invoice.id})
 
+        return note
+
+    def _l10n_ve_create_vendor_exchange_note(
+        self, invoice, payment, invoice_line, company, line_vals, note_dates, is_credit_note, journal,
+    ):
+        """Nota de diferencial de proveedor (TA-89944), publicada al momento
+        como la de cliente: ND (`in_invoice` con `debit_origin_id`) si hay
+        pérdida, en el diario de compras «Débito», y NC (`in_refund`) si
+        hay ganancia, en el diario de la factura con su secuencia de NC. En Bs
+        y con 0 en la moneda alterna. El número de factura y el de control del
+        proveedor se completan después en la nota.
+
+        La NC se enlaza a la factura (`reversed_entry_id`) después de cerrarla,
+        como la de cliente, para que `_post` no la concilie por su cuenta."""
+        vals = {
+            'move_type': 'in_refund' if is_credit_note else 'in_invoice',
+            'partner_id': invoice.partner_id.id,
+            'invoice_date': note_dates['invoice_date'],
+            'date': note_dates['date'],
+            'currency_id': company.currency_id.id,
+            'journal_id': journal.id,
+            'invoice_origin': invoice.name,
+            'invoice_line_ids': [Command.create(line_vals)],
+            'l10n_ve_exchange_diff_entry': True,
+            'l10n_ve_exchange_is_credit_note': is_credit_note,
+            'l10n_ve_exchange_invoice_id': invoice.id,
+            'l10n_ve_exchange_payment_id': payment.id,
+            'l10n_ve_exchange_line_id': invoice_line.id,
+        }
+        if 'invoice_date_display' in self.env['account.move']._fields:
+            vals['invoice_date_display'] = note_dates['invoice_date']
+        if not is_credit_note:
+            vals['debit_origin_id'] = invoice.id
+        note = self.env['account.move'].with_company(company).with_context(
+            l10n_ve_skip_refund_origin_validation=True,
+        ).create(vals)
+        note.with_context(
+            move_action_post_alert=True,
+            l10n_ve_skip_refund_origin_validation=True,
+            l10n_ve_skip_future_date_check=True,
+        ).action_post()
         return note

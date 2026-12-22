@@ -22,6 +22,7 @@ from unittest.mock import patch
 from odoo import Command, fields
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
+from odoo.tools.misc import formatLang
 
 from .test_pos_session_accounting_common import TestPosSessionAccountingBase
 
@@ -448,6 +449,39 @@ class TestPosTenderCurrency(TestPosSessionAccountingBase):
         rates = self.env["pos.order"].get_refund_tender_rates(order.ids)
         self.assertAlmostEqual(rates[self.eur.id], self.eur_100_local / 100.0, places=9)
         self.assertEqual(self.env["pos.order"].get_refund_tender_rates([]), {})
+
+    def test_payments_origin_returns_the_collected_euros(self):
+        """«View Payments Origin» muestra lo cobrado en € y no solo el alterno:
+        el RPC del popup devuelve ``tender_amount`` y ``tender_currency_id`` del
+        pago, que usa su etiqueta. Con solo el alterno, el cajero tecleaba los $
+        como euros en el reembolso (tarea 88776)."""
+        session = self._new_session()
+        sale = self._paid_eur_sale(session, self.eur_100_local, 80.0, "OL/EUR/ORIGIN")
+
+        [values] = self.env["pos.order"].get_payments_order_refund(sale.ids)
+
+        self.assertEqual(values["amount"], self.eur_100_local)
+        self.assertEqual(values["tender_amount"], 80.0)
+        self.assertEqual(values["tender_currency_id"][0], self.eur.id)
+
+    def test_payments_origin_returns_the_name_before_the_amount(self):
+        """La etiqueta de «View Payments Origin» separa la referencia del pago
+        del monto local para poner primero lo cobrado en € (ticket 16941):
+        cuenta con que el RPC devuelva ``name`` y un ``display_name`` que
+        empieza por él. Sin referencia, ``display_name`` es solo el monto."""
+        session = self._new_session()
+        sale = self._paid_eur_sale(session, self.eur_100_local, 80.0, "OL/EUR/REF")
+        payment = sale.payment_ids
+        amount = formatLang(self.env, payment.amount, currency_obj=payment.currency_id)
+
+        [values] = self.env["pos.order"].get_payments_order_refund(sale.ids)
+        self.assertFalse(values["name"])
+        self.assertEqual(values["display_name"], amount)
+
+        payment.name = "REF 203"
+        [values] = self.env["pos.order"].get_payments_order_refund(sale.ids)
+        self.assertEqual(values["name"], "REF 203")
+        self.assertEqual(values["display_name"], f"REF 203 {amount}")
 
     def _sync_payload(self, session, uuid, payments):
         local = self.eur_100_local + self.eur_50_local

@@ -57,6 +57,7 @@ class TestDonationBatchEntries(TestDonationCommon):
 
     def _validate_together(self, pickings):
         for picking in pickings:
+            self._document_donation_reception(picking)
             if picking.picking_type_code == "outgoing":
                 self._create_stock(
                     picking.move_ids.product_id, picking.move_ids.product_uom_qty, picking.location_id

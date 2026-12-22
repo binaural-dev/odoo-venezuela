@@ -62,20 +62,33 @@ class TestIgtfAdvanceBsInvoice(_Base):
                     self.assertFalse(exch_on_advance, "el anticipo no queda con diferencial cambiario")
                     self.assertAlmostEqual(balance, 0.0, 2, "sin diferencial en Bs. sobre la factura")
 
-    def test_02_purchase_exchange_entry_keeps_invoice_date(self):
+    def test_02_purchase_exchange_entry_follows_native_date(self):
         """USD 500 advance of a past month (855,6625) to a USD vendor bill three days
-        later (857,0058): the exchange entry (Bs. 671,65) carries the invoice date. The
-        accounting date of a vendor bill can be another (the open period's), and the
-        entry must not follow it."""
+        later (857,0058): the exchange entry (Bs. 671,65) carries the date the native
+        entry computes (`journal.accounting_date`), the one core would give without
+        l10n_ve_exchange_difference: this module does not replace it."""
         advance_date = self.payment_date - timedelta(days=70)
         bill_date = advance_date + timedelta(days=3)
         for date, rate in ((advance_date, 855.6625), (bill_date, 857.0058)):
             self._set_rate(self.currency_usd, date, rate)
             self._set_rate(self.currency_eur, date, 972.648677)
+        # The exchange entries of the cross can land at the end of the bill's month (it depends on today's
+        # date) and the rate is looked up only for the exact date: every day up to that end inherits
+        # the bill's rate.
+        month_end = (bill_date.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+        day = bill_date
+        while day < month_end:
+            day += timedelta(days=1)
+            self._set_rate(self.currency_usd, day, 857.0058)
+            self._set_rate(self.currency_eur, day, 972.648677)
         advance = self._advance("com", "USD", self.currency_usd, advance_date, 500.0)
         invoice = self._invoice("com", self.currency_usd, date=bill_date)
         self._apply_advance(invoice, advance)
         invoice = self.env["account.move"].browse(invoice.id)
         exch, _notes = self._notes_and_exchange(invoice)
         self.assertTrue(exch, "debe existir el asiento de diferencia")
-        self.assertEqual(set(exch.mapped("date")), {bill_date}, "con la fecha de la factura")
+        journal = exch[:1].journal_id
+        # core dates the entry from the latest accounting date of the two lines (the bill's
+        # accounting date can be another than its invoice date: here the month end)
+        native_date = journal.with_context(move_date=max(advance_date, invoice.date)).accounting_date
+        self.assertEqual(set(exch.mapped("date")), {native_date}, "con la fecha que calcula el nativo")
