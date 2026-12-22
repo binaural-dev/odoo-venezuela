@@ -16,7 +16,7 @@ Hallazgo HT-06 de la validación V20 (tarea 90605): facturas con pagos que no vi
   - El IGTF se suma porque viaja dentro del monto del pago en divisa (`l10n_ve_igtf` lo separa a otra cuenta y no lo concilia con la factura).
   - Margen: redondeo de cada forma (monto a 2 decimales, tipo de cambio a 4) más la diferencia de cambio que registra la propia factura.
   - Bloquea, a propósito, un pago en divisa registrado a una tasa que no cuadra con lo conciliado.
-- Traducción es_VE; versión 20.0.1.0.1.
+- Traducción es_VE; versión 20.0.1.0.3.
 
 ## Impact
 
