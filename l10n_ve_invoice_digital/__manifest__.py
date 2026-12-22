@@ -5,7 +5,7 @@
     "author": "Binauraldev",
     "website": "https://binauraldev.com/",
     "category": "Accounting/Accounting",
-    "version": "20.0.1.0.8",
+    "version": "20.0.1.0.9",
     "depends": [
         "account",
         "l10n_ve_igtf",

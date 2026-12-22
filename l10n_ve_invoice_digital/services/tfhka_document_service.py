@@ -1302,11 +1302,16 @@ class TfhkaDocumentService(models.AbstractModel):
         tipo de cambio a 4) y la diferencia de cambio que registra la propia
         factura.
 
+        A esa diferencia de cambio se le suma su porcentaje de IGTF: el del
+        pago va a la tasa del pago y el del documento a la de la factura.
+
         Cada pago se informa por lo aplicado a la factura
         (``_get_payment_amount_for_invoice``), así que un pago que cubre
-        varias facturas o que cobra de más cuadra. Bloquea, a propósito, uno
-        en divisa registrado a una tasa que no cuadra con lo conciliado: hay
-        que revisarlo antes de enviar."""
+        varias facturas o que cobra de más cuadra. Lo que se llevó a otra
+        cuenta (diferencia marcada como pagada, pronto pago) no lo pagó el
+        cliente y se resta de lo pagado. Bloquea, a propósito, uno en divisa
+        registrado a una tasa que no cuadra con su asiento: hay que revisarlo
+        antes de enviar."""
         invoice.ensure_one()
         currency = invoice.company_id.currency_id
         reported = 0.0
@@ -1324,14 +1329,29 @@ class TfhkaDocumentService(models.AbstractModel):
 
         netting = 0.0
         exchange = 0.0
+        unpaid = 0.0
         for partial in invoice._get_all_reconciled_invoice_partials():
             if partial["is_exchange"]:
                 exchange += abs(partial["aml"].balance)
             elif partial["aml"].move_id.is_invoice(include_receipts=True):
                 netting += partial["part_amount"]
+            else:
+                line = partial["aml"]
+                payment = line.payment_id
+                net_ratio = self._get_payment_net_ratio(payment, line) if payment else 1.0
+                unpaid += partial["part_amount"] * (1 - net_ratio)
+                if line.currency_id != currency and line.amount_currency:
+                    entry_rate = abs(line.balance / line.amount_currency)
+                    # El IGTF se redondea aparte, en la moneda del pago.
+                    tolerance += line.currency_id.rounding / 2 * entry_rate
+                    exchange += net_ratio * self._get_exchange_inside_payment(
+                        payment, partial["partial_id"], line, entry_rate
+                    )
+        if igtf_ves:
+            exchange *= 1 + invoice.company_id.igtf_percentage / 100
         tolerance += exchange
 
-        paid = abs(invoice.amount_total_signed - invoice.amount_residual_signed) - netting
+        paid = abs(invoice.amount_total_signed - invoice.amount_residual_signed) - netting - unpaid
         expected = paid + (igtf_ves or 0.0)
         if float_compare(abs(reported - expected), tolerance, precision_digits=2) > 0:
             raise TfhkaDataError(
@@ -1349,6 +1369,24 @@ class TfhkaDocumentService(models.AbstractModel):
                     "expected": currency.format(expected),
                 }
             )
+
+    def _get_exchange_inside_payment(self, payment, partial_id, line, entry_rate):
+        """Diferencia de cambio que quedó dentro del asiento del pago.
+
+        Al marcar la factura como pagada, la línea por cobrar se lleva al
+        saldo de la factura y no hay asiento de diferencia aparte: se ve en
+        que esa línea y la del banco no están a la misma tasa. Se compara con
+        el banco y no con ``payment.foreign_rate``, para que un pago con la
+        tasa mal registrada se siga bloqueando."""
+        if not payment:
+            return 0.0
+        bank_lines = payment._seek_for_lines()[0]
+        bank_amount = sum(bank_lines.mapped("amount_currency"))
+        if not bank_amount:
+            return 0.0
+        bank_rate = abs(sum(bank_lines.mapped("balance")) / bank_amount)
+        partial = self.env["account.partial.reconcile"].browse(partial_id)
+        return self._get_partial_amount_currency(partial, line) * abs(bank_rate - entry_rate)
 
     def _get_payment(self, account_payment_id):
         return self.env['account.payment'].search([('id', '=', account_payment_id)])
@@ -1409,29 +1447,68 @@ class TfhkaDocumentService(models.AbstractModel):
         Un pago que cubre varias facturas, o que cobra de más, se informaba
         por su monto completo en cada factura (tarea 90605). Lo aplicado sale
         de la conciliación de la línea del widget (``partial_id``), del lado
-        del asiento del pago, que está en la moneda del pago. l10n_ve_igtf
-        deja el IGTF del pago en otra cuenta, sin conciliar con la factura:
-        a lo aplicado se le suma su parte proporcional del IGTF. Un pago de
-        una sola factura queda igual que antes, por su monto completo.
+        del asiento del pago, que está en la moneda del pago, sin lo que se
+        llevó a otra cuenta porque el cliente no lo pagó. l10n_ve_igtf deja
+        el IGTF en otra cuenta, sin conciliar con la factura: se le suma la
+        parte que le toca. Un pago de una sola factura, sin sobrante, queda
+        igual que antes: por su monto completo.
         """
+        partial, line = self._get_widget_partial(widget_item, payment.move_id)
+        if not line:
+            return payment.amount
+        applied = self._get_partial_amount_currency(partial, line)
+        currency = payment.currency_id or payment.company_id.currency_id
+        return currency.round(
+            applied * self._get_payment_net_ratio(payment, line)
+            + abs(sum(self._get_igtf_lines(line.move_id).mapped("amount_currency")))
+            * self._get_igtf_share(partial, line)
+        )
+
+    def _get_widget_partial(self, widget_item, move):
+        """Conciliación de una línea del widget de pagos y la línea de ``move``
+        (el asiento del pago o del cruce) que participa en ella."""
         partial = self.env["account.partial.reconcile"].browse(
             (widget_item or {}).get("partial_id")
         ).exists()
-        payment_lines = payment.move_id.line_ids
-        if not partial or not payment_lines:
-            return payment.amount
-        if partial.debit_move_id in payment_lines:
-            applied = partial.debit_amount_currency
-        elif partial.credit_move_id in payment_lines:
-            applied = partial.credit_amount_currency
-        else:
-            return payment.amount
-        currency = payment.currency_id or payment.company_id.currency_id
-        igtf = payment.igtf_amount or 0.0
-        base = payment.amount - igtf
-        if igtf and not currency.is_zero(base):
-            applied += igtf * applied / base
-        return currency.round(applied)
+        return partial, (partial.debit_move_id | partial.credit_move_id).filtered(
+            lambda line: line.move_id == move
+        )[:1]
+
+    def _get_partial_amount_currency(self, partial, line):
+        if partial.debit_move_id == line:
+            return partial.debit_amount_currency
+        return partial.credit_amount_currency
+
+    def _get_igtf_lines(self, move):
+        """Líneas de IGTF del asiento. Salen de la cuenta y no de
+        ``payment.igtf_amount``: el cruce de un anticipo no tiene pago, y con
+        l10n_ve_igtf_note_debit el IGTF se cobra aparte y no está en el pago."""
+        accounts = move.company_id.customer_account_igtf_id | move.company_id.supplier_account_igtf_id
+        return move.line_ids.filtered(lambda line: line.account_id in accounts)
+
+    def _get_igtf_share(self, partial, line):
+        """Parte del IGTF del asiento que toca a esta conciliación, en
+        proporción a lo aplicado a facturas: lo que sobra de un cobro de más
+        queda como anticipo y no lleva IGTF."""
+        siblings = line.move_id.line_ids.filtered(lambda sibling: sibling.account_id == line.account_id)
+        total = 0.0
+        for sibling in siblings:
+            for other in sibling.matched_debit_ids | sibling.matched_credit_ids:
+                counterpart = (other.debit_move_id | other.credit_move_id) - sibling
+                if counterpart.move_id.is_invoice(include_receipts=True):
+                    total += self._get_partial_amount_currency(other, sibling)
+        return self._get_partial_amount_currency(partial, line) / total if total else 0.0
+
+    def _get_payment_net_ratio(self, payment, line):
+        """Parte de lo conciliado que el cliente pagó. Con la diferencia
+        llevada a otra cuenta («Marcar como pagada») o un descuento por pronto
+        pago, la línea por cobrar del pago cubre más de lo que entró."""
+        siblings = line.move_id.line_ids.filtered(lambda sibling: sibling.account_id == line.account_id)
+        settled = abs(sum(siblings.mapped("amount_currency")))
+        if not settled:
+            return 1.0
+        igtf = abs(sum(self._get_igtf_lines(line.move_id).mapped("amount_currency")))
+        return min((payment.amount - igtf) / settled, 1.0)
 
     def _build_payment_info_from_move(self, invoice, entry, widget_item):
         payment_currency = (
@@ -1439,6 +1516,11 @@ class TfhkaDocumentService(models.AbstractModel):
             or invoice.company_id.currency_id
         )
         amount = abs(widget_item.get('amount') or 0.0)
+        partial, line = self._get_widget_partial(widget_item, entry)
+        igtf_lines = self._get_igtf_lines(entry) if line else line
+        if igtf_lines:
+            field = "amount_currency" if payment_currency == line.currency_id else "balance"
+            amount += abs(sum(igtf_lines.mapped(field))) * self._get_igtf_share(partial, line)
         return self._build_payment_info_values(
             self._get_payment_move_journal(entry), payment_currency, entry.date, amount, entry.foreign_rate,
         )
