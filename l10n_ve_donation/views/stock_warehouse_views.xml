@@ -5,6 +5,19 @@
         <field name="model">stock.warehouse</field>
         <field name="inherit_id" ref="stock.view_warehouse"/>
         <field name="arch" type="xml">
+            <xpath expr="//sheet" position="before">
+                <header>
+                    <button name="action_create_donation_operations" type="object"
+                            string="Create Donation Operations"
+                            invisible="not is_donation_warehouse or not id"/>
+                </header>
+                <div class="alert alert-warning d-flex align-items-center justify-content-between" role="alert"
+                     invisible="not donation_config_warning">
+                    <field name="donation_config_warning" readonly="1" nolabel="1"/>
+                    <button name="action_open_donation_settings" type="object" class="btn btn-link"
+                            string="Go to Settings"/>
+                </div>
+            </xpath>
             <xpath expr="//field[@name='partner_id']" position="after">
                 <field name="readonly_is_donation_warehouse" invisible="1"/>
                 <field name="is_donation_warehouse"/>
