@@ -47,6 +47,8 @@ Manual de Protocolos y Comandos V8.5.0:
 - Sin cambios: pagos en divisa (ya van como `2XX` con `199`), notas de crédito
   y de débito, Kiosko y facturas del backend (no marcan `has_change`).
 - `binaural_pos_multicurrency_mf` conserva la marca (reescribe sobre super).
-- Por confirmar en máquina real: que acepte el `2XX` nacional de más seguido
-  del `199`, y cómo quedan el Z y S4 (el manual no trae medios de pago ni
-  cambio en el Z; los acumulados por medio están en S4, p. 65).
+- Confirmado en máquina real (facturas 700 a 703, NC 72 y Reporte X): acepta
+  el `2XX` nacional de más seguido del `199` e imprime el cambio. En S4 la
+  máquina descuenta el cambio del método 01, aunque el pago de más haya
+  entrado por otro código: el total por método del Z puede no coincidir con
+  el del cierre de caja si el vuelto se registra en un método sin código 01.

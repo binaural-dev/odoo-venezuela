@@ -979,7 +979,7 @@ export class TfhkaDriver {
      * is repeated when the answer is not an S2 frame (e.g. a late ACK of the
      * unanswered command arriving right before it).
      *
-     * @returns {Promise<{base: number, paymentCount: number}|null>}
+     * @returns {Promise<{base: number, amountDue: number, paymentCount: number}|null>}
      */
     async _readS2Data() {
         for (let attempt = 0; attempt < this.retryAttempts; attempt++) {
@@ -1257,7 +1257,15 @@ export class TfhkaDriver {
         );
     }
 
-    _appendPaymentCommands(commands, orderData, config) {
+    /**
+     * @param {string[]} commands - Commands of the document, appended in place
+     * @param {Object} orderData
+     * @param {Object} config
+     * @param {number|null} [amountDue=null] - "Monto a Pagar" read from S2.
+     *        Only `printInvoice` passes it, for a sale with change; credit
+     *        and debit notes never do, whatever `orderData` carries.
+     */
+    _appendPaymentCommands(commands, orderData, config, amountDue = null) {
         const payments = orderData.payment_lines || [];
 
         console.log("TfhkaDriver::PaymentCommands - payment_lines recibidos:", JSON.stringify(payments));
@@ -1345,7 +1353,7 @@ export class TfhkaDriver {
         // "199" final cierra el documento: la máquina calcula e imprime el
         // cambio. Un "1XX" cobraría el total exacto y el vuelto no saldría
         // ni en la factura ni en el Z (ticket 17095).
-        const changeSequence = this._changePaymentSequence(paymentEntries, orderData.amount_due);
+        const changeSequence = this._changePaymentSequence(paymentEntries, amountDue);
         if (changeSequence) {
             for (const { methodCode, amount } of changeSequence) {
                 const amountStr = this._formatAmount(
@@ -1407,7 +1415,7 @@ export class TfhkaDriver {
         const beforeLastCents = paidCents - cents(sequence[sequence.length - 1].amount);
         if (beforeLastCents >= cents(due)) {
             console.warn(
-                "TfhkaDriver:: the payments before the last one already cover the amount due; closing with 1XX without change.",
+                "TfhkaDriver:: the payments before the last one already cover the amount due; closing with the largest payment as 1XX, as without change.",
                 { amountDue: due, payments: sequence }
             );
             return null;
@@ -2132,8 +2140,9 @@ export class TfhkaDriver {
             const phase2Commands = [];
             this._appendPaymentCommands(
                 phase2Commands,
-                { ...orderData, payment_lines: paymentLines, amount_due: amountDue },
-                config
+                { ...orderData, payment_lines: paymentLines },
+                config,
+                amountDue
             );
             this._appendFooterInfo(phase2Commands, orderData);
             phase2Commands.push("199");
