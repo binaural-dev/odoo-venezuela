@@ -1780,6 +1780,14 @@ msgstr ""
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/account_move.py:0
+msgid ""
+"Removed from the TFHKA queue: its journal is not processed by TFHKA."
+msgstr ""
+"Retirada de la cola de TFHKA: su diario no lo procesa TFHKA."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
 #: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
 msgid ""
 "Waiting for %(blocker)s, which is in %(state)s: documents are sent to TFHKA "

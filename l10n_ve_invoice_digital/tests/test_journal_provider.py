@@ -284,6 +284,39 @@ class TestJournalProvider(TransactionCase):
         self.assertFalse(inv.tfhka_queued_at)
 
     # ------------------------------------------------------------------
+    # Facturas de otra imprenta que ya estaban en la cola
+    # ------------------------------------------------------------------
+
+    def _queue(self, inv, state="queued"):
+        inv.write({
+            "tfhka_digitalization_state": state,
+            "tfhka_queued_at": fields.Datetime.now(),
+        })
+
+    def test_cron_releases_queued_invoice_of_other_printer(self):
+        inv = self._create_invoice(self.other_journal, post=True)
+        after = self._create_invoice(self.other_journal, post=True)
+        self._queue(inv)
+        self._queue(after)
+        with patch(REQUEST_PATCH) as request:
+            self.env["account.move"]._tfhka_cron_process_queue_multi(["account.move"])
+        request.assert_not_called()
+        # Las dos salen en la misma corrida: la primera no detiene el diario.
+        self.assertEqual(inv.tfhka_digitalization_state, "not_applicable")
+        self.assertEqual(after.tfhka_digitalization_state, "not_applicable")
+        self.assertIn("TFHKA", inv.message_ids[0].body)
+
+    def test_cron_still_sends_tfhka_invoice(self):
+        inv = self._create_invoice(self.tfhka_journal, post=True)
+        self._queue(inv)
+        with patch.object(
+            self.env.registry["account.move"], "generate_document_digital", autospec=True
+        ) as generate:
+            self.env["account.move"]._tfhka_cron_process_queue_multi(["account.move"])
+        generate.assert_called_once()
+        self.assertEqual(inv.tfhka_digitalization_state, "success")
+
+    # ------------------------------------------------------------------
     # Entradas manuales
     # ------------------------------------------------------------------
 
@@ -323,9 +356,9 @@ class TestJournalProvider(TransactionCase):
     def _load_migration(self):
         path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "migrations", "20.0.1.0.1", "post-migrate.py",
+            "migrations", "20.0.1.0.5", "post-migrate.py",
         )
-        spec = importlib.util.spec_from_file_location("tfhka_post_migrate_20_0_1_0_1", path)
+        spec = importlib.util.spec_from_file_location("tfhka_post_migrate_20_0_1_0_5", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
@@ -374,3 +407,33 @@ class TestJournalProvider(TransactionCase):
         self.other_journal.invalidate_recordset()
         self.assertEqual(self.tfhka_journal.digital_invoice_provider, "tfhka")
         self.assertFalse(self.other_journal.digital_invoice_provider)
+
+    def test_migration_releases_queued_invoices_of_other_printer(self):
+        migration = self._load_migration()
+        states = ("queued", "processing", "error", "data_error")
+        released = self.env["account.move"]
+        for state in states:
+            inv = self._create_invoice(self.other_journal, post=True)
+            self._queue(inv, state)
+            released |= inv
+        # Interrumpida, pero el log dice que TFHKA la emitió: no se esconde.
+        issued = self._create_invoice(self.other_journal, post=True)
+        self._queue(issued, "processing")
+        self.env["tfhka.api.log"].create({
+            "endpoint": "/Emision",
+            "company_id": self.company.id,
+            "success": True,
+            "res_model": "account.move",
+            "res_id": issued.id,
+        })
+        done = self._create_invoice(self.other_journal, post=True)
+        done.write({"tfhka_digitalization_state": "success", "is_digitalized": True})
+        own = self._create_invoice(self.tfhka_journal, post=True)
+        self._queue(own)
+        self.env.flush_all()
+        migration.migrate(self.env.cr, "20.0.1.0.0")
+        (released | issued | done | own).invalidate_recordset()
+        self.assertEqual(set(released.mapped("tfhka_digitalization_state")), {"not_applicable"})
+        self.assertEqual(issued.tfhka_digitalization_state, "processing")
+        self.assertEqual(done.tfhka_digitalization_state, "success")
+        self.assertEqual(own.tfhka_digitalization_state, "queued")

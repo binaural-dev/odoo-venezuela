@@ -294,6 +294,24 @@ class AccountMove(models.Model):
         eligible = self.filtered(lambda record: record._tfhka_is_eligible_for_digitalization())
         eligible._tfhka_enqueue_digitalization()
 
+    def _tfhka_process_digitalization(self):
+        """Override: an invoice already queued whose journal is not processed
+        by TFHKA (queued before journals declared their printer, or whose
+        journal changed printer while it waited) leaves the queue without
+        calling TFHKA. Returns True so it does not halt its journal."""
+        self.ensure_one()
+        if self.tfhka_digitalization_state == "queued" and not self.journal_id._is_tfhka_journal():
+            self.write({
+                "tfhka_digitalization_state": "not_applicable",
+                "tfhka_digitalization_error": False,
+                "tfhka_connection_retry_count": 0,
+            })
+            self.message_post(
+                body=_("Removed from the TFHKA queue: its journal is not processed by TFHKA.")
+            )
+            return True
+        return super()._tfhka_process_digitalization()
+
     def _tfhka_reconcile_success_from_log(self, log_entry):
         """See ``tfhka.digitalization.mixin._tfhka_recover_stuck_processing``:
         replays ``tfhka.document.service._register_success`` using the
