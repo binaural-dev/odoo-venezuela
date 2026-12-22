@@ -244,15 +244,14 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
         for invoice in self.get_moves():
             if self.currency_id.compare_amounts(remaining, 0.0) <= 0:
                 break
-            date_conver = self.payment_date if self.indexed_default else invoice.invoice_date
             due = abs(invoice.amount_residual)
             if invoice.currency_id != self.currency_id:
                 due = invoice.currency_id._convert(
-                    due, self.currency_id, self.company_id, date_conver)
+                    due, self.currency_id, self.company_id, self.payment_date)
             part = min(remaining, due)
             total += utils.igtf_for_principal(
                 invoice, part, self.currency_id, self.payment_date,
-                company=self.company_id, indexed_default=self.indexed_default, rounded=False,
+                company=self.company_id, rounded=False,
             )
             remaining -= part
         return self.currency_id.round(total)
@@ -280,7 +279,7 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
 
     def calculate_igtf_for_payment(self, invoice, amount_payment, payment_currency, payment_date, base=False):
         return self.env["l10n_ve_igtf.utils"].calculate_igtf_for_payment(
-            invoice, amount_payment, payment_currency, payment_date, base=base, indexed_default=self.indexed_default
+            invoice, amount_payment, payment_currency, payment_date, base=base,
         )
 
     def convert_to_company_currency(self, from_currency, amount, date):
@@ -453,9 +452,13 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
         if currency != self.currency_id.id:
             currency = self.env['res.currency'].browse(currency)
             source_amount = invoice_ids.amount_residual
-            new_val = currency._convert(
-                source_amount, self.currency_id, self.company_id, self._get_conversion_date(),
-            ) + batch_values['igtf_amount']
+            if self._l10n_ve_fixed_invoice_rate():
+                # Non-indexed Bs. payment: the Bs. of issue.
+                new_val = abs(invoice_ids.amount_residual_signed) + batch_values['igtf_amount']
+            else:
+                new_val = currency._convert(
+                    source_amount, self.currency_id, self.company_id, self._get_conversion_date(),
+                ) + batch_values['igtf_amount']
 
         payment_vals = {
             'date': self.payment_date,
