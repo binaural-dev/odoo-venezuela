@@ -58,6 +58,7 @@ from . import test_debit_note_detection
 from . import test_retention_cancel_generation_check
 from . import test_branch_fiscal_propagation
 from . import test_migration_branch_fiscal
+from . import test_migration_public_entity_columns
 from . import test_branch_islr_customer_flows
 from . import test_sql_constraints
 from . import test_retention_iva_partner_withholding_default

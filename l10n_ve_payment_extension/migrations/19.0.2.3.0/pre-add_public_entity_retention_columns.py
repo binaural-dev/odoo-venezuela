@@ -22,14 +22,14 @@ from odoo.tools import sql
 COLUMNS = {
     "account_move": {
         "advance_amortized_amount": "numeric",
-        "stamp_rate": "double precision",
+        "stamp_rate": "numeric",
         "stamp_base": "varchar",
-        "social_resp_rate": "double precision",
+        "social_resp_rate": "numeric",
     },
     "res_partner": {
-        "stamp_rate": "double precision",
+        "stamp_rate": "numeric",
         "stamp_base": "varchar",
-        "social_resp_rate": "double precision",
+        "social_resp_rate": "numeric",
     },
 }
 
