@@ -90,7 +90,12 @@ class TestResPartner(TransactionCase):
             self.partner.write({"email": "owner@example.com"})
 
     def test_check_vat_invalid_characters(self):
-        self.partner.vat = "12A34"
+        # The ORM constraint (ticket 17100) blocks writing letters, so the
+        # invalid value is set in SQL to test the helper by itself.
+        self.env.cr.execute(
+            "UPDATE res_partner SET vat = %s WHERE id = %s", ("12A34", self.partner.id)
+        )
+        self.partner.invalidate_recordset(["vat"])
         with self.assertRaises(MissingError):
             self.partner._check_vat()
 
@@ -306,3 +311,44 @@ class TestResPartner(TransactionCase):
             self.assertEqual(person.allowed_prefix_vat, ["V", "E", "P", "H"])
             self.assertIn("H", company._get_forbidden_prefix_vat())
             self.assertNotIn("H", person._get_forbidden_prefix_vat())
+
+    def test_vat_number_only_accepts_digits_for_non_passport_prefixes(self):
+        """Ticket 17100: letters, dots, hyphens and spaces are blocked."""
+        Partner = self.env["res.partner"]
+        for prefix, is_company, vat in (
+            ("J", True, "J8756432112"),
+            ("J", True, "8756-432112"),
+            ("G", True, "G20000003"),
+            ("C", True, "C123457"),
+            ("V", False, "12.345.678"),
+            ("E", False, "E1234568"),
+            ("J", True, "875 6432"),
+        ):
+            with self.subTest(prefix=prefix, vat=vat):
+                with self.assertRaises(ValidationError):
+                    Partner.create(
+                        {"name": f"Bad {prefix}{vat}", "is_company": is_company,
+                         "prefix_vat": prefix, "vat": vat}
+                    )
+
+    def test_vat_number_with_digits_only_is_saved(self):
+        partner = self.env["res.partner"].create(
+            {"name": "Good J", "is_company": True, "prefix_vat": "J", "vat": "875643211"}
+        )
+        self.assertEqual(partner.vat, "875643211")
+
+    def test_write_letters_in_vat_number_is_blocked(self):
+        partner = self.env["res.partner"].create(
+            {"name": "Write J", "is_company": True, "prefix_vat": "J", "vat": "875643213"}
+        )
+        with self.assertRaises(ValidationError):
+            partner.write({"vat": "J875643213"})
+
+    def test_passport_accepts_letters_and_digits_only(self):
+        Partner = self.env["res.partner"]
+        partner = Partner.create(
+            {"name": "Pass", "is_company": False, "prefix_vat": "P", "vat": "AB123458"}
+        )
+        self.assertEqual(partner.vat, "AB123458")
+        with self.assertRaises(ValidationError):
+            partner.write({"vat": "AB-123458"})

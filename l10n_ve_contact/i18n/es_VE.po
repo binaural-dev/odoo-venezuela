@@ -304,3 +304,23 @@ msgstr "Editar el nombre de contactos con transacciones"
 #: code:addons/l10n_ve_contact/models/res_partner.py:0
 msgid "The prefix %(prefix)s is not valid for %(name)s."
 msgstr "El prefijo %(prefix)s no es válido para %(name)s."
+
+#. module: l10n_ve_contact
+#. odoo-python
+#: code:addons/l10n_ve_contact/models/res_partner.py:0
+msgid ""
+"The number of %(name)s only accepts digits, without letters, dots, hyphens "
+"or spaces. The letter goes only in the prefix (%(prefix)s)."
+msgstr ""
+"El número de %(name)s solo admite dígitos, sin letras, puntos, guiones ni "
+"espacios. La letra va únicamente en el prefijo (%(prefix)s)."
+
+#. module: l10n_ve_contact
+#. odoo-python
+#: code:addons/l10n_ve_contact/models/res_partner.py:0
+msgid ""
+"The passport number of %(name)s only accepts letters and digits, without "
+"spaces, dots or hyphens."
+msgstr ""
+"El número de pasaporte de %(name)s solo admite letras y dígitos, sin "
+"espacios, puntos ni guiones."
