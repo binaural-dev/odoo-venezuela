@@ -744,6 +744,30 @@ describe("l10n_ve_pos_mf vuelto a la máquina fiscal", () => {
         expect(data.has_change).toBe(false);
     });
 
+    test("una nota de crédito no la marca aunque traiga un pago negativo y vuelto", async () => {
+        allowTranslations();
+        const { store } = makeStore();
+        store._mfGetAffectedOrderData = async () => ({
+            mf_invoice_number: "00000700",
+            fiscal_machine: "Z1A",
+            date_order: "2026-12-21 10:00:00",
+        });
+        const refund = makeOrder(
+            [
+                [BS_CASH, -120],
+                [CARD, 20],
+            ],
+            { totalDue: -100, change: 20 }
+        );
+        refund.lines[0].qty = -1;
+
+        const data = await store.get_data_invoice(refund);
+
+        expect(data.type).toBe("out_refund");
+        expect(data.has_change).toBe(false);
+        expect(data.payment_lines).toEqual([{ payment_method: "01", amount: -120 }]);
+    });
+
     test("la marca llega al driver", async () => {
         allowTranslations();
         const { store } = makeStore();

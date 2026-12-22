@@ -1321,6 +1321,99 @@ describe("TFHKA - vuelto en moneda nacional (ticket 17095)", () => {
             )
         ).toBe(null);
     });
+
+    test("Sin respuesta al pago que cruza el total, S2 lo da por registrado y no se reenvía", async () => {
+        const driver = await connectedDriver();
+        let paymentAnswered = false;
+        driver.connection.setResponseHandler((command) => {
+            if (command.startsWith("219") && !paymentAnswered) {
+                paymentAnswered = true;
+                return null;
+            }
+            if (command === "S2") {
+                return FiscalProtocol.buildFrame(
+                    buildS2Payload({
+                        base: 14927.58,
+                        amountDue: paymentAnswered ? 0 : 17316.0,
+                        paymentCount: paymentAnswered ? 1 : 0,
+                    })
+                );
+            }
+            return undefined;
+        });
+
+        const result = await driver.printInvoice(
+            changeOrder([{ payment_method_code: "19", amount: 20000.0 }])
+        );
+
+        expect(result.success).toBe(true);
+        const commands = sentCommands(driver);
+        expect(commands.filter((cmd) => cmd.startsWith("219")).length).toBe(1);
+        expect(commands.lastIndexOf("199") > commands.indexOf("219000002000000")).toBe(true);
+        expect(commands.includes("7")).toBe(false);
+    });
+
+    test("Si S2 no se puede leer cierra con 1XX como sin vuelto", async () => {
+        const driver = await connectedDriver();
+        driver.connection.setResponseHandler((command) => (command === "S2" ? NAK() : undefined));
+
+        const result = await driver.printInvoice(
+            changeOrder([{ payment_method_code: "19", amount: 20000.0 }])
+        );
+
+        expect(result.success).toBe(true);
+        const commands = sentCommands(driver);
+        expect(commands.includes("S2")).toBe(true);
+        expect(commands.includes("119")).toBe(true);
+        expect(commands.some((cmd) => cmd.startsWith("219"))).toBe(false);
+    });
+
+    test("Dos pagos del mismo método con vuelto van como un solo 2XX", async () => {
+        const driver = await connectedDriver();
+        answerS2(driver, { base: 14927.58, amountDue: 17316.0 });
+
+        const result = await driver.printInvoice(
+            changeOrder([
+                { payment_method_code: "01", amount: 10000.0 },
+                { payment_method_code: "01", amount: 10000.0 },
+            ])
+        );
+
+        expect(result.success).toBe(true);
+        const payments = sentCommands(driver).filter((cmd) => /^[12]\d\d/.test(cmd) && cmd !== "199");
+        expect(payments).toEqual(["201000002000000"]);
+    });
+
+    test("Si un pago anterior al último ya cubre el monto a pagar, cierra con 1XX como sin vuelto", async () => {
+        const driver = await connectedDriver();
+        answerS2(driver, { base: 14927.58, amountDue: 17316.0 });
+
+        const result = await driver.printInvoice(
+            changeOrder([
+                { payment_method_code: "01", amount: 20000.0 },
+                { payment_method_code: "02", amount: 18000.0 },
+            ])
+        );
+
+        expect(result.success).toBe(true);
+        const payments = sentCommands(driver).filter((cmd) => /^[12]\d\d/.test(cmd) && cmd !== "199");
+        expect(payments).toEqual(["202000001800000", "101"]);
+    });
+
+    test("Una nota de crédito no usa el monto a pagar aunque los datos traigan vuelto", async () => {
+        const driver = await connectedDriver();
+
+        await driver.printCreditNote({
+            ...changeOrder([{ payment_method_code: "01", amount: 20000.0 }]),
+            amount_due: 17316.0,
+            invoice_affected: { number: "455", serial_machine: "Z7C7047972", date: "21/12/2026" },
+        });
+
+        const commands = sentCommands(driver);
+        expect(commands.includes("S2")).toBe(false);
+        expect(commands.includes("101")).toBe(true);
+        expect(commands.some((cmd) => cmd.startsWith("201"))).toBe(false);
+    });
 });
 
 // Tarea 85447: medido en una HKA80, desde el primer pago el documento queda
