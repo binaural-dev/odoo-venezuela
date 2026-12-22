@@ -3,9 +3,12 @@ from odoo.addons.l10n_ve_invoice_digital.services.tfhka_client import TfhkaBusin
 from odoo.addons.l10n_ve_invoice_digital.services.tfhka_service_base import TfhkaDataError
 from odoo import fields, Command
 from odoo.tests import TransactionCase, tagged
+from odoo.tools.misc import file_path
 from unittest.mock import patch, MagicMock
 from datetime import datetime, timedelta
 import logging
+import runpy
+import tracemalloc
 import requests
 from types import SimpleNamespace
 
@@ -2208,6 +2211,85 @@ class TestAccountMoveApiCalls(TransactionCase):
 
 
 
+    # ------------------------------------------------------------------
+    # _parse_partner_identification: tipo y número del RIF (tarea 90428,
+    # HT-10). Una importación o la API pueden dejar la letra en ``vat``
+    # mientras ``prefix_vat`` queda en «V» por defecto: el tercero con RIF J
+    # viajaba como V.
+    # ------------------------------------------------------------------
+
+    def _identification_partner(self, vat, prefix_vat):
+        return self.env['res.partner'].create({
+            'name': 'Contacto RIF %s' % vat,
+            'vat': vat,
+            'prefix_vat': prefix_vat,
+            'country_id': self.env.ref('base.ve').id,
+        })
+
+    def test_104a_identification_letter_matching_prefix_is_stripped(self):
+        partner = self._identification_partner('J-50123457-0', 'J')
+        result = self.env['tfhka.document.service']._parse_partner_identification(partner)
+        self.assertEqual(result, ('J', '501234570'))
+
+    def test_104b_identification_letter_conflicting_prefix_is_rejected(self):
+        # El caso del staging: RIF J guardado en vat y prefijo V por defecto.
+        partner = self._identification_partner('J501234570', 'V')
+        with self.assertRaises(TfhkaDataError) as caught:
+            self.env['tfhka.document.service']._parse_partner_identification(partner)
+        message = caught.exception.args[0]
+        self.assertIn(partner.display_name, message)
+        self.assertIn('starts with J', message)
+        self.assertIn('prefix is V', message)
+
+    def test_104c_identification_number_must_be_digits(self):
+        partner = self._identification_partner('5012A4570', 'J')
+        with self.assertRaises(TfhkaDataError) as caught:
+            self.env['tfhka.document.service']._parse_partner_identification(partner)
+        self.assertIn('only digits', caught.exception.args[0])
+
+    def test_104d_identification_digits_only_uses_prefix(self):
+        partner = self._identification_partner('501234570', 'G')
+        result = self.env['tfhka.document.service']._parse_partner_identification(partner)
+        self.assertEqual(result, ('G', '501234570'))
+
+    def test_104e_identification_passport_keeps_letters(self):
+        # El pasaporte (P) es alfanumérico: no se le quita ni se valida la letra.
+        partner = self._identification_partner('AB123456', 'P')
+        result = self.env['tfhka.document.service']._parse_partner_identification(partner)
+        self.assertEqual(result, ('P', 'AB123456'))
+
+    def test_104g_identification_passport_keeps_leading_p(self):
+        # P1234567 y 1234567 son pasaportes distintos.
+        partner = self._identification_partner('P1234567', 'P')
+        result = self.env['tfhka.document.service']._parse_partner_identification(partner)
+        self.assertEqual(result, ('P', 'P1234567'))
+
+    def test_104h_identification_foreign_partner_is_not_validated(self):
+        # La letra y los dígitos son reglas del RIF: a un extranjero no se le
+        # exigen, y viaja como antes (prefijo y número sin la letra inicial).
+        partner = self._identification_partner('B12345678', 'V')
+        partner.country_id = self.env.ref('base.es')
+        service = self.env['tfhka.document.service']
+        self.assertEqual(service._parse_partner_identification(partner), ('V', '12345678'))
+        partner.vat = 'B12-34X'
+        self.assertEqual(service._parse_partner_identification(partner), ('V', '1234X'))
+
+    def test_104i_identification_partner_without_country_is_validated(self):
+        partner = self._identification_partner('B12345678', 'V')
+        partner.country_id = False
+        with self.assertRaises(TfhkaDataError):
+            self.env['tfhka.document.service']._parse_partner_identification(partner)
+
+    def test_104f_buyer_with_conflicting_rif_blocks_digitalization(self):
+        partner = self._identification_partner('J501234570', 'V')
+        partner.write({'phone': '04141234567', 'email': 'rif@test.com', 'street': 'Calle'})
+        invoice = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        )
+        invoice.partner_id = partner
+        with self.assertRaises(TfhkaDataError):
+            self.env['tfhka.document.service']._get_fiscal_party(invoice)
+
     def test_105_call_tfhka_api_request_exception(self):
         inv = self._create_invoice(
             products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
@@ -2593,6 +2675,105 @@ class TestAccountMoveApiCalls(TransactionCase):
         credit.generate_document_digital()
         self.assertTrue(credit.is_digitalized)
         self.assertTrue(credit.name.endswith("00000002"))
+
+    # ------------------------------------------------------------------
+    # Tarea 90428: en modo «digitalizar con pago» el documento envía su
+    # correlativo local, salvo que tenga un número reservado
+    # (tfhka_batch_document_number: un lote, o la factura hija de terceros,
+    # que reserva el siguiente al de su padre). El número aceptado queda en
+    # tfhka_document_number y la factura no se renombra.
+    # ------------------------------------------------------------------
+
+    def _send_document_capturing_number(self, inv, last_number):
+        service = 'odoo.addons.l10n_ve_invoice_digital.services.tfhka_document_service.TfhkaDocumentService'
+        client = 'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient'
+        with patch(f'{client}.query_numbering', return_value=None), \
+                patch(f'{client}.get_last_document_number', return_value=last_number), \
+                patch(f'{service}.generate_document_data') as generate:
+            self.env['tfhka.document.service'].send_document(inv)
+        return generate.call_args.args[1]
+
+    def test_163a_payment_mode_sends_local_sequence(self):
+        self.company.digitalization_with_payment_tfhka = True
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        )
+        number = self._send_document_capturing_number(inv, 180003645)
+        self.assertEqual(number, str(inv.sequence_number))
+
+    def test_163b_payment_mode_reserved_number_wins(self):
+        self.company.digitalization_with_payment_tfhka = True
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        )
+        inv.tfhka_batch_document_number = 3143
+        number = self._send_document_capturing_number(inv, 180003645)
+        self.assertEqual(number, "3143")
+
+    def test_163c_payment_mode_success_keeps_name_and_stores_printer_number(self):
+        self.company.digitalization_with_payment_tfhka = True
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        )
+        name = inv.name
+        with patch(
+            'odoo.addons.l10n_ve_invoice_digital.services.tfhka_document_service.TfhkaDocumentService._send_digitalization_email'
+        ):
+            self.env['tfhka.document.service']._register_success(
+                inv, {"resultado": {"numeroControl": "00-00002898"}}, "3138"
+            )
+        self.assertEqual(inv.tfhka_document_number, "3138")
+        self.assertEqual(inv._get_tfhka_document_number(), "3138")
+        self.assertEqual(inv.name, name, "The local sequence must not be renamed in payment mode.")
+
+    def test_163d_tfhka_document_number_falls_back_to_sequence(self):
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        )
+        self.assertEqual(inv._get_tfhka_document_number(), str(inv.sequence_number))
+
+    def test_163f_tfhka_document_number_is_cleared_with_is_digitalized(self):
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        )
+        inv.write({"is_digitalized": True, "tfhka_document_number": "3138"})
+        self.assertEqual(inv.tfhka_document_number, "3138")
+        inv.is_digitalized = False
+        self.assertFalse(inv.tfhka_document_number)
+        self.assertEqual(inv._get_tfhka_document_number(), str(inv.sequence_number))
+
+    def test_163g_migration_backfills_document_number(self):
+        products = [{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        reserved, normal, pending, stored = (self._create_invoice(products=products) for _i in range(4))
+        (reserved | normal | stored).write({"is_digitalized": True, "tfhka_document_number": False})
+        reserved.tfhka_batch_document_number = 3143
+        stored.tfhka_document_number = "77"
+        self.env.flush_all()
+        path = file_path(
+            "l10n_ve_invoice_digital/migrations/20.0.1.0.4/post-tfhka_backfill_document_number.py"
+        )
+        runpy.run_path(path)["migrate"](self.env.cr, "20.0.1.0.1")
+        self.env.invalidate_all()
+        self.assertEqual(reserved.tfhka_document_number, "3143")
+        self.assertEqual(normal.tfhka_document_number, str(normal.sequence_number))
+        self.assertFalse(pending.tfhka_document_number)
+        self.assertEqual(stored.tfhka_document_number, "77")
+
+    def test_163e_credit_note_references_printer_number(self):
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        )
+        inv.tfhka_document_number = "3138"
+        credit = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            move_type="out_refund",
+            reversed_entry_id=inv,
+            do_post=False,
+        )
+        service = self.env['tfhka.document.service']
+        ctx = service._get_currency_context(credit)
+        ident = service._prepare_identification(credit, "02", "1", "", ctx)
+        self.assertEqual(ident["numeroFacturaAfectada"], "3138")
 
     def test_164_send_document_last_number_non_numeric_fallback(self):
         with patch(
@@ -3724,6 +3905,62 @@ class TestAccountMoveApiCalls(TransactionCase):
             {"esLote": False},
         )
 
+    def test_188b_duplicate_document_explains_number_and_journal(self):
+        # Tarea 90428 (HT-10): TFHKA rechaza con 201 «Documento duplicado» y
+        # el usuario solo veía la respuesta cruda; reintentar manda el mismo
+        # número. El error dice qué número y qué diario chocaron y qué hacer,
+        # conserva el código 201 (la factura sigue quedando en 'error') y la
+        # respuesta original de TFHKA.
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            do_post=False,
+        )
+        with patch(
+            'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit',
+            side_effect=TfhkaBusinessError(
+                "Error in the API response: Documento duplicado \nNone", tfhka_code="201"
+            ),
+        ):
+            with self.assertRaises(TfhkaBusinessError) as caught:
+                self.env['tfhka.document.service'].generate_document_data(inv, "1", "01", "")
+
+        error = caught.exception
+        message = error.args[0]
+        self.assertEqual(error.tfhka_code, "201")
+        self.assertIn("number 1", message)
+        self.assertIn(inv.journal_id.display_name, message)
+        self.assertIn("already has a document with that number", message)
+        self.assertIn("Documento duplicado", message)
+        self.assertFalse(inv.is_digitalized)
+
+    def test_188c_duplicate_document_mentions_series(self):
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            do_post=False,
+        )
+        with patch(
+            'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit',
+            side_effect=TfhkaBusinessError("Documento duplicado", tfhka_code="201"),
+        ):
+            with self.assertRaises(TfhkaBusinessError) as caught:
+                self.env['tfhka.document.service'].generate_document_data(inv, "7", "01", "B")
+        self.assertIn("number 7 (series B)", caught.exception.args[0])
+
+    def test_188d_other_business_errors_are_not_rewritten(self):
+        # Solo el 201 cambia de mensaje; cualquier otro rechazo sube tal cual.
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            do_post=False,
+        )
+        original = TfhkaBusinessError("Documento no procesado", tfhka_code="203")
+        with patch(
+            'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit',
+            side_effect=original,
+        ):
+            with self.assertRaises(TfhkaBusinessError) as caught:
+                self.env['tfhka.document.service'].generate_document_data(inv, "1", "01", "")
+        self.assertIs(caught.exception, original)
+
     # ------------------------------------------------------------------
     # _get_document_name: el nombre debe salir de la secuencia (ticket
     # #15324) -- interpolando marcadores como %(range_year)s y con el
@@ -3950,6 +4187,53 @@ class TestAccountMoveSequenceValidation(TransactionCase):
         self.assertIn(inv_a.name, str(e.exception))
         self.assertEqual(inv_b.tfhka_digitalization_state, "none")
 
+    RESERVED_PATCH = (
+        "odoo.addons.l10n_ve_invoice_digital.models.account_move."
+        "AccountMove._tfhka_get_reserved_documents_since"
+    )
+
+    def test_payment_first_mode_reserved_number_is_not_a_gap(self):
+        """Tarea 90428: el número que tomó un documento de otro diario no es
+        un salto; el que falta de verdad, sí."""
+        inv_a = self._create_invoice()
+        inv_b = self._create_invoice()
+        reserved = self._create_invoice()
+        (inv_a | reserved).tfhka_digitalization_state = "success"
+        reserved.name = "OTRO/0001"
+        reserved.flush_recordset(["name"])  # libera su nombre antes de reusarlo
+        reserved.tfhka_batch_document_number = inv_a.sequence_number + 1
+
+        with patch(self.RESERVED_PATCH, lambda move, previous: reserved):
+            inv_b.name = "INV/%04d" % (inv_a.sequence_number + 3)
+            with self.assertRaises(ValidationError):
+                inv_b.action_tfhka_generate_digital()
+            inv_b.name = "INV/%04d" % (inv_a.sequence_number + 2)
+            reserved.tfhka_digitalization_state = "none"
+            with self.assertRaises(ValidationError) as e:
+                inv_b.action_tfhka_generate_digital()
+            self.assertIn(reserved.name, str(e.exception))
+            reserved.tfhka_digitalization_state = "queued"
+            inv_b.action_tfhka_generate_digital()
+        self.assertEqual(inv_b.tfhka_digitalization_state, "queued")
+
+    def test_payment_first_mode_huge_gap_is_reported(self):
+        """Un diario recién alineado con la imprenta salta millones: el error
+        sale sin recorrer los números uno a uno."""
+        inv_a = self._create_invoice()
+        inv_a.tfhka_digitalization_state = "success"
+        inv_b = self._create_invoice()
+        inv_b.name = "INV/180003646"
+        self.assertEqual(inv_b.sequence_number, 180003646)
+        tracemalloc.start()
+        try:
+            with self.assertRaises(ValidationError) as e:
+                inv_b.action_tfhka_generate_digital()
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertIn("numbering gap", str(e.exception))
+        self.assertLess(peak, 100 * 1024 * 1024)
+
     def test_payment_first_mode_previous_already_queued_does_not_block(self):
         inv_a = self._create_invoice()
         inv_b = self._create_invoice()
@@ -4119,3 +4403,139 @@ class TestAccountMovePaymentModeRequired(TransactionCase):
         self.assertEqual(invoice.tfhka_digitalization_state, "none")
 
 
+
+
+@tagged("post_install", "-at_install", "l10n_ve_invoice_digital", "tfhka_posted_state")
+class TestAccountMovePostedStateRequired(TransactionCase):
+    """_check_tfhka_posted_state() (tarea 90607, HC-05): llamado por RPC o
+    desde una integración, el botón «Generar Factura Digital» encolaba un
+    borrador o una factura cancelada ya numerada sin ningún error. Mismo
+    fixture liviano que TestAccountMovePaymentModeRequired: el estado y el
+    nombre se asignan a mano, porque la validación solo lee ``state``."""
+
+    def setUp(self):
+        super().setUp()
+        self.company = self.env.ref("base.main_company")
+        self.company.write({
+            "invoice_digital_tfhka": True,
+            "digitalization_with_payment_tfhka": False,
+            "url_tfhka": "https://api.tfhka.com",
+            "token_auth_tfhka": "token_fake",
+            "country_id": self.env.ref("base.ve").id,
+        })
+        seq = self.env["ir.sequence"].create({"name": "Sec Posted", "prefix": "INVP/", "padding": 4})
+        self.journal = self.env["account.journal"].create({
+            "name": "Diario Digital Posted",
+            "code": "DDP",
+            "type": "sale",
+            "company_id": self.company.id,
+            "digital_invoice": True,
+            "digital_invoice_provider": "tfhka",
+            "sequence_id": seq.id,
+        })
+        self.partner = self.env["res.partner"].create({
+            "name": "Cliente Posted",
+            "vat": "J12345679",
+            "prefix_vat": "J",
+            "country_id": self.env.ref("base.ve").id,
+        })
+        self.acc_income = self.env["account.account"].create({
+            "name": "Ingresos Posted",
+            "code": "4002",
+            "account_type": "income",
+            "company_ids": [Command.link(self.company.id)],
+        })
+
+    def _create_invoice(self, state="draft"):
+        product = self.env["product.product"].create({"name": "Servicio", "type": "service"})
+        inv = self.env["account.move"].create({
+            "move_type": "out_invoice",
+            "partner_id": self.partner.id,
+            "journal_id": self.journal.id,
+            "invoice_date": fields.Date.today(),
+            "invoice_line_ids": [(0, 0, {
+                "product_id": product.id,
+                "quantity": 1,
+                "price_unit": 100,
+                "account_id": self.acc_income.id,
+            })],
+        })
+        if state in ("posted", "cancel"):
+            inv.write({"state": "posted", "name": self.journal.sequence_id.next_by_id()})
+        if state == "cancel":
+            # Caso de la tarea: publicada y numerada, luego cancelada sin enviar.
+            inv.write({"state": "cancel"})
+        return inv
+
+    def test_generate_digital_blocks_draft(self):
+        invoice = self._create_invoice()
+        with self.assertRaisesRegex(ValidationError, "not posted"):
+            invoice.action_tfhka_generate_digital()
+        self.assertEqual(invoice.tfhka_digitalization_state, "none")
+
+    def test_generate_digital_blocks_numbered_cancelled(self):
+        invoice = self._create_invoice(state="cancel")
+        self.assertTrue(invoice.name.startswith("INVP/"))
+        with self.assertRaisesRegex(ValidationError, "not posted"):
+            invoice.action_tfhka_generate_digital()
+        self.assertEqual(invoice.tfhka_digitalization_state, "none")
+
+    def test_generate_digital_blocks_draft_in_payment_mode(self):
+        """En modo «digitalización con pago» el error de estado sale antes
+        que las validaciones de secuencia y de pago."""
+        self.company.write({
+            "digitalization_with_payment_tfhka": True,
+            "payment_mode_tfhka": "cash",
+        })
+        invoice = self._create_invoice()
+        with self.assertRaisesRegex(ValidationError, "not posted"):
+            invoice.action_tfhka_generate_digital()
+        self.assertEqual(invoice.tfhka_digitalization_state, "none")
+
+    def test_generate_digital_mixed_batch_queues_nothing(self):
+        posted = self._create_invoice(state="posted")
+        draft = self._create_invoice()
+        with self.assertRaisesRegex(ValidationError, "not posted"):
+            (posted | draft).action_tfhka_generate_digital()
+        self.assertEqual(posted.tfhka_digitalization_state, "none")
+        self.assertEqual(draft.tfhka_digitalization_state, "none")
+
+    def test_generate_digital_posted_is_queued(self):
+        invoice = self._create_invoice(state="posted")
+        invoice.action_tfhka_generate_digital()
+        self.assertEqual(invoice.tfhka_digitalization_state, "queued")
+
+    def test_enqueue_blocks_unposted_from_any_caller(self):
+        """La cola tampoco acepta un borrador ni una cancelada, aunque se
+        encole sin pasar por el botón (asistente, lote, integración)."""
+        for invoice in (self._create_invoice(), self._create_invoice(state="cancel")):
+            with self.assertRaisesRegex(ValidationError, "not posted"):
+                invoice._tfhka_enqueue_digitalization()
+            self.assertEqual(invoice.tfhka_digitalization_state, "none")
+
+    def test_enqueue_posted_still_queued(self):
+        invoice = self._create_invoice(state="posted")
+        invoice._tfhka_enqueue_digitalization()
+        self.assertEqual(invoice.tfhka_digitalization_state, "queued")
+
+    def test_enqueue_eligible_skips_unposted(self):
+        """Confirmar no siempre publica: con hijas de terceros en borrador,
+        ``action_post`` devuelve su asistente y la padre sigue en borrador
+        cuando el asistente base la quiere encolar. No es un error: no se
+        encola todavía. Con el error, la confirmación se deshacía."""
+        draft = self._create_invoice()
+        posted = self._create_invoice(state="posted")
+        (draft | posted)._tfhka_enqueue_eligible_for_digitalization()
+        self.assertEqual(draft.tfhka_digitalization_state, "none")
+        self.assertEqual(posted.tfhka_digitalization_state, "queued")
+
+    def test_post_wizard_with_unposted_invoice_does_not_fail(self):
+        """El asistente base, cuando ``action_post`` devuelve otra acción sin
+        publicar (caso de binaural_third_party_invoice)."""
+        invoice = self._create_invoice()
+        action = {"type": "ir.actions.act_window", "res_model": "third.party.move.action.post.alert.wizard"}
+        wizard = self.env["move.action.post.alert.wizard"].create({"move_id": invoice.id})
+        with patch.object(type(self.env["account.move"]), "action_post", return_value=action):
+            wizard.action_confirm()
+        self.assertEqual(invoice.state, "draft")
+        self.assertEqual(invoice.tfhka_digitalization_state, "none")

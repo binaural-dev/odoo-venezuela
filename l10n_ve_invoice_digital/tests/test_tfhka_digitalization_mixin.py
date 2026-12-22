@@ -3,6 +3,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from odoo import Command, fields
+from odoo.addons.http_routing.tests.common import MockRequest
 from odoo.addons.l10n_ve_invoice_digital.models.tfhka_digitalization_mixin import MAX_CONNECTION_RETRIES
 from odoo.addons.l10n_ve_invoice_digital.services.tfhka_client import TfhkaBusinessError, TfhkaConnectionError
 from odoo.addons.l10n_ve_invoice_digital.services.tfhka_service_base import TfhkaDataError
@@ -10,6 +11,9 @@ from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 
 GENERATE_DIGITAL_PATCH = "odoo.addons.l10n_ve_invoice_digital.models.account_move.AccountMove.generate_document_digital"
+MIXIN = "odoo.addons.l10n_ve_invoice_digital.models.tfhka_digitalization_mixin"
+BLOCKING_PATCH = MIXIN + ".TfhkaDigitalizationMixin._tfhka_get_blocking_document"
+BATCH_SIZE_PATCH = MIXIN + ".QUEUE_BATCH_SIZE"
 SLEEP_PATCH = "odoo.addons.l10n_ve_invoice_digital.models.tfhka_digitalization_mixin.time.sleep"
 
 
@@ -104,7 +108,9 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
                 "tax_ids": [Command.set([self.tax_iva16.id])],
             })],
         })
-        inv.action_post()
+        # Sin move_action_post_alert, action_post() solo abre el asistente de
+        # alerta y la factura queda en borrador (la cola ya no acepta borradores).
+        inv.with_context(move_action_post_alert=True).action_post()
         return inv
 
     # ------------------------------------------------------------------
@@ -480,6 +486,129 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
             "An error in one journal must not block a different journal's queue (unified cron).",
         )
 
+    # Tarea 90428: un documento que espera a otro (la hija de terceros a su
+    # padre) sigue en cola sin enviarse, no frena su diario y deja aviso.
+    CRONS = ("_tfhka_cron_process_queue", "_tfhka_cron_process_queue_multi")
+
+    def _run_waiting_cron(self, cron, waiting, blocker):
+        """Corre ``cron`` con ``waiting`` esperando a ``blocker`` (o a nadie)."""
+        def fake_blocking(record):
+            return blocker if record.id == waiting.id else None
+
+        args = [["account.move"]] if cron.endswith("_multi") else []
+        with patch(BLOCKING_PATCH, fake_blocking), \
+                patch(GENERATE_DIGITAL_PATCH, lambda record: record.write({"is_digitalized": True})):
+            getattr(self.env["account.move"], cron)(*args)
+
+    def _waiting_pair(self):
+        blocker = self._create_invoice(journal=self.journal2)
+        waiting = self._create_invoice()
+        # action_post() abre el asistente de digitalización sin confirmar.
+        (blocker | waiting).filtered(lambda move: move.state == "draft")._post()
+        waiting._tfhka_enqueue_digitalization()
+        return blocker, waiting
+
+    def test_waiting_document_does_not_halt_its_journal(self):
+        for cron in self.CRONS:
+            with self.subTest(cron=cron):
+                blocker, waiting = self._waiting_pair()
+                behind = self._create_invoice()
+                behind._tfhka_enqueue_digitalization()
+                self._run_waiting_cron(cron, waiting, blocker)
+                self.assertEqual(waiting.tfhka_digitalization_state, "queued")
+                self.assertEqual(waiting.tfhka_waiting_for, blocker)
+                self.assertEqual(behind.tfhka_digitalization_state, "success")
+
+    def test_waiting_document_is_noted_once_and_cleared_when_sent(self):
+        for cron in self.CRONS:
+            with self.subTest(cron=cron):
+                blocker, waiting = self._waiting_pair()
+                messages = len(waiting.message_ids)
+                self._run_waiting_cron(cron, waiting, blocker)
+                since = waiting.tfhka_waiting_since
+                self._run_waiting_cron(cron, waiting, blocker)
+                notes = waiting.message_ids.filtered(lambda m: blocker.name in (m.body or ""))
+                self.assertEqual(len(notes), 1)
+                self.assertGreater(len(waiting.message_ids), messages)
+                self.assertEqual(waiting.tfhka_waiting_since, since)
+
+                self._run_waiting_cron(cron, waiting, None)
+                self.assertEqual(waiting.tfhka_digitalization_state, "success")
+                self.assertFalse(waiting.tfhka_waiting_for)
+                self.assertFalse(waiting.tfhka_waiting_since)
+                self.assertFalse(waiting.tfhka_waiting_needs_action)
+                self.assertFalse(waiting.tfhka_waiting_reason)
+
+    def test_waiting_document_drops_the_notice_of_a_solved_error(self):
+        """El diario se detuvo por otro documento en error y ya se resolvió:
+        el que sigue en espera muestra a quién espera, no el error viejo."""
+        for cron in self.CRONS:
+            with self.subTest(cron=cron):
+                blocker, waiting = self._waiting_pair()
+                failed = self._create_invoice()
+                failed.write({"tfhka_digitalization_state": "data_error"})
+                self._run_waiting_cron(cron, waiting, blocker)
+                self.assertIn(failed.display_name, waiting.tfhka_digitalization_error)
+                self.assertFalse(waiting.tfhka_waiting_for)
+
+                failed.write({"tfhka_digitalization_state": "success"})
+                self._run_waiting_cron(cron, waiting, blocker)
+                self.assertFalse(waiting.tfhka_digitalization_error)
+                self.assertEqual(waiting.tfhka_waiting_for, blocker)
+                self.assertEqual(waiting.tfhka_digitalization_state, "queued")
+
+    def test_waiting_reason_follows_the_blocker_state(self):
+        blocker, waiting = self._waiting_pair()
+        self._run_waiting_cron(self.CRONS[1], waiting, blocker)
+        for state, text in (
+            ("none", "has not been sent"),
+            ("queued", "already in the queue"),
+            ("data_error", "failed"),
+        ):
+            with self.subTest(state=state):
+                blocker.tfhka_digitalization_state = state
+                waiting.invalidate_recordset(["tfhka_waiting_reason"])
+                self.assertIn(text, waiting.tfhka_waiting_reason)
+                self.assertIn(blocker.display_name, waiting.tfhka_waiting_reason)
+        blocker.tfhka_digitalization_state = "none"
+        blocker.button_draft()
+        waiting.invalidate_recordset(["tfhka_waiting_reason"])
+        self.assertIn("draft", waiting.tfhka_waiting_reason)
+
+    def test_waiting_documents_do_not_use_up_the_batch(self):
+        blocker, waiting = self._waiting_pair()
+        self._run_waiting_cron(self.CRONS[0], waiting, blocker)
+        behind = self._create_invoice()
+        behind._tfhka_enqueue_digitalization()
+        with patch(BATCH_SIZE_PATCH, 1):
+            self._run_waiting_cron(self.CRONS[0], waiting, blocker)
+        self.assertEqual(behind.tfhka_digitalization_state, "success")
+
+    def test_waiting_banner_only_when_someone_must_act(self):
+        blocker, waiting = self._waiting_pair()
+        Move = self.env["account.move"]
+        self._run_waiting_cron(self.CRONS[1], waiting, blocker)
+        data = Move._tfhka_digitalization_waiting_data(["account.move"])
+        self.assertEqual([entry["name"] for entry in data], [waiting.display_name])
+        self.assertIn("res_id=%s" % blocker.id, data[0]["blocker_url"])
+        self.assertIn(blocker.display_name, data[0]["reason"])
+        # No está bloqueado por un error propio: no sale en ese bloque.
+        self.assertFalse(Move._tfhka_digitalization_alert_data(["account.move"]))
+
+        # Con el esperado en 'processing' ya se resuelve solo.
+        blocker.tfhka_digitalization_state = "processing"
+        self._run_waiting_cron(self.CRONS[1], waiting, blocker)
+        self.assertTrue(waiting.tfhka_waiting_for)
+        self.assertFalse(Move._tfhka_digitalization_waiting_data(["account.move"]))
+
+    def test_waiting_banner_renders(self):
+        blocker, waiting = self._waiting_pair()
+        self._run_waiting_cron(self.CRONS[1], waiting, blocker)
+        with MockRequest(self.env):
+            html = str(self.env["ir.qweb"]._render("web.layout", {"html_data": {}}))
+        self.assertIn("tfhka_digitalization_waiting_banner", html)
+        self.assertIn(waiting.display_name, html)
+
     def test_cron_process_queue_does_nothing_while_model_has_a_data_error(self):
         data_errored = self._create_invoice()
         data_errored.write({"tfhka_digitalization_state": "data_error", "tfhka_digitalization_error": "bad field"})
@@ -748,6 +877,7 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
             "group_ids": [Command.set([self.env.ref("base.group_portal").id])],
         })
 
-        alerts = self.env["account.move"].with_user(portal_user)._tfhka_digitalization_alert_data(["account.move"])
+        moves = self.env["account.move"].with_user(portal_user)
 
-        self.assertEqual(alerts, [])
+        self.assertEqual(moves._tfhka_digitalization_alert_data(["account.move"]), [])
+        self.assertEqual(moves._tfhka_digitalization_waiting_data(["account.move"]), [])

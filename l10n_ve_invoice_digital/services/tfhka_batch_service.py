@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from odoo import _, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 
 
 class TfhkaBatchService(models.AbstractModel):
@@ -66,6 +66,23 @@ class TfhkaBatchService(models.AbstractModel):
                 % {"names": ", ".join(already_queued.mapped("name"))}
             )
 
+        # El lote sobrescribiría el número que la factura hija de terceros
+        # reservó de la secuencia de su padre (tarea 90428): ese quedaría
+        # perdido, y el nuevo puede ser el de otra factura.
+        reserved = moves.filtered(
+            lambda m: m.tfhka_batch_document_number and not m.tfhka_batch_ref
+        )
+        if reserved:
+            raise UserError(
+                _(
+                    "The following invoices already have a reserved TFHKA number and "
+                    "cannot be batched: %(names)s. Digitalize them individually.",
+                    names=", ".join(
+                        f"{move.name} ({move.tfhka_batch_document_number})" for move in reserved
+                    ),
+                )
+            )
+
         not_digital_journal = moves.filtered(lambda m: not m.journal_id._is_tfhka_journal())
         if not_digital_journal:
             raise UserError(
@@ -94,10 +111,36 @@ class TfhkaBatchService(models.AbstractModel):
           unnoticed (B's own predecessor is fine), so it's caught here
           instead, pairwise, the same way ``_tfhka_check_sequence_gap``
           already does for a single invoice against its real predecessor.
+
+        In both cases, a number taken by a document of another journal is
+        not a gap, but it must already be digitalized (see
+        ``_check_reserved_documents_sent``).
         """
-        sorted_moves[0]._tfhka_validate_sequence_before_queue()
+        first = sorted_moves[0]
+        first._tfhka_validate_sequence_before_queue()
+        self._check_reserved_documents_sent(first, first._tfhka_find_previous_queue_document())
         for previous_in_batch, move in zip(sorted_moves, sorted_moves[1:]):
             move._tfhka_check_sequence_gap(previous_in_batch)
+            self._check_reserved_documents_sent(move, previous_in_batch)
+
+    def _check_reserved_documents_sent(self, move, previous):
+        """El lote numera corrido desde el último de la imprenta, que no
+        cuenta los números reservados sin enviar: ``move`` recibiría el
+        mismo que ya tiene la factura hija de terceros (tarea 90428). A una
+        factura suelta le basta con que la hija esté en cola, porque envía
+        su propio número; en un lote tiene que haberse digitalizado."""
+        pending = move._tfhka_get_reserved_documents_since(previous).filtered(
+            lambda reserved: not reserved.is_digitalized
+        )
+        if pending:
+            raise ValidationError(_(
+                "%(name)s cannot be batched yet: number %(number)s, right before it, "
+                "is reserved for %(reserved)s, which is not digitalized. Digitalize "
+                "%(reserved)s first, and then batch %(name)s.",
+                name=move.name,
+                number=pending[0].tfhka_batch_document_number,
+                reserved=pending[0].name,
+            ))
 
     def _last_reserved_batch_number(self, company, document_type, series):
         """Highest document number already reserved via a *previous* batch

@@ -5,9 +5,14 @@ from odoo import _, fields, models
 from odoo.tools import float_compare, float_is_zero, html2plaintext
 
 from ..utils import status_message
+from .tfhka_client import TfhkaBusinessError
 from .tfhka_service_base import TfhkaDataError
 
 _logger = logging.getLogger(__name__)
+
+# Código de negocio con el que /Emision rechaza un número que The Factory ya
+# tiene registrado («Documento duplicado»).
+TFHKA_DUPLICATE_DOCUMENT_CODE = "201"
 
 # Monedas que Odoo puede tener configuradas para el bolívar.
 VES_CURRENCY_NAMES = ("VEF", "VES")
@@ -92,7 +97,9 @@ class TfhkaDocumentService(models.AbstractModel):
         # entre medio. Fuera de un lote, el comportamiento es el de siempre:
         # en modo "pago primero" se usa el correlativo local de Odoo; en el
         # modo normal SIEMPRE se ADOPTA el correlativo de The Factory (último
-        # + 1) y luego se sincroniza el diario.
+        # + 1) y luego se sincroniza el diario. Un número reservado de otra
+        # forma (la factura hija de terceros reserva el siguiente al de su
+        # padre, tarea 90428) también llega por tfhka_batch_document_number.
         if invoice.tfhka_batch_document_number:
             document_number = invoice.tfhka_batch_document_number
         elif company.digitalization_with_payment_tfhka:
@@ -154,14 +161,46 @@ class TfhkaDocumentService(models.AbstractModel):
 
         payload["documentoElectronico"].update(self._prepare_extra_payload_values(invoice))
         _logger.info("Payload: %s", payload)
-        response = self.env["tfhka.api.client"].emit(invoice.company_id, payload, origin=invoice)
+        try:
+            response = self.env["tfhka.api.client"].emit(invoice.company_id, payload, origin=invoice)
+        except TfhkaBusinessError as error:
+            if error.tfhka_code != TFHKA_DUPLICATE_DOCUMENT_CODE:
+                raise
+            raise TfhkaBusinessError(
+                self._get_duplicate_document_message(invoice, document_number, series, error),
+                tfhka_code=error.tfhka_code,
+            ) from error
 
         if response:
             self._register_success(invoice, response, document_number)
             return
 
+    def _get_duplicate_document_message(self, invoice, document_number, series, error):
+        """Mensaje para un rechazo por número duplicado (código 201).
+
+        TFHKA solo responde «Documento duplicado», y reintentar manda el mismo
+        número y vuelve a fallar: el usuario tiene que saber qué número chocó,
+        de qué diario, y qué revisar antes de reintentar (tarea 90428). La
+        clasificación no cambia: la factura queda en 'error' y frena la cola
+        de su diario hasta que alguien lo resuelva.
+        """
+        return _(
+            "The Factory rejected number %(number)s%(series)s of journal %(journal)s "
+            "as a duplicate: it already has a document with that number. Retrying "
+            "sends the same number. First check in The Factory whether this invoice "
+            "was already issued. If it was not, the journal sequence is out of step "
+            "with The Factory's numbering: adjust it so the next number is free, "
+            "then retry.\n\nTFHKA response: %(response)s"
+        ) % {
+            "number": document_number,
+            "series": _(" (series %s)") % series if series else "",
+            "journal": invoice.journal_id.display_name,
+            "response": error.args[0] if error.args else "",
+        }
+
     def _register_success(self, invoice, response, document_number):
         invoice.is_digitalized = True
+        invoice.tfhka_document_number = str(document_number) if document_number else False
         invoice.message_post(
             body=status_message(_("Document successfully digitized"), "success"),
             message_type='comment',
@@ -249,7 +288,7 @@ class TfhkaDocumentService(models.AbstractModel):
         try:
             document_type = self._get_document_type(invoice)
             series = self._get_series(invoice)
-            document_number = str(invoice.sequence_number)
+            document_number = invoice._get_tfhka_document_number()
             response = self.env["tfhka.api.client"].download_document(
                 invoice.company_id, document_type, document_number, series=series, origin=invoice,
             )
@@ -585,7 +624,7 @@ class TfhkaDocumentService(models.AbstractModel):
             affected_invoice_series = ""
 
             if record.debit_origin_id:
-                affected_invoice_number = str(record.debit_origin_id.sequence_number)
+                affected_invoice_number = record.debit_origin_id._get_tfhka_document_number()
 
                 affected_invoice_date = record.debit_origin_id.invoice_date.strftime("%d/%m/%Y") if record.debit_origin_id.invoice_date else ""
 
@@ -600,7 +639,7 @@ class TfhkaDocumentService(models.AbstractModel):
                     affected_invoice_comment = record.ref.split(',', 1)[1].strip()
 
             if record.reversed_entry_id:
-                affected_invoice_number = str(record.reversed_entry_id.sequence_number)
+                affected_invoice_number = record.reversed_entry_id._get_tfhka_document_number()
 
                 affected_invoice_date = record.reversed_entry_id.invoice_date.strftime("%d/%m/%Y") if record.reversed_entry_id.invoice_date else ""
 

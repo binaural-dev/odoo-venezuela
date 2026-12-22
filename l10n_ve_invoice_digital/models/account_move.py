@@ -42,6 +42,16 @@ class AccountMove(models.Model):
              "/AsignarNumeraciones). When set, it replaces the normal 'last "
              "document + 1' calculation at emission time.",
     )
+    tfhka_document_number = fields.Char(
+        copy=False,
+        readonly=True,
+        string="TFHKA Document Number",
+        help="Number The Factory accepted for this document, stored whenever "
+             "it is digitalized. It is usually the journal sequence number; it "
+             "differs when the document was sent with a number reserved "
+             "elsewhere (e.g. a Third Party child invoice, which takes the "
+             "number right after its parent's).",
+    )
     show_digital_invoice = fields.Boolean(compute="_compute_invisible_check", copy=False)
     show_digital_debit_note = fields.Boolean(string="Show Digital Note Debit", compute="_compute_invisible_check", copy=False)
     show_digital_credit_note = fields.Boolean(string="Show Digital Note Credit", compute="_compute_invisible_check", copy=False)
@@ -112,6 +122,10 @@ class AccountMove(models.Model):
                             "linked to this invoice."
                         )
                     )
+        if "is_digitalized" in vals and not vals["is_digitalized"]:
+            # Sin digitalizar ya no hay número aceptado: el que quedaba
+            # saldría en el PDF y como factura afectada de una NC.
+            vals = {"tfhka_document_number": False, **vals}
         res = super().write(vals)
         if not skip_guard:
             self._apply_payment_driven_multi_currency()
@@ -230,15 +244,22 @@ class AccountMove(models.Model):
 
     def _tfhka_is_eligible_for_digitalization(self):
         """True when this move should be queued for normal digitalization:
-        digital journal, not already digitalized, and not in "digitalization
-        with payment" mode (driven by payment reconciliation instead -- see
-        ``digitalization_with_payment_tfhka``). Extracted from
+        posted, digital journal, not already digitalized, and not in
+        "digitalization with payment" mode (driven by payment reconciliation
+        instead -- see ``digitalization_with_payment_tfhka``).
+
+        ``posted`` matters because confirming does not always post: with
+        draft third-party children, ``action_post`` returns their wizard and
+        leaves the parent in draft (binaural_third_party_invoice). Queuing it
+        there would raise the "not posted" error and undo the confirmation;
+        that wizard queues it once it is posted. Extracted from
         ``_tfhka_enqueue_eligible_for_digitalization`` so
         ``_tfhka_should_mark_not_applicable`` can reason about the same
         criteria without duplicating them."""
         self.ensure_one()
         return (
-            not self.is_digitalized
+            self.state == "posted"
+            and not self.is_digitalized
             and self.company_id.invoice_digital_tfhka
             and self.journal_id._is_tfhka_journal()
             and not self.company_id.digitalization_with_payment_tfhka
@@ -332,6 +353,21 @@ class AccountMove(models.Model):
         )
         self.env["tfhka.document.service"]._register_success(self, response, document_number)
 
+    def _get_tfhka_document_number(self):
+        """Número con el que The Factory conoce este documento.
+
+        Normalmente es el correlativo del diario: en modo normal la factura se
+        renombra al número que adoptó, y en modo con pago se envía el local.
+        La excepción es un documento enviado con un número reservado sin
+        renombrarse (la factura hija de terceros toma el siguiente al de su
+        padre, tarea 90428): su número en The Factory solo está en
+        ``tfhka_document_number``. Lo usan la
+        descarga del PDF y el número de la factura afectada de NC/ND y
+        retenciones.
+        """
+        self.ensure_one()
+        return self.tfhka_document_number or str(self.sequence_number)
+
     def _is_eligible_for_tfhka(self):
         """Check if the invoice should process TFHKA logic."""
         self.ensure_one()
@@ -363,6 +399,7 @@ class AccountMove(models.Model):
         sequence gap or an un-queued predecessor before the document reaches
         'queued'. Validated BEFORE calling super() (the mixin's write to the
         queue) so a failure here never touches tfhka_digitalization_state."""
+        self._check_tfhka_posted_state()
         not_tfhka = self.filtered(lambda m: not m.journal_id._is_tfhka_journal())
         if not_tfhka:
             raise UserError(
@@ -373,6 +410,36 @@ class AccountMove(models.Model):
             move._tfhka_validate_sequence_before_queue()
         self._check_tfhka_payment_required()
         return super().action_tfhka_generate_digital()
+
+    def _tfhka_enqueue_digitalization(self):
+        """Override: an invoice only enters the TFHKA queue if it is posted.
+
+        The mixin is shared with retentions and dispatch guides, which have
+        their own states, so the check lives here and not in the mixin.
+        Covers every path that queues an invoice (the button, the post
+        wizard, batches, third-party children), not only the button."""
+        self._check_tfhka_posted_state()
+        return super()._tfhka_enqueue_digitalization()
+
+    def _check_tfhka_posted_state(self):
+        """Only posted invoices can reach TFHKA.
+
+        The "Generate Digital ..." buttons are hidden unless the move is
+        posted (see ``_compute_invisible_check``), but the method can still
+        be called directly (RPC or an integration). Without this guard a
+        draft invoice, or a cancelled one that already got a number, was
+        queued and sent to TFHKA. The whole recordset is checked before
+        anything is queued: in a mixed batch nothing is queued, and the
+        error lists every offending invoice."""
+        unposted = self.filtered(lambda move: move.state != "posted")
+        if unposted:
+            raise ValidationError(
+                _(
+                    "The following invoices are not posted and cannot be "
+                    "sent to TFHKA:\n%s",
+                    "\n".join(unposted.mapped("display_name")),
+                )
+            )
 
     def _check_tfhka_payment_required(self):
         """In 'cash' mode, block digitalization until the invoice is paid.
@@ -421,6 +488,19 @@ class AccountMove(models.Model):
         previous = self._tfhka_find_previous_queue_document()
         self._tfhka_check_sequence_gap(previous)
         self._tfhka_check_previous_document_queued(previous)
+        for reserved in self._tfhka_get_reserved_documents_since(previous):
+            self._tfhka_check_previous_document_queued(reserved)
+
+    def _tfhka_get_reserved_documents_since(self, previous):
+        """Hook: documentos que tomaron un número de esta misma numeración
+        entre ``previous`` y esta factura (sin incluir los de ellas), sin
+        llevarlo en su nombre (``tfhka_batch_document_number``). Ninguno por
+        defecto.
+
+        Lo usa la factura hija de terceros, que está en otro diario y toma
+        el número siguiente al de su padre (tarea 90428). Sin contarlo, la
+        factura que sigue parecía tener un salto de numeración."""
+        return self.browse()
 
     def _tfhka_sibling_sequence_journals(self):
         """Journals whose moves are numbered under the exact same ir.sequence
@@ -479,9 +559,21 @@ class AccountMove(models.Model):
         that triggers _inverse_name(). No override wizard -- the gap must be
         resolved in Odoo (fix the irregularity, e.g. a cancelled document
         that ate a number) before digitalizing; TFHKA requires strictly
-        consecutive numbering."""
+        consecutive numbering.
+
+        Numbers taken by a document of another journal (see
+        _tfhka_get_reserved_documents_since) are not a gap: The Factory does
+        receive them, just not under a name of this sequence."""
         self.ensure_one()
-        if previous and self.sequence_number != previous.sequence_number + 1:
+        if not previous:
+            return
+        # Se comparan cantidades, no los números uno a uno: un diario recién
+        # alineado con la imprenta puede saltar millones.
+        missing = self.sequence_number - previous.sequence_number - 1
+        if missing > 0:
+            reserved = self._tfhka_get_reserved_documents_since(previous)
+            missing -= len(set(reserved.mapped("tfhka_batch_document_number")))
+        if missing:
             raise ValidationError(_(
                 "Cannot queue %(name)s for digitalization: there is a numbering gap "
                 "between it and the previous document, %(previous_name)s. Fix the "
