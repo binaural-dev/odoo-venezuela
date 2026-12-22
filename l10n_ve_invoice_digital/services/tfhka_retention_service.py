@@ -4,7 +4,6 @@ from odoo import _, models
 from odoo.exceptions import UserError
 
 from ..utils import status_message
-from .tfhka_document_service import EXEMPT_TAX_GROUPS
 from .tfhka_service_base import TfhkaSequenceMismatchError
 
 _logger = logging.getLogger(__name__)
@@ -227,7 +226,7 @@ class TfhkaRetentionService(models.AbstractModel):
             group.get(base_key, 0.0)
             for subtotal in (move.tax_totals or {}).get("subtotals", [])
             for group in subtotal.get("tax_groups", [])
-            if group.get("group_name") in EXEMPT_TAX_GROUPS
+            if self._is_exempt_tax_group(group)
         )
 
     def _prepare_detail_lines(self, retention, document_type):
