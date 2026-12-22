@@ -40,6 +40,22 @@
                         <field name="date"/>
                         <field name="amount" force_save="1"/>
                         <field name="applied"/>
+                        <field name="credit_currency_id" column_invisible="1"/>
+                        <field name="credit_left"/>
+                    </list>
+                </field>
+                <separator string="How each invoice ends up" invisible="not summary_ids"/>
+                <field name="summary_ids" nolabel="1" invisible="not summary_ids">
+                    <list create="0" delete="0" no_open="1">
+                        <field name="currency_id" column_invisible="1"/>
+                        <field name="company_currency_id" column_invisible="1"/>
+                        <field name="document_id" options="{'no_open': True}"/>
+                        <field name="amount_total"/>
+                        <field name="residual_before"/>
+                        <field name="applied"/>
+                        <field name="residual_after" class="fw-bold"/>
+                        <field name="residual_after_company"/>
+                        <field name="payment_state_label" class="fw-bold"/>
                     </list>
                 </field>
                 <div role="alert" class="alert alert-warning mt-2" invisible="not message">

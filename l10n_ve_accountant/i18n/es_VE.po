@@ -332,6 +332,7 @@ msgstr "Crear un cliente"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__create_uid
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__create_uid
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__create_uid
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__create_uid
 msgid "Created by"
 msgstr "Creado por"
 
@@ -345,6 +346,7 @@ msgstr "Creado por"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__create_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__create_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__create_date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__create_date
 msgid "Created on"
 msgstr "Creado en"
 
@@ -353,6 +355,8 @@ msgstr "Creado en"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__company_currency_id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__company_currency_id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__credit_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__currency_id
 msgid "Currency"
 msgstr "Moneda"
 
@@ -459,6 +463,7 @@ msgstr "Descuento"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__display_name
 msgid "Display Name"
 msgstr "Nombre en pantalla"
 
@@ -938,6 +943,7 @@ msgstr "Ultima tasa"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__write_uid
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__write_uid
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__write_uid
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__write_uid
 msgid "Last Updated by"
 msgstr "Última actualización por"
 
@@ -951,6 +957,7 @@ msgstr "Última actualización por"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__write_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__write_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__write_date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__write_date
 msgid "Last Updated on"
 msgstr "Última actualización en"
 
@@ -1573,6 +1580,7 @@ msgstr "Estos productos debe tener un solo impuesto."
 #: code:addons/l10n_ve_accountant/static/src/components/tax_totals/tax_totals.xml:0
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.l10n_ve_accountant_view_invoice_tree_inherit
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.report_account_invoices_details
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__amount_total
 msgid "Total"
 msgstr ""
 
@@ -2769,6 +2777,7 @@ msgstr "Otro contacto: una factura solo toma créditos de su propio contacto."
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__applied
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__applied
 msgid "Applied"
 msgstr "Aplicado"
 
@@ -2842,6 +2851,7 @@ msgstr "Asiento"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__document_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__document_id
 msgid "Invoice or bill"
 msgstr "Factura"
 
@@ -2988,5 +2998,63 @@ msgstr "Lo que aplicó el ensayo, en la moneda de la factura."
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__wizard_id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__wizard_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__wizard_id
 msgid "Wizard"
 msgstr "Asistente"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__company_currency_id
+msgid "Company Currency"
+msgstr "Moneda de la compañía"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__credit_left
+msgid "Credit left"
+msgstr "Queda del crédito"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__residual_after
+msgid "Due after"
+msgstr "Saldo después"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__residual_after_company
+msgid "Due after (company currency)"
+msgstr "Saldo después (moneda de la compañía)"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__residual_before
+msgid "Due before"
+msgstr "Saldo antes"
+
+#. module: l10n_ve_accountant
+#: model:ir.model,name:l10n_ve_accountant.model_l10n_ve_reconcile_wizard_summary
+msgid "How an invoice ends up after the reconciliation from Journal Items"
+msgstr "Cómo queda una factura después de conciliar desde Apuntes contables"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__summary_ids
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+msgid "How each invoice ends up"
+msgstr "Cómo queda cada factura"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__payment_state
+msgid "Payment State"
+msgstr "Estado del pago"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__payment_state_label
+msgid "Status after"
+msgstr "Estado después"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__credit_left
+msgid ""
+"What is left of this credit after this row, in the credit's currency. Above "
+"zero on its last row: the credit exceeds what the invoices take and the rest"
+" stays available."
+msgstr ""
+"Lo que queda de este crédito después de esta fila, en la moneda del crédito."
+" Si en su última fila es mayor que cero, el crédito supera lo que toman las "
+"facturas y el resto queda disponible."

@@ -138,6 +138,8 @@ class L10nVeReconcileWizard(models.TransientModel):
                                readonly=False)
     rejected_ids = fields.One2many('l10n_ve.reconcile.wizard.rejected', 'wizard_id', compute='_compute_plan',
                                    store=True)
+    summary_ids = fields.One2many('l10n_ve.reconcile.wizard.summary', 'wizard_id', readonly=True,
+                                  string="How each invoice ends up")
 
     # Rehearsal of the real cross (TA-88008), shown before saving.
     key = fields.Char(readonly=True)
@@ -177,7 +179,8 @@ class L10nVeReconcileWizard(models.TransientModel):
             'view_mode': 'form',
             'views': [(False, 'form')],
             'target': 'new',
-            'context': clean_context(self.env.context),
+            # Wide: one row per invoice and credit, plus the summary of each invoice.
+            'context': dict(clean_context(self.env.context), dialog_size='extra-large'),
         }
 
     @api.depends('available_document_ids')
@@ -242,6 +245,10 @@ class L10nVeReconcileWizard(models.TransientModel):
         (nota o asiento del diferencial, revalorización del anticipo)."""
         return {FROM_JOURNAL_ITEMS: True}
 
+    def _l10n_ve_plan_context(self, plan):
+        """Context for one credit only (a choice made per row, such as the amount of a Bs advance)."""
+        return {}
+
     def _l10n_ve_review_choices_key(self):
         """What the user chose that changes the result (nota o asiento, monto del anticipo): part of
         the key of what was shown, so changing it after the preview shows the result again."""
@@ -249,9 +256,13 @@ class L10nVeReconcileWizard(models.TransientModel):
 
     def _l10n_ve_apply_plan(self):
         """Aplica cada crédito como «Agregar» en su factura. Devuelve (último resultado, montos
-        aplicados por línea del plan en la moneda del documento)."""
+        aplicados por línea del plan en la moneda del documento, {lo que queda de cada crédito por línea
+        del plan, cómo queda cada factura})."""
         result = None
         applied = {}
+        credit_left = {}
+        documents = self.document_ids._origin
+        residual_before = {move.id: move.amount_residual for move in documents}
         # Without the list's `default_*` keys, as the invoice's widget does: a `default_move_type`
         # would turn an advance cross entry into a sales document.
         env_context = dict(clean_context(self.env.context), **self._l10n_ve_apply_context())
@@ -259,11 +270,22 @@ class L10nVeReconcileWizard(models.TransientModel):
             move, line = plan.document_id, plan.line_id
             if line.reconciled or move.payment_state not in ('not_paid', 'partial'):
                 applied[plan.id] = 0.0
+                credit_left[plan.id] = abs(line.amount_residual_currency)
                 continue
             before = move.amount_residual
-            result = move.with_context(env_context).js_assign_outstanding_line(line.id)
+            result = move.with_context(env_context, **self._l10n_ve_plan_context(plan)).js_assign_outstanding_line(
+                line.id)
             applied[plan.id] = before - move.amount_residual
-        return result, applied
+            credit_left[plan.id] = abs(line.amount_residual_currency)
+        self._l10n_ve_recompute_states(documents)
+        summary = [{
+            'document_id': move.id,
+            'residual_before': residual_before[move.id],
+            'residual_after': move.amount_residual,
+            'residual_after_company': abs(move.amount_residual_signed),
+            'payment_state': move.payment_state,
+        } for move in documents]
+        return result, applied, {'credit_left': credit_left, 'summary': summary}
 
     # ------------------------------------------------------------------ rehearsal
 
@@ -287,6 +309,7 @@ class L10nVeReconcileWizard(models.TransientModel):
                 company, documents, snapshot, shifts,
                 extra_key='|%s|%s' % (sorted(applied.items()), self._l10n_ve_review_choices_key()))
             info['applied'] = applied
+            info.update(result[2])
             return acknowledged_key is not None and (not needed or info['key'] == acknowledged_key), info
 
         kept, result, info = Move._l10n_ve_exchange_attempt(self._l10n_ve_apply_plan, review, documents=documents)
@@ -294,21 +317,32 @@ class L10nVeReconcileWizard(models.TransientModel):
             # A kept cross can come from a rehearsal that was rolled back and run again (a step that
             # takes a number): recompute the documents' residual and payment state from the database,
             # so the result does not depend on the order the pending computes ran in.
-            self.env.flush_all()
-            self.env.invalidate_all()
-            moves = documents.exists()
-            for field in ('amount_residual', 'payment_state'):
-                self.env.add_to_compute(Move._fields[field], moves)
-            self.env.flush_all()
+            self._l10n_ve_recompute_states(documents)
         else:
             self._l10n_ve_show(info)
         return kept, result and result[0]
 
+    def _l10n_ve_recompute_states(self, documents):
+        """Residual and payment state of `documents` read again from the database. A cross can come from
+        a rehearsal that was rolled back and run again (a step that takes a number): without this the result
+        could depend on the order the pending computes ran in."""
+        Move = self.env['account.move']
+        self.env.flush_all()
+        self.env.invalidate_all()
+        moves = documents.exists()
+        for field in ('amount_residual', 'payment_state'):
+            self.env.add_to_compute(Move._fields[field], moves)
+        self.env.flush_all()
+
     def _l10n_ve_show(self, info):
         company = self.company_id
+        credit_left = info.get('credit_left', {})
         for plan in self.plan_ids:
             plan.applied = info['applied'].get(plan.id, 0.0)
+            plan.credit_left = credit_left.get(plan.id, abs(plan.line_id.amount_residual_currency))
         self.write({
+            'summary_ids': [fields.Command.clear()] + [
+                fields.Command.create(vals) for vals in info.get('summary', [])],
             'key': info['key'],
             'native': info['native'],
             'foreign': info['foreign'],
@@ -367,6 +401,40 @@ class L10nVeReconcileWizardPlan(models.TransientModel):
                              help="What the invoice offers for this credit, in the invoice's currency.")
     applied = fields.Monetary(string="Applied", readonly=True,
                               help="What the rehearsal applied, in the invoice's currency.")
+    credit_currency_id = fields.Many2one(related='line_id.currency_id')
+    credit_left = fields.Monetary(
+        string="Credit left", currency_field='credit_currency_id', readonly=True,
+        help="What is left of this credit after this row, in the credit's currency. Above zero on its last row: "
+             "the credit exceeds what the invoices take and the rest stays available.")
+
+
+class L10nVeReconcileWizardSummary(models.TransientModel):
+    _name = 'l10n_ve.reconcile.wizard.summary'
+    _description = "How an invoice ends up after the reconciliation from Journal Items"
+
+    wizard_id = fields.Many2one('l10n_ve.reconcile.wizard', required=True, ondelete='cascade')
+    document_id = fields.Many2one('account.move', string="Invoice or bill", readonly=True)
+    currency_id = fields.Many2one(related='document_id.currency_id')
+    company_currency_id = fields.Many2one(related='document_id.company_currency_id')
+    amount_total = fields.Monetary(related='document_id.amount_total', string="Total")
+    residual_before = fields.Monetary(string="Due before", readonly=True)
+    applied = fields.Monetary(string="Applied", compute='_compute_applied')
+    residual_after = fields.Monetary(string="Due after", readonly=True)
+    residual_after_company = fields.Monetary(
+        string="Due after (company currency)", currency_field='company_currency_id', readonly=True)
+    payment_state = fields.Char(readonly=True)
+    payment_state_label = fields.Char(string="Status after", compute='_compute_payment_state_label')
+
+    @api.depends('residual_before', 'residual_after')
+    def _compute_applied(self):
+        for row in self:
+            row.applied = row.residual_before - row.residual_after
+
+    @api.depends('payment_state')
+    def _compute_payment_state_label(self):
+        labels = dict(self.env['account.move']._fields['payment_state']._description_selection(self.env))
+        for row in self:
+            row.payment_state_label = labels.get(row.payment_state, row.payment_state or '')
 
 
 class L10nVeReconcileWizardRejected(models.TransientModel):

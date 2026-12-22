@@ -71,18 +71,16 @@ class RevalorizeAdvanceWizard(models.TransientModel):
     def _compute_amounts(self):
         for wiz in self:
             move, line = wiz.move_id, wiz.line_id
-            company = move.company_id
-            foreign = move.currency_id
             payment = line.payment_id or line.move_id.origin_payment_advanced_payment_id
             wiz.payment_id = payment
-            wiz.amount_bs = abs(line.amount_residual_currency)
-            wiz.historic_date = line.date
-            wiz.invoice_date = move._l10n_ve_advance_amount_date(line, True)[1]
-            wiz.amount_historic = move._l10n_ve_advance_amount_date(line, False)[0]
-            wiz.amount_revalorized = move._l10n_ve_advance_amount_date(line, True)[0]
-            rate = lambda date: foreign._get_conversion_rate(foreign, company.currency_id, company, date)
-            wiz.historic_rate = rate(wiz.historic_date)
-            wiz.invoice_rate = rate(wiz.invoice_date)
+            info = move._l10n_ve_advance_conversion_info(line)
+            wiz.amount_bs = info["amount_bs"]
+            wiz.historic_date = info["historic_date"]
+            wiz.historic_rate = info["historic_rate"]
+            wiz.invoice_date = info["conversion_date"]
+            wiz.invoice_rate = info["conversion_rate"]
+            wiz.amount_historic = info["amount_historic"]
+            wiz.amount_revalorized = info["amount_revalorized"]
             residual = abs(sum(move.line_ids.filtered(
                 lambda l: l.account_id.account_type in ("asset_receivable", "liability_payable")
             ).mapped("amount_residual_currency")))
