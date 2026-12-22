@@ -68,14 +68,14 @@ function buildS1LongPayload({
     return `S1${fields.join("\n")}`;
 }
 
-function buildS2Payload({ base = 0, paymentCount = 0 }) {
+function buildS2Payload({ base = 0, paymentCount = 0, amountDue = base * 1.16 }) {
     const amount = (value) => ` ${String(Math.round(value * 100)).padStart(13, "0")}`;
     const fields = [
         amount(base),
         amount(base * 0.16),
         amount(base * 1.16),
         "000000",
-        amount(base * 1.16),
+        amount(amountDue),
         String(paymentCount).padStart(4, "0"),
         "1",
     ];
@@ -1070,13 +1070,13 @@ describe("TFHKA - TfhkaDriver (con MockSerialConnection)", () => {
 
     // ============ LOST ACK (ticket #15814) ============
 
-    test("_parseS2Data reads base and payment count from a real S2 frame", () => {
+    test("_parseS2Data reads base, amount due and payment count from a real S2 frame", () => {
         const driver = new TfhkaDriver();
         const totals = driver._parseS2Data(
             "S2 0000000000200\n 0000000000032\n 0000000000239\n000000\n 0000000000232\n0000\n1\n"
         );
 
-        expect(totals).toEqual({ base: 2, paymentCount: 0 });
+        expect(totals).toEqual({ base: 2, amountDue: 2.32, paymentCount: 0 });
         expect(driver._parseS2Data("ACK")).toBe(null);
     });
 
@@ -1213,6 +1213,208 @@ function twoPaymentOrder() {
         { payment_method_code: "02", amount: 7316 },
     ]);
 }
+
+// Ticket 17095: con vuelto en moneda nacional los pagos van como "2XX" por lo
+// entregado y el "199" cierra, para que la máquina imprima el cambio. Base de
+// la orden 14.927,58 y monto a pagar 17.316,00 (lostAckOrder).
+function changeOrder(payment_lines, has_change = true) {
+    return { ...lostAckOrder(payment_lines), has_change };
+}
+
+function answerS2(driver, totals) {
+    driver.connection.setResponseHandler((command) =>
+        command === "S2" ? FiscalProtocol.buildFrame(buildS2Payload(totals)) : undefined
+    );
+}
+
+describe("TFHKA - vuelto en moneda nacional (ticket 17095)", () => {
+    test("Con vuelto en un método el pago va como 2XX por lo entregado y cierra el 199", async () => {
+        const driver = await connectedDriver();
+        answerS2(driver, { base: 14927.58, amountDue: 17316.0 });
+
+        const result = await driver.printInvoice(
+            changeOrder([{ payment_method_code: "19", amount: 20000.0 }])
+        );
+
+        expect(result.success).toBe(true);
+        const commands = sentCommands(driver);
+        const payment = commands.indexOf("219000002000000");
+        expect(payment > commands.indexOf("S2")).toBe(true);
+        expect(commands.indexOf("S2") > commands.indexOf("3")).toBe(true);
+        expect(commands.indexOf("199") > payment).toBe(true);
+        expect(commands.some((cmd) => /^1\d\d$/.test(cmd) && cmd !== "199")).toBe(false);
+    });
+
+    test("Con vuelto en varios métodos el que cruza el total va al final, sin 1XX", async () => {
+        const driver = await connectedDriver();
+        answerS2(driver, { base: 14927.58, amountDue: 17316.0 });
+
+        const result = await driver.printInvoice(
+            changeOrder([
+                { payment_method_code: "01", amount: 15000.0 },
+                { payment_method_code: "02", amount: 5000.0 },
+            ])
+        );
+
+        expect(result.success).toBe(true);
+        const payments = sentCommands(driver).filter((cmd) => /^[12]\d\d/.test(cmd) && cmd !== "199");
+        expect(payments).toEqual(["202000000500000", "201000001500000"]);
+    });
+
+    test("Si los pagos no superan el monto a pagar de la máquina cierra con 1XX como antes", async () => {
+        const driver = await connectedDriver();
+        answerS2(driver, { base: 14927.58, amountDue: 17316.01 });
+
+        const result = await driver.printInvoice(
+            changeOrder([{ payment_method_code: "01", amount: 17316.0 }])
+        );
+
+        expect(result.success).toBe(true);
+        const commands = sentCommands(driver);
+        expect(commands.includes("101")).toBe(true);
+        expect(commands.some((cmd) => cmd.startsWith("201"))).toBe(false);
+    });
+
+    test("Sin vuelto no consulta S2 y cierra con 1XX", async () => {
+        const driver = await connectedDriver();
+
+        const result = await driver.printInvoice(
+            changeOrder([{ payment_method_code: "01", amount: 17316.0 }], false)
+        );
+
+        expect(result.success).toBe(true);
+        const commands = sentCommands(driver);
+        expect(commands.includes("S2")).toBe(false);
+        expect(commands.includes("101")).toBe(true);
+    });
+
+    test("Con divisa no consulta S2: los pagos ya van como 2XX", async () => {
+        const driver = await connectedDriver();
+
+        const result = await driver.printInvoice(
+            changeOrder([{ payment_method_code: "20", amount: 20000.0 }])
+        );
+
+        expect(result.success).toBe(true);
+        const commands = sentCommands(driver);
+        expect(commands.includes("S2")).toBe(false);
+        expect(commands.includes("220000002000000")).toBe(true);
+    });
+
+    test("_changePaymentSequence solo ordena cuando el último pago cruza el monto a pagar", () => {
+        const driver = new TfhkaDriver();
+        const cash = { methodCode: "01", amount: 15000 };
+        const card = { methodCode: "02", amount: 5000 };
+
+        expect(driver._changePaymentSequence([cash, card], 17316)).toEqual([card, cash]);
+        expect(driver._changePaymentSequence([cash, card], null)).toBe(null);
+        expect(driver._changePaymentSequence([cash, card], 0)).toBe(null);
+        expect(driver._changePaymentSequence([cash, card], 20000)).toBe(null);
+        // 18.000 ya cubre 17.316 antes del pago de 20.000: el último no cruza.
+        expect(
+            driver._changePaymentSequence(
+                [
+                    { methodCode: "01", amount: 20000 },
+                    { methodCode: "02", amount: 18000 },
+                ],
+                17316
+            )
+        ).toBe(null);
+    });
+
+    test("Sin respuesta al pago que cruza el total, S2 lo da por registrado y no se reenvía", async () => {
+        const driver = await connectedDriver();
+        let paymentAnswered = false;
+        driver.connection.setResponseHandler((command) => {
+            if (command.startsWith("219") && !paymentAnswered) {
+                paymentAnswered = true;
+                return null;
+            }
+            if (command === "S2") {
+                return FiscalProtocol.buildFrame(
+                    buildS2Payload({
+                        base: 14927.58,
+                        amountDue: paymentAnswered ? 0 : 17316.0,
+                        paymentCount: paymentAnswered ? 1 : 0,
+                    })
+                );
+            }
+            return undefined;
+        });
+
+        const result = await driver.printInvoice(
+            changeOrder([{ payment_method_code: "19", amount: 20000.0 }])
+        );
+
+        expect(result.success).toBe(true);
+        const commands = sentCommands(driver);
+        expect(commands.filter((cmd) => cmd.startsWith("219")).length).toBe(1);
+        expect(commands.lastIndexOf("199") > commands.indexOf("219000002000000")).toBe(true);
+        expect(commands.includes("7")).toBe(false);
+    });
+
+    test("Si S2 no se puede leer cierra con 1XX como sin vuelto", async () => {
+        const driver = await connectedDriver();
+        driver.connection.setResponseHandler((command) => (command === "S2" ? NAK() : undefined));
+
+        const result = await driver.printInvoice(
+            changeOrder([{ payment_method_code: "19", amount: 20000.0 }])
+        );
+
+        expect(result.success).toBe(true);
+        const commands = sentCommands(driver);
+        expect(commands.includes("S2")).toBe(true);
+        expect(commands.includes("119")).toBe(true);
+        expect(commands.some((cmd) => cmd.startsWith("219"))).toBe(false);
+    });
+
+    test("Dos pagos del mismo método con vuelto van como un solo 2XX", async () => {
+        const driver = await connectedDriver();
+        answerS2(driver, { base: 14927.58, amountDue: 17316.0 });
+
+        const result = await driver.printInvoice(
+            changeOrder([
+                { payment_method_code: "01", amount: 10000.0 },
+                { payment_method_code: "01", amount: 10000.0 },
+            ])
+        );
+
+        expect(result.success).toBe(true);
+        const payments = sentCommands(driver).filter((cmd) => /^[12]\d\d/.test(cmd) && cmd !== "199");
+        expect(payments).toEqual(["201000002000000"]);
+    });
+
+    test("Si un pago anterior al último ya cubre el monto a pagar, cierra con 1XX como sin vuelto", async () => {
+        const driver = await connectedDriver();
+        answerS2(driver, { base: 14927.58, amountDue: 17316.0 });
+
+        const result = await driver.printInvoice(
+            changeOrder([
+                { payment_method_code: "01", amount: 20000.0 },
+                { payment_method_code: "02", amount: 18000.0 },
+            ])
+        );
+
+        expect(result.success).toBe(true);
+        const payments = sentCommands(driver).filter((cmd) => /^[12]\d\d/.test(cmd) && cmd !== "199");
+        expect(payments).toEqual(["202000001800000", "101"]);
+    });
+
+    test("Una nota de crédito no usa el monto a pagar aunque los datos traigan vuelto", async () => {
+        const driver = await connectedDriver();
+
+        await driver.printCreditNote({
+            ...changeOrder([{ payment_method_code: "01", amount: 20000.0 }]),
+            amount_due: 17316.0,
+            invoice_affected: { number: "455", serial_machine: "Z7C7047972", date: "21/12/2026" },
+        });
+
+        const commands = sentCommands(driver);
+        expect(commands.includes("S2")).toBe(false);
+        expect(commands.includes("101")).toBe(true);
+        expect(commands.some((cmd) => cmd.startsWith("201"))).toBe(false);
+    });
+});
 
 // Tarea 85447: medido en una HKA80, desde el primer pago el documento queda
 // comprometido (ni "7" ni un reinicio lo anulan) y el "Subtotal de Ventas" de

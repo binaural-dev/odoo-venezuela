@@ -701,3 +701,82 @@ describe("l10n_ve_pos_mf error inesperado al imprimir", () => {
         expect(order.mf_invoice_number).toBe(undefined);
     });
 });
+
+// Ticket 17095: la máquina imprime el vuelto solo si recibe los pagos por lo
+// entregado. get_data_invoice marca la venta con vuelto para que el driver no
+// cierre con "1XX".
+describe("l10n_ve_pos_mf vuelto a la máquina fiscal", () => {
+    const CARD = { name: "TARJETA", code_fiscal_printer: "02", apply_igtf: false };
+
+    test("el vuelto que calcula la orden marca la venta y el pago va por lo entregado", async () => {
+        allowTranslations();
+        const { store } = makeStore();
+        const data = await store.get_data_invoice(makeOrder([[BS_CASH, 120]], { change: -20 }));
+
+        expect(data.has_change).toBe(true);
+        expect(data.payment_lines).toEqual([{ payment_method: "01", amount: 120 }]);
+    });
+
+    test("el vuelto registrado como pago negativo (orden cuadrada) también la marca", async () => {
+        allowTranslations();
+        const { store } = makeStore();
+        const data = await store.get_data_invoice(
+            makeOrder([
+                [BS_CASH, 120],
+                [CARD, -20],
+            ])
+        );
+
+        expect(data.has_change).toBe(true);
+        expect(data.payment_lines).toEqual([{ payment_method: "01", amount: 120 }]);
+    });
+
+    test("un pago exacto no la marca", async () => {
+        allowTranslations();
+        const { store } = makeStore();
+        const data = await store.get_data_invoice(
+            makeOrder([
+                [BS_CASH, 40],
+                [CARD, 60],
+            ])
+        );
+
+        expect(data.has_change).toBe(false);
+    });
+
+    test("una nota de crédito no la marca aunque traiga un pago negativo y vuelto", async () => {
+        allowTranslations();
+        const { store } = makeStore();
+        store._mfGetAffectedOrderData = async () => ({
+            mf_invoice_number: "00000700",
+            fiscal_machine: "Z1A",
+            date_order: "2026-12-21 10:00:00",
+        });
+        const refund = makeOrder(
+            [
+                [BS_CASH, -120],
+                [CARD, 20],
+            ],
+            { totalDue: -100, change: 20 }
+        );
+        refund.lines[0].qty = -1;
+
+        const data = await store.get_data_invoice(refund);
+
+        expect(data.type).toBe("out_refund");
+        expect(data.has_change).toBe(false);
+        expect(data.payment_lines).toEqual([{ payment_method: "01", amount: -120 }]);
+    });
+
+    test("la marca llega al driver", async () => {
+        allowTranslations();
+        const { store } = makeStore();
+        const order = makeOrder([[BS_CASH, 120]], { change: -20 });
+        const data = await store.get_data_invoice(order);
+
+        const driverOrder = PosStore.prototype._convertOrderForDriver.call(store, order, data);
+
+        expect(driverOrder.has_change).toBe(true);
+        expect(driverOrder.payment_lines).toEqual([{ payment_method_code: "01", amount: 120 }]);
+    });
+});
