@@ -1784,3 +1784,14 @@ msgstr ""
 "Las formas de pago informadas a TFHKA (formasPago) suman %(reported)s, pero "
 "a %(invoice)s se le pagó %(paid)s más %(igtf)s de IGTF (%(expected)s). "
 "Revise sus pagos: uno en otra moneda se convierte a su propia tasa."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid ""
+"Waiting for %(blocker)s, which is in %(state)s: documents are sent to TFHKA "
+"in order. Fix it and retry its digitalization, and this one will follow."
+msgstr ""
+"Esperando a %(blocker)s, que está en %(state)s: los documentos se envían a "
+"TFHKA en orden. Corríjalo y reintente su digitalización; este documento "
+"saldrá después."
