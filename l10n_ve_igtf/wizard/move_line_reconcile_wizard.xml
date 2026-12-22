@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Ticket 88205: monto histórico o revalorizado del anticipo en Bs, como en la factura. -->
+    <record id="view_l10n_ve_reconcile_wizard_form_igtf" model="ir.ui.view">
+        <field name="name">l10n_ve.reconcile.wizard.form.igtf</field>
+        <field name="model">l10n_ve.reconcile.wizard</field>
+        <field name="inherit_id" ref="l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='documents']" position="inside">
+                <field name="revalorize_needed" invisible="1"/>
+                <field name="revalorize_choice" widget="radio" invisible="not revalorize_needed"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

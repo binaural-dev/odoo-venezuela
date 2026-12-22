@@ -6,3 +6,4 @@ from . import move_action_post_alert_views
 from . import multicurrency_revaluation
 from . import payment_register_review
 from . import exchange_review_wizard
+from . import move_line_reconcile_wizard

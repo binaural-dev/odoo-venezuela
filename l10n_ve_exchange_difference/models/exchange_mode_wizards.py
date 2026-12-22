@@ -190,3 +190,66 @@ class ExchangeReviewWizard(models.TransientModel):
         return _apply_with_correlative(
             self._l10n_ve_exchange_documents(), correlative,
             lambda: super(ExchangeReviewWizard, wizard).action_apply())
+
+
+class L10nVeReconcileWizard(models.TransientModel):
+    """«Registrar diferencial como» en «Conciliar» desde Apuntes contables, igual que en la
+    revisión del cruce de la factura. Cambiar la opción vuelve a ensayar y mostrar antes de guardar."""
+    _inherit = 'l10n_ve.reconcile.wizard'
+
+    exchange_mode = fields.Selection(
+        EXCHANGE_MODES,
+        string="Record exchange difference as",
+        compute='_compute_exchange_mode', store=True, readonly=False,
+        help="How the exchange difference is recorded: a Debit/Credit Note, or Odoo's automatic exchange "
+             "difference entry. The default comes from the company settings.",
+    )
+    exchange_note_available = fields.Boolean(compute='_compute_exchange_note_available')
+    exchange_correlative_allowed = fields.Boolean(compute='_compute_exchange_correlative_allowed')
+    exchange_note_correlative = fields.Char(string="Note control number", help=CORRELATIVE_HELP)
+
+    def _l10n_ve_exchange_documents(self):
+        return self.document_ids | self.plan_ids.filtered('apply').line_id.move_id
+
+    @api.depends('document_ids', 'plan_ids.apply')
+    def _compute_exchange_correlative_allowed(self):
+        for wizard in self:
+            wizard.exchange_correlative_allowed = _correlative_allowed(wizard._l10n_ve_exchange_documents())
+
+    @api.depends('document_ids', 'plan_ids.apply', 'company_id')
+    def _compute_exchange_note_available(self):
+        for wizard in self:
+            moves = wizard._l10n_ve_exchange_documents()
+            side = _exchange_side(moves)
+            invoices = moves.filtered(lambda m: m._l10n_ve_exchange_is_source_document())
+            wizard.exchange_note_available = bool(side) and wizard.company_id._l10n_ve_exchange_note_available(
+                side, invoices.partner_id)
+
+    @api.depends('document_ids', 'company_id')
+    def _compute_exchange_mode(self):
+        for wizard in self:
+            mode = self.env.context.get(MODE_CONTEXT_KEY)
+            if not mode:
+                moves = wizard._l10n_ve_exchange_documents()
+                invoices = moves.filtered(lambda m: m._l10n_ve_exchange_is_source_document())
+                mode = _default_mode(wizard.company_id, _exchange_side(moves), invoices.partner_id)
+            wizard.exchange_mode = mode
+
+    def _l10n_ve_review_choices_key(self):
+        return '%s%s' % (super()._l10n_ve_review_choices_key(), self.exchange_mode or '')
+
+    def _l10n_ve_exchange_correlative(self):
+        if self.exchange_mode == 'note' and self.exchange_correlative_allowed:
+            return (self.exchange_note_correlative or '').strip()
+        return ''
+
+    def _l10n_ve_apply_context(self):
+        context = super()._l10n_ve_apply_context()
+        if self.exchange_mode:
+            context[MODE_CONTEXT_KEY] = self.exchange_mode
+        return context
+
+    def _l10n_ve_apply_plan(self):
+        correlative = self._l10n_ve_exchange_correlative()
+        return _apply_with_correlative(
+            self._l10n_ve_exchange_documents(), correlative, lambda: super(L10nVeReconcileWizard, self)._l10n_ve_apply_plan())

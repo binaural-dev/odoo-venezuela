@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- TA-89944: «Registrar diferencial como» en «Conciliar» desde Apuntes contables, solo con diferencial en Bs. -->
+    <record id="view_l10n_ve_reconcile_wizard_form_exchange_mode" model="ir.ui.view">
+        <field name="name">l10n_ve.reconcile.wizard.form.exchange_mode</field>
+        <field name="model">l10n_ve.reconcile.wizard</field>
+        <field name="inherit_id" ref="l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='exchange_document']" position="before">
+                <field name="exchange_note_available" invisible="1"/>
+                <field name="exchange_mode" widget="radio" invisible="not native"
+                       readonly="not exchange_note_available and exchange_mode == 'entry'"/>
+                <field name="exchange_correlative_allowed" invisible="1"/>
+                <field name="exchange_note_correlative"
+                       placeholder="Optional: it can be assigned later"
+                       invisible="not message or not native or exchange_mode != 'note' or not exchange_correlative_allowed"/>
+            </xpath>
+            <xpath expr="//field[@name='acknowledged']/.." position="before">
+                <div class="text-muted small mb-2" invisible="not message or not native or exchange_note_available or exchange_mode == 'note'">
+                    The Debit/Credit Note is not available here (configuration or contact), so the journal entry is used.
+                </div>
+                <div class="text-muted small mb-2" invisible="not message or not native">
+                    If you change the option, press Recalculate: the exchange difference is shown again before saving.
+                </div>
+            </xpath>
+        </field>
+    </record>
+</odoo>

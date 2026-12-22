@@ -197,6 +197,7 @@ msgstr "Dominio cuentas destino"
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_config_settings__display_name
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_partner__display_name
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_wizard_accounting_reports__display_name
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard__display_name
 msgid "Display Name"
 msgstr "Nombre en pantalla"
 
@@ -939,12 +940,14 @@ msgstr "Monto a aplicar"
 #. module: l10n_ve_igtf
 #: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__l10n_ve_revalorize_advance_wizard__choice__revalorized
 #: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.revalorize_advance_wizard_form
+#: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__l10n_ve_reconcile_wizard__revalorize_choice__revalorized
 msgid "Conversion adjustment"
 msgstr "Ajuste de Conversión"
 
 #. module: l10n_ve_igtf
 #: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__l10n_ve_revalorize_advance_wizard__choice__historic
 #: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.revalorize_advance_wizard_form
+#: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__l10n_ve_reconcile_wizard__revalorize_choice__historic
 msgid "Historic"
 msgstr "Histórico"
 
@@ -1165,3 +1168,37 @@ msgstr "Moneda alterna de la compañía"
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__alternate_currency_id
 msgid "Foreign Currency"
 msgstr "Moneda alterna"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,help:l10n_ve_igtf.field_l10n_ve_reconcile_wizard__revalorize_choice
+msgid ""
+"Bs. advance against an invoice in another currency: apply the historic "
+"amount or the conversion adjustment, as in the invoice."
+msgstr ""
+"Anticipo en Bs. contra una factura en otra moneda: aplicar el monto "
+"histórico o el ajuste de conversión, como en la factura."
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard__revalorize_choice
+msgid "Bs. advance amount to apply"
+msgstr "Monto del anticipo en Bs. a aplicar"
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/wizard/move_line_reconcile_wizard.py:0
+msgid ""
+"Entry on an advance account that does not come from a payment: it is not an "
+"advance."
+msgstr ""
+"Asiento en una cuenta de anticipos que no viene de un pago: no es un "
+"anticipo."
+
+#. module: l10n_ve_igtf
+#: model:ir.model,name:l10n_ve_igtf.model_l10n_ve_reconcile_wizard
+msgid "Reconcile journal items with the invoice's rules"
+msgstr "Conciliar apuntes contables con las reglas de la factura"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard__revalorize_needed
+msgid "Revalorize Needed"
+msgstr "Requiere revalorización"

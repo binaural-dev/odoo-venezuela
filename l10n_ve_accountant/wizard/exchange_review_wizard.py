@@ -24,6 +24,20 @@ ACK_KEY = 'l10n_ve_exchange_review_key'
 class AccountMove(models.Model):
     _inherit = 'account.move'
 
+    @api.model
+    def _l10n_ve_exchange_review_info(self, company, documents, snapshot, shifts, extra_key=''):
+        """Lo que se muestra de un cruce ensayado: diferencial, fechas movidas y la llave que
+        identifica ese resultado. Devuelve (hay que mostrarlo, info)."""
+        all_documents = documents | self.search([('id', '>', snapshot[0])])
+        rows = self._l10n_ve_exchange_rows_since(snapshot, all_documents)
+        summary = self._l10n_ve_exchange_preview_summary({'rows': rows, 'error': False}, company)
+        has_exchange = not company.currency_id.is_zero(summary['native']) or bool(
+            company.foreign_currency_id and not company.foreign_currency_id.is_zero(summary['foreign']))
+        info = dict(summary, has_exchange=has_exchange, shifts=shifts)
+        info['key'] = '%s|%s|%s|%s%s' % (
+            summary['native'], summary['foreign'], summary['date'], self._l10n_ve_date_shift_key(shifts), extra_key)
+        return has_exchange or bool(shifts), info
+
     def l10n_ve_assign_outstanding_reviewed(self, line_id):
         self.ensure_one()
         line = self.env['account.move.line'].browse(line_id)
@@ -84,15 +98,7 @@ class ExchangeReviewWizard(models.TransientModel):
         snapshot = Move._l10n_ve_exchange_snapshot()
 
         def review(_result, shifts):
-            all_documents = documents | Move.search([('id', '>', snapshot[0])])
-            rows = Move._l10n_ve_exchange_rows_since(snapshot, all_documents)
-            summary = Move._l10n_ve_exchange_preview_summary({'rows': rows, 'error': False}, company)
-            has_exchange = not company.currency_id.is_zero(summary['native']) or bool(
-                company.foreign_currency_id and not company.foreign_currency_id.is_zero(summary['foreign']))
-            info = dict(summary, has_exchange=has_exchange, shifts=shifts)
-            info['key'] = '%s|%s|%s|%s' % (
-                summary['native'], summary['foreign'], summary['date'], Move._l10n_ve_date_shift_key(shifts))
-            needed = has_exchange or bool(shifts)
+            needed, info = Move._l10n_ve_exchange_review_info(company, documents, snapshot, shifts)
             return (not needed or info['key'] == acknowledged_key), info
 
         kept, result, info = Move._l10n_ve_exchange_attempt(run, review, documents=documents)
