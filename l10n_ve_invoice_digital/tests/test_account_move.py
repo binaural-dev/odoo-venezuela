@@ -10,6 +10,7 @@ import logging
 import runpy
 import tracemalloc
 import requests
+from types import SimpleNamespace
 
 from .common import seed_daily_rates
 
@@ -2748,7 +2749,7 @@ class TestAccountMoveApiCalls(TransactionCase):
         stored.tfhka_document_number = "77"
         self.env.flush_all()
         path = file_path(
-            "l10n_ve_invoice_digital/migrations/20.0.1.0.2/post-tfhka_backfill_document_number.py"
+            "l10n_ve_invoice_digital/migrations/20.0.1.0.4/post-tfhka_backfill_document_number.py"
         )
         runpy.run_path(path)["migrate"](self.env.cr, "20.0.1.0.1")
         self.env.invalidate_all()
@@ -2934,14 +2935,12 @@ class TestAccountMoveApiCalls(TransactionCase):
             currency_id=self.currency_vef.id,
             foreign_currency_id=self.currency_usd.id,
         )
-        # montoFacturaAfectada es el total CON IGTF del documento afectado (lo
-        # que el cliente pago realmente), no amount_total. Con el documento en
-        # la moneda de la compañia se lee de foreign_amount_total_igtf, que es
-        # donde l10n_ve_igtf publica el total en moneda de la compañia.
-        affected_total = (inv.tax_totals or {}).get("foreign_amount_total_igtf")
-        if affected_total is None:
-            affected_total = inv.amount_total_signed
-        expected_affected = str(round(abs(affected_total), 2))
+        # Tarea 90430: la factura afectada no tiene IGTF cobrado, así que
+        # montoFacturaAfectada es su total (en la moneda de la compañía), no
+        # el total con el IGTF sugerido que l10n_ve_igtf publica igual en
+        # foreign_amount_total_igtf (3 % más).
+        self.assertFalse(((inv.tax_totals or {}).get("igtf") or {}).get("apply_igtf"))
+        expected_affected = str(round(abs(inv.amount_total_signed), 2))
 
         ident_debit = self.env['tfhka.document.service']._prepare_identification(debit, "03", "144", "B")
         self.assertTrue(ident_debit["serieFacturaAfectada"])
@@ -2950,6 +2949,70 @@ class TestAccountMoveApiCalls(TransactionCase):
         ident_credit = self.env['tfhka.document.service']._prepare_identification(credit, "02", "145", "B")
         self.assertTrue(ident_credit["serieFacturaAfectada"])
         self.assertEqual(ident_credit["montoFacturaAfectada"], expected_affected)
+
+    def _fake_affected_document(self, tax_totals, currency, amount_total, amount_total_signed):
+        return SimpleNamespace(
+            tax_totals=tax_totals,
+            currency_id=currency,
+            company_id=SimpleNamespace(currency_id=self.company.currency_id),
+            amount_total=amount_total,
+            amount_total_signed=amount_total_signed,
+        )
+
+    def _affected_tax_totals(self, apply_igtf):
+        # Lo que publica l10n_ve_igtf: el total con IGTF existe siempre; sin
+        # IGTF cobrado (apply_igtf False) lleva un IGTF sugerido del 3 %.
+        return {
+            "igtf": {"apply_igtf": apply_igtf},
+            "amount_total_igtf": 11374.50,
+            "foreign_amount_total_igtf": 11374.50,
+        }
+
+    def test_169b_affected_amount_without_igtf_is_invoice_total(self):
+        # Tarea 90430 (HT-04): NC y ND de una factura de 11.043,20 sin IGTF
+        # mandaban 11.374,50 (11.043,20 x 1,03).
+        service = self.env['tfhka.document.service']
+        company_currency = self.company.currency_id
+        other_currency = self.currency_usd if company_currency != self.currency_usd else self.currency_vef
+
+        same = self._fake_affected_document(
+            self._affected_tax_totals(False), company_currency, 11043.20, 11043.20
+        )
+        self.assertEqual(
+            service._get_affected_document_amount(same, {"document_currency": company_currency}),
+            "11043.2",
+        )
+
+        foreign = self._fake_affected_document(
+            self._affected_tax_totals(False), other_currency, 11043.20, 11043.20
+        )
+        self.assertEqual(
+            service._get_affected_document_amount(foreign, {"document_currency": other_currency}),
+            "11043.2",
+        )
+
+    def test_169c_affected_amount_with_igtf_keeps_igtf_total(self):
+        # Con IGTF cobrado se mantiene el total con IGTF: es lo que pagó el
+        # cliente.
+        service = self.env['tfhka.document.service']
+        company_currency = self.company.currency_id
+        other_currency = self.currency_usd if company_currency != self.currency_usd else self.currency_vef
+
+        same = self._fake_affected_document(
+            self._affected_tax_totals(True), company_currency, 11043.20, 11043.20
+        )
+        self.assertEqual(
+            service._get_affected_document_amount(same, {"document_currency": company_currency}),
+            "11374.5",
+        )
+
+        foreign = self._fake_affected_document(
+            self._affected_tax_totals(True), other_currency, 11043.20, 11043.20
+        )
+        self.assertEqual(
+            service._get_affected_document_amount(foreign, {"document_currency": other_currency}),
+            "11374.5",
+        )
 
     def test_170_prepare_identification_credit_note_ref_with_comma(self):
         inv = self._create_invoice(
@@ -4336,3 +4399,138 @@ class TestAccountMovePaymentModeRequired(TransactionCase):
         self.assertEqual(invoice.tfhka_digitalization_state, "none")
 
 
+
+
+@tagged("post_install", "-at_install", "l10n_ve_invoice_digital", "tfhka_posted_state")
+class TestAccountMovePostedStateRequired(TransactionCase):
+    """_check_tfhka_posted_state() (tarea 90607, HC-05): llamado por RPC o
+    desde una integración, el botón «Generar Factura Digital» encolaba un
+    borrador o una factura cancelada ya numerada sin ningún error. Mismo
+    fixture liviano que TestAccountMovePaymentModeRequired: el estado y el
+    nombre se asignan a mano, porque la validación solo lee ``state``."""
+
+    def setUp(self):
+        super().setUp()
+        self.company = self.env.ref("base.main_company")
+        self.company.write({
+            "invoice_digital_tfhka": True,
+            "digitalization_with_payment_tfhka": False,
+            "url_tfhka": "https://api.tfhka.com",
+            "token_auth_tfhka": "token_fake",
+            "country_id": self.env.ref("base.ve").id,
+        })
+        seq = self.env["ir.sequence"].create({"name": "Sec Posted", "prefix": "INVP/", "padding": 4})
+        self.journal = self.env["account.journal"].create({
+            "name": "Diario Digital Posted",
+            "code": "DDP",
+            "type": "sale",
+            "company_id": self.company.id,
+            "digital_invoice": True,
+            "sequence_id": seq.id,
+        })
+        self.partner = self.env["res.partner"].create({
+            "name": "Cliente Posted",
+            "vat": "J12345679",
+            "prefix_vat": "J",
+            "country_id": self.env.ref("base.ve").id,
+        })
+        self.acc_income = self.env["account.account"].create({
+            "name": "Ingresos Posted",
+            "code": "4002",
+            "account_type": "income",
+            "company_ids": [Command.link(self.company.id)],
+        })
+
+    def _create_invoice(self, state="draft"):
+        product = self.env["product.product"].create({"name": "Servicio", "type": "service"})
+        inv = self.env["account.move"].create({
+            "move_type": "out_invoice",
+            "partner_id": self.partner.id,
+            "journal_id": self.journal.id,
+            "invoice_date": fields.Date.today(),
+            "invoice_line_ids": [(0, 0, {
+                "product_id": product.id,
+                "quantity": 1,
+                "price_unit": 100,
+                "account_id": self.acc_income.id,
+            })],
+        })
+        if state in ("posted", "cancel"):
+            inv.write({"state": "posted", "name": self.journal.sequence_id.next_by_id()})
+        if state == "cancel":
+            # Caso de la tarea: publicada y numerada, luego cancelada sin enviar.
+            inv.write({"state": "cancel"})
+        return inv
+
+    def test_generate_digital_blocks_draft(self):
+        invoice = self._create_invoice()
+        with self.assertRaisesRegex(ValidationError, "not posted"):
+            invoice.action_tfhka_generate_digital()
+        self.assertEqual(invoice.tfhka_digitalization_state, "none")
+
+    def test_generate_digital_blocks_numbered_cancelled(self):
+        invoice = self._create_invoice(state="cancel")
+        self.assertTrue(invoice.name.startswith("INVP/"))
+        with self.assertRaisesRegex(ValidationError, "not posted"):
+            invoice.action_tfhka_generate_digital()
+        self.assertEqual(invoice.tfhka_digitalization_state, "none")
+
+    def test_generate_digital_blocks_draft_in_payment_mode(self):
+        """En modo «digitalización con pago» el error de estado sale antes
+        que las validaciones de secuencia y de pago."""
+        self.company.write({
+            "digitalization_with_payment_tfhka": True,
+            "payment_mode_tfhka": "cash",
+        })
+        invoice = self._create_invoice()
+        with self.assertRaisesRegex(ValidationError, "not posted"):
+            invoice.action_tfhka_generate_digital()
+        self.assertEqual(invoice.tfhka_digitalization_state, "none")
+
+    def test_generate_digital_mixed_batch_queues_nothing(self):
+        posted = self._create_invoice(state="posted")
+        draft = self._create_invoice()
+        with self.assertRaisesRegex(ValidationError, "not posted"):
+            (posted | draft).action_tfhka_generate_digital()
+        self.assertEqual(posted.tfhka_digitalization_state, "none")
+        self.assertEqual(draft.tfhka_digitalization_state, "none")
+
+    def test_generate_digital_posted_is_queued(self):
+        invoice = self._create_invoice(state="posted")
+        invoice.action_tfhka_generate_digital()
+        self.assertEqual(invoice.tfhka_digitalization_state, "queued")
+
+    def test_enqueue_blocks_unposted_from_any_caller(self):
+        """La cola tampoco acepta un borrador ni una cancelada, aunque se
+        encole sin pasar por el botón (asistente, lote, integración)."""
+        for invoice in (self._create_invoice(), self._create_invoice(state="cancel")):
+            with self.assertRaisesRegex(ValidationError, "not posted"):
+                invoice._tfhka_enqueue_digitalization()
+            self.assertEqual(invoice.tfhka_digitalization_state, "none")
+
+    def test_enqueue_posted_still_queued(self):
+        invoice = self._create_invoice(state="posted")
+        invoice._tfhka_enqueue_digitalization()
+        self.assertEqual(invoice.tfhka_digitalization_state, "queued")
+
+    def test_enqueue_eligible_skips_unposted(self):
+        """Confirmar no siempre publica: con hijas de terceros en borrador,
+        ``action_post`` devuelve su asistente y la padre sigue en borrador
+        cuando el asistente base la quiere encolar. No es un error: no se
+        encola todavía. Con el error, la confirmación se deshacía."""
+        draft = self._create_invoice()
+        posted = self._create_invoice(state="posted")
+        (draft | posted)._tfhka_enqueue_eligible_for_digitalization()
+        self.assertEqual(draft.tfhka_digitalization_state, "none")
+        self.assertEqual(posted.tfhka_digitalization_state, "queued")
+
+    def test_post_wizard_with_unposted_invoice_does_not_fail(self):
+        """El asistente base, cuando ``action_post`` devuelve otra acción sin
+        publicar (caso de binaural_third_party_invoice)."""
+        invoice = self._create_invoice()
+        action = {"type": "ir.actions.act_window", "res_model": "third.party.move.action.post.alert.wizard"}
+        wizard = self.env["move.action.post.alert.wizard"].create({"move_id": invoice.id})
+        with patch.object(type(self.env["account.move"]), "action_post", return_value=action):
+            wizard.action_confirm()
+        self.assertEqual(invoice.state, "draft")
+        self.assertEqual(invoice.tfhka_digitalization_state, "none")

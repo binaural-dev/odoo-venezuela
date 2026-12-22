@@ -1811,6 +1811,16 @@ msgstr ""
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/account_move.py:0
+msgid ""
+"The following invoices are not posted and cannot be sent to TFHKA:\n"
+"%s"
+msgstr ""
+"Las siguientes facturas no están publicadas y no se pueden enviar a TFHKA:\n"
+"%s"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
 #: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
 msgid "Waiting for %(blocker)s, which is still a draft: confirm it."
 msgstr "Esperando a %(blocker)s, que sigue en borrador: confírmela."
@@ -1891,3 +1901,14 @@ msgstr "%(name)s todavía no puede ir en un lote: el número %(number)s, justo a
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_batch_service.py:0
 msgid "The following invoices already have a reserved TFHKA number and cannot be batched: %(names)s. Digitalize them individually."
 msgstr "Las siguientes facturas ya tienen un número de TFHKA reservado y no pueden ir en un lote: %(names)s. Digitalícelas de forma individual."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid ""
+"Waiting for %(blocker)s, which is in %(state)s: documents are sent to TFHKA "
+"in order. Fix it and retry its digitalization, and this one will follow."
+msgstr ""
+"Esperando a %(blocker)s, que está en %(state)s: los documentos se envían a "
+"TFHKA en orden. Corríjalo y reintente su digitalización; este documento "
+"saldrá después."

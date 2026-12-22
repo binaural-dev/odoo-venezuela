@@ -19,7 +19,7 @@ El tercero del caso viajó con `TipoIdentificacion` «V» y `NumeroIdentificacio
 - Hook `tfhka.digitalization.mixin._tfhka_get_blocking_document()` (por defecto, ninguno): si devuelve un documento, el que espera sigue en `queued` sin enviarse y los de detrás de su diario siguen su curso. El mixin guarda a quién espera, publica una nota por documento esperado, muestra el motivo en la factura y lo lista en el banner («En espera») si alguien tiene que actuar. La hija lo usa para salir después de su padre.
 - Hook `account.move._tfhka_get_reserved_documents_since()`: la validación de salto de numeración cuenta los números que tomó un documento de otro diario. En el staging, la 3180 no podía entrar a la cola porque el 3179 lo había tomado la hija.
 - Traducción al español (es_VE) de los mensajes y del campo.
-- Versión del módulo 20.0.1.0.2, para que Odoo.sh lo actualice (campo nuevo y traducciones).
+- Versión del módulo 20.0.1.0.4, para que Odoo.sh lo actualice (campo nuevo y traducciones).
 
 ## Impact
 

@@ -57,7 +57,7 @@ El tipo y el número de identificación que viajan a TFHKA (comprador, sujeto re
 
 ### Requirement: Número reservado y número en TFHKA
 
-En modo «digitalizar con pago», un documento DEBE (MUST) enviar su correlativo local, salvo que tenga un número reservado en `tfhka_batch_document_number` (un lote, o la factura hija de terceros): entonces DEBE (MUST) enviar ese número, sin renombrarse ni mover la secuencia de su propio diario. El número aceptado por TFHKA DEBE (MUST) guardarse en `tfhka_document_number`, y la descarga del PDF y el número de la factura afectada de NC/ND y retenciones DEBEN (MUST) usarlo cuando exista. Al quitar `is_digitalized`, `tfhka_document_number` DEBE (MUST) vaciarse. Al actualizar a 20.0.1.0.2, los documentos ya digitalizados DEBEN (MUST) recibir su número reservado o, si no tienen, el del diario.
+En modo «digitalizar con pago», un documento DEBE (MUST) enviar su correlativo local, salvo que tenga un número reservado en `tfhka_batch_document_number` (un lote, o la factura hija de terceros): entonces DEBE (MUST) enviar ese número, sin renombrarse ni mover la secuencia de su propio diario. El número aceptado por TFHKA DEBE (MUST) guardarse en `tfhka_document_number`, y la descarga del PDF y el número de la factura afectada de NC/ND y retenciones DEBEN (MUST) usarlo cuando exista. Al quitar `is_digitalized`, `tfhka_document_number` DEBE (MUST) vaciarse. Al actualizar a 20.0.1.0.4, los documentos ya digitalizados DEBEN (MUST) recibir su número reservado o, si no tienen, el del diario.
 
 #### Scenario: Factura normal en modo con pago
 
@@ -77,7 +77,7 @@ En modo «digitalizar con pago», un documento DEBE (MUST) enviar su correlativo
 
 ### Requirement: Documento que espera en la cola
 
-Si `_tfhka_get_blocking_document` devuelve un documento, el cron NO DEBE (MUST NOT) enviar el que espera ni sacarlo de `queued`, y DEBE (MUST) seguir con los de detrás de su mismo ámbito (diario). El hook DEBE (MUST) ser una consulta, sin escribir ni publicar. El sistema DEBE (MUST) guardar a quién espera y desde cuándo, mostrar el motivo en la factura y publicar una sola nota en el chatter por documento esperado, sin depender del idioma. Mientras el esperado no esté en cola ni procesándose (borrador, sin pagar, en error), el documento DEBE (MUST) salir en un bloque «En espera» del banner, con las mismas reglas de acceso que los bloqueados. El aviso DEBE (MUST) borrarse al dejar de esperar. Los documentos en espera NO DEBEN (MUST NOT) ocupar el lote de la corrida.
+Si `_tfhka_get_blocking_document` devuelve un documento, el cron NO DEBE (MUST NOT) enviar el que espera ni sacarlo de `queued`, y DEBE (MUST) seguir con los de detrás de su mismo ámbito (diario). El hook DEBE (MUST) ser una consulta, sin escribir ni publicar. El sistema DEBE (MUST) guardar a quién espera y desde cuándo, mostrar el motivo en la factura y publicar una sola nota en el chatter por documento esperado, sin depender del idioma. Mientras el esperado no esté en cola ni procesándose (borrador, sin pagar, en error), el documento DEBE (MUST) salir en un bloque «En espera» del banner, con las mismas reglas de acceso que los bloqueados. El aviso DEBE (MUST) borrarse al dejar de esperar, y el de un error ya resuelto en su diario NO DEBE (MUST NOT) quedarse mientras espera. Los documentos en espera NO DEBEN (MUST NOT) ocupar el lote de la corrida.
 
 #### Scenario: Documento en espera
 
