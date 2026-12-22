@@ -659,18 +659,27 @@ class AccountRetention(models.Model):
         self._reconcile_all_payments()
         self.write({"state": "emitted", "confirmation_datetime": fields.Datetime.now()})
 
-    def _get_confirmation_time_display(self):
-        """Confirmation time as HH:MM:SS in the user's timezone (context tz).
+    def _get_confirmation_timezone(self):
+        """Timezone used to print the confirmation moment: the retention
+        company's one, or Caracas when the company has none."""
+        self.ensure_one()
+        return self.company_id.partner_id.tz or "America/Caracas"
 
-        Empty unless the retention is issued and has a confirmation moment
-        (retentions confirmed before the field existed have none).
+    def _get_confirmation_datetime_display(self):
+        """Confirmation moment as DD/MM/YYYY HH:MM:SS in the company timezone.
+
+        It does not depend on the user who prints it. Empty unless the
+        retention is issued and has a confirmation moment (retentions
+        confirmed before the field existed have none).
         """
         self.ensure_one()
         if self.state != "emitted" or not self.confirmation_datetime:
             return ""
-        return fields.Datetime.context_timestamp(
-            self, self.confirmation_datetime
-        ).strftime("%H:%M:%S")
+        local = fields.Datetime.context_timestamp(
+            self.with_context(tz=self._get_confirmation_timezone()),
+            self.confirmation_datetime,
+        )
+        return local.strftime("%d/%m/%Y %H:%M:%S")
 
     def _check_duplicate_retention_lines(self):
         """
