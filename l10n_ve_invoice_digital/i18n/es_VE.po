@@ -1830,8 +1830,8 @@ msgstr "Esperando a %(blocker)s, cuya digitalización falló: corríjala y reint
 #. module: l10n_ve_invoice_digital
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
-msgid "Waiting for %(blocker)s, which has not entered the digitalization queue. If the company digitalizes with payment, it enters once it is paid."
-msgstr "Esperando a %(blocker)s, que no ha entrado a la cola de digitalización. Si la compañía digitaliza con pago, entra al pagarse."
+msgid "Waiting for %(blocker)s, which has not been sent to the digitalization queue: generate its digital document (if it must be paid first, register its payment)."
+msgstr "Esperando a %(blocker)s, que no se ha enviado a la cola de digitalización: genere su documento digital (si primero debe pagarse, registre el pago)."
 
 #. module: l10n_ve_invoice_digital
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.tfhka_digitalization_alert
@@ -1879,3 +1879,15 @@ msgstr "La espera requiere acción (TFHKA)"
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_waiting_reason
 msgid "TFHKA Waiting Reason"
 msgstr "Motivo de la espera (TFHKA)"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_batch_service.py:0
+msgid "%(name)s cannot be batched yet: number %(number)s, right before it, is reserved for %(reserved)s, which is not digitalized. Digitalize %(reserved)s first, and then batch %(name)s."
+msgstr "%(name)s todavía no puede ir en un lote: el número %(number)s, justo antes, está reservado para %(reserved)s, que no se ha digitalizado. Digitalice primero %(reserved)s y después ponga %(name)s en el lote."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_batch_service.py:0
+msgid "The following invoices already have a reserved TFHKA number and cannot be batched: %(names)s. Digitalize them individually."
+msgstr "Las siguientes facturas ya tienen un número de TFHKA reservado y no pueden ir en un lote: %(names)s. Digitalícelas de forma individual."

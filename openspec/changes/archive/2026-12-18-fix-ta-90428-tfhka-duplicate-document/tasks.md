@@ -35,3 +35,5 @@
 - [x] 5.3 `tfhka_document_number` se vacía con `is_digitalized` y se rellena en los documentos anteriores (`migrations/20.0.1.0.2`)
 - [x] 5.4 Pruebas de los puntos anteriores, en los dos crons
 - [ ] 5.5 Staging: la hija espera a una padre sin pagar, con su aviso en el banner, y las demás hijas salen
+- [x] 5.6 Validación del consultor (22/12): el número reservado por la hija no es un salto de numeración para la factura siguiente (`_tfhka_get_reserved_documents_since`); un lote exige que la hija ya se haya digitalizado, porque numera corrido y tomaría su número, y rechaza a la hija que ya tiene uno reservado
+- [ ] 5.7 Staging: la factura que sigue a la hija entra a la cola sin renumerar

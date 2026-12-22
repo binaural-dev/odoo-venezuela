@@ -442,7 +442,7 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
         blocker, waiting = self._waiting_pair()
         self._run_waiting_cron(self.CRONS[1], waiting, blocker)
         for state, text in (
-            ("none", "has not entered"),
+            ("none", "has not been sent"),
             ("queued", "already in the queue"),
             ("data_error", "failed"),
         ):

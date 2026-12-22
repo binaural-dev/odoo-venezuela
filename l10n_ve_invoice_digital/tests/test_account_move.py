@@ -8,6 +8,7 @@ from unittest.mock import patch, MagicMock
 from datetime import datetime, timedelta
 import logging
 import runpy
+import tracemalloc
 import requests
 
 from .common import seed_daily_rates
@@ -4119,6 +4120,53 @@ class TestAccountMoveSequenceValidation(TransactionCase):
             inv_b.action_tfhka_generate_digital()
         self.assertIn(inv_a.name, str(e.exception))
         self.assertEqual(inv_b.tfhka_digitalization_state, "none")
+
+    RESERVED_PATCH = (
+        "odoo.addons.l10n_ve_invoice_digital.models.account_move."
+        "AccountMove._tfhka_get_reserved_documents_since"
+    )
+
+    def test_payment_first_mode_reserved_number_is_not_a_gap(self):
+        """Tarea 90428: el número que tomó un documento de otro diario no es
+        un salto; el que falta de verdad, sí."""
+        inv_a = self._create_invoice()
+        inv_b = self._create_invoice()
+        reserved = self._create_invoice()
+        (inv_a | reserved).tfhka_digitalization_state = "success"
+        reserved.name = "OTRO/0001"
+        reserved.flush_recordset(["name"])  # libera su nombre antes de reusarlo
+        reserved.tfhka_batch_document_number = inv_a.sequence_number + 1
+
+        with patch(self.RESERVED_PATCH, lambda move, previous: reserved):
+            inv_b.name = "INV/%04d" % (inv_a.sequence_number + 3)
+            with self.assertRaises(ValidationError):
+                inv_b.action_tfhka_generate_digital()
+            inv_b.name = "INV/%04d" % (inv_a.sequence_number + 2)
+            reserved.tfhka_digitalization_state = "none"
+            with self.assertRaises(ValidationError) as e:
+                inv_b.action_tfhka_generate_digital()
+            self.assertIn(reserved.name, str(e.exception))
+            reserved.tfhka_digitalization_state = "queued"
+            inv_b.action_tfhka_generate_digital()
+        self.assertEqual(inv_b.tfhka_digitalization_state, "queued")
+
+    def test_payment_first_mode_huge_gap_is_reported(self):
+        """Un diario recién alineado con la imprenta salta millones: el error
+        sale sin recorrer los números uno a uno."""
+        inv_a = self._create_invoice()
+        inv_a.tfhka_digitalization_state = "success"
+        inv_b = self._create_invoice()
+        inv_b.name = "INV/180003646"
+        self.assertEqual(inv_b.sequence_number, 180003646)
+        tracemalloc.start()
+        try:
+            with self.assertRaises(ValidationError) as e:
+                inv_b.action_tfhka_generate_digital()
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertIn("numbering gap", str(e.exception))
+        self.assertLess(peak, 100 * 1024 * 1024)
 
     def test_payment_first_mode_previous_already_queued_does_not_block(self):
         inv_a = self._create_invoice()

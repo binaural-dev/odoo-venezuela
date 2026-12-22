@@ -17,6 +17,7 @@ El tercero del caso viajó con `TipoIdentificacion` «V» y `NumeroIdentificacio
 - `send_document` ya enviaba el número reservado en `tfhka_batch_document_number` (lotes) antes que el correlativo local; `binaural_third_party_invoice_digital` (integra-addons) reserva ahí el número de la hija, el siguiente de la secuencia del diario de su padre. Aquí solo cambia el comentario.
 - Campo `account.move.tfhka_document_number`: el número que aceptó TFHKA, guardado en `_register_success`. La hija no se renombra (sigue FDT-00003); la descarga del PDF y el número de la factura afectada de NC/ND y retenciones leen `_get_tfhka_document_number()` (ese campo o, si no hay, `sequence_number`).
 - Hook `tfhka.digitalization.mixin._tfhka_get_blocking_document()` (por defecto, ninguno): si devuelve un documento, el que espera sigue en `queued` sin enviarse y los de detrás de su diario siguen su curso. El mixin guarda a quién espera, publica una nota por documento esperado, muestra el motivo en la factura y lo lista en el banner («En espera») si alguien tiene que actuar. La hija lo usa para salir después de su padre.
+- Hook `account.move._tfhka_get_reserved_documents_since()`: la validación de salto de numeración cuenta los números que tomó un documento de otro diario. En el staging, la 3180 no podía entrar a la cola porque el 3179 lo había tomado la hija.
 - Traducción al español (es_VE) de los mensajes y del campo.
 - Versión del módulo 20.0.1.0.2, para que Odoo.sh lo actualice (campo nuevo y traducciones).
 

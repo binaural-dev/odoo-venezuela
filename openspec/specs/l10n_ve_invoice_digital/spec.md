@@ -391,3 +391,37 @@ Si `_tfhka_get_blocking_document` devuelve un documento, el cron NO DEBE (MUST N
 
 - **WHEN** el documento esperado se digitaliza
 - **THEN** el que esperaba se envía en la siguiente corrida y su aviso desaparece
+
+### Requirement: Salto de numeración antes de encolar en modo con pago
+
+En modo «digitalizar con pago», una factura NO DEBE (MUST NOT) entrar a la cola si falta algún número entre ella y la anterior de su numeración, o si la anterior no ha entrado a la cola. Los números que tomó un documento de otro diario (`tfhka_batch_document_number`, según `_tfhka_get_reserved_documents_since`) NO DEBEN (MUST NOT) contarse como salto, y ese documento DEBE (MUST) haber entrado a la cola como cualquier otro anterior. La misma regla del salto aplica entre las facturas de un lote. Como el lote numera corrido desde el último de la imprenta, un lote NO DEBE (MUST NOT) incluir una factura si el número anterior lo reservó un documento de otro diario que no se ha digitalizado; el error DEBE (MUST) nombrar ese documento. Una factura que ya tiene un número reservado fuera de un lote NO DEBE (MUST NOT) entrar en uno, porque el lote se lo cambiaría: se digitaliza de forma individual.
+
+#### Scenario: Número tomado por la hija de terceros
+
+- **WHEN** la padre tiene el 3178, su hija reservó el 3179 en el diario de terceros y ambas entraron a la cola
+- **THEN** la factura 3180 entra a la cola sin renumerarse
+
+#### Scenario: La hija no ha entrado a la cola
+
+- **WHEN** la hija con el 3179 no se ha enviado a digitalizar
+- **THEN** la 3180 no entra a la cola y el error nombra a la hija
+
+#### Scenario: Salto real
+
+- **WHEN** falta un número que ningún documento reservó
+- **THEN** la factura no entra a la cola y el error dice que hay un salto de numeración
+
+#### Scenario: Lote que saltaría el número de la hija
+
+- **WHEN** la hija tiene reservado el 3179 sin digitalizar y se arma un lote con la 3180, sola o junto con la 3178
+- **THEN** el lote se rechaza con un error que nombra a la hija, sin reservar números en The Factory
+
+#### Scenario: Lote después de digitalizada la hija
+
+- **WHEN** la hija ya se digitalizó con el 3179 y se arma un lote que empieza en la 3180
+- **THEN** la 3180 recibe el número 3180
+
+#### Scenario: La hija dentro de un lote
+
+- **WHEN** se arma un lote que incluye una hija con el 3179 reservado
+- **THEN** el lote se rechaza con un error que nombra a la hija y su número, y ella conserva el 3179

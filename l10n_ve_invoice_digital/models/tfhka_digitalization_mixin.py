@@ -262,9 +262,9 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 "and retry.", **values
             )
         return _(
-            "Waiting for %(blocker)s, which has not entered the digitalization "
-            "queue. If the company digitalizes with payment, it enters once it "
-            "is paid.", **values
+            "Waiting for %(blocker)s, which has not been sent to the digitalization "
+            "queue: generate its digital document (if it must be paid first, "
+            "register its payment).", **values
         )
 
     def _tfhka_hold_if_waiting(self):

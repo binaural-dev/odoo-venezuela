@@ -411,6 +411,19 @@ class AccountMove(models.Model):
         previous = self._tfhka_find_previous_queue_document()
         self._tfhka_check_sequence_gap(previous)
         self._tfhka_check_previous_document_queued(previous)
+        for reserved in self._tfhka_get_reserved_documents_since(previous):
+            self._tfhka_check_previous_document_queued(reserved)
+
+    def _tfhka_get_reserved_documents_since(self, previous):
+        """Hook: documentos que tomaron un número de esta misma numeración
+        entre ``previous`` y esta factura (sin incluir los de ellas), sin
+        llevarlo en su nombre (``tfhka_batch_document_number``). Ninguno por
+        defecto.
+
+        Lo usa la factura hija de terceros, que está en otro diario y toma
+        el número siguiente al de su padre (tarea 90428). Sin contarlo, la
+        factura que sigue parecía tener un salto de numeración."""
+        return self.browse()
 
     def _tfhka_sibling_sequence_journals(self):
         """Journals whose moves are numbered under the exact same ir.sequence
@@ -469,9 +482,21 @@ class AccountMove(models.Model):
         that triggers _inverse_name(). No override wizard -- the gap must be
         resolved in Odoo (fix the irregularity, e.g. a cancelled document
         that ate a number) before digitalizing; TFHKA requires strictly
-        consecutive numbering."""
+        consecutive numbering.
+
+        Numbers taken by a document of another journal (see
+        _tfhka_get_reserved_documents_since) are not a gap: The Factory does
+        receive them, just not under a name of this sequence."""
         self.ensure_one()
-        if previous and self.sequence_number != previous.sequence_number + 1:
+        if not previous:
+            return
+        # Se comparan cantidades, no los números uno a uno: un diario recién
+        # alineado con la imprenta puede saltar millones.
+        missing = self.sequence_number - previous.sequence_number - 1
+        if missing > 0:
+            reserved = self._tfhka_get_reserved_documents_since(previous)
+            missing -= len(set(reserved.mapped("tfhka_batch_document_number")))
+        if missing:
             raise ValidationError(_(
                 "Cannot queue %(name)s for digitalization: there is a numbering gap "
                 "between it and the previous document, %(previous_name)s. Fix the "
