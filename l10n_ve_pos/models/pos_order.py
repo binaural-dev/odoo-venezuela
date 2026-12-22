@@ -169,6 +169,16 @@ class PosOrder(models.Model):
 
     @api.model
     def get_payments_order_refund(self, order_ids):
+        """Payments of the original order(s), for "View Payments Origin".
+
+        ``foreign_amount`` is the one the payment stored. A payment without it
+        (older bundle, backend payment) gets the one derived from its order's
+        rate, the same fallback ``pos.payment._create_payment_moves`` uses in
+        this module (``l10n_ve_pos_igtf`` overrides those moves without it).
+        Nothing is written. A few Bs. (or the change of a
+        few Bs.) is worth 0,00 in foreign currency: the popup must show 0,00,
+        not the amount in Bs. with the foreign symbol (task 88776).
+        """
         if not order_ids:
             return []
         if isinstance(order_ids, int):
@@ -176,7 +186,14 @@ class PosOrder(models.Model):
         orders = self.browse(order_ids).exists()
         if not orders:
             return []
-        return orders.mapped("payment_ids").read()
+        payments = orders.mapped("payment_ids")
+        result = payments.read()
+        for payment, values in zip(payments, result):
+            if not payment.foreign_amount and payment.amount:
+                values["foreign_amount"] = payment.pos_order_id._amount_to_foreign(
+                    payment.amount
+                )
+        return result
 
     @api.model
     def get_refund_foreign_rate(self, order_ids):
@@ -231,6 +248,10 @@ class PosOrder(models.Model):
             original_line = line.refunded_orderline_id
             if original_line and not foreign_price:
                 foreign_price = original_line.foreign_price
+            if not foreign_price and line.price_unit:
+                computed = line._get_foreign_price_from_price_unit()
+                if computed is not None:
+                    foreign_price = computed
             values["foreign_price"] = foreign_price
         return to_create
 

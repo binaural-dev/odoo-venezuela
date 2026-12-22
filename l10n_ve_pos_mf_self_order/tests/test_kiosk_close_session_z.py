@@ -20,10 +20,11 @@ from unittest.mock import patch
 
 from werkzeug.exceptions import Unauthorized
 
-from odoo import Command
+from odoo import Command, fields
 from odoo.exceptions import UserError
 from odoo.tests import HttpCase, TransactionCase, tagged
 
+from odoo.addons.l10n_ve_accountant.tests.common_rates import set_rate
 from odoo.addons.pos_self_order.controllers.orders import PosSelfOrderController
 from odoo.addons.l10n_ve_pos_mf_self_order.controllers.main import (
     L10nVePosMfSelfOrderController,
@@ -53,6 +54,7 @@ class TestKioskCloseSessionZ(TransactionCase):
         if vef and not vef.active:
             vef.active = True
         cls.company.write({"foreign_currency_id": vef.id})
+        set_rate(cls.env, vef, fields.Date.context_today(cls.env.user), cls.company, 36.0)
         admin = cls.env.ref("base.user_admin")
         admin.company_ids |= cls.company
 

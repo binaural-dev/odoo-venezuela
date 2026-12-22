@@ -9,6 +9,7 @@ import { SelectionPopup } from "@point_of_sale/app/components/popups/selection_p
 import { onWillStart } from "@odoo/owl";
 import { makeAwaitable } from "@point_of_sale/app/utils/make_awaitable_dialog";
 import { GT } from "@point_of_sale/app/utils/numbers";
+import { setBufferAmount } from "@l10n_ve_pos/overrides/utils/number_buffer";
 
 // New orders are now associated with the current table, if any.
 patch(PaymentScreen.prototype, {
@@ -106,12 +107,27 @@ patch(PaymentScreen.prototype, {
       line.setAmount(foreignDue, line.currency);
       // Locale-aware formatting: a toFixed() "3.88" would be read as 388 in
       // es_VE, where "." is the thousands separator.
-      this.numberBuffer.set(
+      setBufferAmount(
+        this.numberBuffer,
         this.pos.formatCurrency(foreignDue, line.currency.id, { noSymbol: true })
       );
     } else if (localDueBefore !== 0) {
-      this.numberBuffer.set(
+      setBufferAmount(
+        this.numberBuffer,
         this.pos.formatCurrency(line.getAmount(), undefined, { noSymbol: true })
+      );
+    } else if (line.getAmount()) {
+      // Order already overpaid: remainingDue is 0 and the core proposes the
+      // change. The keyboard works in the currency the line is typed in.
+      setBufferAmount(
+        this.numberBuffer,
+        line.isForeignPayment
+          ? this.pos.formatCurrency(
+              line._localToPaymentCurrency(line.getAmount()),
+              line.currency.id,
+              { noSymbol: true }
+            )
+          : this.pos.formatCurrency(line.getAmount(), undefined, { noSymbol: true })
       );
     } else {
       this.numberBuffer.set(line.amount.toString());
@@ -151,7 +167,7 @@ patch(PaymentScreen.prototype, {
     if (!hasCashPaymentMethod && cur.comp(absAmount, absLimit) === GT) {
       const maxAmount = currentDue < 0 ? -currentDue : currentDue;
       line.setAmount(0);
-      this.numberBuffer.set(maxAmount.toString());
+      setBufferAmount(this.numberBuffer, maxAmount.toString());
       amount = maxAmount;
       this.showMaxValueError();
     }
@@ -218,6 +234,37 @@ patch(PaymentScreen.prototype, {
     const currencyName = payment.foreign_currency_id?.[1] || this.pos.config.currency_id.name;
     return `${methodName} ${currencyName}`;
   },
+  // Etiqueta de un pago de la orden original en "View Payments Origin":
+  // método, nombre del pago (monto local) y monto alterno. El alterno es el
+  // que devuelve get_payments_order_refund (guardado, o derivado de la tasa de
+  // la orden si falta), nunca el monto local: unos Bs. (o el vuelto de unos
+  // Bs.) valen $ 0,00 y se mostraban con el monto en Bs. (tarea 88776).
+  // Un pago en otra moneda (EUR...) muestra además lo cobrado en esa moneda,
+  // que es en la que se teclea: con solo los Bs. y el alterno, el cajero
+  // tecleaba los $ como euros (5,47 € por 5 €). Igual con «Efectivo Bs.» en la
+  // caja USD. No si esa moneda es la alterna: ya está en el alterno. Lo cobrado
+  // va primero, antes de los Bs. y del alterno, igual que la línea del
+  // reembolso (ticket 16941); el nombre del pago (p. ej. «return») queda junto
+  // al método.
+  _paymentOriginLabel(payment) {
+    const method = this._originPaymentName(payment);
+    const foreign = this.pos.formatForeignCurrency(payment.foreign_amount || 0);
+    const paymentCurrencyId = payment.foreign_currency_id?.[0];
+    const showTender =
+      paymentCurrencyId &&
+      payment.amount_currency &&
+      paymentCurrencyId !== this.pos?.config?.foreign_currency_id?.id &&
+      paymentCurrencyId !== this.pos?.config?.currency_id?.id;
+    const displayName = payment.display_name || "";
+    if (!showTender) {
+      return `${method} ${displayName} / ${foreign}`;
+    }
+    const name = payment.name || "";
+    const local =
+      name && displayName.startsWith(name) ? displayName.slice(name.length).trim() : displayName;
+    const tender = this.pos.formatCurrency(payment.amount_currency, paymentCurrencyId);
+    return `${method} ${name ? name + " " : ""}${tender} / ${local} / ${foreign}`;
+  },
   async showPaymentsOrigin() {
     // En Odoo 19, obtener las órdenes origen desde las líneas de reembolso
     const order = this.currentOrder;
@@ -238,6 +285,7 @@ patch(PaymentScreen.prototype, {
       return;
     }
 
+    let payment;
     try {
       // Obtener pagos de las órdenes origen
       const payments = await this.orm.call("pos.order", "get_payments_order_refund", [
@@ -255,13 +303,13 @@ patch(PaymentScreen.prototype, {
       const payment_list = payments.map(el => {
         return {
           id: el.id,
-          label: `${this._originPaymentName(el)} ${el.display_name || ""} / ${this.pos.formatForeignCurrency(el.foreign_amount || el.amount || 0)}`,
+          label: this._paymentOriginLabel(el),
           isSelected: false,
           item: el,
         }
       });
 
-      await makeAwaitable(this.dialog, SelectionPopup, {
+      payment = await makeAwaitable(this.dialog, SelectionPopup, {
         title: _t("Pagos de la orden original"),
         list: payment_list,
       });
@@ -271,6 +319,85 @@ patch(PaymentScreen.prototype, {
         title: _t("Error"),
         body: _t("No se pudieron obtener los pagos de la orden original"),
       });
+      return;
     }
-  }
+    // Cerrar el popup sin elegir no agrega nada.
+    if (payment) {
+      await this._addRefundLineFromOrigin(payment);
+    }
+  },
+  // Pago de la orden original elegido en "View Payments Origin": agrega al
+  // reembolso una línea con su método y su monto, por el mismo camino que el
+  // cajero (botón del método y teclado). Así aplican el IGTF fijo del
+  // reembolso, la tasa de la venta y la moneda del pago. Nunca devuelve más de
+  // lo que falta: si el pago original es mayor (reembolso parcial), queda la
+  // precarga de lo adeudado (tarea 88776).
+  async _addRefundLineFromOrigin(payment) {
+    const order = this.currentOrder;
+    const methodId = payment.payment_method_id?.[0];
+    if (payment.is_change) {
+      this.dialog.add(AlertDialog, {
+        title: _t("Change of the sale"),
+        body: _t("This payment is the change given in the sale: it is not refunded."),
+      });
+      return false;
+    }
+    const method = this.payment_methods_from_config.find((m) => m.id === methodId);
+    if (!method) {
+      this.dialog.add(AlertDialog, {
+        title: _t("Payment method not available"),
+        body: _t("The payment method %(method)s is not available in this register.", {
+          method: payment.payment_method_id?.[1] || "",
+        }),
+      });
+      return false;
+    }
+    if (this.pos.currency.isZero(order.remainingDue)) {
+      this.notification.add(_t("There is nothing left to refund."), { type: "info" });
+      return false;
+    }
+    const paymentCurrencyId = payment.foreign_currency_id?.[0];
+    const currency = paymentCurrencyId
+      ? method.availableCurrencies.find((item) => item.id === paymentCurrencyId)
+      : undefined;
+    if (!(await this.addNewPaymentLine(method, currency ? { currency } : {}))) {
+      return false;
+    }
+    const line = this.selectedPaymentLine;
+    // Con terminal de pago el monto lo maneja su flujo: queda la precarga.
+    if (!line || line.payment_method_id !== method || method.payment_terminal) {
+      return true;
+    }
+    const { original, prefilled, currency: lineCurrency, format } =
+      this._paymentOriginInputAmounts(payment, line);
+    // Recorta solo si el pago original es menor por más de un céntimo: un
+    // céntimo de redondeo entre monedas dejaría 0,01 por devolver. Sin monto
+    // en esa moneda (pago viejo u otra moneda) queda la precarga.
+    if (
+      original &&
+      typeof lineCurrency?.comp === "function" &&
+      lineCurrency.comp(Math.abs(prefilled) - Math.abs(original), lineCurrency.rounding) === GT
+    ) {
+      this.updateSelectedPaymentline(prefilled < 0 ? -Math.abs(original) : Math.abs(original));
+      setBufferAmount(
+        this.numberBuffer,
+        format(this._paymentOriginInputAmounts(payment, line).prefilled)
+      );
+    }
+    return true;
+  },
+  // Monto del pago original y de la línea nueva en la moneda en que se teclea
+  // la línea (la del pago, la alterna o la de la caja). El pago original solo
+  // cuenta si se cobró en esa misma moneda.
+  _paymentOriginInputAmounts(payment, line) {
+    const currency = line.currency;
+    const sameCurrency = (payment.foreign_currency_id?.[0] || this.pos.currency.id) === currency.id;
+    const isForeign = line.isForeignPayment;
+    return {
+      original: sameCurrency ? (isForeign ? payment.amount_currency : payment.amount) || 0 : 0,
+      prefilled: (isForeign ? line.amount_currency : line.amount) || 0,
+      currency,
+      format: (value) => this.pos.formatCurrency(value, currency.id, { noSymbol: true }),
+    };
+  },
 })

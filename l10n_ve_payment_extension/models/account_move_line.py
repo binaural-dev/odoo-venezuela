@@ -27,6 +27,22 @@ class AccountMoveLine(models.Model):
                 continue
             line.ciu_id = line.product_id.ciu_ids[0]
 
+    def _prepare_reconciliation_single_partial(
+        self, debit_values, credit_values, shadowed_aml_values=None, **kwargs
+    ):
+        """Odoo 20 reconciles in company currency whenever `no_exchange_difference`
+        is set, so the partial of a retention paid in the document currency lost the
+        exact amount (the debit side was rebuilt from the company-currency balance).
+        A retention reconciliation keeps the document currency, as in Odoo 19, and
+        still skips the exchange difference through the non recursive key."""
+        if self.env.context.get("l10n_ve_exchange_is_retention_reconcile"):
+            self = self.with_context(
+                no_exchange_difference=False, no_exchange_difference_no_recursive=True
+            )
+        return super()._prepare_reconciliation_single_partial(
+            debit_values, credit_values, shadowed_aml_values=shadowed_aml_values, **kwargs
+        )
+
     @api.model
     def _prepare_reconciliation_amls(self, values_list, shadowed_aml_values=None):
         # 1. Dejar que Odoo ejecute el bucle while True original

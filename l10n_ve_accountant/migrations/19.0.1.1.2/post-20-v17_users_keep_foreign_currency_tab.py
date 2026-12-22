@@ -16,12 +16,14 @@ If it does not run: the tab with the $ totals disappears for everyone on every m
 
 How to revert: remove the users from the group in Settings. No other data is touched.
 
+upgrade-util is imported only once there is something to do: with this module at
+19.0.1.1.3 the script runs on every database that updates it, born in 19 included, and
+those may not have upgrade-util.
+
 Task: https://binaural.odoo.com/odoo/action-1963/4199/action-345/82849
 """
 
 import logging
-
-from odoo.upgrade import util
 
 _logger = logging.getLogger(__name__)
 
@@ -29,6 +31,7 @@ _logger = logging.getLogger(__name__)
 def migrate(cr, version):
     if not version or not version.startswith("17."):
         return
+    from odoo.upgrade import util
 
     env = util.env(cr)
     group = env.ref("l10n_ve_accountant.group_foreign_currency_view_accountant", raise_if_not_found=False)

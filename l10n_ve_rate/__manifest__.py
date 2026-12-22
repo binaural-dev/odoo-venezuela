@@ -7,7 +7,7 @@
     "author": "binaural-dev",
     "website": "https://binauraldev.com/",
     "category": "Technical",
-    "version": "20.0.1.0.0",
+    "version": "20.0.1.0.1",
     "depends": ["base", "l10n_ve_base"],
     "data": [
         "views/res_config_settings.xml",

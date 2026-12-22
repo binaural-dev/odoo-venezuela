@@ -201,9 +201,9 @@ class TestPosIgtfPaymentMoveRate(TestPosSessionAccountingBase):
 
         self.assertAlmostEqual(sum(term_lines.mapped("balance")), -BASE)
         self.assertEqual(invoice.move_type, "out_refund")
-        self.assertFalse(invoice.bi_igtf)
-        self.assertFalse(invoice.alter_bi_igtf)
-        self.assertFalse(invoice.igtf_top_aply)
+        self.assertAlmostEqual(invoice.bi_igtf, BASE)
+        self.assertAlmostEqual(invoice.alter_bi_igtf, IGTF)
+        self.assertAlmostEqual(invoice.igtf_top_aply, BASE * 0.03)
         igtf_line = igtf_move.line_ids.filtered(lambda line: line.account_id == self.igtf_account)
         self.assertAlmostEqual(igtf_line.debit, IGTF)
         self.assertAlmostEqual((igtf_move.line_ids - igtf_line).credit, IGTF)

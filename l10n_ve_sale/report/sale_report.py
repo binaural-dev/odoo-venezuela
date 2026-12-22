@@ -19,8 +19,16 @@ class SaleReport(models.Model):
                 "SUM(%s + (%s / COALESCE(NULLIF(%s, 0.0), 1.0) * (%s - %s)))",
                 subtotal, subtotal, table.price_subtotal, table.price_total, table.price_subtotal,
             ),
-            "foreign_currency_id": table.order_id.foreign_currency_id,
+            "foreign_currency_id": SQL(
+                "COALESCE(%s, %s)",
+                table.order_id.foreign_currency_id,
+                table.order_id.company_id.foreign_currency_id,
+            ),
         }
+
+    def _groupby_list(self, table):
+        """The company's alternate currency is the fallback of the order's one."""
+        return super()._groupby_list(table) + [table.order_id.company_id.foreign_currency_id]
 
     @api.model
     def get_view(self, view_id=None, view_type="form", **options):

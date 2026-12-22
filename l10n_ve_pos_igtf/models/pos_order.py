@@ -1,5 +1,5 @@
 from odoo import api, models, fields, _
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_is_zero, float_round
 
 
@@ -8,8 +8,12 @@ class PosOrder(models.Model):
 
     igtf_amount = fields.Float()
     bi_igtf = fields.Float()
+    # IGTF de la orden en la moneda de la COMPAÑÍA (Bs.), firmado como
+    # `igtf_amount`. Lo llena el PdV en cajas de otra moneda (tarea 88203);
+    # 0 = «no calculado en Bs.» y se convierte `igtf_amount` como siempre.
+    company_igtf_amount = fields.Float(string="IGTF Amount in Company Currency")
 
-    # NO declarar igtf_amount / bi_igtf en _load_pos_data_fields: eso los
+    # NO declarar igtf_amount / bi_igtf / company_igtf_amount en _load_pos_data_fields: eso los
     # convierte en campos REACTIVOS del modelo JS, y update_igtf() los escribe
     # (incluso desde PosOrder.setup()). Cada escritura marca el registro
     # `_dirty`, lo que dispara el ciclo de sincronización/render del POS y
@@ -31,11 +35,136 @@ class PosOrder(models.Model):
         self.ensure_one()
         return self.currency_id.round(self.amount_total + self.igtf_amount)
 
+    @api.model
+    def get_refund_igtf(self, order_ids, exclude_order_ids=None):
+        """IGTF cobrado en las órdenes originales y lo ya devuelto por reembolsos.
+
+        Un reembolso devuelve el IGTF COBRADO en la orden original sin importar
+        con qué métodos se reembolse. Con estos datos se revisa el tope del IGTF
+        de un reembolso (``_check_refund_igtf_cap``).
+
+        Todos los montos son POSITIVOS (abs) y están en la moneda de la orden,
+        salvo ``company_igtf_amount`` y ``refunded_company_igtf_amount``, que
+        están en la moneda de la compañía (Bs.) y valen 0 si la venta no tiene
+        su IGTF calculado en Bs. (órdenes anteriores a la tarea 88203).
+        ``refunded_*`` suman los reembolsos ya validados (ni borrador ni
+        cancelados) de cada original; cuando un mismo reembolso toca varias
+        originales, su IGTF se reparte entre ellas por monto de líneas.
+
+        :param order_ids: ids de las órdenes originales.
+        :param exclude_order_ids: reembolsos que no se cuentan (el que se está
+            validando).
+        :return: lista de dicts, uno por orden original.
+        """
+        if isinstance(order_ids, int):
+            order_ids = [order_ids]
+        originals = self.browse(order_ids or []).exists()
+        if not originals:
+            return []
+        refund_lines = self.env["pos.order.line"].search(
+            [
+                ("refunded_orderline_id.order_id", "in", originals.ids),
+                ("order_id.state", "not in", ("draft", "cancel")),
+                ("order_id", "not in", list(exclude_order_ids or [])),
+            ]
+        )
+        refunded = {
+            order.id: {
+                "amount_total": 0.0,
+                "igtf_amount": 0.0,
+                "bi_igtf": 0.0,
+                "company_igtf_amount": 0.0,
+            }
+            for order in originals
+        }
+        for refund in refund_lines.order_id:
+            lines = refund_lines.filtered(lambda line: line.order_id == refund)
+            # Denominador: TODAS las líneas reembolsadas del reembolso, no solo
+            # las de las originales consultadas. Valor absoluto de la SUMA (una
+            # línea de descuento resta), igual que el frontend.
+            total = abs(
+                sum(refund.lines.filtered("refunded_orderline_id").mapped("price_subtotal_incl"))
+            )
+            for original in lines.refunded_orderline_id.order_id:
+                share_lines = lines.filtered(
+                    lambda line: line.refunded_orderline_id.order_id == original
+                )
+                amount = abs(sum(share_lines.mapped("price_subtotal_incl")))
+                values = refunded[original.id]
+                values["amount_total"] += amount
+                if refund.amount_total < 0:
+                    ratio = amount / total if total else 0.0
+                    values["igtf_amount"] += abs(refund.igtf_amount) * ratio
+                    values["bi_igtf"] += abs(refund.bi_igtf) * ratio
+                    values["company_igtf_amount"] += (
+                        abs(refund.company_igtf_amount) * ratio
+                    )
+                elif original.amount_total:
+                    # Cambio con total neto positivo: su IGTF es el de una
+                    # venta nueva, no devuelve nada. Cuenta la parte de la
+                    # ORIGINAL que devolvió, para que un reembolso posterior
+                    # no devuelva de más.
+                    ratio = amount / abs(original.amount_total)
+                    values["igtf_amount"] += abs(original.igtf_amount) * ratio
+                    values["bi_igtf"] += abs(original.bi_igtf) * ratio
+                    values["company_igtf_amount"] += (
+                        abs(original.company_igtf_amount) * ratio
+                    )
+        return [
+            {
+                "id": order.id,
+                "amount_total": abs(order.amount_total),
+                "igtf_amount": abs(order.igtf_amount),
+                "bi_igtf": abs(order.bi_igtf),
+                "company_igtf_amount": abs(order.company_igtf_amount),
+                "refunded_amount_total": order.currency_id.round(
+                    refunded[order.id]["amount_total"]
+                ),
+                "refunded_igtf_amount": order.currency_id.round(
+                    refunded[order.id]["igtf_amount"]
+                ),
+                "refunded_bi_igtf": order.currency_id.round(
+                    refunded[order.id]["bi_igtf"]
+                ),
+                "refunded_company_igtf_amount": order.company_id.currency_id.round(
+                    refunded[order.id]["company_igtf_amount"]
+                ),
+            }
+            for order in originals
+        ]
+
+    def _check_refund_igtf_cap(self):
+        """El IGTF de un reembolso no puede superar el IGTF pendiente de devolver
+        de sus órdenes originales (cobrado menos lo ya devuelto)."""
+        self.ensure_one()
+        originals = self.lines.refunded_orderline_id.order_id
+        # Un cambio con total neto positivo no es un reembolso de IGTF.
+        if not originals or self.amount_total >= 0:
+            return
+        data = self.get_refund_igtf(originals.ids, exclude_order_ids=self.ids)
+        pending = sum(
+            max(item["igtf_amount"] - item["refunded_igtf_amount"], 0.0)
+            for item in data
+        )
+        if abs(self.igtf_amount) > pending + self.currency_id.rounding:
+            raise ValidationError(
+                _(
+                    "The IGTF of refund %(order)s (%(igtf)s) exceeds the IGTF "
+                    "pending to be refunded from the original order (%(pending)s). "
+                    "A refund only returns the IGTF that was charged on the sale.",
+                    order=self.name,
+                    igtf=self.currency_id.format(abs(self.igtf_amount)),
+                    pending=self.currency_id.format(pending),
+                )
+            )
+
     def action_pos_order_paid(self):
         self.ensure_one()
 
         if self.currency_id.is_zero(self.igtf_amount):
             return super().action_pos_order_paid()
+
+        self._check_refund_igtf_cap()
 
         # Copia deliberada de point_of_sale/models/pos_order.py::
         # action_pos_order_paid (Odoo 20). El core compara amount_total contra
@@ -113,7 +242,9 @@ class PosOrder(models.Model):
 
         Returns one dict per original order, with positive amounts: ``id``,
         ``amount_total`` (invoice total still to refund), ``igtf_amount``,
-        ``bi_igtf`` and ``foreign_igtf_amount`` (IGTF in the alternate currency).
+        ``bi_igtf``, ``foreign_igtf_amount`` (IGTF in the alternate currency)
+        and ``company_igtf_amount`` (IGTF in the currency of the company, 0 when
+        the sale did not store it).
         """
         if not order_ids:
             return []
@@ -128,6 +259,7 @@ class PosOrder(models.Model):
         self.ensure_one()
         currency = self.currency_id
         foreign_currency = self.company_id.foreign_currency_id or currency
+        company_currency = self.company_id.currency_id
         charged = {
             "amount_total": abs(self.amount_total),
             "igtf_amount": abs(self.igtf_amount),
@@ -135,6 +267,7 @@ class PosOrder(models.Model):
             "foreign_igtf_amount": abs(
                 sum(self.payment_ids.filtered("include_igtf").mapped("foreign_igtf_amount"))
             ),
+            "company_igtf_amount": abs(self.company_igtf_amount),
         }
         refunded = dict.fromkeys(charged, 0.0)
         refund_lines = self.lines.refund_orderline_ids.filtered(
@@ -151,9 +284,15 @@ class PosOrder(models.Model):
             refunded["foreign_igtf_amount"] += (
                 abs(sum(refund_igtf.mapped("foreign_igtf_amount"))) * share
             )
+            refunded["company_igtf_amount"] += abs(refund.company_igtf_amount) * share
         remaining = {"id": self.id}
         for key, value in charged.items():
-            rounding = foreign_currency if key == "foreign_igtf_amount" else currency
+            if key == "foreign_igtf_amount":
+                rounding = foreign_currency
+            elif key == "company_igtf_amount":
+                rounding = company_currency
+            else:
+                rounding = currency
             remaining[key] = max(rounding.round(value - refunded[key]), 0.0)
         return remaining
 
@@ -176,6 +315,7 @@ class PosOrder(models.Model):
             igtf = self.currency_id[:1].round(sum(payments.mapped("igtf_amount")))
             metadata["igtf_amount"] = igtf
             metadata["foreign_igtf_amount"] = sum(payments.mapped("foreign_igtf_amount"))
+            metadata["company_igtf_amount"] = sum(payments.mapped("company_igtf_amount"))
             if igtf and partner:
                 entry["account.move.line"]["amount_currency"] -= igtf
         return result

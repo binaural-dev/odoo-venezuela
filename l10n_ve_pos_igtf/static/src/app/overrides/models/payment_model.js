@@ -7,6 +7,7 @@ patch(PosPayment.prototype, {
     super.setup(...arguments);
     this.igtf_amount = vals.igtf_amount || 0;
     this.foreign_igtf_amount = vals.foreign_igtf_amount || 0;
+    this.company_igtf_amount = vals.company_igtf_amount || 0;
   },
   set_include_igtf(value) {
     this.include_igtf = value;
@@ -58,6 +59,10 @@ patch(PosPayment.prototype, {
     }
     const diff = this.currency.round(a - b);
     return diff > 0 ? GT : diff < 0 ? LT : EQ;
+  },
+  // IGTF de la línea en la moneda de la compañía (Bs.); 0 = no calculado.
+  set_company_igtf_amount(amount) {
+    this.company_igtf_amount = amount
   },
   set_foreign_amount(amount) {
     // The "covers what is due" clamp of l10n_ve_pos does not know the IGTF
