@@ -1693,38 +1693,38 @@ msgid "Current Donations"
 msgstr "Vigentes"
 
 #. module: l10n_ve_donation
+#. odoo-python
 #: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
-#, python-format
 msgid "the In-Kind Donation Expense Account of the company"
 msgstr "la Cuenta de gasto de donaciones en especie de la compañía"
 
 #. module: l10n_ve_donation
+#. odoo-python
 #: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
-#, python-format
 msgid "the Received Donations Accounts of the company"
 msgstr "las Cuentas de donaciones recibidas de la compañía"
 
 #. module: l10n_ve_donation
+#. odoo-python
 #: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
-#, python-format
 msgid "the account of the location %s"
 msgstr "la cuenta de la ubicación %s"
 
 #. module: l10n_ve_donation
+#. odoo-python
 #: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
-#, python-format
 msgid "Donation configuration pending: %s."
 msgstr "Configuración de donaciones pendiente: %s."
 
 #. module: l10n_ve_donation
+#. odoo-python
 #: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
-#, python-format
 msgid "Mark the warehouse as a donation warehouse first."
 msgstr "Marque primero el almacén como almacén de donación."
 
 #. module: l10n_ve_donation
+#. odoo-python
 #: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
-#, python-format
 msgid "The warehouse cannot stop being a donation warehouse: its donation operation types have %(count)s pending transfers (neither done nor cancelled). Validate or cancel them first."
 msgstr "El almacén no puede dejar de ser almacén de donación: sus tipos de operación de donación tienen %(count)s traslados pendientes (ni hechos ni cancelados). Valídelos o cancélelos primero."
 
