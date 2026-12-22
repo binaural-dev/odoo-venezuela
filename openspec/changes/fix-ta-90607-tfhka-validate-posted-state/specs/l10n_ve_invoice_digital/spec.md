@@ -28,3 +28,8 @@ Una factura (`account.move`) DEBE (MUST) estar publicada (`state = 'posted'`) pa
 
 - **WHEN** se llama el botón o se encola una factura publicada
 - **THEN** la factura queda en estado `queued`, como antes
+
+#### Scenario: Confirmación que no publica la factura
+
+- **WHEN** se confirma una factura con hijas de terceros en borrador y se abre el asistente de facturas de terceros, con la factura aún en borrador
+- **THEN** el sistema no muestra error ni la encola, y entra a la cola cuando ese asistente la publica
