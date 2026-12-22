@@ -1,6 +1,6 @@
 {
     "name": "Venezuela - Integración de Punto de Venta con Maquina Fiscal",
-    "version": "19.0.3.3.0",
+    "version": "19.0.3.4.0",
     "category": "Accounting",
     "summary": "Venezuela - Integración de Punto de Venta con Maquina Fiscal (Web Serial API)",
     "sequence": "1",
@@ -42,6 +42,9 @@
             "l10n_ve_pos_mf/static/src/xml/*.xml",
             "l10n_ve_pos_mf/static/src/components/**/*.xml",
             "l10n_ve_pos_mf/static/src/css/*.css",
+        ],
+        "web.assets_tests": [
+            "l10n_ve_pos_mf/static/tests/tours/**/*",
         ],
         # Unit tests (hoot)
         "web.assets_unit_tests": [
