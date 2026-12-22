@@ -292,3 +292,71 @@ class TestReconcileFromJournalItems(ForeignExchangeDiffMixin, TransactionCase):
         self._confirm(wizard)
         self.assertEqual(newer.payment_state, "paid")
         self.assertEqual(older.payment_state, "not_paid")
+
+    # -- how each invoice ends up: partial payments and credits above the total ----------------
+
+    def _assert_summary_is_the_result(self, wizard, invoices):
+        """What the window showed before saving is what the invoices ended up with."""
+        shown = {row.document_id: (row.residual_after, row.payment_state, row.residual_before)
+                 for row in wizard.summary_ids}
+        self.assertEqual(set(shown), set(invoices))
+        before = {invoice: invoice.amount_residual for invoice in invoices}
+        for invoice in invoices:
+            self.assertAlmostEqual(shown[invoice][2], before[invoice], places=2)
+        self._confirm(wizard)
+        for invoice in invoices:
+            self.assertAlmostEqual(invoice.amount_residual, shown[invoice][0], places=2, msg=invoice.name)
+            self.assertEqual(invoice.payment_state, shown[invoice][1], invoice.name)
+
+    def test_partial_payments_in_usd_and_bs_on_several_invoices(self):
+        older = self._invoice(100.0, date=self.booking_date)
+        newer = self._invoice(100.0, date=self.booking_date + timedelta(days=1))
+        usd = self._payment(60.0)
+        bs = self._entry(self.receivable, -2500.0)  # 2.500 Bs: a credit in the company currency
+        wizard = self._open(older, newer, usd, bs)
+        self.assertEqual(wizard.plan_ids.filtered("apply").line_id, self._line(usd) | self._line(bs))
+        self.assertEqual(len(wizard.summary_ids), 2)
+        rows = {row.document_id: row for row in wizard.summary_ids}
+        self.assertEqual(rows[older].payment_state, "paid", "The oldest invoice is paid first")
+        self.assertEqual(rows[newer].payment_state, "partial")
+        self.assertGreater(rows[newer].residual_after, 0.0)
+        self.assertLess(rows[newer].residual_after, 100.0)
+        last_rows = {}
+        for plan in wizard.plan_ids.sorted("sequence"):
+            last_rows[plan.line_id] = plan
+        for plan in last_rows.values():
+            self.assertAlmostEqual(plan.credit_left, 0.0, places=2, msg="Both credits are used up")
+        self._assert_summary_is_the_result(wizard, older | newer)
+
+    def test_credits_above_the_invoices_leave_the_rest_available(self):
+        older = self._invoice(100.0, date=self.booking_date)
+        newer = self._invoice(100.0, date=self.booking_date + timedelta(days=1))
+        big, small = self._payment(150.0), self._payment(80.0)
+        wizard = self._open(older, newer, big, small)
+        for row in wizard.summary_ids:
+            self.assertEqual(row.payment_state, "paid")
+            self.assertAlmostEqual(row.residual_after, 0.0, places=2)
+        # 230 USD against 200 USD: 30 USD stay on the last row of a credit, as on the invoice.
+        last_rows = {}
+        for plan in wizard.plan_ids.sorted("sequence"):
+            last_rows[plan.line_id] = plan
+        self.assertAlmostEqual(sum(plan.credit_left for plan in last_rows.values()), 30.0, places=2)
+        shown = {line: plan.credit_left for line, plan in last_rows.items()}
+        self._assert_summary_is_the_result(wizard, older | newer)
+        for line, left in shown.items():
+            self.assertAlmostEqual(abs(line.amount_residual_currency), left, places=2)
+
+    def test_one_payment_above_the_invoice_is_the_same_as_from_the_invoice(self):
+        invoice, payment = self._invoice(100.0), self._payment(150.0)
+        control, control_payment = self._invoice(100.0), self._payment(150.0)
+        control.js_assign_outstanding_line(self._line(control_payment).id)
+        wizard = self._open(invoice, payment)
+        self.assertAlmostEqual(wizard.plan_ids.credit_left, abs(self._line(control_payment).amount_residual_currency),
+                               places=2)
+        self.assertAlmostEqual(wizard.plan_ids.credit_left, 50.0, places=2)
+        self.assertEqual(wizard.summary_ids.payment_state, "paid")
+        self.assertEqual(wizard.summary_ids.payment_state_label, dict(
+            self.env["account.move"]._fields["payment_state"]._description_selection(self.env))["paid"])
+        self._assert_summary_is_the_result(wizard, invoice)
+        self.assertEqual(invoice.payment_state, control.payment_state)
+        self.assertAlmostEqual(abs(self._line(payment).amount_residual_currency), 50.0, places=2)

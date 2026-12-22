@@ -369,6 +369,26 @@ class AccountMove(models.Model):
         bs = abs(line.amount_residual_currency if revalorize else line.amount_residual)
         return line.currency_id._convert(bs, self.currency_id, self.company_id, date), date
 
+    def _l10n_ve_advance_conversion_info(self, line):
+        """What the «Apply advance» window shows for the Bs advance `line` against this invoice (ticket 88205):
+        the fixed Bs, the historic date and rate, the date and rate of the conversion adjustment and the amount
+        in the invoice's currency with each option."""
+        self.ensure_one()
+        company = self.company_id
+        foreign = self.currency_id
+        amount_historic, historic_date = self._l10n_ve_advance_amount_date(line, False)
+        amount_revalorized, conversion_date = self._l10n_ve_advance_amount_date(line, True)
+        rate = lambda date: foreign._get_conversion_rate(foreign, company.currency_id, company, date)
+        return {
+            "amount_bs": abs(line.amount_residual_currency),
+            "historic_date": historic_date,
+            "historic_rate": rate(historic_date),
+            "conversion_date": conversion_date,
+            "conversion_rate": rate(conversion_date),
+            "amount_historic": amount_historic,
+            "amount_revalorized": amount_revalorized,
+        }
+
     def _l10n_ve_revalorize_choice(self, payment):
         """True = tasa de la fecha mayor entre factura y anticipo; False = histórico (tasa del día del anticipo).
 

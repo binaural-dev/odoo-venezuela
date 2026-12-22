@@ -198,6 +198,7 @@ msgstr "Dominio cuentas destino"
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_res_partner__display_name
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_wizard_accounting_reports__display_name
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard__display_name
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard_plan__display_name
 msgid "Display Name"
 msgstr "Nombre en pantalla"
 
@@ -893,6 +894,7 @@ msgstr "Fecha de la tasa histórica"
 
 #. module: l10n_ve_igtf
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__historic_rate
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard_plan__historic_rate
 msgid "Historic rate"
 msgstr "Tasa histórica"
 
@@ -908,11 +910,13 @@ msgstr "Tasa aplicada"
 
 #. module: l10n_ve_igtf
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__amount_historic
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard_plan__amount_historic
 msgid "Historic amount"
 msgstr "Monto histórico"
 
 #. module: l10n_ve_igtf
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_revalorize_advance_wizard__amount_revalorized
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard_plan__amount_revalorized
 msgid "Conversion adjustment amount"
 msgstr "Monto con Ajuste de Conversión"
 
@@ -940,14 +944,14 @@ msgstr "Monto a aplicar"
 #. module: l10n_ve_igtf
 #: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__l10n_ve_revalorize_advance_wizard__choice__revalorized
 #: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.revalorize_advance_wizard_form
-#: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__l10n_ve_reconcile_wizard__revalorize_choice__revalorized
+#: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__l10n_ve_reconcile_wizard_plan__revalorize_choice__revalorized
 msgid "Conversion adjustment"
 msgstr "Ajuste de Conversión"
 
 #. module: l10n_ve_igtf
 #: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__l10n_ve_revalorize_advance_wizard__choice__historic
 #: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.revalorize_advance_wizard_form
-#: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__l10n_ve_reconcile_wizard__revalorize_choice__historic
+#: model:ir.model.fields.selection,name:l10n_ve_igtf.selection__l10n_ve_reconcile_wizard_plan__revalorize_choice__historic
 msgid "Historic"
 msgstr "Histórico"
 
@@ -1170,16 +1174,7 @@ msgid "Foreign Currency"
 msgstr "Moneda alterna"
 
 #. module: l10n_ve_igtf
-#: model:ir.model.fields,help:l10n_ve_igtf.field_l10n_ve_reconcile_wizard__revalorize_choice
-msgid ""
-"Bs. advance against an invoice in another currency: apply the historic "
-"amount or the conversion adjustment, as in the invoice."
-msgstr ""
-"Anticipo en Bs. contra una factura en otra moneda: aplicar el monto "
-"histórico o el ajuste de conversión, como en la factura."
-
-#. module: l10n_ve_igtf
-#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard__revalorize_choice
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard_plan__revalorize_choice
 msgid "Bs. advance amount to apply"
 msgstr "Monto del anticipo en Bs. a aplicar"
 
@@ -1202,3 +1197,93 @@ msgstr "Conciliar apuntes contables con las reglas de la factura"
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard__revalorize_needed
 msgid "Revalorize Needed"
 msgstr "Requiere revalorización"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard_plan__advance_bs
+msgid "Advance (fixed Bs)"
+msgstr "Anticipo (Bs fijos)"
+
+#. module: l10n_ve_igtf
+#. odoo-python
+#: code:addons/l10n_ve_igtf/wizard/move_line_reconcile_wizard.py:0
+msgid ""
+"Advance cross entry: only the cross reconciles it, and unreconciling the "
+"cross cancels it. Undo it from the payment or the invoice."
+msgstr ""
+"Asiento de cruce de anticipo: solo lo concilia el cruce, y al desconciliar "
+"el cruce se cancela. Se deshace desde el pago o desde la factura."
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.view_l10n_ve_reconcile_wizard_form_igtf
+msgid "Applied as"
+msgstr "Se aplica como"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard__advance_plan_ids
+msgid "Bs advances"
+msgstr "Anticipos en Bs"
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.view_l10n_ve_reconcile_wizard_form_igtf
+msgid "Bs advances: rates and amount with each option"
+msgstr "Anticipos en Bs: tasas y monto con cada opción"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,help:l10n_ve_igtf.field_l10n_ve_reconcile_wizard_plan__revalorize_choice
+msgid ""
+"Bs. advance against an invoice in another currency: apply the historic "
+"amount or the conversion adjustment, as in the invoice. Only chosen here in "
+"the Mixed mode; otherwise the payment decides."
+msgstr ""
+"Anticipo en Bs. contra una factura en otra moneda: aplicar el monto "
+"histórico o el Ajuste de Conversión, como en la factura. Solo se elige aquí "
+"en el modo Mixto; en los demás modos lo define el pago."
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard_plan__company_currency_id
+msgid "Company Currency"
+msgstr "Moneda de la compañía"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard_plan__conversion_date
+msgid "Conversion date"
+msgstr "Fecha de conversión"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard_plan__conversion_rate
+msgid "Conversion rate"
+msgstr "Tasa de conversión"
+
+#. module: l10n_ve_igtf
+#: model:ir.model,name:l10n_ve_igtf.model_l10n_ve_reconcile_wizard_plan
+msgid "Credit to apply to an invoice from Journal Items"
+msgstr "Crédito a aplicar a una factura desde Apuntes contables"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard_plan__historic_date
+msgid "Historic date"
+msgstr "Fecha histórica"
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.view_l10n_ve_reconcile_wizard_form_igtf
+msgid ""
+"Historic: the Bs of the advance at the rate of the advance date. Conversion adjustment: the Bs at\n"
+"                    the rate of the later date between the invoice rate date and the advance date.\n"
+"                    <span invisible=\"not revalorize_mixed\">In the Mixed mode choose the option of each advance in\n"
+"                    the list above and press Recalculate.</span>"
+msgstr ""
+"Histórico: los Bs del anticipo a la tasa de la fecha del anticipo. Ajuste de"
+" Conversión: los Bs a la tasa de la fecha mayor entre la fecha de tasa de la"
+" factura y la fecha del anticipo. <span invisible=\"not "
+"revalorize_mixed\">En el modo Mixto elija la opción de cada anticipo en la "
+"lista de arriba y pulse Recalcular.</span>"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard_plan__revalorize_applies
+msgid "Revalorize Applies"
+msgstr "Aplica revalorización"
+
+#. module: l10n_ve_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard__revalorize_mixed
+msgid "Revalorize Mixed"
+msgstr "Revalorización en Mixto"
