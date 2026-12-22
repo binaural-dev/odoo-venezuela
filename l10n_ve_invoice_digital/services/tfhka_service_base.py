@@ -5,6 +5,25 @@ from pytz import timezone, utc
 # Zona horaria por defecto cuando el usuario no tiene una configurada.
 TFHKA_DEFAULT_TZ = "America/Caracas"
 
+# Alícuota de IVA -> código de impuesto de TFHKA. La alícuota es el dato
+# estable del grupo: su nombre depende del idioma y de cada cliente.
+TFHKA_TAX_CODE_BY_RATE = {
+    0.0: "E",
+    8.0: "R",
+    16.0: "G",
+    31.0: "A",
+}
+
+# Respaldo para un grupo que llega sin sus impuestos (``involved_tax_ids``):
+# los nombres del plan venezolano en español.
+TFHKA_TAX_RATE_BY_GROUP_NAME = {
+    "Exento": 0.0,
+    "IVA 0%": 0.0,
+    "IVA 8%": 8.0,
+    "IVA 16%": 16.0,
+    "IVA 31%": 31.0,
+}
+
 
 class TfhkaDataError(UserError):
     """UserError levantado por una validación local -- de este lado, antes de
@@ -50,6 +69,37 @@ class TfhkaServiceBase(models.AbstractModel):
 
     _name = "tfhka.service.base"
     _description = "TFHKA Service Base"
+
+    # ------------------------------------------------------------------
+    # Grupos de impuestos de ``tax_totals``
+    # ------------------------------------------------------------------
+
+    def _get_tax_group_rate(self, group):
+        """Alícuota de un grupo de ``tax_totals``, o ``None`` si no se resuelve.
+
+        Se lee de los impuestos del grupo (``involved_tax_ids``) y no de su
+        nombre, que se traduce y cada cliente puede cambiar: con el plan en
+        inglés los grupos se llaman «VAT 0%» o «VAT 8%» (tarea 90429). Todos
+        los impuestos del grupo tienen que ser porcentuales y de la misma
+        alícuota. Si no, o si el grupo no trae sus impuestos, se usa el nombre
+        en español como respaldo.
+        """
+        taxes = self.env["account.tax"].browse(group.get("involved_tax_ids") or [])
+        rates = set(taxes.mapped("amount"))
+        if taxes and len(rates) == 1 and all(t.amount_type == "percent" for t in taxes):
+            return rates.pop()
+        return TFHKA_TAX_RATE_BY_GROUP_NAME.get(group.get("group_name"))
+
+    def _get_tax_group_tfhka_code(self, group):
+        """Código de impuesto de TFHKA (E/R/G/A) del grupo, o ``None``."""
+        rate = self._get_tax_group_rate(group)
+        if rate is None:
+            return None
+        return TFHKA_TAX_CODE_BY_RATE.get(round(rate, 2))
+
+    def _is_exempt_tax_group(self, group):
+        """El grupo se reporta como exento (Exento o IVA 0%)."""
+        return self._get_tax_group_tfhka_code(group) == "E"
 
     # ------------------------------------------------------------------
     # Fecha/hora de emisión
