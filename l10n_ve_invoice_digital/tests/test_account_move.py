@@ -7,6 +7,7 @@ from unittest.mock import patch, MagicMock
 from datetime import datetime, timedelta
 import logging
 import requests
+from types import SimpleNamespace
 
 from .common import seed_daily_rates
 
@@ -2754,14 +2755,12 @@ class TestAccountMoveApiCalls(TransactionCase):
             currency_id=self.currency_vef.id,
             foreign_currency_id=self.currency_usd.id,
         )
-        # montoFacturaAfectada es el total CON IGTF del documento afectado (lo
-        # que el cliente pago realmente), no amount_total. Con el documento en
-        # la moneda de la compañia se lee de foreign_amount_total_igtf, que es
-        # donde l10n_ve_igtf publica el total en moneda de la compañia.
-        affected_total = (inv.tax_totals or {}).get("foreign_amount_total_igtf")
-        if affected_total is None:
-            affected_total = inv.amount_total_signed
-        expected_affected = str(round(abs(affected_total), 2))
+        # Tarea 90430: la factura afectada no tiene IGTF cobrado, así que
+        # montoFacturaAfectada es su total (en la moneda de la compañía), no
+        # el total con el IGTF sugerido que l10n_ve_igtf publica igual en
+        # foreign_amount_total_igtf (3 % más).
+        self.assertFalse(((inv.tax_totals or {}).get("igtf") or {}).get("apply_igtf"))
+        expected_affected = str(round(abs(inv.amount_total_signed), 2))
 
         ident_debit = self.env['tfhka.document.service']._prepare_identification(debit, "03", "144", "B")
         self.assertTrue(ident_debit["serieFacturaAfectada"])
@@ -2770,6 +2769,70 @@ class TestAccountMoveApiCalls(TransactionCase):
         ident_credit = self.env['tfhka.document.service']._prepare_identification(credit, "02", "145", "B")
         self.assertTrue(ident_credit["serieFacturaAfectada"])
         self.assertEqual(ident_credit["montoFacturaAfectada"], expected_affected)
+
+    def _fake_affected_document(self, tax_totals, currency, amount_total, amount_total_signed):
+        return SimpleNamespace(
+            tax_totals=tax_totals,
+            currency_id=currency,
+            company_id=SimpleNamespace(currency_id=self.company.currency_id),
+            amount_total=amount_total,
+            amount_total_signed=amount_total_signed,
+        )
+
+    def _affected_tax_totals(self, apply_igtf):
+        # Lo que publica l10n_ve_igtf: el total con IGTF existe siempre; sin
+        # IGTF cobrado (apply_igtf False) lleva un IGTF sugerido del 3 %.
+        return {
+            "igtf": {"apply_igtf": apply_igtf},
+            "amount_total_igtf": 11374.50,
+            "foreign_amount_total_igtf": 11374.50,
+        }
+
+    def test_169b_affected_amount_without_igtf_is_invoice_total(self):
+        # Tarea 90430 (HT-04): NC y ND de una factura de 11.043,20 sin IGTF
+        # mandaban 11.374,50 (11.043,20 x 1,03).
+        service = self.env['tfhka.document.service']
+        company_currency = self.company.currency_id
+        other_currency = self.currency_usd if company_currency != self.currency_usd else self.currency_vef
+
+        same = self._fake_affected_document(
+            self._affected_tax_totals(False), company_currency, 11043.20, 11043.20
+        )
+        self.assertEqual(
+            service._get_affected_document_amount(same, {"document_currency": company_currency}),
+            "11043.2",
+        )
+
+        foreign = self._fake_affected_document(
+            self._affected_tax_totals(False), other_currency, 11043.20, 11043.20
+        )
+        self.assertEqual(
+            service._get_affected_document_amount(foreign, {"document_currency": other_currency}),
+            "11043.2",
+        )
+
+    def test_169c_affected_amount_with_igtf_keeps_igtf_total(self):
+        # Con IGTF cobrado se mantiene el total con IGTF: es lo que pagó el
+        # cliente.
+        service = self.env['tfhka.document.service']
+        company_currency = self.company.currency_id
+        other_currency = self.currency_usd if company_currency != self.currency_usd else self.currency_vef
+
+        same = self._fake_affected_document(
+            self._affected_tax_totals(True), company_currency, 11043.20, 11043.20
+        )
+        self.assertEqual(
+            service._get_affected_document_amount(same, {"document_currency": company_currency}),
+            "11374.5",
+        )
+
+        foreign = self._fake_affected_document(
+            self._affected_tax_totals(True), other_currency, 11043.20, 11043.20
+        )
+        self.assertEqual(
+            service._get_affected_document_amount(foreign, {"document_currency": other_currency}),
+            "11374.5",
+        )
 
     def test_170_prepare_identification_credit_note_ref_with_comma(self):
         inv = self._create_invoice(
@@ -3155,6 +3218,84 @@ class TestAccountMoveApiCalls(TransactionCase):
         self.assertEqual(result[0]["codigoTotalImp"], "G")
         self.assertEqual(result[0]["baseImponibleImp"], "100.0")
         self.assertEqual(result[0]["valorTotalImp"], "16.0")
+
+    def _create_sale_tax(self, group_name, rate):
+        tax_group = self.env['account.tax.group'].create({
+            'name': group_name,
+            'company_id': self.company.id,
+            'country_id': self.env.ref('base.ve').id,
+        })
+        return self.env['account.tax'].create({
+            'name': f"{group_name} venta",
+            'tax_group_id': tax_group.id,
+            'country_id': self.env.ref('base.ve').id,
+            'company_id': self.company.id,
+            'amount': rate,
+            'amount_type': 'percent',
+            'type_tax_use': 'sale',
+        })
+
+    def test_176d_tax_groups_mapped_by_rate_not_by_name(self):
+        # Tarea 90429: con el plan venezolano en inglés los grupos se llaman
+        # «VAT 0%» y «VAT 8%», y el envío fallaba con «The tax group VAT 0%
+        # has no TFHKA equivalent configured». El código y la alícuota salen
+        # de la alícuota de los impuestos del grupo, no de su nombre.
+        vat0 = self._create_sale_tax("VAT 0%", 0)
+        vat8 = self._create_sale_tax("VAT 8%", 8)
+        inv = self._create_invoice(
+            products=[
+                {"product_id": self.product.id, "price_unit": 100, "tax_ids": [vat8.id]},
+                {"product_id": self.product.id, "price_unit": 40, "tax_ids": [vat0.id]},
+            ],
+            do_post=False,
+        )
+        service = self.env['tfhka.document.service']
+        ctx = service._get_currency_context(inv)
+
+        result = service._prepare_tax_subtotals(inv, inv.currency_id, ctx)
+        by_code = {item["codigoTotalImp"]: item for item in result}
+        self.assertEqual(set(by_code), {"E", "R"})
+        self.assertEqual(by_code["R"]["alicuotaImp"], "8.0")
+        self.assertEqual(by_code["R"]["baseImponibleImp"], "100.0")
+        self.assertEqual(by_code["R"]["valorTotalImp"], "8.0")
+        self.assertEqual(by_code["E"]["alicuotaImp"], "0.0")
+        self.assertEqual(by_code["E"]["baseImponibleImp"], "40.0")
+
+        # El grupo al 0 % cuenta como exento en los totales aunque no se
+        # llame «Exento» ni «IVA 0%».
+        amounts = service._build_amounts(inv, inv.currency_id, ctx)
+        self.assertEqual(amounts["montoExentoTotal"], "40.0")
+        self.assertEqual(amounts["montoGravadoTotal"], "100.0")
+
+    def test_176e_tax_group_rate_from_taxes_wins_over_name(self):
+        # Un grupo renombrado por el cliente se resuelve por sus impuestos;
+        # el nombre solo cuenta cuando el grupo no trae sus impuestos.
+        service = self.env['tfhka.document.service']
+        renamed = {"group_name": "Impuesto general", "involved_tax_ids": self.tax_iva16.ids}
+        self.assertEqual(service._get_tax_group_tfhka_code(renamed), "G")
+        self.assertFalse(service._is_exempt_tax_group(renamed))
+
+        misleading = {"group_name": "Exento", "involved_tax_ids": self.tax_iva16.ids}
+        self.assertEqual(service._get_tax_group_tfhka_code(misleading), "G")
+
+        without_taxes = {"group_name": "IVA 0%"}
+        self.assertEqual(service._get_tax_group_tfhka_code(without_taxes), "E")
+        self.assertTrue(service._is_exempt_tax_group(without_taxes))
+
+    def test_176f_tax_group_with_mixed_rates_falls_back_to_name(self):
+        # Dos alícuotas en un mismo grupo no dan una alícuota única: se usa el
+        # nombre como respaldo y, si tampoco se reconoce, el envío se detiene.
+        vat8 = self._create_sale_tax("VAT 8%", 8)
+        service = self.env['tfhka.document.service']
+        mixed_ids = (self.tax_iva16 | vat8).ids
+
+        self.assertEqual(
+            service._get_tax_group_tfhka_code({"group_name": "IVA 16%", "involved_tax_ids": mixed_ids}),
+            "G",
+        )
+        self.assertIsNone(
+            service._get_tax_group_tfhka_code({"group_name": "Mixto", "involved_tax_ids": mixed_ids})
+        )
 
     def test_177_prepare_detail_lines_unsupported_tax_rate_raises(self):
         tax_group = self.env['account.tax.group'].create({'name': 'IVA Rara'})

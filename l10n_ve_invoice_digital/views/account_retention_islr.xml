@@ -32,7 +32,7 @@
                            decoration-warning="tfhka_digitalization_state == 'queued'"
                            decoration-primary="tfhka_digitalization_state == 'none'"/>
                     <field name="tfhka_digitalization_error" string="Digitalization Error"
-                           invisible="type in ('out_invoice', 'out_refund', 'out_debit') or tfhka_digitalization_state not in ('error', 'data_error')" readonly="True"
+                           invisible="type in ('out_invoice', 'out_refund', 'out_debit') or not tfhka_digitalization_error or tfhka_digitalization_state not in ('error', 'data_error', 'queued')" readonly="True"
                            groups="l10n_ve_invoice_digital.group_l10n_ve_invoice_digital_admin"/>
                 </xpath>
                 <xpath expr="//field[@name='number']" position="after">

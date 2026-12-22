@@ -329,6 +329,103 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
         mock_generate.assert_not_called()
         self.assertEqual(queued.tfhka_digitalization_state, "queued")
 
+    # Tareas 90602 (HT-11) y 90462 (HT-13): un documento cancelado no detiene
+    # la cola; uno activo en error sí (orden estricto), pero el que espera
+    # dice cuál lo detiene.
+    CRONS = ("_tfhka_cron_process_queue", "_tfhka_cron_process_queue_multi")
+
+    def _run_cron(self, cron):
+        if cron == "_tfhka_cron_process_queue":
+            self.env["account.move"]._tfhka_cron_process_queue()
+        else:
+            self.env["account.move"]._tfhka_cron_process_queue_multi(["account.move"])
+
+    def _cancelled_in_error(self):
+        errored = self._create_invoice()
+        errored.write({"tfhka_digitalization_state": "error", "tfhka_digitalization_error": "Documento duplicado"})
+        if errored.state == "posted":
+            errored.button_draft()
+        errored.button_cancel()
+        self.assertEqual(errored.state, "cancel")
+        return errored
+
+    def test_cancelled_document_in_error_does_not_halt_queue(self):
+        for cron in self.CRONS:
+            with self.subTest(cron=cron):
+                cancelled = self._cancelled_in_error()
+                queued = self._create_invoice()
+                queued._tfhka_enqueue_digitalization()
+                with patch(GENERATE_DIGITAL_PATCH):
+                    self._run_cron(cron)
+                self.assertEqual(queued.tfhka_digitalization_state, "success")
+                self.assertEqual(cancelled.tfhka_digitalization_state, "error")
+
+    def test_document_reset_to_draft_in_error_still_halts_queue(self):
+        """Solo el cancelado deja de contar: uno devuelto a borrador para
+        corregirlo conserva su número y sale primero."""
+        errored = self._create_invoice()
+        errored.write({"tfhka_digitalization_state": "data_error", "tfhka_digitalization_error": "boom"})
+        if errored.state == "posted":
+            errored.button_draft()
+        self.assertEqual(errored.state, "draft")
+        queued = self._create_invoice()
+        queued._tfhka_enqueue_digitalization()
+        with patch(GENERATE_DIGITAL_PATCH) as mock_generate:
+            self.env["account.move"]._tfhka_cron_process_queue()
+        mock_generate.assert_not_called()
+        self.assertEqual(queued.tfhka_digitalization_state, "queued")
+
+    def test_waiting_document_says_which_one_halts_the_queue(self):
+        for cron in self.CRONS:
+            with self.subTest(cron=cron):
+                blocker = self._create_invoice()
+                blocker.write({"tfhka_digitalization_state": "data_error", "tfhka_digitalization_error": "max 5 payments"})
+                queued = self._create_invoice()
+                queued._tfhka_enqueue_digitalization()
+                messages = len(queued.message_ids)
+                with patch(GENERATE_DIGITAL_PATCH) as mock_generate:
+                    self._run_cron(cron)
+                    self._run_cron(cron)
+                mock_generate.assert_not_called()
+                self.assertEqual(queued.tfhka_digitalization_state, "queued")
+                self.assertIn(blocker.display_name, queued.tfhka_digitalization_error)
+                self.assertEqual(
+                    len(queued.message_ids), messages + 1,
+                    "The notice must be posted once, not on every cron run.",
+                )
+                self.assertIn(blocker.display_name, queued.message_ids[0].body)
+                # Se libera el diario para el siguiente subtest.
+                blocker.write({"tfhka_digitalization_state": "success"})
+                queued.write({"tfhka_digitalization_state": "success"})
+
+    def test_waiting_document_follows_once_blocker_is_retried(self):
+        blocker = self._create_invoice()
+        blocker.write({
+            "tfhka_digitalization_state": "data_error",
+            "tfhka_digitalization_error": "max 5 payments",
+            "tfhka_queued_at": fields.Datetime.now() - timedelta(minutes=5),
+        })
+        queued = self._create_invoice()
+        queued._tfhka_enqueue_digitalization()
+        with patch(GENERATE_DIGITAL_PATCH):
+            self.env["account.move"]._tfhka_cron_process_queue_multi(["account.move"])
+        self.assertEqual(queued.tfhka_digitalization_state, "queued")
+
+        blocker.action_tfhka_retry_digitalization()
+        with patch(GENERATE_DIGITAL_PATCH, lambda move: move.write({"is_digitalized": True})):
+            self.env["account.move"]._tfhka_cron_process_queue_multi(["account.move"])
+        self.assertEqual(blocker.tfhka_digitalization_state, "success")
+        self.assertEqual(queued.tfhka_digitalization_state, "success")
+        self.assertFalse(queued.tfhka_digitalization_error)
+
+    def test_alert_banner_ignores_cancelled_documents(self):
+        cancelled = self._cancelled_in_error()
+        active = self._create_invoice()
+        active.write({"tfhka_digitalization_state": "data_error"})
+        names = [alert["name"] for alert in self.env["account.move"]._tfhka_digitalization_alert_data(["account.move"])]
+        self.assertIn(active.display_name, names)
+        self.assertNotIn(cancelled.display_name, names)
+
     def test_cron_process_queue_halts_after_first_failure_leaving_rest_queued(self):
         inv1 = self._create_invoice()
         inv1._tfhka_enqueue_digitalization()
