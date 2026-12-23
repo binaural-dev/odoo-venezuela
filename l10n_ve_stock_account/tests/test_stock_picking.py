@@ -198,7 +198,7 @@ class TestStockPickingCoverage(StockAccountTestCommon):
         picking = self._create_outgoing_picking()
         self.env["ir.sequence"].search([("code", "=", "guide.number")]).unlink()
         num = picking.get_sequence_guide_num()
-        self.assertTrue(num.startswith("GUIDE"))
+        self.assertTrue(num.startswith("GUIA"))
 
     # ── create_multi_invoice: non-outgoing branch ──
 
@@ -542,6 +542,14 @@ class TestStockPickingCoverage(StockAccountTestCommon):
         picking = self.env["stock.picking"]
         msg = picking.alert_views(str(self.company.id))
         self.assertIn("unbilled dispatch guides", msg)
+
+    def test_alert_views_with_one_guide(self):
+        self.env["res.lang"]._activate_lang("es_VE")
+        picking = self.env["stock.picking"].with_context(lang="es_VE")
+        with patch.object(type(picking), "search_count", return_value=1):
+            self.assertIn("Tienes 1 guía de despacho sin facturar", picking.alert_views(str(self.company.id)))
+        with patch.object(type(picking), "search_count", return_value=2):
+            self.assertIn("Tienes 2 guías de despacho sin facturar", picking.alert_views(str(self.company.id)))
 
     # ── Partner required / assign / change ──
 
