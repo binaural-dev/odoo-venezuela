@@ -1063,3 +1063,44 @@ msgstr "Forma Libre"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice.report_invoice_document_debit_note_title
 msgid "Vendor Debit Note"
 msgstr "Nota de débito de proveedor"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,field_description:l10n_ve_invoice.field_wizard_accounting_reports__branch_scope
+msgid "Scope"
+msgstr "Alcance"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,field_description:l10n_ve_invoice.field_wizard_accounting_reports__branch_company_id
+msgid "Branch"
+msgstr "Sucursal"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,field_description:l10n_ve_invoice.field_wizard_accounting_reports__has_branches
+msgid "Has branches"
+msgstr "Tiene sucursales"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields.selection,name:l10n_ve_invoice.selection__wizard_accounting_reports__branch_scope__all
+msgid "Consolidated (main company and branches)"
+msgstr "Consolidado (compañía principal y sucursales)"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields.selection,name:l10n_ve_invoice.selection__wizard_accounting_reports__branch_scope__main
+msgid "Main company only (excluding branches)"
+msgstr "Solo la compañía principal (sin sucursales)"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields.selection,name:l10n_ve_invoice.selection__wizard_accounting_reports__branch_scope__branch
+msgid "A specific branch"
+msgstr "Una sucursal específica"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,help:l10n_ve_invoice.field_wizard_accounting_reports__branch_scope
+msgid "Companies whose documents are included in the book. Branches are only considered when they share the RIF of the main company."
+msgstr "Compañías cuyos documentos entran en el libro. Las sucursales solo se consideran cuando comparten el RIF de la compañía principal."
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_bank_statement_line__free_form_copy_number
+#: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_move__free_form_copy_number
+msgid "Free Form Copy Number"
+msgstr "Nro. de copia de la forma libre"
