@@ -767,8 +767,8 @@ Si todos estos pasos funcionan, **la migración fue exitosa**.
 
 **Solución**:
 ```bash
-# Forzar actualización del módulo
-odoo-bin -c odoo.conf -u l10n_ve_pos_mf --stop-after-init
+# El campo lo define l10n_ve_mf_base: actualizarlo arrastra a l10n_ve_pos_mf
+odoo-bin -c odoo.conf -u l10n_ve_mf_base --stop-after-init
 ```
 
 #### Problema 2: "Los impuestos no tienen fiscal_code configurado"
