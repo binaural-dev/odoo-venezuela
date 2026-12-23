@@ -189,6 +189,9 @@ class TestDonationCommon(StockAccountTestCommon):
                 "location_dest_id": self.picking_type_donation.default_location_dest_id.id,
             })],
         })
+        # The unit market value (proposed with the sales price) cannot be lower than the cost.
+        for move in picking.move_ids:
+            move.donation_market_value = max(move.donation_market_value, move._get_donation_unit_cost())
         if validate:
             self._create_stock(product, quantity, picking.location_id)
             picking.action_confirm()

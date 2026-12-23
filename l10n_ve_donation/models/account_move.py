@@ -1,3 +1,5 @@
+from collections import defaultdict
+
 from odoo import models, fields, api, _, Command
 from odoo.exceptions import UserError, ValidationError
 
@@ -9,6 +11,12 @@ class AccountMove(models.Model):
     _inherit = "account.move"
 
     is_donation = fields.Boolean(string="Is Donation", tracking=True)
+    is_donation_withdrawal = fields.Boolean(
+        string="Donation Withdrawal",
+        copy=False,
+        readonly=True,
+        help="The document is the inventory withdrawal by donation of a delivery.",
+    )
     donation_marked_from_statement = fields.Boolean(
         copy=False,
         help="Technical field: the donation mark was set automatically because the entry of a "
@@ -535,6 +543,66 @@ class AccountMove(models.Model):
             return reverse_moves
 
         return super()._reverse_moves(default_values_list, cancel)
+
+    def _stock_account_prepare_realtime_out_lines_vals(self):
+        """The document of an inventory withdrawal by donation has no cost of
+        goods sold: the goods already left the inventory with the valuation
+        entry of the delivery (Debit donation expense / Credit Inventory), so
+        its COGS lines would credit the inventory a second time."""
+        return super(
+            AccountMove, self.filtered(lambda move: not move.is_donation_withdrawal)
+        )._stock_account_prepare_realtime_out_lines_vals()
+
+    def _create_donation_withdrawal_closing_entry(self):
+        """Closing entry of the document of an inventory withdrawal by donation:
+        it cancels the receivable of the invoice against the accounts of its
+        base and, if the withdrawal has VAT, debits the configured expense
+        account with it. With the output VAT of the invoice, the net effect is
+        Debit the configured account / Credit output VAT."""
+        self.ensure_one()
+        company = self.company_id
+        partner = company.partner_id
+        receivable_lines = self.line_ids.filtered(lambda l: l.display_type == "payment_term")
+        product_lines = self.line_ids.filtered(lambda l: l.display_type == "product")
+        tax = sum(-l.balance for l in self.line_ids if l.display_type == "tax")
+        journal = self.env["account.journal"].search([
+            ("type", "=", "general"), ("company_id", "=", company.id),
+        ], limit=1)
+        if not journal:
+            raise UserError(_("There is no miscellaneous journal for the closing entry of the withdrawal."))
+        line_vals = []
+        bases = defaultdict(float)
+        for line in product_lines:
+            bases[line.account_id] += -line.balance
+        for account, amount in bases.items():
+            line_vals.append(Command.create({
+                "name": self.name, "account_id": account.id, "debit": amount if amount > 0 else 0.0,
+                "credit": -amount if amount < 0 else 0.0, "partner_id": partner.id,
+            }))
+        if not company.currency_id.is_zero(tax):
+            line_vals.append(Command.create({
+                "name": self.name, "account_id": company.donation_withdrawal_vat_account_id.id,
+                "debit": tax if tax > 0 else 0.0, "credit": -tax if tax < 0 else 0.0,
+                "partner_id": partner.id,
+            }))
+        total = sum(receivable_lines.mapped("balance"))
+        line_vals.append(Command.create({
+            "name": self.name, "account_id": receivable_lines[:1].account_id.id,
+            "debit": -total if total < 0 else 0.0, "credit": total if total > 0 else 0.0,
+            "partner_id": partner.id,
+        }))
+        entry = self.env["account.move"].with_company(company).create({
+            "move_type": "entry",
+            "journal_id": journal.id,
+            "date": self.invoice_date or self.date,
+            "ref": _("Closing of %s", self.name),
+            "line_ids": line_vals,
+        })
+        entry.with_context(move_action_post_alert=True).action_post()
+        (receivable_lines | entry.line_ids.filtered(
+            lambda l: l.account_id == receivable_lines[:1].account_id
+        )).reconcile()
+        return entry
 
     def product_line_donation(self):
         """Adds the donation product lines to invoice_line_ids grouped by tax.
