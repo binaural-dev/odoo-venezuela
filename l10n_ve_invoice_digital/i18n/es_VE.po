@@ -912,6 +912,18 @@ msgid "TFHKA Digital Invoicing Active"
 msgstr "Facturación digital TFHKA activa"
 
 #. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/res_company.py:0
+msgid ""
+"The Factory did not return a valid answer when generating the token (HTTP "
+"%(status_code)s). Check the URL in the settings: it must be the address of "
+"the API, not the one of the portal."
+msgstr ""
+"The Factory no devolvió una respuesta válida al generar el token (HTTP "
+"%(status_code)s). Revisa la URL en los ajustes: debe ser la dirección de la "
+"API, no la del portal."
+
+#. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__invoice_digital_tfhka_active
 msgid ""
 "Used to show the vendor document series field only when TFHKA "
