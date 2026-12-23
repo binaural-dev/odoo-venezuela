@@ -64,9 +64,7 @@
                         </td>
                         <td class="w-50 pb-0 my-0 pt-1">
                             <span class="fw-bold">Motivo de traslado:</span>
-                            <span t-out="o.transfer_reason_id.name or ''" />
-                            <span t-if="o.transfer_reason_id.code == 'other_causes' and o.other_causes_transfer_reason"
-                                t-out="': %s' % o.other_causes_transfer_reason" />
+                            <span t-out="(o.transfer_reason_id.name or '') + ((': %s' % o.other_causes_transfer_reason) if o.transfer_reason_id.code == 'other_causes' and o.other_causes_transfer_reason else '')" />
                         </td>
                     </tr>
                     <tr>
