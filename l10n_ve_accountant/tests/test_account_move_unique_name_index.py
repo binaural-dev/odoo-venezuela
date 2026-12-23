@@ -48,6 +48,9 @@ class TestAccountMoveUniqueNameIndex(TransactionCase):
                 }
             )
         )
+        # Write pending ORM values first: other modules (l10n_ve_invoice) leave fields to flush
+        # after create(), and flushing them after the raw UPDATE would put name back to '/'.
+        self.env.flush_all()
         self.env.cr.execute(
             "UPDATE account_move SET state = 'posted', name = %s WHERE id = %s",
             (name, move.id),
