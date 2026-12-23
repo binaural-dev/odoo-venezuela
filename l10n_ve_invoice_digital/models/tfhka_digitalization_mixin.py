@@ -286,7 +286,8 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         error ya sale en el banner.
         """
         self.ensure_one()
-        blocker = self._tfhka_get_blocking_document()
+        # El hook devuelve None aquí, pero otros módulos lo redefinen.
+        blocker = self._tfhka_get_blocking_document()  # pylint: disable=assignment-from-none
         if not blocker:
             if self.tfhka_waiting_since:
                 self.write({
