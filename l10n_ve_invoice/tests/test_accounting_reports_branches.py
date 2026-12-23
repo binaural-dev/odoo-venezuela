@@ -133,8 +133,23 @@ class TestAccountingReportsUnselectedBranches(TransactionCase):
 
     def _cancelled_move(self, company, move_type):
         """A cancelled document is listed in the book and needs no accounting setup."""
+        journal_type = "sale" if move_type.startswith("out") else "purchase"
+        # Do not rely on the database having a chart of accounts installed.
+        journal = self.env["account.journal"].create(
+            {
+                "name": "Libro %s %s" % (journal_type, company.id),
+                "code": "Z%s%s" % (journal_type[0].upper(), company.id),
+                "type": journal_type,
+                "company_id": company.id,
+            }
+        )
         move = self.env["account.move"].with_company(company).create(
-            {"move_type": move_type, "partner_id": self.partner.id, "invoice_date": self.today}
+            {
+                "move_type": move_type,
+                "partner_id": self.partner.id,
+                "journal_id": journal.id,
+                "invoice_date": self.today,
+            }
         )
         move.button_cancel()
         move.correlative = "00-%s" % move.id
