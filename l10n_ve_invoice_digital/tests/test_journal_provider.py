@@ -12,6 +12,8 @@ import importlib.util
 import os
 from unittest.mock import patch
 
+from lxml import etree
+
 from odoo import Command, fields
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import TransactionCase, tagged
@@ -335,6 +337,20 @@ class TestJournalProvider(TransactionCase):
         inv = self._create_invoice(self.other_journal, post=True)
         with self.assertRaises(UserError):
             self.env["tfhka.batch.service"].create_batch(inv)
+
+    def test_retention_labels_name_the_printer(self):
+        """Con las dos imprentas, la retención muestra los campos de ambas:
+        los de TFHKA dicen su nombre, igual que en la factura (H-10)."""
+        for retention_type in ("iva", "islr"):
+            view = self.env.ref(
+                f"l10n_ve_payment_extension.view_retention_{retention_type}_form_l10n_ve_payment_extension"
+            )
+            arch = etree.fromstring(
+                self.env["account.retention"].get_view(view.id, "form")["arch"]
+            )
+            for name in ("is_digitalized", "tfhka_digitalization_state"):
+                with self.subTest(retention_type=retention_type, field=name):
+                    self.assertIn("TFHKA", arch.find(f".//field[@name='{name}']").get("string"))
 
     # ------------------------------------------------------------------
     # Multimoneda por un pago en divisa

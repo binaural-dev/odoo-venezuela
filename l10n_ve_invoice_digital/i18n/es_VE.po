@@ -323,19 +323,6 @@ msgid "Digital invoicing with payment registration"
 msgstr "Facturación digital con registro de pagos"
 
 #. module: l10n_ve_invoice_digital
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
-msgid "Digitalization Error"
-msgstr "Error de Digitalización"
-
-#. module: l10n_ve_invoice_digital
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_list_inherit_tfhka_digitalization
-msgid "Digitalization Status"
-msgstr "Estado de Digitalización"
-
-#. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__digitalization_with_payment_active
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__digitalization_with_payment_active
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_res_company__digitalization_with_payment_tfhka
@@ -343,16 +330,12 @@ msgid "Digitalization With Payment Tfhka"
 msgstr "Digitalización con Pago Tfhka"
 
 #. module: l10n_ve_invoice_digital
-#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__is_digitalized
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
-msgid "Digitized"
-msgstr "Digitalizado"
-
-#. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__is_digitalized
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__is_digitalized
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__is_digitalized
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
 msgid "Digitized (TFHKA)"
 msgstr "Digitalizado (TFHKA)"
 
@@ -957,6 +940,8 @@ msgstr "Asistente de Anulación TFHKA"
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_digitalization_error
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_digitalization_error
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
 msgid "TFHKA Digitalization Error"
 msgstr "Error de Digitalización TFHKA"
 
@@ -971,6 +956,9 @@ msgstr "Campos de Cola de Digitalización TFHKA"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_account_invoice_filter_inherit_tfhka_digitalization
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_invoice_tree_inherit_tfhka_digitalization
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_list_inherit_tfhka_digitalization
 msgid "TFHKA Digitalization Status"
 msgstr "Estado de Digitalización TFHKA"
 
