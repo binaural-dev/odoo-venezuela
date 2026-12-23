@@ -2,7 +2,6 @@
 
 - [x] 1.1 `res.currency._l10n_ve_foreign_price` (l10n_ve_accountant)
 - [x] 1.2 `foreign_price` con `min_display_digits` en `account.move.line` y `sale.order.line`
-- [x] 1.3 `l10n_ve_pos`: `setUnitPrice` guarda el precio completo
 
 ## 2. Código centralizado
 

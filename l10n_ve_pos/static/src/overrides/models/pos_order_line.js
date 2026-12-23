@@ -16,8 +16,7 @@ import { parseFloat as parseFloatLocale } from "@web/views/fields/parsers";
 //
 // ROUNDING RULE (authoritative — see engram
 // architecture/l10n-ve-pos/rounding-rule):
-//   * foreign_price (unit price) se guarda sin redondear; se muestra con
-//     dp["Foreign Product Price"] (get_foreign_unit_price, ticket 16962).
+//   * foreign_price (unit price) → dp["Foreign Product Price"] (catalog dp).
 //   * ALL other foreign monetary amounts (subtotal, tax, price_with_tax) →
 //     foreign_currency_id.round().
 //
@@ -151,16 +150,16 @@ patch(PosOrderline.prototype, {
         unitPrice = -Math.abs(parsed);
       }
       super.setUnitPrice(unitPrice);
-      // Ticket 16962: foreign_price se guarda completo, igual que price_unit.
-      // Es el que pasa a la factura, que lo multiplica por la cantidad; si
-      // va redondeado a "Foreign Product Price" el subtotal alterno arrastra
-      // el error multiplicado. Esa precision solo se usa para mostrarlo
-      // (get_foreign_unit_price).
+      const dp = this._foreignUnitPriceDp();
+
       if (this._is_order_in_foreign_currency()) {
-        this.foreign_price = Number(this.price_unit || 0);
+        this.foreign_price = parseFloat(
+          round_di(this.price_unit || 0, dp).toFixed(dp),
+        );
         return;
       }
-      this.foreign_price = this._get_raw_foreign_unit_price();
+      const raw = this._get_raw_foreign_unit_price();
+      this.foreign_price = parseFloat(round_di(raw, dp).toFixed(dp));
     },
 
     get_foreign_unit_price() {
