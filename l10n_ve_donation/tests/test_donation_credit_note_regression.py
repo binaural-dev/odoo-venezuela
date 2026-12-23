@@ -369,3 +369,33 @@ class TestDonationCreditNoteRegression(StockAccountTestCommon):
         )
         donation_credit_note._post(soft=False)
         self.assertEqual(donation_credit_note.state, "posted")
+
+    def _credit_notes_of(self, invoice):
+        return self.env["account.move"].search([
+            ("reversed_entry_id", "=", invoice.id),
+            ("move_type", "=", "out_refund"),
+        ])
+
+    def test_setting_is_active_by_default(self):
+        """Ticket #90705: existing and new companies keep today's flow."""
+        self.assertTrue(self.company.donation_auto_credit_note)
+        self.assertTrue(self.env["res.company"].create({"name": "New Co"}).donation_auto_credit_note)
+
+    def test_setting_active_creates_paid_credit_note(self):
+        """Ticket #90705 (regression): with the setting on the credit note is created."""
+        self.company.donation_auto_credit_note = True
+        invoice = self._create_donation_invoice()
+        self._post_donation_invoice(invoice)
+        self.assertEqual(len(self._credit_notes_of(invoice)), 1)
+        self.assertEqual(invoice.payment_state, "paid")
+
+    def test_setting_off_keeps_only_the_open_invoice(self):
+        """Ticket #90705: with the setting off there is no credit note and the
+        receivable stays open."""
+        self.company.donation_auto_credit_note = False
+        invoice = self._create_donation_invoice()
+        self._post_donation_invoice(invoice)
+        self.assertEqual(invoice.state, "posted")
+        self.assertFalse(self._credit_notes_of(invoice))
+        self.assertEqual(invoice.payment_state, "not_paid")
+        self.assertEqual(invoice.amount_residual, invoice.amount_total)
