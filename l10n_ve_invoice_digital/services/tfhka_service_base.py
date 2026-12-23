@@ -5,6 +5,25 @@ from pytz import timezone, utc
 # Zona horaria por defecto cuando el usuario no tiene una configurada.
 TFHKA_DEFAULT_TZ = "America/Caracas"
 
+# Alícuota de IVA -> código de impuesto de TFHKA. La alícuota es el dato
+# estable del grupo: su nombre depende del idioma y de cada cliente.
+TFHKA_TAX_CODE_BY_RATE = {
+    0.0: "E",
+    8.0: "R",
+    16.0: "G",
+    31.0: "A",
+}
+
+# Respaldo para un grupo que llega sin sus impuestos (``involved_tax_ids``):
+# los nombres del plan venezolano en español.
+TFHKA_TAX_RATE_BY_GROUP_NAME = {
+    "Exento": 0.0,
+    "IVA 0%": 0.0,
+    "IVA 8%": 8.0,
+    "IVA 16%": 16.0,
+    "IVA 31%": 31.0,
+}
+
 
 class TfhkaDataError(UserError):
     """UserError levantado por una validación local -- de este lado, antes de
@@ -50,6 +69,37 @@ class TfhkaServiceBase(models.AbstractModel):
 
     _name = "tfhka.service.base"
     _description = "TFHKA Service Base"
+
+    # ------------------------------------------------------------------
+    # Grupos de impuestos de ``tax_totals``
+    # ------------------------------------------------------------------
+
+    def _get_tax_group_rate(self, group):
+        """Alícuota de un grupo de ``tax_totals``, o ``None`` si no se resuelve.
+
+        Se lee de los impuestos del grupo (``involved_tax_ids``) y no de su
+        nombre, que se traduce y cada cliente puede cambiar: con el plan en
+        inglés los grupos se llaman «VAT 0%» o «VAT 8%» (tarea 90429). Todos
+        los impuestos del grupo tienen que ser porcentuales y de la misma
+        alícuota. Si no, o si el grupo no trae sus impuestos, se usa el nombre
+        en español como respaldo.
+        """
+        taxes = self.env["account.tax"].browse(group.get("involved_tax_ids") or [])
+        rates = set(taxes.mapped("amount"))
+        if taxes and len(rates) == 1 and all(t.amount_type == "percent" for t in taxes):
+            return rates.pop()
+        return TFHKA_TAX_RATE_BY_GROUP_NAME.get(group.get("group_name"))
+
+    def _get_tax_group_tfhka_code(self, group):
+        """Código de impuesto de TFHKA (E/R/G/A) del grupo, o ``None``."""
+        rate = self._get_tax_group_rate(group)
+        if rate is None:
+            return None
+        return TFHKA_TAX_CODE_BY_RATE.get(round(rate, 2))
+
+    def _is_exempt_tax_group(self, group):
+        """El grupo se reporta como exento (Exento o IVA 0%)."""
+        return self._get_tax_group_tfhka_code(group) == "E"
 
     # ------------------------------------------------------------------
     # Fecha/hora de emisión
@@ -114,20 +164,54 @@ class TfhkaServiceBase(models.AbstractModel):
         ese caso. Compartido entre ``_get_fiscal_party`` (comprador / sujeto
         retenido) y cualquier otro sujeto fiscal que necesite el mismo
         formato de RIF/cédula (p. ej. el tercero de facturación a terceros).
+
+        El formulario de contactos solo deja dígitos en ``vat``, pero una
+        importación o la API pueden guardar la letra del RIF ahí
+        («J501234570») mientras ``prefix_vat`` se queda en su valor por
+        defecto «V». Antes se mandaba el prefijo y el número sin la letra, y
+        el tercero con RIF J viajaba como V (tarea 90428). Ahora:
+
+        * Con prefijo P (pasaporte) el número viaja completo, con sus letras:
+          «P1234567» y «1234567» son pasaportes distintos.
+        * Si la letra de ``vat`` coincide con ``prefix_vat``, se quita.
+        * Si no coincide, no se adivina cuál es el correcto: se rechaza.
+        * El número que viaja es solo dígitos.
+
+        Las dos últimas reglas son del RIF venezolano, así que solo se exigen
+        a contactos de Venezuela o sin país (el mismo criterio que
+        ``res.partner._compute_is_company`` en ``l10n_ve_contact``). El NIF de
+        un extranjero puede llevar cualquier letra y viaja como siempre: el
+        prefijo y el número sin la letra inicial.
         """
-        vat = partner.vat.upper()
-        if vat[0].isalpha():
-            identification_type = vat[0]
-            identification_number = vat[1:]
-        else:
-            identification_type = ""
-            identification_number = vat
+        vat = "".join(partner.vat.upper().split()).replace("-", "").replace(".", "")
+        prefix = partner.prefix_vat or ""
+        if prefix == "P":
+            return prefix, vat
 
-        if partner.prefix_vat:
-            identification_type = partner.prefix_vat
+        letter = ""
+        if vat[:1].isalpha():
+            letter = vat[0]
+            vat = vat[1:]
 
-        identification_number = identification_number.replace("-", "").replace(".", "")
-        return identification_type, identification_number
+        identification_type = prefix or letter
+        if partner.country_id and partner.country_id.code != "VE":
+            return identification_type, vat
+
+        if letter and prefix and letter != prefix:
+            raise TfhkaDataError(_(
+                "The NIF/RIF of contact '%(partner)s' starts with %(letter)s but its "
+                "prefix is %(prefix)s. Fix the contact: choose the right prefix and "
+                "leave only the digits in the NIF/RIF.",
+                partner=partner.display_name, letter=letter, prefix=prefix,
+            ))
+
+        if identification_type != "P" and not vat.isdigit():
+            raise TfhkaDataError(_(
+                "The NIF/RIF of contact '%(partner)s' must contain only digits "
+                "(it has '%(vat)s'). Fix the contact: the letter goes in the prefix.",
+                partner=partner.display_name, vat=partner.vat,
+            ))
+        return identification_type, vat
 
     def _get_fiscal_party(self, record):
         """Construye el nodo de identificación (comprador / sujeto retenido).

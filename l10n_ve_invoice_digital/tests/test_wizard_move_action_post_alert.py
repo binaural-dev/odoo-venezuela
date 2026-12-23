@@ -39,6 +39,7 @@ class TestMoveActionPostAlertWizard(TransactionCase):
             'type': 'sale',
             'company_id': self.company.id,
             'digital_invoice': True,
+            'digital_invoice_provider': 'tfhka',
             'sequence_id': seq.id,
             'refund_sequence_id': ref_seq.id,
         })

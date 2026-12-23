@@ -20,12 +20,12 @@
                     class="btn-danger"/>
             </xpath>
             <xpath expr="//group[@id='header_right_group']/label[1]" position="before">
-                <field name="journal_digital_invoice" invisible="1"/>
-                <field name="is_digitalized" string="Digitized"
-                       invisible="move_type not in ['out_invoice', 'out_refund'] or not journal_digital_invoice"
+                <field name="journal_is_tfhka" invisible="1"/>
+                <field name="is_digitalized" string="Digitized (TFHKA)"
+                       invisible="move_type not in ['out_invoice', 'out_refund'] or not journal_is_tfhka"
                        readonly="True"/>
-                <field name="tfhka_digitalization_state" string="Digitalization Status"
-                       invisible="move_type not in ['out_invoice', 'out_refund'] or not journal_digital_invoice or tfhka_digitalization_state == 'success'"
+                <field name="tfhka_digitalization_state" string="TFHKA Digitalization Status"
+                       invisible="move_type not in ['out_invoice', 'out_refund'] or not journal_is_tfhka or tfhka_digitalization_state == 'success'"
                        readonly="True" widget="badge"
                        decoration-success="tfhka_digitalization_state == 'success'"
                        decoration-danger="tfhka_digitalization_state in ('error', 'data_error')"
@@ -33,14 +33,18 @@
                        decoration-warning="tfhka_digitalization_state == 'queued'"
                        decoration-muted="tfhka_digitalization_state == 'not_applicable'"
                        decoration-primary="tfhka_digitalization_state == 'none'"/>
-                <field name="tfhka_digitalization_error" string="Digitalization Error"
-                       invisible="tfhka_digitalization_state not in ('error', 'data_error')"
+                <field name="tfhka_digitalization_error" string="TFHKA Digitalization Error"
+                       invisible="not tfhka_digitalization_error or tfhka_digitalization_state not in ('error', 'data_error', 'queued')"
                        readonly="True"
                        groups="l10n_ve_invoice_digital.group_l10n_ve_invoice_digital_admin"/>
+                <field name="tfhka_waiting_reason" string="On Hold"
+                       invisible="not tfhka_waiting_reason"/>
+                <field name="tfhka_document_number"
+                       invisible="not tfhka_document_number"/>
             </xpath>
             <!-- Multi-moneda: checkbox + selector de moneda de línea.
                  Solo visible si multi_currency_enabled (compañía), el diario es
-                 de facturacion digital (journal_digital_invoice) y la tarifa
+                 de facturacion digital (journal_is_tfhka) y la tarifa
                  está en una moneda distinta a la base (multi_currency_available).
                  line_currency_id se despliega solo cuando multi_currency_invoice
                  está activo, y su dominio son la moneda base y la de la tarifa. -->
@@ -50,7 +54,7 @@
                 <field name="multi_currency_available" invisible="1"/>
                 <field name="allowed_line_currency_ids" invisible="1"/>
                 <field name="multi_currency_invoice"
-                       invisible="not multi_currency_enabled or not journal_digital_invoice or not multi_currency_available"
+                       invisible="not multi_currency_enabled or not journal_is_tfhka or not multi_currency_available"
                        readonly="is_digitalized or multi_currency_invoice_lock"/>
                 <field name="line_currency_id" invisible="not multi_currency_invoice"
                        readonly="is_digitalized" required="multi_currency_invoice"
@@ -58,7 +62,7 @@
                 <!-- Cuadro de pago: solo cuando la compañía está en modo "registro de pago"
                      y el diario es de facturacion digital. -->
                 <field name="digitalization_with_payment_active" invisible="1"/>
-                <field name="show_payment_box" invisible="not digitalization_with_payment_active or not journal_digital_invoice"
+                <field name="show_payment_box" invisible="not digitalization_with_payment_active or not journal_is_tfhka"
                        readonly="is_digitalized"/>
             </xpath>
             <!-- Serie de proveedor (ticket helpdesk #15078): se agrega justo debajo
@@ -84,9 +88,11 @@
         <field name="inherit_id" ref="account.view_invoice_tree"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='name']" position="after">
+                <field name="journal_is_tfhka" column_invisible="True"/>
                 <field name="tfhka_digitalization_state"
-                       string="Digitalization Status"
+                       string="TFHKA Digitalization Status"
                        widget="badge"
+                       invisible="not journal_is_tfhka"
                        decoration-success="tfhka_digitalization_state == 'success'"
                        decoration-danger="tfhka_digitalization_state in ('error', 'data_error')"
                        decoration-info="tfhka_digitalization_state == 'processing'"
@@ -121,6 +127,8 @@
                         domain="[('tfhka_digitalization_state', '=', 'data_error')]"/>
                 <filter name="tfhka_digitalization_queued" string="TFHKA: Queued"
                         domain="[('tfhka_digitalization_state', '=', 'queued')]"/>
+                <filter name="tfhka_digitized" string="TFHKA: Digitized"
+                        domain="[('is_digitalized', '=', True)]"/>
                 <filter name="tfhka_digitalization_not_applicable" string="TFHKA: Not Applicable"
                         domain="[('tfhka_digitalization_state', '=', 'not_applicable')]"/>
             </xpath>

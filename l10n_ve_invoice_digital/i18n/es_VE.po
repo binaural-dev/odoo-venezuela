@@ -169,12 +169,13 @@ msgstr ""
 #: code:addons/l10n_ve_invoice_digital/models/account_move.py:0
 msgid ""
 "Cannot queue %(name)s for digitalization: there is a numbering gap "
-"between it and the previous document, %(previous_name)s. Fix the "
-"sequence irregularity in Odoo first."
+"between it and the previous document, %(previous_name)s. The next number was "
+"%(expected)s. Fix the sequence irregularity in Odoo first."
 msgstr ""
 "No se puede colocar en cola de digitalización %(name)s: hay un salto de "
-"numeración entre este documento y el anterior, %(previous_name)s. Corrija "
-"la irregularidad de secuencia en Odoo primero."
+"numeración entre este documento y el anterior, %(previous_name)s. El número "
+"que seguía era el %(expected)s. Corrija la irregularidad de secuencia en Odoo "
+"primero."
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
@@ -323,22 +324,6 @@ msgid "Digital invoicing with payment registration"
 msgstr "Facturación digital con registro de pagos"
 
 #. module: l10n_ve_invoice_digital
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
-msgid "Digitalization Error"
-msgstr "Error de Digitalización"
-
-#. module: l10n_ve_invoice_digital
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_invoice_tree_inherit_tfhka_digitalization
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
-#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_list_inherit_tfhka_digitalization
-msgid "Digitalization Status"
-msgstr "Estado de Digitalización"
-
-#. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__digitalization_with_payment_active
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__digitalization_with_payment_active
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_res_company__digitalization_with_payment_tfhka
@@ -346,12 +331,14 @@ msgid "Digitalization With Payment Tfhka"
 msgstr "Digitalización con Pago Tfhka"
 
 #. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__is_digitalized
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__is_digitalized
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__is_digitalized
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
-msgid "Digitized"
-msgstr "Digitalizado"
+msgid "Digitized (TFHKA)"
+msgstr "Digitalizado (TFHKA)"
 
 #. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_res_config_settings__dispatch_guide_digital_tfhka
@@ -595,12 +582,6 @@ msgid "Invoice Digital Tfhka"
 msgstr "Factura Digital Tfhka"
 
 #. module: l10n_ve_invoice_digital
-#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__is_digitalized
-#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__is_digitalized
-msgid "Is Digitalized"
-msgstr "Digitalizado"
-
-#. module: l10n_ve_invoice_digital
 #: model:ir.model,name:l10n_ve_invoice_digital.model_account_journal
 msgid "Journal"
 msgstr "Diario"
@@ -615,6 +596,20 @@ msgstr "Asiento contable"
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__journal_digital_invoice
 msgid "Journal Is Digital"
 msgstr "Diario es digital"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__journal_is_tfhka
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__journal_is_tfhka
+msgid "Journal Is TFHKA"
+msgstr "Diario es de TFHKA"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid ""
+"Last number in The Factory: %(last)s. Next number it expects: %(next)s."
+msgstr ""
+"Último número en The Factory: %(last)s. Próximo número que espera: %(next)s."
 
 #. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention_alert_wizard__write_uid
@@ -703,6 +698,12 @@ msgid ""
 msgstr ""
 "No se encontró tasa de cambio de %(currency)s para la fecha %(date)s. Por "
 "favor, configure la tasa de la moneda antes de digitalizar este documento."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_client.py:0
+msgid "no message (code %(code)s)"
+msgstr "sin mensaje (código %(code)s)"
 
 #. module: l10n_ve_invoice_digital
 #: model_terms:ir.actions.act_window,help:l10n_ve_invoice_digital.action_tfhka_api_log
@@ -926,6 +927,23 @@ msgid "TFHKA Digital Invoicing Active"
 msgstr "Facturación digital TFHKA activa"
 
 #. module: l10n_ve_invoice_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_account_invoice_filter_inherit_tfhka_digitalization
+msgid "TFHKA: Digitized"
+msgstr "TFHKA: Digitalizado"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/res_company.py:0
+msgid ""
+"The Factory did not return a valid answer when generating the token (HTTP "
+"%(status_code)s). Check the URL in the settings: it must be the address of "
+"the API, not the one of the portal."
+msgstr ""
+"The Factory no devolvió una respuesta válida al generar el token (HTTP "
+"%(status_code)s). Revise la URL en los ajustes: debe ser la dirección de la "
+"API, no la del portal."
+
+#. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__invoice_digital_tfhka_active
 msgid ""
 "Used to show the vendor document series field only when TFHKA "
@@ -953,6 +971,9 @@ msgstr "Asistente de Anulación TFHKA"
 #. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_digitalization_error
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_digitalization_error
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
 msgid "TFHKA Digitalization Error"
 msgstr "Error de Digitalización TFHKA"
 
@@ -965,6 +986,11 @@ msgstr "Campos de Cola de Digitalización TFHKA"
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_digitalization_state
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_digitalization_state
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_account_invoice_filter_inherit_tfhka_digitalization
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_invoice_tree_inherit_tfhka_digitalization
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_list_inherit_tfhka_digitalization
 msgid "TFHKA Digitalization Status"
 msgstr "Estado de Digitalización TFHKA"
 
@@ -1172,6 +1198,11 @@ msgstr ""
 "Las siguientes facturas deben tener el pago en proceso, estar pagadas, o "
 "haber sido revertidas antes de poder digitalizarse:\n"
 "%s"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields.selection,name:l10n_ve_invoice_digital.selection__account_journal__digital_invoice_provider__tfhka
+msgid "The Factory HKA"
+msgstr "The Factory HKA"
 
 #. module: l10n_ve_invoice_digital
 #: model:ir.model,name:l10n_ve_invoice_digital.model_tfhka_api_log
@@ -1458,12 +1489,20 @@ msgstr "URL Tfhka"
 #. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__journal_digital_invoice
 #: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__journal_digital_invoice
+msgid "Whether the journal has digital invoicing enabled (any printer)."
+msgstr ""
+"Indica si el diario tiene la facturación digital activada (de cualquier "
+"imprenta)."
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__journal_is_tfhka
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__journal_is_tfhka
 msgid ""
-"Used to hide the TFHKA digitalization fields when the journal is not "
-"digital."
+"Used to hide the TFHKA digitalization fields when the journal is not digital "
+"or is processed by another digital printer."
 msgstr ""
 "Se usa para ocultar los campos de digitalización TFHKA cuando el diario no "
-"es digital."
+"es digital o lo procesa otra imprenta digital."
 
 #. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_res_config_settings__username_tfhka
@@ -1727,11 +1766,24 @@ msgstr "Las siguientes facturas no están confirmadas (posted): %(names)s"
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/account_move.py:0
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_batch_service.py:0
 msgid ""
-"The following invoices belong to a journal that is not digital: %(names)s"
+"The following invoices belong to a journal that is not digital or is not "
+"processed by TFHKA: %(names)s"
 msgstr ""
-"Las siguientes facturas pertenecen a un diario que no es digital: %(names)s"
+"Las siguientes facturas pertenecen a un diario que no es digital o que no "
+"procesa TFHKA: %(names)s"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/account_journal.py:0
+msgid ""
+"The journal %(journal)s has digital invoicing enabled but no Digital Invoice "
+"Provider. Please select one."
+msgstr ""
+"El diario %(journal)s tiene la facturación digital activada pero no tiene "
+"Imprenta digital. Por favor seleccione una."
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
@@ -1740,3 +1792,227 @@ msgid "The selected invoices were queued for TFHKA batch digitalization."
 msgstr ""
 "Las facturas seleccionadas fueron encoladas para su digitalización por "
 "lote en TFHKA."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/account_move.py:0
+msgid ""
+"Removed from the TFHKA queue: its journal is not processed by TFHKA."
+msgstr ""
+"Retirada de la cola de TFHKA: su diario no lo procesa TFHKA."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid ""
+"The Factory rejected number %(number)s%(series)s of journal %(journal)s as a "
+"duplicate: it already has a document with that number. Retrying sends the "
+"same number. First check in The Factory whether this invoice was already "
+"issued. If it was not, the journal sequence is out of step with The "
+"Factory's numbering: adjust it so the next number is free, then retry.\n"
+"\n"
+"TFHKA response: %(response)s"
+msgstr ""
+"The Factory rechazó el número %(number)s%(series)s del diario %(journal)s "
+"por duplicado: ya tiene un documento con ese número. Reintentar envía el "
+"mismo número. Primero revise en The Factory si esta factura ya se emitió. Si "
+"no, la secuencia del diario no está alineada con la numeración de The "
+"Factory: ajústela para que el próximo número esté libre y reintente.\n"
+"\n"
+"Respuesta de TFHKA: %(response)s"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid ""
+"The payment methods (formasPago) of %(invoice)s could not be built: "
+"%(error)s"
+msgstr ""
+"No se pudieron armar las formas de pago (formasPago) de %(invoice)s: "
+"%(error)s"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid " (series %s)"
+msgstr " (serie %s)"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
+msgid ""
+"The NIF/RIF of contact '%(partner)s' starts with %(letter)s but its prefix "
+"is %(prefix)s. Fix the contact: choose the right prefix and leave only the "
+"digits in the NIF/RIF."
+msgstr ""
+"El NIF/RIF del contacto «%(partner)s» empieza con %(letter)s pero su "
+"prefijo es %(prefix)s. Corrija el contacto: elija el prefijo correcto y "
+"deje solo los dígitos en el NIF/RIF."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
+msgid ""
+"The NIF/RIF of contact '%(partner)s' must contain only digits (it has "
+"'%(vat)s'). Fix the contact: the letter goes in the prefix."
+msgstr ""
+"El NIF/RIF del contacto «%(partner)s» debe tener solo dígitos (tiene "
+"«%(vat)s»). Corrija el contacto: la letra va en el prefijo."
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_document_number
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_document_number
+msgid "TFHKA Document Number"
+msgstr "Número en TFHKA"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_document_number
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__tfhka_document_number
+msgid ""
+"Number The Factory accepted for this document, stored whenever it is "
+"digitalized. It is usually the journal sequence number; it differs when the "
+"document was sent with a number reserved elsewhere (e.g. a Third Party child "
+"invoice, which takes the number right after its parent's)."
+msgstr ""
+"Número que The Factory aceptó para este documento; se guarda siempre que se "
+"digitaliza. Suele ser el número de la secuencia del diario; difiere cuando "
+"el documento se envió con un número reservado en otro lado (p. ej. una "
+"factura hija de terceros, que toma el siguiente al de su padre)."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid ""
+"These payments of %(invoice)s have no journal entry, so they cannot be "
+"reported in formasPago:\n"
+"%(payments)s\n"
+"Set the payment account on the payment method of each journal, or register "
+"the payment again from a journal that has one."
+msgstr ""
+"Estos pagos de %(invoice)s no tienen asiento contable, por eso no se pueden "
+"informar en formasPago:\n"
+"%(payments)s\n"
+"Configure la cuenta de pago en el método de pago de cada diario, o registre "
+"el pago de nuevo desde un diario que la tenga."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid "%(payment)s (journal %(journal)s, payment method %(method)s)"
+msgstr "%(payment)s (diario %(journal)s, método de pago %(method)s)"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid ""
+"The payment methods reported to TFHKA (formasPago) add up to %(reported)s, "
+"but %(invoice)s was paid %(paid)s plus %(igtf)s of IGTF (%(expected)s). "
+"Check its payments: one in another currency is converted at its own rate."
+msgstr ""
+"Las formas de pago informadas a TFHKA (formasPago) suman %(reported)s, pero "
+"a %(invoice)s se le pagó %(paid)s más %(igtf)s de IGTF (%(expected)s). "
+"Revise sus pagos: uno en otra moneda se convierte a su propia tasa."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/account_move.py:0
+msgid ""
+"The following invoices are not posted and cannot be sent to TFHKA:\n"
+"%s"
+msgstr ""
+"Las siguientes facturas no están publicadas y no se pueden enviar a TFHKA:\n"
+"%s"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "Waiting for %(blocker)s, which is still a draft: confirm it."
+msgstr "Esperando a %(blocker)s, que sigue en borrador: confírmela."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "Waiting for %(blocker)s, which is already in the queue: this document will follow it."
+msgstr "Esperando a %(blocker)s, que ya está en cola: este documento saldrá después."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "Waiting for %(blocker)s, whose digitalization failed: fix it and retry."
+msgstr "Esperando a %(blocker)s, cuya digitalización falló: corríjala y reintente."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "Waiting for %(blocker)s, which has not been sent to the digitalization queue: generate its digital document (if it must be paid first, register its payment)."
+msgstr "Esperando a %(blocker)s, que no se ha enviado a la cola de digitalización: genere su documento digital (si primero debe pagarse, registre el pago)."
+
+#. module: l10n_ve_invoice_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.tfhka_digitalization_alert
+msgid "<strong>On hold in The Factory HKA queue:</strong>"
+msgstr "<strong>En espera en la cola de The Factory HKA:</strong>"
+
+#. module: l10n_ve_invoice_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.tfhka_digitalization_alert
+msgid "Open the document it waits for"
+msgstr "Abrir el documento al que espera"
+
+#. module: l10n_ve_invoice_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
+msgid "On Hold"
+msgstr "En espera"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_waiting_for
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_waiting_for
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_waiting_for
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_waiting_for
+msgid "TFHKA Waiting For"
+msgstr "Espera a (TFHKA)"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_waiting_since
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_waiting_since
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_waiting_since
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_waiting_since
+msgid "TFHKA Waiting Since"
+msgstr "En espera desde (TFHKA)"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_waiting_needs_action
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_waiting_needs_action
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_waiting_needs_action
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_waiting_needs_action
+msgid "TFHKA Waiting Needs Action"
+msgstr "La espera requiere acción (TFHKA)"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_waiting_reason
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_waiting_reason
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_waiting_reason
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_waiting_reason
+msgid "TFHKA Waiting Reason"
+msgstr "Motivo de la espera (TFHKA)"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_batch_service.py:0
+msgid "%(name)s cannot be batched yet: number %(number)s, right before it, is reserved for %(reserved)s, which is not digitalized. Digitalize %(reserved)s first, and then batch %(name)s."
+msgstr "%(name)s todavía no puede ir en un lote: el número %(number)s, justo antes, está reservado para %(reserved)s, que no se ha digitalizado. Digitalice primero %(reserved)s y después ponga %(name)s en el lote."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_batch_service.py:0
+msgid "The following invoices already have a reserved TFHKA number and cannot be batched: %(names)s. Digitalize them individually."
+msgstr "Las siguientes facturas ya tienen un número de TFHKA reservado y no pueden ir en un lote: %(names)s. Digitalícelas de forma individual."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid ""
+"Waiting for %(blocker)s, which is in %(state)s: documents are sent to TFHKA "
+"in order. Fix it and retry its digitalization, and this one will follow."
+msgstr ""
+"Esperando a %(blocker)s, que está en %(state)s: los documentos se envían a "
+"TFHKA en orden. Corríjalo y reintente su digitalización; este documento "
+"saldrá después."

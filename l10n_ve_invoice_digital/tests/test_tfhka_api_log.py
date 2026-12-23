@@ -7,6 +7,8 @@ from odoo import fields
 from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 
+from ..services.tfhka_client import TfhkaConnectionError
+
 CLIENT_REQUESTS_PATH = (
     "odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.requests.post"
 )
@@ -172,6 +174,32 @@ class TestTfhkaApiLog(TransactionCase):
         self.assertFalse(log["success"])
         self.assertFalse(log["status_code"])
 
+    def test_business_error_without_details_does_not_say_none(self):
+        """Tarea 90435: TFHKA manda «mensaje» o «validaciones» vacíos."""
+        cases = [
+            (
+                {"codigo": "203", "mensaje": "No procesado", "validaciones": None},
+                "Error in the API response: No procesado",
+            ),
+            (
+                {"codigo": "203", "mensaje": None, "validaciones": None},
+                "Error in the API response: no message (code 203)",
+            ),
+            (
+                {"codigo": "203", "mensaje": "No procesado", "validaciones": "Falta el RIF"},
+                "Error in the API response: No procesado \nFalta el RIF",
+            ),
+        ]
+        for data, expected in cases:
+            with (
+                self.subTest(data=data),
+                patch(CLIENT_REQUESTS_PATH, return_value=_response(json_data=data)),
+                self.assertRaises(UserError) as caught,
+            ):
+                self.client.emit(self.company, {"foo": "bar"})
+            self.assertEqual(caught.exception.args[0], expected)
+            self.assertEqual(caught.exception.tfhka_code, "203")
+
     def test_request_logs_origin(self):
         with patch(
             CLIENT_REQUESTS_PATH,
@@ -216,6 +244,22 @@ class TestTfhkaApiLog(TransactionCase):
         self.assertNotIn("new-token", log["response_payload"])
         self.assertIn("***", log["response_payload"])
         self.assertEqual(self.company.token_auth_tfhka, "new-token")
+
+    def test_token_answer_that_is_not_json_asks_to_check_the_url(self):
+        """Tarea 90435 (HT-01): con la URL del portal llega una página web. El
+        mensaje pide revisar la URL y la llamada queda en el log."""
+        for answer in (_response(), _response(json_data=["lista"])):
+            with (
+                self.subTest(answer=answer.text),
+                patch("requests.post", return_value=answer),
+                self.assertRaisesRegex(TfhkaConnectionError, "Check the URL"),
+            ):
+                self.company.generate_token_tfhka()
+        log = self._last_log([("endpoint", "=", "/Autenticacion")])
+        self.assertTrue(log)
+        self.assertFalse(log["success"])
+        self.assertNotIn("clave_prueba", log["request_payload"])
+        self.assertEqual(self.company.token_auth_tfhka, "token-123")
 
     def test_request_logs_token_redacted_in_response(self):
         with patch(
