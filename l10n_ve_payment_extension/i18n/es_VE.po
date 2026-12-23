@@ -4607,6 +4607,8 @@ msgstr "Fecha y hora de confirmación"
 #: model:ir.model.fields,help:l10n_ve_payment_extension.field_account_retention__confirmation_datetime
 msgid "Moment in which the retention was confirmed (state changed to Issued)."
 msgstr "Momento en que se confirmó la retención (pasó a Emitido)."
+
+#. module: l10n_ve_payment_extension
 msgid ""
 "No ISLR retention was created: the subtrahend is greater than or equal to the"
 " calculated retention."
