@@ -19,6 +19,30 @@ from odoo.addons.l10n_ve_accountant.models.exchange_preview import REHEARSAL_ATT
 from odoo.addons.l10n_ve_accountant.wizard.move_line_reconcile_wizard import FROM_JOURNAL_ITEMS
 
 PASSTHROUGH = 'l10n_ve_test_invoice_widget'
+# «Verificar» shows the rehearsal in this view, on top of the plan.
+CHECK_VIEW = 'l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form'
+CHECK_TAG = 'l10n_ve_reconcile_check'
+DONE_TAG = 'l10n_ve_reconcile_done'
+
+
+def shows_check(result):
+    """True if `result` opens the verification window (Verify, or Reconcile showing a changed result again)."""
+    return isinstance(result, dict) and result.get('tag') == CHECK_TAG
+
+
+def verify(wizard):
+    """«Verificar», as the user does: the rehearsal is shown in the verification window."""
+    result = wizard.action_verify()
+    assert shows_check(result), result
+    assert result['params']['res_id'] == wizard.id
+    return result
+
+
+def acknowledge(wizard):
+    """Tick «I have reviewed it» in the verification window when it shows a notice."""
+    if wizard.message or wizard.date_message:
+        with Form(wizard, view=CHECK_VIEW) as form:
+            form.acknowledged = True
 
 
 class LeftOut(Exception):
@@ -48,13 +72,14 @@ def reconcile_from_journal_items(invoice, line_id):
     rejected = wizard.rejected_ids.filtered(lambda row: row.line_id == credit)
     if rejected:
         raise LeftOut(rejected.reason)
-    wizard.action_preview()
-    if wizard.message or wizard.date_message:
-        with Form(wizard) as form:
-            form.acknowledged = True
+    verify(wizard)
+    acknowledge(wizard)
     result = wizard.action_reconcile()
-    if isinstance(result, dict) and result.get('res_model') == 'l10n_ve.reconcile.wizard':
+    if shows_check(result):
         raise AssertionError("The reconcile wizard showed the result again instead of applying it.")
+    if isinstance(result, dict) and result.get('tag') == DONE_TAG:
+        # Reconciled: what runs after the verification closes (the result of the last credit applied).
+        result = result['params']['next']
     if isinstance(result, dict) and result.get('type') == 'ir.actions.act_window_close':
         return True
     return result

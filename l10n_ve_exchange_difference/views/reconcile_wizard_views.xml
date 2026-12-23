@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- TA-89944: «Registrar diferencial como» en «Conciliar» desde Apuntes contables: cada crédito registra su
-         propio diferencial, así que cada fila elige nota o asiento donde la compañía y el contacto lo permiten. -->
+    <!-- TA-89944: «Registrar diferencial como» en la verificación de «Conciliar» desde Apuntes contables: cada
+         crédito registra su propio diferencial, así que cada fila con diferencial nativo elige nota o asiento donde
+         la compañía y el contacto lo permiten. Cambiar la elección se ve con «Verificar de nuevo». -->
     <record id="view_l10n_ve_reconcile_wizard_form_exchange_mode" model="ir.ui.view">
         <field name="name">l10n_ve.reconcile.wizard.form.exchange_mode</field>
         <field name="model">l10n_ve.reconcile.wizard</field>
-        <field name="inherit_id" ref="l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form"/>
+        <field name="inherit_id" ref="l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form"/>
         <field name="arch" type="xml">
             <!-- A row that offers the choice shows only the selector: the same answer twice crowds the list. -->
             <xpath expr="//field[@name='plan_ids']/list/field[@name='exchange_document']" position="attributes">
@@ -30,8 +31,11 @@
                 <div class="text-muted small mb-2" invisible="not exchange_choice_shown">
                     Where the company and the contact allow the note, choose in «Record as» a debit/credit note or a
                     journal entry for each credit. The note only carries the native amount: the alternate one always
-                    goes in a journal entry.
+                    goes in a journal entry. After changing it, <b>Verify again</b> shows the new result.
                 </div>
+            </xpath>
+            <xpath expr="//footer/button[@name='action_reconcile']" position="after">
+                <button name="action_verify" string="Verify again" type="object" invisible="not exchange_choice_shown"/>
             </xpath>
         </field>
     </record>

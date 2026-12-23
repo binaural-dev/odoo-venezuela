@@ -17,9 +17,9 @@ se abre este asistente:
   mismo que hace «Agregar»: todo lo que cada módulo hace ahí pasa igual.
 * Lo que no se puede cruzar queda fuera con su motivo
   (`account.move.line._l10n_ve_reconcile_reject_reason`, extensible).
-* Antes de guardar se ensaya el cruce real con `_l10n_ve_exchange_attempt`
-  (TA-88008): se muestra el diferencial y solo se guarda si sale igual a lo
-  mostrado.
+* «Verificar» ensaya el cruce real con `_l10n_ve_exchange_attempt` (TA-88008)
+  y lo muestra en una ventana encima del plan; cerrarla vuelve al plan. Solo
+  se ensaya ahí y al «Conciliar», que guarda solo si sale igual a lo mostrado.
 
 Sin ninguna factura en la selección se usa el asistente nativo.
 """
@@ -159,7 +159,6 @@ class L10nVeReconcileWizard(models.TransientModel):
             'move_line_ids': [fields.Command.set(lines.ids)],
             'available_document_ids': [fields.Command.set(documents.ids)],
         })
-        wizard._l10n_ve_rehearse()
         return wizard._l10n_ve_action()
 
     def _l10n_ve_action(self):
@@ -381,16 +380,47 @@ class L10nVeReconcileWizard(models.TransientModel):
             return _("%s (native) + journal entry (alternate)", label)
         return label
 
-    def _l10n_ve_rehearse(self):
-        """Vista previa al abrir y al cambiar el plan: siempre se deshace."""
-        if self._l10n_ve_plan_to_apply():
-            self._l10n_ve_run(acknowledged_key=None)
-
-    def action_preview(self):
+    # The buttons of the verification window answer with client actions (`check_action.js`): a button with
+    # `close` or `special` would also close the plan below it.
+    def _l10n_ve_check_action(self):
+        """The verification window: opened on top of the plan (replacing a previous verification); closing it
+        goes back to the plan."""
         self.ensure_one()
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'l10n_ve_reconcile_check',
+            'params': {
+                'res_model': self._name,
+                'res_id': self.id,
+                'view_id': self.env.ref('l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form').id,
+                'title': _("Reconcile: verification"),
+            },
+            'context': clean_context(self.env.context),
+        }
+
+    def action_verify(self):
+        """«Verificar»: rehearses the cross once and shows how everything ends up, saving nothing.
+
+        It is the only rehearsal before «Conciliar»: changing credits or options in the plan rehearses nothing."""
+        self.ensure_one()
+        if not self._l10n_ve_plan_to_apply():
+            raise UserError(_("Select at least one credit to apply."))
         self.write({'acknowledged': False, 'changed': False})
-        self._l10n_ve_rehearse()
-        return self._l10n_ve_action()
+        self._l10n_ve_run(acknowledged_key=None)
+        return self._l10n_ve_check_action()
+
+    def action_back(self):
+        """«Volver»: closes only the verification window; the plan stays as it was."""
+        return {'type': 'ir.actions.client', 'tag': 'l10n_ve_reconcile_back'}
+
+    @api.model
+    def _l10n_ve_done_action(self, next_action=None):
+        """After reconciling: closes the verification window, then runs `next_action` (closing the plan)."""
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'l10n_ve_reconcile_done',
+            'params': {'next': next_action or {'type': 'ir.actions.act_window_close'}},
+        }
 
     def action_reconcile(self):
         self.ensure_one()
@@ -402,12 +432,10 @@ class L10nVeReconcileWizard(models.TransientModel):
         shown = self.key or ''
         kept, result = self._l10n_ve_run(acknowledged_key=shown)
         if kept:
-            if isinstance(result, dict) and result.get('type'):
-                return result
-            return {'type': 'ir.actions.act_window_close'}
-        # The result differs from what was shown (or nothing was shown yet): show it again.
+            return self._l10n_ve_done_action(result if isinstance(result, dict) and result.get('type') else None)
+        # The result differs from what was shown (or nothing was shown yet): verify it again.
         self.write({'acknowledged': False, 'changed': bool(shown) and self.key != shown})
-        return self._l10n_ve_action()
+        return self._l10n_ve_check_action()
 
 
 class L10nVeReconcileWizardPlan(models.TransientModel):

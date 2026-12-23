@@ -7,7 +7,11 @@ aserciones son las mismas: lo que se compara es que la vista haga lo mismo que l
 from odoo.tests import tagged
 
 from odoo.addons.l10n_ve_accountant.tests.common_reconcile_from_journal_items import (
+    CHECK_VIEW,
     ReconcileFromJournalItemsMixin,
+    acknowledge,
+    shows_check,
+    verify,
 )
 from . import test_exchange_difference_with_igtf
 from . import test_exchange_note_foreign_residual
@@ -46,21 +50,23 @@ class TestJournalItemsExchangeMode(test_exchange_mode_89944.TestExchangeMode8994
     """«Registrar diferencial como» en «Conciliar» desde Apuntes contables, con `Form`. Solo hereda los
     fixtures: Odoo no recoge los métodos de prueba heredados."""
 
-    def _open_from_journal_items(self, document, line):
-        action = (self._rp_line(document) | line).action_reconcile()
+    def _open_from_journal_items(self, *lines):
+        """«Conciliar» on the selected journal items, then «Verify», as the user does."""
+        action = self.env["account.move.line"].concat(*lines).action_reconcile()
         self.assertEqual(action["res_model"], "l10n_ve.reconcile.wizard")
-        return self.env["l10n_ve.reconcile.wizard"].browse(action["res_id"])
+        wizard = self.env["l10n_ve.reconcile.wizard"].browse(action["res_id"])
+        verify(wizard)
+        return wizard
 
     def _confirm(self, wizard):
-        with Form(wizard) as form:
-            form.acknowledged = True
+        acknowledge(wizard)
         result = wizard.action_reconcile()
-        self.assertNotEqual(result.get("res_model"), "l10n_ve.reconcile.wizard")
+        self.assertFalse(shows_check(result))
         self.env.invalidate_all()
 
     def _choose(self, wizard, mode, correlative=None, row=0):
-        """«Registrar como» of one credit, in its row, as the user does."""
-        with Form(wizard) as form:
+        """«Registrar como» of one credit, in its row of the verification window, as the user does."""
+        with Form(wizard, view=CHECK_VIEW) as form:
             with form.plan_ids.edit(row) as plan:
                 plan.exchange_mode = mode
                 if correlative:
@@ -69,10 +75,10 @@ class TestJournalItemsExchangeMode(test_exchange_mode_89944.TestExchangeMode8994
     def test_customer_payment_recorded_as_entry(self):
         invoice = self._post(self._create_invoice("2026-01-01"))
         line = self._outstanding_payment("inbound", "customer", "2026-08-01")
-        wizard = self._open_from_journal_items(invoice, line)
+        wizard = self._open_from_journal_items(self._rp_line(invoice), line)
         self.assertAlmostEqual(abs(wizard.native), 400.0, places=2)
         self._choose(wizard, "entry")
-        wizard.action_preview()
+        verify(wizard)
         self._confirm(wizard)
         self._assert_entry(invoice)
         self._assert_closed(invoice)
@@ -81,9 +87,9 @@ class TestJournalItemsExchangeMode(test_exchange_mode_89944.TestExchangeMode8994
         self.company.l10n_ve_exchange_use_nd_nc_vendor = False
         bill = self._post(self._create_bill("2026-01-01"))
         line = self._outstanding_payment("outbound", "supplier", "2026-08-01")
-        wizard = self._open_from_journal_items(bill, line)
+        wizard = self._open_from_journal_items(self._rp_line(bill), line)
         self._choose(wizard, "note")
-        wizard.action_preview()
+        verify(wizard)
         self._choose(wizard, "note", correlative="00-NC-7104")
         self._confirm(wizard)
         note = self._assert_note(bill, "in_refund", 400.0, self.acc_exchange_gain)
@@ -93,14 +99,13 @@ class TestJournalItemsExchangeMode(test_exchange_mode_89944.TestExchangeMode8994
     def test_changing_the_option_after_the_preview_shows_it_again(self):
         invoice = self._post(self._create_invoice("2026-01-01"))
         line = self._outstanding_payment("inbound", "customer", "2026-08-01")
-        wizard = self._open_from_journal_items(invoice, line)
+        wizard = self._open_from_journal_items(self._rp_line(invoice), line)
         self._choose(wizard, "note")
-        wizard.action_preview()
-        self._choose(wizard, "entry")  # changed without rehearsing again
-        with Form(wizard) as form:
-            form.acknowledged = True
+        verify(wizard)
+        self._choose(wizard, "entry")  # changed without verifying again
+        acknowledge(wizard)
         result = wizard.action_reconcile()
-        self.assertEqual(result["res_model"], "l10n_ve.reconcile.wizard", "Nothing is saved: it is shown again.")
+        self.assertTrue(shows_check(result), "Nothing is saved: it is shown again.")
         self.assertTrue(wizard.changed)
         self.assertFalse(wizard.acknowledged)
         self.assertFalse(self._rp_line(invoice).reconciled)
@@ -119,8 +124,7 @@ class TestJournalItemsExchangeMode(test_exchange_mode_89944.TestExchangeMode8994
         older, newer = self._post(self._create_bill("2026-01-01")), self._post(self._create_bill("2026-01-01"))
         first = self._outstanding_payment("outbound", "supplier", "2026-08-01")
         second = self._outstanding_payment("outbound", "supplier", "2026-08-01")
-        action = (self._rp_line(older) | self._rp_line(newer) | first | second).action_reconcile()
-        wizard = self.env["l10n_ve.reconcile.wizard"].browse(action["res_id"])
+        wizard = self._open_from_journal_items(self._rp_line(older), self._rp_line(newer), first, second)
         rows = self._rows_with_exchange(wizard)
         self.assertEqual(len(rows), 2, "One exchange difference per credit")
         self.assertTrue(all(rows.mapped("exchange_note_available")))
@@ -128,7 +132,7 @@ class TestJournalItemsExchangeMode(test_exchange_mode_89944.TestExchangeMode8994
         plans = wizard.plan_ids.sorted("sequence")
         self._choose(wizard, "note", row=list(plans).index(rows[0]))
         self._choose(wizard, "entry", row=list(plans).index(rows[1]))
-        wizard.action_preview()
+        verify(wizard)
         rows = self._rows_with_exchange(wizard)
         self.assertEqual(rows.mapped("exchange_mode"), ["note", "entry"])
         self.assertTrue(wizard.exchange_correlative_shown)
@@ -145,8 +149,7 @@ class TestJournalItemsExchangeMode(test_exchange_mode_89944.TestExchangeMode8994
         older, newer = self._post(self._create_bill("2026-01-01")), self._post(self._create_bill("2026-01-01"))
         first = self._outstanding_payment("outbound", "supplier", "2026-08-01")
         second = self._outstanding_payment("outbound", "supplier", "2026-08-01")
-        action = (self._rp_line(older) | self._rp_line(newer) | first | second).action_reconcile()
-        wizard = self.env["l10n_ve.reconcile.wizard"].browse(action["res_id"])
+        wizard = self._open_from_journal_items(self._rp_line(older), self._rp_line(newer), first, second)
         plans = list(wizard.plan_ids.sorted("sequence"))
         rows = self._rows_with_exchange(wizard)
         self.assertEqual(rows.mapped("exchange_mode"), ["note", "note"], "The company setting comes first")
@@ -162,12 +165,11 @@ class TestJournalItemsExchangeMode(test_exchange_mode_89944.TestExchangeMode8994
         first = self._outstanding_payment("inbound", "customer", "2026-08-01")
         second = self._outstanding_payment("inbound", "customer", "2026-08-01")
         self.company.sale_lock_date = "2026-09-30"
-        action = (self._rp_line(invoice) | self._rp_line(other) | first | second).action_reconcile()
-        wizard = self.env["l10n_ve.reconcile.wizard"].browse(action["res_id"])
+        wizard = self._open_from_journal_items(self._rp_line(invoice), self._rp_line(other), first, second)
         plans = list(wizard.plan_ids.sorted("sequence"))
         for row in self._rows_with_exchange(wizard):
             self._choose(wizard, "note", row=plans.index(row))
-        wizard.action_preview()
+        verify(wizard)
         rows = self._rows_with_exchange(wizard)
         self.assertEqual(len(rows), 2)
         self.assertTrue(wizard.date_message)
@@ -187,18 +189,16 @@ class TestJournalItemsExchangeMode(test_exchange_mode_89944.TestExchangeMode8994
         other = self._post(self._create_invoice("2026-01-01"))
         first = self._outstanding_payment("inbound", "customer", "2026-08-01")
         second = self._outstanding_payment("inbound", "customer", "2026-09-01")
-        action = (self._rp_line(invoice) | first | second).action_reconcile()
-        wizard = self.env["l10n_ve.reconcile.wizard"].browse(action["res_id"])
+        wizard = self._open_from_journal_items(self._rp_line(invoice), first, second)
         shown = wizard.native
-        with Form(wizard) as form:
-            form.acknowledged = True
+        acknowledge(wizard)
         used = wizard.plan_ids.filtered("applied").line_id
         self.assertEqual(len(used), 1)
         left = (first | second) - used
         other.js_assign_outstanding_line(used.id)
         self.assertTrue(used.reconciled)
         result = wizard.action_reconcile()
-        self.assertEqual(result.get("res_model"), "l10n_ve.reconcile.wizard", "Nothing is saved: it is shown again.")
+        self.assertTrue(shows_check(result), "Nothing is saved: it is shown again.")
         self.assertTrue(wizard.changed)
         self.assertNotAlmostEqual(wizard.native, shown, places=2)
         self.assertFalse(self._rp_line(invoice).reconciled)
