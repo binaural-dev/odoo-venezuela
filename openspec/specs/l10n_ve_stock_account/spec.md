@@ -138,6 +138,15 @@ El método `create_invoice` DEBE (MUST) crear, para traslados de salida, una fac
 - **WHEN** un producto del traslado no tiene cuenta de ingreso ni en el producto ni en su categoría
 - **THEN** se lanza un error nombrando el producto
 
+### Requirement: Conteo de facturas sin acceso a contabilidad
+
+`invoice_count` y los campos `show_create_*` que dependen de él se leen siempre en el formulario del traslado, por lo que `invoice_count` DEBE (MUST) calcularse con privilegios del sistema (`compute_sudo`) y NO DEBE (MUST NOT) exigir acceso a `account.move` a quien abre el traslado. Esto NO DEBE (MUST NOT) dar acceso a las facturas mismas.
+
+#### Scenario: Usuario solo de Inventario abre un traslado
+
+- **WHEN** un usuario con Inventario / Usuario y sin acceso a `account.move` abre el formulario de un traslado
+- **THEN** el formulario carga sin error de acceso e `invoice_count` cuenta las facturas del traslado
+
 ### Requirement: Factura de proveedor desde la recepción
 
 El método `create_bill` DEBE (MUST) exigir, para traslados de entrada, el diario de proveedores configurado (`vendor_journal_id`, con error si falta) y armar una línea por movimiento con el precio público del producto (`lst_price`), la cuenta de ingreso del producto o su categoría (no una cuenta de gasto) y el impuesto de compra de la compañía (`account_purchase_tax_id`). La creación del `account.move` DEBE (MUST) ocurrir dentro del bucle de movimientos con la lista de líneas acumulada, es decir tantas facturas como movimientos tenga el traslado, y DEBE (MUST) pasar la clave `picking_id`, que no es un campo de `account.move` en Odoo 19, por lo que la llamada falla con error de campo inválido antes de crear cualquier factura.
