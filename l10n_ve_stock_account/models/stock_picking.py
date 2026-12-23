@@ -1,4 +1,3 @@
-import gc
 import logging
 import re
 
@@ -57,7 +56,6 @@ HEAVY_RECOMPUTE_PLAN = [
     ("account.move", ["guide_number"]),
     ("stock.move.line", ["qty_invoiced", "date_done", "guide_number"]),
 ]
-HEAVY_RECOMPUTE_CHUNK_SIZE = 1000
 
 # (table, column, pg_type) for every column this module's heavy computes could touch: this
 # module's own store=True fields (the original HEAVY_RECOMPUTE_PLAN columns), plus every OTHER
@@ -402,7 +400,7 @@ class StockPicking(models.Model):
 
     def _l10n_ve_stock_account_protect_heavy_fields(self):
         """Protect this module's heavy store=True fields (HEAVY_RECOMPUTE_PLAN) while this
-        module's data/views load, and recompute them once in batches.
+        module's data/views load, and recompute them once beforehand.
 
         Why: loading this module's own views (stock_picking_guide_dispatch_views.xml's action
         embeds match_guide_dispatch_domain in a domain) retriggers Odoo's dependency graph into
@@ -417,6 +415,18 @@ class StockPicking(models.Model):
         recompute. migrations/19.0.2.1.14/post-10-release_heavy_fields_protection.py pops it
         once this module's own data/views finish loading on an upgrade, and post_init_hook pops
         it on a fresh install, where migration scripts never run (see post_init_hook below).
+
+        Order of operations matters: the one-time recompute below runs BEFORE pushing the
+        protection, not after. l10n_ve_base.models.base's generic chunked recompute (REQ-3-style
+        mechanism, see that module) only chunks a field when env.transaction.protected is empty
+        -- it steps aside otherwise, to avoid interfering with a nested compute. Protecting these
+        fields first and recomputing them second, as this method used to do, silently disabled
+        that chunking for its own catch-up (the one case that most needs it) and forced a manual
+        commit()-per-chunk loop instead, which broke the all-or-nothing guarantee of the whole
+        -u/-i: a later, unrelated failure in the same run would leave that work committed. Doing
+        the catch-up first, while protected is still empty, lets the generic mechanism chunk it
+        safely (no commit(), just flush + invalidate between blocks); only then is the protection
+        pushed, for the rest of this module's own load.
 
         If it does not run: the first load with enough pickings crashes the same way, forever,
         regardless of HEAVY_RECOMPUTE_DONE_FLAG — the trigger doesn't care the data is correct.
@@ -434,55 +444,44 @@ class StockPicking(models.Model):
 
         env = self.env
         ids_and_fields = []
-        env.transaction.protected.pushmap()
         for model_name, field_names in HEAVY_RECOMPUTE_PLAN:
             Model = env[model_name].with_context(active_test=False)
             ids = Model.search([]).ids
             fields_ = [Model._fields[name] for name in field_names]
-            for field in fields_:
-                env.transaction.protected[field] = frozenset(ids)
             ids_and_fields.append((model_name, ids, fields_))
-        # Tells migrations/.../post-10-release_heavy_fields_protection.py there is a layer to
-        # pop: the registry is the one object a migration script (which only gets a bare cr, no
-        # access to this model instance) can reach that lives for this whole process.
-        self.pool._l10n_ve_stock_account_heavy_fields_protected = True
 
         ICP = env["ir.config_parameter"].sudo()
-        if ICP.get_param(HEAVY_RECOMPUTE_DONE_FLAG):
-            return
-
-        _logger.info("l10n_ve_stock_account: starting one-time batch recompute of heavy fields")
-        for model_name, ids, fields_ in ids_and_fields:
-            if not ids:
-                continue
-            _logger.info(
-                "l10n_ve_stock_account: recomputing %s on %s (%d records)",
-                [f.name for f in fields_], model_name, len(ids),
-            )
-            Model = env[model_name]
-            field_names = [f.name for f in fields_]
-            for offset in range(0, len(ids), HEAVY_RECOMPUTE_CHUNK_SIZE):
-                chunk = Model.browse(ids[offset:offset + HEAVY_RECOMPUTE_CHUNK_SIZE])
+        if not ICP.get_param(HEAVY_RECOMPUTE_DONE_FLAG):
+            _logger.info("l10n_ve_stock_account: starting one-time batch recompute of heavy fields")
+            for model_name, ids, fields_ in ids_and_fields:
+                if not ids:
+                    continue
+                _logger.info(
+                    "l10n_ve_stock_account: recomputing %s on %s (%d records)",
+                    [f.name for f in fields_], model_name, len(ids),
+                )
+                Model = env[model_name]
+                records = Model.browse(ids)
                 for field in fields_:
                     # Covers the case where the field was not already queued (super()._auto_init
                     # only queues it itself when the column/relation table was genuinely new);
                     # when it was, this is a harmless no-op on top of what is already queued.
-                    env.add_to_compute(field, chunk)
-                # chunk.flush_recordset(field_names), unlike Model.flush_model(field_names) or
-                # env.flush_all(), scopes the recompute to chunk's own ids
-                # (BaseModel._recompute_recordset passes self._ids to _recompute_field). Without
-                # this, a field super()._auto_init() already queued whole-table (because its
-                # column/relation table was genuinely new) would get recomputed for every
-                # pending id the first time any chunk touches it, not just this chunk's 1000 —
-                # which is exactly the original crash, just moved one call deeper.
-                chunk.flush_recordset(field_names)
-                self._cr.commit()
-                env.invalidate_all()
-                gc.collect()
+                    env.add_to_compute(field, records)
+            # env.transaction.protected is still empty here: l10n_ve_base's generic chunked
+            # recompute picks up each field above (tens/hundreds of thousands of pending ids) and
+            # computes it in bounded blocks on its own, without a single cr.commit().
+            env.flush_all()
+            ICP.set_param(HEAVY_RECOMPUTE_DONE_FLAG, "1")
+            _logger.info("l10n_ve_stock_account: batch recompute of heavy fields done")
 
-        ICP.set_param(HEAVY_RECOMPUTE_DONE_FLAG, "1")
-        self._cr.commit()
-        _logger.info("l10n_ve_stock_account: batch recompute of heavy fields done")
+        env.transaction.protected.pushmap()
+        for _model_name, ids, fields_ in ids_and_fields:
+            for field in fields_:
+                env.transaction.protected[field] = frozenset(ids)
+        # Tells migrations/.../post-10-release_heavy_fields_protection.py there is a layer to
+        # pop: the registry is the one object a migration script (which only gets a bare cr, no
+        # access to this model instance) can reach that lives for this whole process.
+        self.pool._l10n_ve_stock_account_heavy_fields_protected = True
 
     @api.model
     def _l10n_ve_stock_account_release_heavy_fields_protection(self):
