@@ -706,7 +706,7 @@ El script de migración **preserva** los siguientes datos de configuración:
 | `pos.config`         | `traditional_line`     | Activar línea tradicional de impresión        |
 | `pos.config`         | `has_cashbox`          | Indica si tiene gaveta de dinero conectada    |
 
-**IMPORTANTE**: Estos campos **NO se pierden** durante la migración. El módulo `l10n_ve_pos_mf` ahora es el propietario de estos campos (antes eran de `l10n_ve_iot_mf`).
+**IMPORTANTE**: Estos campos **NO se pierden** durante la migración. El módulo `l10n_ve_pos_mf` ahora es el propietario de estos campos (antes eran de `l10n_ve_iot_mf`), salvo `account.tax.fiscal_code`, que es de `l10n_ve_mf_base`.
 
 ---
 
