@@ -1,0 +1,13 @@
+<odoo>
+    <record id="view_pos_pos_form" model="ir.ui.view">
+        <field name="name">pos.order.form.debit.note</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='partner_id']" position="after">
+                <field name="debit_origin_order_id" invisible="not debit_origin_order_id"/>
+                <field name="debit_affected_number" invisible="not debit_origin_order_id"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

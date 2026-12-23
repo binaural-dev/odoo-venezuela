@@ -18,3 +18,6 @@ from . import account_tax
 from . import product_category
 from . import account_partial_reconcile
 from . import account_journal
+from . import pos_config_debit_note
+from . import pos_order_debit_note
+from . import res_config_settings_debit_note

@@ -1,0 +1,23 @@
+<templates xml:space="preserve">
+    <t t-name="l10n_ve_pos.DebitNotePopup">
+        <Dialog title="'Nota de débito sobre ' + props.number" size="'md'">
+            <div class="mb-3" t-if="props.allowConcept">
+                <label class="me-3">
+                    <input type="radio" value="concept" t-model="state.mode" class="me-1"/>Concepto financiero
+                </label>
+                <label>
+                    <input type="radio" value="product" t-model="state.mode" class="me-1"/>Producto o servicio
+                </label>
+            </div>
+            <t t-if="state.mode === 'concept'">
+                <input type="text" class="form-control mb-2" placeholder="Concepto" t-model="state.concept"/>
+                <input type="text" inputmode="decimal" class="form-control" placeholder="Precio (usa el impuesto del producto del concepto)" t-model="state.amount"/>
+            </t>
+            <p t-else="">Agregue los productos en la pantalla de venta.</p>
+            <t t-set-slot="footer">
+                <button class="btn btn-primary" t-att-disabled="!canConfirm" t-on-click="confirm">Confirmar</button>
+                <button class="btn btn-secondary" t-on-click="props.close">Descartar</button>
+            </t>
+        </Dialog>
+    </t>
+</templates>
