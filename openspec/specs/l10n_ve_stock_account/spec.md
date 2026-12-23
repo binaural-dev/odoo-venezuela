@@ -60,7 +60,7 @@ La constraint `_check_transfer_reason_required` DEBE (MUST) impedir guardar un t
 
 ### Requirement: Determinación de guía de despacho
 
-El campo `is_dispatch_guide` de `stock.picking` (`_compute_is_dispatch_guide`) DEBE (MUST) quedar en `False` cuando el documento de la venta es `invoice`, en `True` cuando es `dispatch_guide`, y en `True` cuando la razón de traslado es consignación u otras causas, salvo en las entradas (`incoming`), que NO DEBEN (MUST NOT) ser guía de despacho —así la devolución de un cliente no consume número `GUIDE`—; la devolución a proveedor (salida) con «Otras causas» sí es guía. Además, al seleccionar la razón `self_consumption` el flag DEBE (MUST) apagarse (`_compute_show_other_causes_transfer_reason`).
+El campo `is_dispatch_guide` de `stock.picking` (`_compute_is_dispatch_guide`) DEBE (MUST) quedar en `False` cuando el documento de la venta es `invoice`, en `True` cuando es `dispatch_guide`, y en `True` cuando la razón de traslado es consignación u otras causas, salvo en las devoluciones (`is_return`), a proveedor o de cliente, que NO DEBEN (MUST NOT) ser guía de despacho ni consumir número `GUIDE` —se validan sin guía—, aunque lleven «Otras causas»; fuera de las devoluciones, «Otras causas» sí es guía. Además, al seleccionar la razón `self_consumption` el flag DEBE (MUST) apagarse (`_compute_show_other_causes_transfer_reason`).
 
 #### Scenario: Venta con documento guía de despacho
 
@@ -95,6 +95,14 @@ La guía de despacho impresa (`report/dispatch_guide_template.xml`) DEBE (MUST),
 
 - **WHEN** se imprime la guía con un motivo distinto de `other_causes`
 - **THEN** el Motivo de traslado muestra solo el nombre del motivo
+
+### Requirement: Aviso del número de guía
+
+El aviso «se generará el número de secuencia de la guía de despacho» DEBE (MUST) verse solo cuando el traslado es guía de despacho (`is_dispatch_guide`) y no está hecho ni cancelado; NO DEBE (MUST NOT) verse en recepciones ni en devoluciones. Se muestra como banner del formulario (el `confirm` fijo de los botones de validar de `l10n_ve_stock` se quita porque no puede ser condicional).
+
+### Requirement: Etiqueta de la guía de una devolución a proveedor
+
+La guía impresa de una devolución a proveedor (`is_return` y `operation_code = outgoing`) DEBE (MUST) rotular al tercero como «Proveedor:»; en cualquier otra guía, «Cliente:».
 
 ### Requirement: Numeración de la guía de despacho por secuencia
 

@@ -8,7 +8,7 @@ Las devoluciones restan de su columna de origen en el Libro de Inventario, y par
 - Con `is_return`, `other_causes` queda siempre entre `allowed_reason_ids`; el usuario puede cambiar el motivo y se conserva.
 - La vista muestra el motivo y el texto también en las devoluciones de entrada.
 - La guía impresa muestra «Otras causas: Devolución» (aplica a cualquier guía con ese motivo y texto).
-- Decisión provisional D1: la devolución a proveedor (salida) con «Otras causas» es guía de despacho; la devolución de cliente (entrada) NO lo es y no consume número `GUIDE`. La confirma el consultor.
+- Decisión (validada por José Gregorio): ninguna devolución, a proveedor o de cliente, es guía de despacho ni consume número `GUIDE`; se validan sin guía. El aviso del número de guía solo se ve en las guías (banner) y la guía de una devolución a proveedor rotula «Proveedor:».
 - `l10n_ve_donation`: la devolución de la entrega de una donación y la de una entrega normal toman «Otras causas».
 - Sin migración: el libro clasificará por `is_return` + `origin_returned_move_id`; las devoluciones viejas ya tienen `is_return`.
 

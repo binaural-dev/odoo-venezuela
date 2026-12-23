@@ -11,7 +11,7 @@ Un traslado con `is_return` DEBE (MUST) tener siempre `other_causes` entre las r
 
 ### Requirement: Determinación de guía de despacho
 
-`_compute_is_dispatch_guide` NO DEBE (MUST NOT) marcar guía en las entradas (`incoming`): la devolución de cliente no consume número `GUIDE`. La devolución a proveedor (salida) con «Otras causas» sí es guía.
+`_compute_is_dispatch_guide` NO DEBE (MUST NOT) marcar guía en las devoluciones (`is_return`), ni a proveedor ni de cliente: no consumen número `GUIDE` y se validan sin guía, aunque lleven «Otras causas». Fuera de las devoluciones, «Otras causas» sigue siendo guía.
 
 #### Scenario: Devolución de cliente con Otras causas
 
@@ -21,7 +21,20 @@ Un traslado con `is_return` DEBE (MUST) tener siempre `other_causes` entre las r
 #### Scenario: Devolución a proveedor con Otras causas
 
 - **WHEN** una devolución a proveedor (salida) toma `other_causes`
+- **THEN** `is_dispatch_guide` queda en `False` y no se consume `guide_number`
+
+#### Scenario: Otras causas fuera de una devolución
+
+- **WHEN** un traslado que no es devolución toma `other_causes`
 - **THEN** `is_dispatch_guide` queda en `True`
+
+### Requirement: Aviso del número de guía
+
+El aviso «se generará el número de secuencia de la guía de despacho» DEBE (MUST) verse solo cuando el traslado es guía de despacho (`is_dispatch_guide`) y no está hecho ni cancelado; NO DEBE (MUST NOT) verse en recepciones ni en devoluciones. Se muestra como banner del formulario (el `confirm` fijo de los botones de validar de `l10n_ve_stock` se quita porque no puede ser condicional).
+
+### Requirement: Etiqueta de la guía de una devolución a proveedor
+
+La guía impresa de una devolución a proveedor (`is_return` y `operation_code = outgoing`) DEBE (MUST) rotular al tercero como «Proveedor:»; en cualquier otra guía, «Cliente:».
 
 ### Requirement: Marcado de devoluciones
 
