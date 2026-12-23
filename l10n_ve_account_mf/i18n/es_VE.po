@@ -153,22 +153,10 @@ msgid "Created on"
 msgstr ""
 
 #. module: l10n_ve_account_mf
-#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_tax__fiscal_code
-msgid "Código Fiscal (MF)"
-msgstr ""
-
-#. module: l10n_ve_account_mf
 #: model:ir.model.fields,help:l10n_ve_account_mf.field_account_journal__payment_method
 msgid ""
 "Código del método de pago para la máquina fiscal TFHKA (01-24). 01-19 = "
 "moneda nacional, 20-24 = divisas (IGTF)."
-msgstr ""
-
-#. module: l10n_ve_account_mf
-#: model:ir.model.fields,help:l10n_ve_account_mf.field_account_tax__fiscal_code
-msgid ""
-"Código para la máquina fiscal TFHKA: 0=Exento, 1=IVA General, 2=IVA "
-"Reducido, 3=IVA Adicional"
 msgstr ""
 
 #. module: l10n_ve_account_mf

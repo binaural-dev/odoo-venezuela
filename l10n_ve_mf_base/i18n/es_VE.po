@@ -52,3 +52,17 @@ msgid ""
 msgstr ""
 "La máquina fiscal no confirmó si emitió el documento. No lo vuelva a "
 "imprimir hasta verificarlo. Detalle: %(error)s"
+
+#. module: l10n_ve_mf_base
+#: model:ir.model.fields,field_description:l10n_ve_mf_base.field_account_tax__fiscal_code
+msgid "Fiscal Code (MF)"
+msgstr "Código Fiscal (MF)"
+
+#. module: l10n_ve_mf_base
+#: model:ir.model.fields,help:l10n_ve_mf_base.field_account_tax__fiscal_code
+msgid ""
+"Code for the TFHKA fiscal printer: 0=Exempt, 1=General VAT, 2=Reduced VAT, "
+"3=Additional VAT"
+msgstr ""
+"Código para la máquina fiscal TFHKA: 0=Exento, 1=IVA General, 2=IVA "
+"Reducido, 3=IVA Adicional"
