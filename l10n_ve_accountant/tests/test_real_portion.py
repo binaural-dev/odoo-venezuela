@@ -2046,6 +2046,46 @@ class TestRealPortion(TransactionCase):
         })
         self.assertEqual(move.invoice_line_ids.foreign_price, 0.0)
 
+    def test_29d_duplicate_recomputes_foreign_price_and_credit_note_keeps_it(self):
+        """An invoice created before ticket 16962 has its alternate price
+        rounded. Its duplicate computes it again; its credit note keeps it, so
+        both cancel out in the alternate currency."""
+        self._set_usd_rate(849.564)
+        invoice = self.env["account.move"].create({
+            "move_type": "out_invoice",
+            "partner_id": self.partner.id,
+            "journal_id": self.sale_journal.id,
+            "currency_id": self.currency_vef.id,
+            "date": fields.Date.today(),
+            "invoice_date": fields.Date.today(),
+            "invoice_line_ids": [
+                Command.create({
+                    "product_id": self.product.id,
+                    "quantity": 1000.0,
+                    "price_unit": 9520.0,
+                    "account_id": self.acc_inc.id,
+                    "tax_ids": [Command.set(self.tax_16.ids)],
+                }),
+            ],
+        })
+        invoice.invoice_line_ids.foreign_price = 11.21
+        invoice.with_context(move_action_post_alert=True).action_post()
+
+        duplicate = invoice.copy()
+        duplicate.with_context(move_action_post_alert=True).action_post()
+        self.assertAlmostEqual(
+            duplicate.invoice_line_ids.foreign_price, 9520.0 / 849.564, places=10
+        )
+        receivable = duplicate.line_ids.filtered(lambda l: l.display_type == "payment_term")
+        self.assertAlmostEqual(sum(receivable.mapped("foreign_balance")), 12998.67, places=2)
+
+        credit_note = invoice._reverse_moves([{"invoice_date": invoice.invoice_date}])
+        self.assertAlmostEqual(credit_note.invoice_line_ids.foreign_price, 11.21, places=10)
+        self.assertAlmostEqual(
+            credit_note.invoice_line_ids.foreign_subtotal,
+            invoice.invoice_line_ids.foreign_subtotal, places=2,
+        )
+
     def test_30_foreign_subtotal_with_price_included_tax(self):
         """Con impuesto incluido en el precio, foreign_subtotal debe ser la
            BASE (sin impuesto), que es lo que devuelve compute_all.

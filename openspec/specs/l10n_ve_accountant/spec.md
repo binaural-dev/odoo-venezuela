@@ -280,6 +280,12 @@ Cada línea de asiento (`account.move.line`) DEBE (MUST) calcular `foreign_price
 - **WHEN** se calcula la línea
 - **THEN** `foreign_price` guarda 11,205747889… (se muestra 11,21) y `foreign_subtotal` es 11.205,75, el mismo valor que con cualquier otra precisión (`test_29`)
 
+#### Scenario: Duplicar una factura con el precio alterno redondeado
+
+- **GIVEN** una factura en Bs anterior al ticket 16962, con `foreign_price` 11,21
+- **WHEN** se duplica
+- **THEN** la copia recalcula `foreign_price`, mientras que su nota de crédito o de débito conserva 11,21
+
 ### Requirement: Débito y crédito alterno por apunte contable
 
 Cada apunte DEBE (MUST) calcular `foreign_debit`/`foreign_credit` (y su `foreign_balance` derivado) según la jerarquía de `_get_foreign_value`, evaluada en este orden: (1) líneas `payment_term`/`tax` usan `foreign_balance`, salvo que la línea esté en la moneda alterna con `amount_currency` distinto de cero, que usan `amount_currency` (`_is_in_foreign_currency`), para que una factura en la moneda alterna tenga como montos alternos exactamente los suyos; (2) líneas `line_section`/`line_note` valen 0; (3) el ajuste manual `foreign_debit_adjustment` y (4) el ajuste manual `foreign_credit_adjustment`; (5) líneas cuya moneda es la alterna **y** con `amount_currency` distinto de cero usan `amount_currency`; (6) asientos que no son facturas usan `_get_non_invoice_foreign_value`; (7) líneas `product`/`cogs` usan `foreign_subtotal` con el signo contable del documento; cualquier otro caso devuelve `None` y el apunte no se modifica. Los apuntes del diario de diferencia cambiaria de la compañía y los marcados con `not_foreign_recalculate` quedan excluidos del recálculo.

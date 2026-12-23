@@ -2880,6 +2880,22 @@ class AccountMove(models.Model):
             })
         return res
 
+    def copy_data(self, default=None):
+        """A duplicated invoice computes its own alternate price: an invoice
+        created before ticket 16962 stored it rounded. Credit and debit notes
+        keep the price of the invoice they come from."""
+        vals_list = super().copy_data(default)
+        default = default or {}
+        if default.get("reversed_entry_id") or default.get("debit_origin_id"):
+            return vals_list
+        for move, vals in zip(self, vals_list):
+            if not move.is_invoice(include_receipts=True):
+                continue
+            for command in vals.get("line_ids", []):
+                if command[0] == Command.CREATE:
+                    command[2].pop("foreign_price", None)
+        return vals_list
+
     def _reverse_moves(self, default_values_list=None, cancel=False):
         """EXTENDS core: core's reversal negates `balance`/`amount_currency`
         but knows nothing about `foreign_debit`/`foreign_credit` (this
