@@ -13,6 +13,12 @@ def pre_init_hook(env):
 
 def post_init_hook(env):
     fill_historical_transfer_reasons(env)
+    # On a fresh install, Odoo runs post_init_hook but never the 'post' migration stage (see
+    # odoo/modules/migration.py MigrationManager.migrate_module: it returns immediately unless
+    # the module state is 'to upgrade'), so this is the only place that releases the protection
+    # StockPicking._auto_init pushed for its heavy fields on a database installing this module
+    # for the first time. See _l10n_ve_stock_account_release_heavy_fields_protection's docstring.
+    env["stock.picking"]._l10n_ve_stock_account_release_heavy_fields_protection()
 
 
 def fill_historical_transfer_reasons(env):

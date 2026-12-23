@@ -409,19 +409,22 @@ class StockPicking(models.Model):
         marking these fields dirty for virtually the whole stock_picking table, on every single
         module update, not just the first, and whether or not their column is new. Recomputing
         (or even just fetching) that for the whole table in one transaction is what killed the
-        Odoo.sh build with "odoo-bin process got killed, most likely hit a memory limit" (task
-        https://binaural.odoo.com/odoo/action-341/87317). env.protected() is what BaseModel.modified() checks before queueing anything
-        ("records -= self.env.protected(field)"), so it is the only thing that stops the sweep —
-        and it has to stay pushed for this module's entire load, every load, not just the
-        one-time recompute. migrations/19.0.2.1.14/post-10-release_heavy_fields_protection.py
-        pops it once this module's own data/views finish loading.
+        Odoo.sh build with "odoo-bin process got killed, most likely hit a memory limit"
+        (task https://binaural.odoo.com/odoo/action-341/87317). env.protected() is what
+        BaseModel.modified() checks before queueing anything ("records -=
+        self.env.protected(field)"), so it is the only thing that stops the sweep — and it has
+        to stay pushed for this module's entire load, every load, not just the one-time
+        recompute. migrations/19.0.2.1.14/post-10-release_heavy_fields_protection.py pops it
+        once this module's own data/views finish loading on an upgrade, and post_init_hook pops
+        it on a fresh install, where migration scripts never run (see post_init_hook below).
 
         If it does not run: the first load with enough pickings crashes the same way, forever,
         regardless of HEAVY_RECOMPUTE_DONE_FLAG — the trigger doesn't care the data is correct.
 
         How to revert: delete ir.config_parameter HEAVY_RECOMPUTE_DONE_FLAG to force a harmless
         redundant recompute. To remove the mechanism entirely, also delete
-        migrations/19.0.2.1.14/pre-10-create_missing_columns.py and post-10-release_heavy_fields_protection.py.
+        migrations/19.0.2.1.14/pre-10-create_missing_columns.py and post-10-release_heavy_fields_protection.py,
+        and the matching call in post_init_hook (__init__.py).
         """
         # _auto_init runs once per module touching stock.picking (stock, sale_stock, sale_zmart,
         # ...), not once per process: without this guard every one of those re-ran the full
@@ -480,6 +483,28 @@ class StockPicking(models.Model):
         ICP.set_param(HEAVY_RECOMPUTE_DONE_FLAG, "1")
         self._cr.commit()
         _logger.info("l10n_ve_stock_account: batch recompute of heavy fields done")
+
+    @api.model
+    def _l10n_ve_stock_account_release_heavy_fields_protection(self):
+        """Pop the protection _l10n_ve_stock_account_protect_heavy_fields pushed, if any.
+
+        Shared by two callers that between them cover both ways this module's own data/views
+        can finish loading, since Odoo only ever runs one of the two per module per run (see
+        odoo/modules/loading.py load_module_graph: migrate_module('post') is skipped whenever
+        state != 'to upgrade', post_init_hook whenever update_operation != 'install'):
+          - migrations/.../post-10-release_heavy_fields_protection.py, on an upgrade.
+          - __init__.py's post_init_hook, on a fresh install.
+        Without the second caller, a fresh install (or any client installing this module for
+        the first time) never pops the layer _auto_init pushed: every other module that still
+        loads in that same run, and any write anyone makes for the rest of that same -u/-i run,
+        silently skips the automatic recompute of these 13 fields for the ids protected at
+        _auto_init time, with no error -- env.transaction.protected only resets with the next
+        database cursor (Environment.__new__), at the end of this run.
+        """
+        if not getattr(self.pool, "_l10n_ve_stock_account_heavy_fields_protected", False):
+            return
+        self.env.transaction.protected.popmap()
+        del self.pool._l10n_ve_stock_account_heavy_fields_protected
 
     def _set_guide_number(self):
         for picking in self:

@@ -1,25 +1,23 @@
 """Release the protection StockPicking._auto_init pushed for this module's heavy fields.
 
-What: pops the env.transaction.protected layer that stock_picking.py's
-_l10n_ve_stock_account_protect_heavy_fields pushed and deliberately left pushed, now that this
-module's own data/views have finished loading too. No-op if that method never pushed one this
-run (registry attribute _l10n_ve_stock_account_heavy_fields_protected).
+What: calls StockPicking._l10n_ve_stock_account_release_heavy_fields_protection(), which pops
+the env.transaction.protected layer _l10n_ve_stock_account_protect_heavy_fields pushed and
+deliberately left pushed, now that this module's own data/views have finished loading too on an
+upgrade. No-op if that method never pushed one this run.
 
-Why: a migration script only gets a bare cr, not the model instance; the registry (env.registry)
-is what carries the signal from _auto_init to here within the same run. See
-_l10n_ve_stock_account_protect_heavy_fields's docstring for why the protection must outlive
-_auto_init itself.
+Why this only covers an upgrade: this script runs through Odoo's migration framework, which
+odoo/modules/loading.py only invokes when the module's state is 'to upgrade' (see
+odoo/modules/migration.py MigrationManager.migrate_module) -- never on a fresh install. The
+fresh-install case is covered by __init__.py's post_init_hook instead, which calls the same
+method; see _l10n_ve_stock_account_release_heavy_fields_protection's docstring in
+models/stock_picking.py for why both are needed.
 
 Task: https://binaural.odoo.com/odoo/action-341/87317
 """
 
-from odoo import SUPERUSER_ID
-from odoo.orm.environments import Environment
+from odoo import SUPERUSER_ID, api
 
 
 def migrate(cr, version):
-    env = Environment(cr, SUPERUSER_ID, {})
-    if not getattr(env.registry, "_l10n_ve_stock_account_heavy_fields_protected", False):
-        return
-    env.transaction.protected.popmap()
-    del env.registry._l10n_ve_stock_account_heavy_fields_protected
+    env = api.Environment(cr, SUPERUSER_ID, {})
+    env["stock.picking"]._l10n_ve_stock_account_release_heavy_fields_protection()
