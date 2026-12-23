@@ -1002,3 +1002,9 @@ msgstr "(sin compañía)"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice.report_invoice_document_debit_note_title
 msgid "Vendor Debit Note"
 msgstr "Nota de débito de proveedor"
+
+#. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/wizard/accounting_reports.py:0
+msgid "The book cannot be generated because you do not have access to: %s"
+msgstr "No se puede generar el libro porque no tiene acceso a: %s"

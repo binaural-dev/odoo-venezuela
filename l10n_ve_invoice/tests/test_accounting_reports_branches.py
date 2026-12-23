@@ -1,7 +1,8 @@
 from datetime import date
 
+from odoo import Command, fields
 from odoo.exceptions import UserError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import Form, TransactionCase, new_test_user, tagged
 
 
 @tagged("post_install", "-at_install", "l10n_ve_invoice")
@@ -104,3 +105,87 @@ class TestAccountingReportsBranches(TransactionCase):
         self.user.company_ids -= self.branch_b
         wizard = self._wizard(branch_scope="all")
         self.assertNotIn(self.branch_b, wizard.report_company_ids)
+
+
+@tagged("post_install", "-at_install", "l10n_ve_invoice")
+class TestAccountingReportsUnselectedBranches(TransactionCase):
+    """The user can access the branches but did not tick them in the company
+    switcher: the consolidated book must still include them."""
+
+    def setUp(self):
+        super().setUp()
+        Company = self.env["res.company"]
+        self.main = self.env.ref("base.main_company")
+        self.main.vat = "J085025545"
+        self.branch = Company.create(
+            {"name": "Sucursal Norte", "parent_id": self.main.id, "vat": "J085025545"}
+        )
+        self.independent = Company.create({"name": "Independiente", "vat": "J085025545"})
+        self.user = new_test_user(
+            self.env,
+            login="zz_book_accountant",
+            groups="base.group_user,account.group_account_user",
+            company_id=self.main.id,
+            company_ids=[Command.set((self.main | self.branch | self.independent).ids)],
+        )
+        self.partner = self.env["res.partner"].create({"name": "Contacto libro"})
+        self.today = fields.Date.today()
+
+    def _cancelled_move(self, company, move_type):
+        """A cancelled document is listed in the book and needs no accounting setup."""
+        move = self.env["account.move"].with_company(company).create(
+            {"move_type": move_type, "partner_id": self.partner.id, "invoice_date": self.today}
+        )
+        move.button_cancel()
+        move.correlative = "00-%s" % move.id
+        return move
+
+    def _wizard(self, report, **values):
+        """The wizard as the web client opens it, with only the main company ticked."""
+        env = self.env(user=self.user, context={"allowed_company_ids": [self.main.id]})
+        form = Form(env["wizard.accounting.reports"].with_context(default_report=report))
+        form.date_from = self.today
+        form.date_to = self.today
+        for name, value in values.items():
+            setattr(form, name, value)
+        return form.save()
+
+    def _assert_book_generated(self, wizard, url):
+        self.env.invalidate_all()
+        action = wizard.generate_report()
+        self.assertEqual(action["url"], "%s?wizard_id=%s" % (url, wizard.id))
+
+    def test_consolidated_purchase_book_reads_unticked_branches(self):
+        self._cancelled_move(self.branch, "in_invoice")
+        wizard = self._wizard("purchase")
+        self.assertEqual(wizard.branch_scope, "all")
+        self.assertEqual(wizard.report_company_ids.ids, (self.main | self.branch).ids)
+        self._assert_book_generated(wizard, "/web/download_purchase_book")
+
+    def test_consolidated_sale_book_reads_unticked_branches(self):
+        self._cancelled_move(self.branch, "out_invoice")
+        self._assert_book_generated(self._wizard("sale"), "/web/download_sales_book")
+
+    def test_main_scope_does_not_read_unticked_branches(self):
+        self._cancelled_move(self.branch, "in_invoice")
+        wizard = self._wizard("purchase", branch_scope="main")
+        with self.assertRaisesRegex(UserError, "purchase records"):
+            wizard.generate_report()
+
+    def test_consolidated_excludes_independent_company_with_same_vat(self):
+        wizard = self._wizard("purchase")
+        self.assertEqual(wizard.report_company_ids.ids, (self.main | self.branch).ids)
+
+    def test_consolidated_is_blocked_when_a_branch_is_not_allowed(self):
+        self._cancelled_move(self.main, "in_invoice")
+        self.user.company_ids = [Command.unlink(self.branch.id)]
+        wizard = self._wizard("purchase")
+        with self.assertRaisesRegex(UserError, "Sucursal Norte"):
+            wizard.generate_report()
+
+    def test_main_scope_ignores_branches_not_allowed(self):
+        self._cancelled_move(self.main, "in_invoice")
+        self.user.company_ids = [Command.unlink(self.branch.id)]
+        self._assert_book_generated(
+            self._wizard("purchase", branch_scope="main"), "/web/download_purchase_book"
+        )

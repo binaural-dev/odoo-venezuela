@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from odoo import Command, fields
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import TransactionCase, new_test_user, tagged
 
 
 @tagged("post_install", "-at_install", "accounting_reports_branches_moves")
@@ -158,6 +158,45 @@ class TestAccountingReportsBranchesMoves(TransactionCase):
 
     def _controls(self, wizard, parse):
         return [line["correlative"] for line in getattr(wizard, parse)()]
+
+    def test_consolidated_book_is_the_same_with_unticked_branches(self):
+        """A user with only the main company ticked gets the same lines and
+        amounts as with every branch ticked."""
+        self._create_sale_documents()
+        self._post_move(self.main, "in_invoice", "00-0000001", days_ago=2)
+        self._post_move(self.branch_a, "in_invoice", "00-0000002", days_ago=1)
+        user = new_test_user(
+            self.env,
+            login="zz_book_unticked",
+            groups="base.group_user,account.group_account_user",
+            company_id=self.main.id,
+            company_ids=[Command.set(self.companies.ids)],
+        )
+        for report, parse, count in (
+            ("sale", "parse_sale_book_data", 3),
+            ("purchase", "parse_purchase_book_data", 2),
+        ):
+            with self.subTest(report=report):
+                all_ticked = getattr(self._wizard(report, branch_scope="all"), parse)()
+                wizard = (
+                    self.env["wizard.accounting.reports"]
+                    .with_user(user)
+                    .with_context(allowed_company_ids=self.main.ids)
+                    .create(
+                        {
+                            "report": report,
+                            "company_id": self.main.id,
+                            "branch_scope": "all",
+                            "date_from": fields.Date.today() - timedelta(days=30),
+                            "date_to": fields.Date.today(),
+                        }
+                    )
+                )
+                self.env.invalidate_all()
+                self.assertEqual(wizard.generate_report()["type"], "ir.actions.act_url")
+                unticked = getattr(wizard._with_report_companies(), parse)()
+                self.assertEqual(len(unticked), count)
+                self.assertEqual(unticked, all_ticked)
 
     def test_sale_book_consolidated(self):
         self._create_sale_documents()
