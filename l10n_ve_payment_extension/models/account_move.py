@@ -1016,9 +1016,36 @@ class AccountMoveRetention(models.Model):
             }
             
             retention = self.env['account.retention'].with_context(ctx).create(vals)
+            if rec.move_type in ("in_invoice", "in_refund"):
+                retention = rec._discard_zero_islr_lines(retention)
+                if not retention:
+                    continue
             if not rec.company_id.create_retentions_of_suppliers_in_draft and rec.move_type in ['in_invoice']:
                 retention.action_post()
             rec.islr_voucher_number = retention.number
+
+    def _discard_zero_islr_lines(self, retention):
+        """Remove the lines with nothing to withhold (the subtrahend covers
+        them), which would otherwise block the confirmation of the bill.
+        Returns an empty recordset when no line is left."""
+        self.ensure_one()
+        lines = retention.retention_line_ids
+        zero_lines = lines.filtered(
+            lambda line: self.company_currency_id.is_zero(line.retention_amount)
+        )
+        if not zero_lines:
+            return retention
+        if zero_lines != lines:
+            zero_lines.unlink()
+            return retention
+        retention.unlink()
+        self.message_post(
+            body=_(
+                "No ISLR retention was created: the subtrahend is greater than or equal"
+                " to the calculated retention."
+            )
+        )
+        return self.env["account.retention"]
 
     def _action_create_multi_islr_retention(self):
         
