@@ -337,6 +337,28 @@ class TestJournalProvider(TransactionCase):
             self.env["tfhka.batch.service"].create_batch(inv)
 
     # ------------------------------------------------------------------
+    # Multimoneda por un pago en divisa
+    # ------------------------------------------------------------------
+
+    def test_foreign_payment_does_not_mark_other_printer_invoices(self):
+        """Un pago en divisa vuelve multimoneda la factura de TFHKA y la de un
+        diario sin facturación digital, pero no la de otra imprenta: esa marca
+        es la misma para todas y cada imprenta decide la de sus facturas."""
+        plain_journal = self._create_journal("Plano", "JPL", digital_invoice=False)
+        tfhka = self._create_invoice(self.tfhka_journal)
+        plain = self._create_invoice(plain_journal)
+        other = self._create_invoice(self.other_journal)
+        moves = tfhka | plain | other
+        with patch.object(
+            self.env.registry["account.move"], "_has_usd_reconciled_payment", return_value=True
+        ):
+            moves.write({"show_payment_box": True})
+            moves._compute_multi_currency_invoice_lock()
+            self.assertEqual(moves.mapped("multi_currency_invoice"), [True, True, False])
+            self.assertEqual(moves.mapped("multi_currency_invoice_lock"), [True, True, False])
+            self.assertFalse(other.line_currency_id)
+
+    # ------------------------------------------------------------------
     # Botones y campos
     # ------------------------------------------------------------------
 

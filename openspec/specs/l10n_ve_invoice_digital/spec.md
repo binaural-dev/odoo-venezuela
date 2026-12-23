@@ -140,12 +140,17 @@ El sistema DEBE (MUST) exponer, para usuarios internos únicamente y respetando 
 
 ### Requirement: TFHKA solo procesa los diarios de TFHKA
 
-TFHKA DEBE (MUST) tratar como suyo únicamente un diario con `digital_invoice` y `digital_invoice_provider == 'tfhka'` (`_is_tfhka_journal()`), y solo si la compañía de la factura (no la activa del usuario) tiene TFHKA activo. Una factura de un diario de otra imprenta NO DEBE (MUST NOT) entrar a la cola, DEBE (MUST) quedar «No aplica», no se valida su fecha contra las digitalizadas, sus botones TFHKA quedan ocultos y la generación manual y los lotes DEBEN (MUST) rechazarla. La facturación mixta estricta sigue bloqueando solo los diarios sin facturación digital.
+TFHKA DEBE (MUST) tratar como suyo únicamente un diario con `digital_invoice` y `digital_invoice_provider == 'tfhka'` (`_is_tfhka_journal()`), y solo si la compañía de la factura (no la activa del usuario) tiene TFHKA activo. Una factura de un diario de otra imprenta NO DEBE (MUST NOT) entrar a la cola, DEBE (MUST) quedar «No aplica», no se valida su fecha contra las digitalizadas, sus botones TFHKA quedan ocultos y la generación manual y los lotes DEBEN (MUST) rechazarla. Un pago en divisa NO DEBE (MUST NOT) marcarla como multimoneda ni bloquear esa marca: lo decide su imprenta. La facturación mixta estricta sigue bloqueando solo los diarios sin facturación digital.
 
 #### Scenario: Factura de un diario de otra imprenta
 
 - **WHEN** se postea una factura de un diario digital de otra imprenta en una compañía con TFHKA activo
 - **THEN** su estado TFHKA es «No aplica» y no se encola
+
+#### Scenario: Pago en divisa de una factura de otra imprenta
+
+- **WHEN** se registra un pago en divisa en una factura de otra imprenta con el cuadro de pago activo
+- **THEN** TFHKA no la marca como multimoneda y el pago se registra
 
 #### Scenario: Compañía activa distinta de la de la factura
 

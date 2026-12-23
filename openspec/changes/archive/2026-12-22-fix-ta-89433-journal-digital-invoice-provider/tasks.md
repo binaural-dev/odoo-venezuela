@@ -8,6 +8,7 @@
 - [x] 2.1 Elegibilidad, «no aplica», fecha, botones, generación manual y lotes usan el helper y la compañía de la factura (`account_move.py`, `tfhka_batch_service.py`)
 - [x] 2.2 El asistente de alerta usa la compañía de la factura (`wizard/move_action_post_alert_views.py`)
 - [x] 2.3 El cron y la migración retiran de la cola las facturas de otra imprenta que ya estaban en ella (`account_move.py`, `migrations/20.0.1.0.5`)
+- [x] 2.4 Un pago en divisa no marca como multimoneda la factura de otra imprenta (`account_move.py`); antes Unidigital rechazaba ese pago
 
 ## 3. Etiquetas, migración y pruebas
 
