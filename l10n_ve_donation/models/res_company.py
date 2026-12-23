@@ -50,6 +50,41 @@ class ResCompany(models.Model):
         "boxes). Without accounts, no entry is a received donation.",
     )
 
+    donation_withdrawal_vat_account_id = fields.Many2one(
+        "account.account",
+        check_company=True,
+        string="Donation Withdrawal VAT Expense Account",
+        readonly=False,
+        help="Expense account of the VAT of the inventory withdrawals by donation: the "
+        "debit of the entry of the VAT (the credit is the output VAT account of the sales). "
+        "It accepts any account type and it cannot be the output VAT account.",
+    )
+
+    def _get_sales_vat_accounts(self):
+        """Accounts of the output VAT (the ones of the tax lines of the sales
+        taxes) of the company."""
+        self.ensure_one()
+        taxes = self.env["account.tax"].sudo().with_context(active_test=False).search([
+            ("type_tax_use", "=", "sale"),
+            ("company_id", "child_of", self.id),
+        ])
+        return taxes.invoice_repartition_line_ids.filtered(
+            lambda line: line.repartition_type == "tax"
+        ).account_id
+
+    @api.constrains("donation_withdrawal_vat_account_id")
+    def _check_donation_withdrawal_vat_account(self):
+        for company in self:
+            account = company.donation_withdrawal_vat_account_id
+            if account and account in company._get_sales_vat_accounts():
+                raise ValidationError(_(
+                    "The Donation Withdrawal VAT Expense Account cannot be the output VAT "
+                    "account (%(account)s): the entry would be Debit output VAT / Credit "
+                    "output VAT and the output VAT would not be recorded. Choose an expense "
+                    "account.",
+                    account=account.display_name,
+                ))
+
     @api.constrains("donation_account_id", "donation_expense_account_ids")
     def _check_donation_account_is_an_expense_account(self):
         # Saving the settings writes each field apart, in no fixed order: the

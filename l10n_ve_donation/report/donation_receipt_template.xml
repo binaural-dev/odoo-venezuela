@@ -122,6 +122,10 @@
             <t t-else="">
                 <p>______________________________________________________________________________</p>
             </t>
+            <p t-if="withdrawal_reference">
+                <span class="fw-bold">Inventory withdrawal document: </span>
+                <span t-out="withdrawal_reference" />
+            </p>
 
             <!-- ===== LEGAL TEXT ===== -->
             <p id="donation_receipt_legal" class="receipt-legal">
@@ -187,6 +191,7 @@
                         <t t-set="donation_declared_columns" t-value="goods['declared']" />
                         <t t-set="donation_cost_currency" t-value="o.company_id.currency_id" />
                         <t t-set="observations" t-value="o.donation_reason" />
+                        <t t-set="withdrawal_reference" t-value="o.donation_withdrawal_move_id and (o.donation_withdrawal_move_id.name or '') + ((' / ' + o.donation_withdrawal_move_id.correlative) if o.donation_withdrawal_move_id.correlative else '')" />
                         <t t-call="l10n_ve_donation.donation_receipt_body" />
                     </div>
                 </t>

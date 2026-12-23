@@ -1,7 +1,8 @@
 from ast import literal_eval
 
-from odoo import models, fields, api, _
+from odoo import Command, models, fields, api, _
 from odoo.exceptions import UserError
+from odoo.tools import float_compare
 from odoo.tools.misc import format_datetime
 
 
@@ -305,6 +306,32 @@ class StockPicking(models.Model):
                     location=location.display_name,
                     accounts=", ".join(self.company_id.donation_expense_account_ids.mapped("display_name")),
                 ))
+        errors += self._get_donation_market_value_errors()
+        return errors
+
+    def _get_donation_market_value_errors(self):
+        """The unit market value of each line of a donation delivery is required
+        and cannot be lower than the unit cost of the line."""
+        self.ensure_one()
+        errors = []
+        precision = self.env["decimal.precision"].precision_get("Product Price")
+        for move in self.move_ids.filtered(lambda m: m.state != "cancel"):
+            if float_compare(move.donation_market_value, 0.0, precision_digits=precision) <= 0:
+                errors.append(_(
+                    "The Unit Market Value of the product %(product)s is required: set it in "
+                    "the line of the delivery.",
+                    product=move.product_id.display_name,
+                ))
+                continue
+            cost = move._get_donation_unit_cost()
+            if float_compare(move.donation_market_value, cost, precision_digits=precision) < 0:
+                errors.append(_(
+                    "The Unit Market Value (%(value)s) of the product %(product)s cannot be "
+                    "lower than its unit cost (%(cost)s).",
+                    value=move.donation_market_value,
+                    product=move.product_id.display_name,
+                    cost=cost,
+                ))
         return errors
 
     def _get_donation_declared_value_errors(self):
@@ -522,6 +549,127 @@ class StockPicking(models.Model):
         """Local date of the document: the date it was done."""
         self.ensure_one()
         return fields.Date.context_today(self, self.date_done or self.scheduled_date)
+
+    donation_withdrawal_move_id = fields.Many2one(
+        "account.move",
+        string="Donation Withdrawal Document",
+        compute="_compute_donation_withdrawal_move_id",
+        help="Fiscal document (invoice in the name of the company) of the inventory "
+        "withdrawal by donation of this delivery, if it was created.",
+    )
+
+    def _compute_donation_withdrawal_move_id(self):
+        for picking in self:
+            picking.donation_withdrawal_move_id = self.env["account.move"].sudo().search([
+                ("is_donation_withdrawal", "=", True),
+                ("picking_ids", "in", picking.id),
+                ("state", "!=", "cancel"),
+            ], limit=1)
+
+    def _is_donation_withdrawal_candidate(self):
+        self.ensure_one()
+        return bool(
+            self.is_donation
+            and not self.sale_id
+            and self.picking_type_code == "outgoing"
+        )
+
+    def create_invoice(self):
+        """In a donation delivery the invoice is the document of the inventory
+        withdrawal (in the name of the company), not a sale."""
+        withdrawals = self.filtered(lambda p: p._is_donation_withdrawal_candidate())
+        if not withdrawals:
+            return super().create_invoice()
+        others = self - withdrawals
+        invoice = super(StockPicking, others).create_invoice() if others else self.env["account.move"]
+        for picking in withdrawals:
+            invoice = picking._create_donation_withdrawal_invoice()
+        return invoice
+
+    def _get_donation_withdrawal_errors(self):
+        """Why the document of the withdrawal cannot be created (empty if it can)."""
+        self.ensure_one()
+        errors = []
+        if self.state != "done":
+            errors.append(_("The donation delivery must be validated to create the withdrawal document."))
+        if self.donation_withdrawal_move_id:
+            errors.append(_("The delivery already has a withdrawal document: %s.", self.donation_withdrawal_move_id.display_name))
+        if not self.get_customer_journal():
+            errors.append(_("Please configure the journal from settings"))
+        errors += self._get_donation_market_value_errors()
+        return errors
+
+    def _prepare_donation_withdrawal_lines(self):
+        self.ensure_one()
+        company = self.company_id
+        lines = []
+        for move in self.move_ids.filtered(lambda m: m.state == "done" and m.quantity):
+            product = move.product_id.with_company(company)
+            account = product._get_product_accounts()["income"]
+            if not account:
+                raise UserError(_(
+                    "Please configure the income account for the product '%s' or its category.",
+                    product.display_name,
+                ))
+            taxes = product.taxes_id.filtered(lambda tax: tax.company_id == company)
+            lines.append(Command.create({
+                "name": move.description_picking or product.display_name,
+                "product_id": product.id,
+                "product_uom_id": move.product_uom.id,
+                "quantity": move.quantity,
+                "price_unit": move.donation_market_value,
+                "account_id": account.id,
+                "tax_ids": [Command.set(taxes.ids)],
+                "from_picking_line": True,
+            }))
+        return lines
+
+    def _create_donation_withdrawal_invoice(self):
+        """Create and post the fiscal document of the inventory withdrawal by
+        donation: an invoice in the name of the company (so it takes a control
+        number and goes to the Sales Book) at the market value, and the closing
+        entry that cancels its receivable against the income. The net effect is
+        only the VAT entry: Debit the configured expense account / Credit the
+        output VAT. An exempt withdrawal nets to zero."""
+        self.ensure_one()
+        errors = self._get_donation_withdrawal_errors()
+        if errors:
+            raise UserError("\n".join(errors))
+        company = self.company_id
+        lines = self._prepare_donation_withdrawal_lines()
+        if not lines:
+            raise UserError(_("The delivery has no quantity done to create the withdrawal document."))
+        has_vat = any(
+            tax.amount
+            for move in self.move_ids
+            for tax in move.product_id.with_company(company).taxes_id.filtered(lambda t: t.company_id == company)
+        )
+        if has_vat and not company.donation_withdrawal_vat_account_id:
+            raise UserError(_(
+                "Set the Donation Withdrawal VAT Expense Account in Settings > Dispatch Guide "
+                "Settings to create the withdrawal document of a taxed product."
+            ))
+        journal = self.get_customer_journal()
+        invoice = self.env["account.move"].with_company(company).create({
+            "move_type": "out_invoice",
+            "partner_id": company.partner_id.id,
+            "journal_id": journal.id,
+            "currency_id": company.currency_id.id,
+            "invoice_origin": self.name,
+            "payment_reference": self.name,
+            "narration": _("Inventory withdrawal by donation"),
+            "invoice_line_ids": lines,
+            "picking_ids": [Command.set(self.ids)],
+            "transfer_ids": [Command.set(self.ids)],
+            "from_picking": True,
+            "is_donation_withdrawal": True,
+        })
+        invoice.with_context(move_action_post_alert=True).action_post()
+        invoice._create_donation_withdrawal_closing_entry()
+        self.write({"state_guide_dispatch": "invoiced"})
+        self._update_order_sale_invoiced()
+        self.invalidate_recordset(["donation_withdrawal_move_id"])
+        return invoice
 
     def print_donation_certificate(self):
         """The certificate of a donation reception (goods), delivered to the

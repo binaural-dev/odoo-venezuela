@@ -26,6 +26,41 @@ class StockMove(models.Model):
         help="Why the goods have no reliable value.",
     )
 
+    donation_market_value = fields.Float(
+        string="Unit Market Value",
+        digits="Product Price",
+        compute="_compute_donation_market_value",
+        store=True,
+        readonly=False,
+        copy=True,
+        help="Market value per unit, in the unit of measure of the line and in the currency of "
+        "the company, of the goods of a donation delivery. It is the base of the document of "
+        "the inventory withdrawal (VAT). It is proposed with the sales price of the product and "
+        "it cannot be lower than the unit cost.",
+    )
+
+    @api.depends("product_id", "product_uom", "picking_id.is_donation", "picking_type_id.is_donation_picking_type", "picking_type_id.code")
+    def _compute_donation_market_value(self):
+        for move in self:
+            picking_type = move.picking_type_id
+            if not (
+                move.product_id
+                and (picking_type.is_donation_picking_type or move.picking_id.is_donation)
+                and picking_type.code == "outgoing"
+            ):
+                move.donation_market_value = move.donation_market_value or 0.0
+                continue
+            move.donation_market_value = move.product_id.uom_id._compute_price(
+                move.product_id.lst_price, move.product_uom or move.product_id.uom_id
+            )
+
+    def _get_donation_unit_cost(self):
+        """Unit cost of the line, in its unit of measure and the currency of the
+        company: the cost of the product, which is the one the delivery is valued with."""
+        self.ensure_one()
+        cost = self.product_id.with_company(self.company_id).standard_price
+        return self.product_id.uom_id._compute_price(cost, self.product_uom or self.product_id.uom_id)
+
     def _is_donation_move(self):
         """The valuation entry of the move is the one of a donation: the move
         belongs to a picking created from the Donations menu (`is_donation`,

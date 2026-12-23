@@ -20,3 +20,4 @@ from . import test_stock_move
 from . import test_stock_picking
 from . import test_stock_picking_type
 from . import test_stock_return_picking
+from . import test_donation_withdrawal
