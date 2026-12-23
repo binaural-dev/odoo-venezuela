@@ -227,6 +227,10 @@ class TestPosLineForeignPriceBackfill(PosLineForeignPriceHelpers, TestPosSession
     def test_d_cashier_in_foreign_currency_uses_unit_price(self):
         # El fixture opera en la moneda alterna (diario en VEF): el PdV estampa
         # tasa 1 y, si faltara la tasa, se usa el precio unitario.
+        # l10n_ve_pos_mf baja ambas precisiones a 2 decimales: se fijan aquí
+        # para que el resultado no dependa de qué módulos estén instalados.
+        self.env.ref("product.decimal_price").digits = 4
+        self.env.ref("l10n_ve_accountant.alternative_price_product").digits = 4
         order = self._order_header(self._new_session(), rate=1.0)
         self.assertEqual(order.currency_id, self.foreign_currency)
         self.assertEqual(self._line(order, price_unit=1.2345).foreign_price, 1.2345)
