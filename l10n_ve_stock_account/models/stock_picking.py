@@ -1158,7 +1158,7 @@ class StockPicking(models.Model):
             else:
                 picking.is_consignment = False
 
-    @api.depends("transfer_reason_id")
+    @api.depends("transfer_reason_id", "is_return", "operation_code")
     def _compute_is_dispatch_guide(self):
         consignment_reason = self.env.ref(
             "l10n_ve_stock_account.transfer_reason_consignment",
@@ -1176,6 +1176,12 @@ class StockPicking(models.Model):
                 if picking.is_dispatch_guide is None
                 else picking.is_dispatch_guide
             )
+            if picking.is_return:
+                # Una devolucion (a proveedor o de cliente) no es guia de despacho ni consume
+                # numero de guia, aunque lleve «Otras causas»: se valida y listo. La guia, si se
+                # imprime, sigue mostrando el texto de «Otras causas».
+                picking.is_dispatch_guide = False
+                continue
             if picking.document == "invoice":
                 picking.is_dispatch_guide = False
                 continue
@@ -1226,7 +1232,7 @@ class StockPicking(models.Model):
     def _allowed_reason_ids_depends(self):
         """The point of sale writes pos_order_id and pos_session_id after creating the picking: the
         reasons are computed again then, only when point_of_sale is installed."""
-        depends = ["is_dispatch_guide", "operation_code", "location_dest_id"]
+        depends = ["is_dispatch_guide", "operation_code", "location_dest_id", "is_return"]
         if "pos_order_id" in self._fields:
             depends += ["pos_order_id", "pos_session_id"]
         return depends
@@ -1337,6 +1343,11 @@ class StockPicking(models.Model):
                         # post_init_hook rellena los historicos cuando los motivos existen.
                         if reason:
                             picking.transfer_reason_id = reason
+
+            # Una devolucion siempre puede llevar «Otras causas» (no se fuerza).
+            if picking.is_return and reasons["other_causes"]:
+                if reasons["other_causes"].id not in allowed_reason_ids and allowed_reason_ids:
+                    allowed_reason_ids.append(reasons["other_causes"].id)
 
             # Force update of transfer_reason_id field to avoid inconsistencies
             if allowed_reason_ids:
