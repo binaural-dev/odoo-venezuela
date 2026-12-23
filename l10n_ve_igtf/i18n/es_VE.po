@@ -1265,20 +1265,6 @@ msgid "Historic date"
 msgstr "Fecha histórica"
 
 #. module: l10n_ve_igtf
-#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.view_l10n_ve_reconcile_wizard_form_igtf
-msgid ""
-"Historic: the Bs of the advance at the rate of the advance date. Conversion adjustment: the Bs at\n"
-"                    the rate of the later date between the invoice rate date and the advance date.\n"
-"                    <span invisible=\"not revalorize_mixed\">In the Mixed mode choose the option of each advance in\n"
-"                    the list above and press Recalculate.</span>"
-msgstr ""
-"Histórico: los Bs del anticipo a la tasa de la fecha del anticipo. Ajuste de"
-" Conversión: los Bs a la tasa de la fecha mayor entre la fecha de tasa de la"
-" factura y la fecha del anticipo. <span invisible=\"not "
-"revalorize_mixed\">En el modo Mixto elija la opción de cada anticipo en la "
-"lista de arriba y pulse Recalcular.</span>"
-
-#. module: l10n_ve_igtf
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard_plan__revalorize_applies
 msgid "Revalorize Applies"
 msgstr "Aplica revalorización"
@@ -1287,3 +1273,17 @@ msgstr "Aplica revalorización"
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_l10n_ve_reconcile_wizard__revalorize_mixed
 msgid "Revalorize Mixed"
 msgstr "Revalorización en Mixto"
+
+#. module: l10n_ve_igtf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_igtf.view_l10n_ve_reconcile_wizard_form_igtf
+msgid ""
+"Historic: the Bs of the advance at the rate of the advance date. Conversion adjustment: the Bs at\n"
+"                    the rate of the later date between the invoice rate date and the advance date.\n"
+"                    <span invisible=\"not revalorize_mixed\">In the Mixed mode choose the option of each advance in\n"
+"                    the list above: the cross is rehearsed again at once.</span>"
+msgstr ""
+"Histórico: los Bs del anticipo a la tasa de la fecha del anticipo. Ajuste de"
+" Conversión: los Bs a la tasa de la fecha mayor entre la fecha de tasa de la"
+" factura y la fecha del anticipo. <span invisible=\"not "
+"revalorize_mixed\">En el modo Mixto elija la opción de cada anticipo en la "
+"lista de arriba: el cruce se vuelve a ensayar en el acto.</span>"

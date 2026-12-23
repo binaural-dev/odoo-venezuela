@@ -9,6 +9,8 @@ aserciones de la prueba original no cambian: si la vista aplica lo mismo que la 
 Las llamadas internas de los módulos (el asistente mismo, la revisión del cruce, la nota de
 débito de IGTF que aplica su propio crédito) no se desvían.
 """
+import sys
+import unittest
 from unittest.mock import patch
 
 from odoo.tests import Form
@@ -58,6 +60,15 @@ def reconcile_from_journal_items(invoice, line_id):
     return result
 
 
+# What a user does from the invoice: a test applying a credit, or the invoice's own «Apply advance» window.
+# A module that applies credits from its own code (a sync endpoint, a payment flow) keeps its own path.
+USER_CALLERS = ('/tests/', 'revalorize_advance_wizard.py')
+
+
+def _called_by_the_user(frame):
+    return any(part in frame.f_code.co_filename for part in USER_CALLERS)
+
+
 class ReconcileFromJournalItemsMixin:
     """Mezclar ANTES de la clase de pruebas: `class X(ReconcileFromJournalItemsMixin, TestY)`."""
 
@@ -75,13 +86,17 @@ class ReconcileFromJournalItemsMixin:
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        if 'l10n_ve.reconcile.wizard' not in cls.env:
+            # A module can extend these tests without depending on l10n_ve_accountant.
+            raise unittest.SkipTest("Reconciling from Journal Items needs l10n_ve_accountant installed.")
         Move = cls.env.registry['account.move']
         original = Move.js_assign_outstanding_line
 
         def js_assign_outstanding_line(self, line_id):
             context = self.env.context
             if (context.get(FROM_JOURNAL_ITEMS) or context.get(PASSTHROUGH)
-                    or getattr(self.env.cr, REHEARSAL_ATTR, None) is not None):
+                    or getattr(self.env.cr, REHEARSAL_ATTR, None) is not None
+                    or not _called_by_the_user(sys._getframe(1))):
                 return original(self, line_id)
             try:
                 return reconcile_from_journal_items(self, line_id)

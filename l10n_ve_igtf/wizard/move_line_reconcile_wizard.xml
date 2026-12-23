@@ -20,7 +20,7 @@
                     Historic: the Bs of the advance at the rate of the advance date. Conversion adjustment: the Bs at
                     the rate of the later date between the invoice rate date and the advance date.
                     <span invisible="not revalorize_mixed">In the Mixed mode choose the option of each advance in
-                    the list above and press Recalculate.</span>
+                    the list above: the cross is rehearsed again at once.</span>
                 </div>
                 <field name="advance_plan_ids" nolabel="1" invisible="not revalorize_needed" readonly="1">
                     <list create="0" delete="0" no_open="1">

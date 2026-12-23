@@ -209,6 +209,9 @@ msgstr "Notas de Débito"
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_res_config_settings__display_name
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_res_partner__display_name
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard__display_name
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_mode_choice_mixin__display_name
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_mode_mixin__display_name
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard_plan__display_name
 msgid "Display Name"
 msgstr "Nombre en pantalla"
 
@@ -662,6 +665,8 @@ msgstr ""
 #: model:ir.model.fields.selection,name:l10n_ve_exchange_difference.selection__l10n_ve_exchange_review_wizard__exchange_mode__note
 #: model:ir.model.fields.selection,name:l10n_ve_exchange_difference.selection__l10n_ve_exchange_review_wizard__exchange_mode_shown__note
 #: model:ir.model.fields.selection,name:l10n_ve_exchange_difference.selection__l10n_ve_reconcile_wizard__exchange_mode__note
+#: model:ir.model.fields.selection,name:l10n_ve_exchange_difference.selection__l10n_ve_exchange_mode_choice_mixin__exchange_mode__note
+#: model:ir.model.fields.selection,name:l10n_ve_exchange_difference.selection__l10n_ve_reconcile_wizard_plan__exchange_mode__note
 msgid "Debit/credit note"
 msgstr "Nota de débito/crédito"
 
@@ -718,12 +723,16 @@ msgstr "Opción mostrada"
 #. module: l10n_ve_exchange_difference
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_review_wizard__exchange_note_available
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard__exchange_note_available
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_mode_choice_mixin__exchange_note_available
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard_plan__exchange_note_available
 msgid "Exchange Note Available"
 msgstr "Nota disponible"
 
 #. module: l10n_ve_exchange_difference
 #: model:ir.model.fields,help:l10n_ve_exchange_difference.field_l10n_ve_exchange_review_wizard__exchange_mode
 #: model:ir.model.fields,help:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard__exchange_mode
+#: model:ir.model.fields,help:l10n_ve_exchange_difference.field_l10n_ve_exchange_mode_choice_mixin__exchange_mode
+#: model:ir.model.fields,help:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard_plan__exchange_mode
 msgid ""
 "How the exchange difference is recorded: a Debit/Credit Note, or "
 "Odoo's automatic exchange difference entry. The default comes from "
@@ -796,6 +805,8 @@ msgstr ""
 #: model:ir.model.fields.selection,name:l10n_ve_exchange_difference.selection__l10n_ve_exchange_review_wizard__exchange_mode__entry
 #: model:ir.model.fields.selection,name:l10n_ve_exchange_difference.selection__l10n_ve_exchange_review_wizard__exchange_mode_shown__entry
 #: model:ir.model.fields.selection,name:l10n_ve_exchange_difference.selection__l10n_ve_reconcile_wizard__exchange_mode__entry
+#: model:ir.model.fields.selection,name:l10n_ve_exchange_difference.selection__l10n_ve_exchange_mode_choice_mixin__exchange_mode__entry
+#: model:ir.model.fields.selection,name:l10n_ve_exchange_difference.selection__l10n_ve_reconcile_wizard_plan__exchange_mode__entry
 msgid "Journal entry"
 msgstr "Asiento contable"
 
@@ -844,6 +855,8 @@ msgstr ""
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_payment_register__l10n_ve_exchange_mode
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_review_wizard__exchange_mode
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard__exchange_mode
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_mode_choice_mixin__exchange_mode
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard_plan__exchange_mode
 msgid "Record exchange difference as"
 msgstr "Registrar diferencial como"
 
@@ -985,6 +998,8 @@ msgstr "Ingrese el número de control impreso en la Nota de Débito/Crédito del
 #. module: l10n_ve_exchange_difference
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_review_wizard__exchange_correlative_allowed
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard__exchange_correlative_allowed
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_mode_choice_mixin__exchange_correlative_allowed
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard_plan__exchange_correlative_allowed
 msgid "Exchange Correlative Allowed"
 msgstr "Número de control permitido"
 
@@ -1036,6 +1051,8 @@ msgstr "Nota"
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_account_payment_register__l10n_ve_exchange_note_correlative
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_review_wizard__exchange_note_correlative
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard__exchange_note_correlative
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_exchange_mode_choice_mixin__exchange_note_correlative
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard_plan__exchange_note_correlative
 msgid "Note control number"
 msgstr "Número de control de la nota"
 
@@ -1043,6 +1060,8 @@ msgstr "Número de control de la nota"
 #: model:ir.model.fields,help:l10n_ve_exchange_difference.field_account_payment_register__l10n_ve_exchange_note_correlative
 #: model:ir.model.fields,help:l10n_ve_exchange_difference.field_l10n_ve_exchange_review_wizard__exchange_note_correlative
 #: model:ir.model.fields,help:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard__exchange_note_correlative
+#: model:ir.model.fields,help:l10n_ve_exchange_difference.field_l10n_ve_exchange_mode_choice_mixin__exchange_note_correlative
+#: model:ir.model.fields,help:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard_plan__exchange_note_correlative
 msgid ""
 "Optional. Control number of the vendor's Debit/Credit Note. If you do not "
 "have it yet, assign it later from the bill or from the note."
@@ -1170,15 +1189,57 @@ msgid ""
 msgstr "El producto de las notas de diferencial cambiario ('%(product)s') debe tener como impuesto de proveedor solo el impuesto Exento de compras por defecto (Ajustes > Ajustes Binaural > Alícuota exenta), para que una nota de proveedor no lleve IVA."
 
 #. module: l10n_ve_exchange_difference
-#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_l10n_ve_reconcile_wizard_form_exchange_mode
-msgid ""
-"If you change the option, press Recalculate: the exchange difference is "
-"shown again before saving."
-msgstr ""
-"Si cambia la opción, pulse Recalcular: el diferencial cambiario se vuelve a "
-"mostrar antes de guardar."
-
-#. module: l10n_ve_exchange_difference
 #: model:ir.model,name:l10n_ve_exchange_difference.model_l10n_ve_reconcile_wizard
 msgid "Reconcile journal items with the invoice's rules"
 msgstr "Conciliar apuntes contables con las reglas de la factura"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model,name:l10n_ve_exchange_difference.model_l10n_ve_exchange_mode_choice_mixin
+msgid "Choice of how the exchange difference is recorded"
+msgstr "Elección de cómo se registra el diferencial cambiario"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model,name:l10n_ve_exchange_difference.model_l10n_ve_exchange_mode_mixin
+msgid "Record the exchange difference as a note or as a journal entry"
+msgstr "Registrar el diferencial cambiario como nota o como asiento contable"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model,name:l10n_ve_exchange_difference.model_l10n_ve_reconcile_wizard_plan
+msgid "Credit to apply to an invoice from Journal Items"
+msgstr "Crédito a aplicar a una factura desde Apuntes contables"
+
+#. module: l10n_ve_exchange_difference
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_l10n_ve_reconcile_wizard_form_exchange_mode
+msgid "Record as"
+msgstr "Registrar como"
+
+#. module: l10n_ve_exchange_difference
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_l10n_ve_reconcile_wizard_form_exchange_mode
+msgid ""
+"Where the company and the contact allow the note, choose in «Record as» a debit/credit note or a\n"
+"                    journal entry for each credit. The note only carries the native amount: the alternate one always\n"
+"                    goes in a journal entry."
+msgstr ""
+"Donde la compañía y el contacto permiten la nota, elija en «Registrar como» "
+"una nota de débito/crédito o un asiento contable para cada crédito. La nota "
+"solo lleva el monto nativo: el alterno siempre va en un asiento contable."
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard_plan__company_id
+msgid "Company"
+msgstr "Compañía"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard__exchange_choice_shown
+msgid "Exchange Choice Shown"
+msgstr "Elección del diferencial visible"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard__exchange_correlative_shown
+msgid "Exchange Correlative Shown"
+msgstr "Número de control visible"
+
+#. module: l10n_ve_exchange_difference
+#: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard__exchange_document_shown
+msgid "Exchange Document Shown"
+msgstr "Documento del diferencial visible"

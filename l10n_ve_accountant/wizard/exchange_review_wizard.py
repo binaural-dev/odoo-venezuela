@@ -28,15 +28,21 @@ class AccountMove(models.Model):
     def _l10n_ve_exchange_review_info(self, company, documents, snapshot, shifts, extra_key=''):
         """Lo que se muestra de un cruce ensayado: diferencial, fechas movidas y la llave que
         identifica ese resultado. Devuelve (hay que mostrarlo, info)."""
-        all_documents = documents | self.search([('id', '>', snapshot[0])])
-        rows = self._l10n_ve_exchange_rows_since(snapshot, all_documents)
-        summary = self._l10n_ve_exchange_preview_summary({'rows': rows, 'error': False}, company)
+        summary = self._l10n_ve_exchange_since(company, documents, snapshot)
         has_exchange = not company.currency_id.is_zero(summary['native']) or bool(
             company.foreign_currency_id and not company.foreign_currency_id.is_zero(summary['foreign']))
         info = dict(summary, has_exchange=has_exchange, shifts=shifts)
         info['key'] = '%s|%s|%s|%s%s' % (
             summary['native'], summary['foreign'], summary['date'], self._l10n_ve_date_shift_key(shifts), extra_key)
         return has_exchange or bool(shifts), info
+
+    @api.model
+    def _l10n_ve_exchange_since(self, company, documents, snapshot):
+        """Exchange difference recorded since `snapshot` by the crosses that touch `documents` (or the
+        moves created since), summed as the review shows it. Used for a whole cross and for each credit."""
+        all_documents = documents | self.search([('id', '>', snapshot[0])])
+        rows = self._l10n_ve_exchange_rows_since(snapshot, all_documents)
+        return self._l10n_ve_exchange_preview_summary({'rows': rows, 'error': False}, company)
 
     def l10n_ve_assign_outstanding_reviewed(self, line_id):
         self.ensure_one()
@@ -65,14 +71,13 @@ class AccountBankStatementLine(models.Model):
         )
 
 
-class ExchangeReviewWizard(models.TransientModel):
-    _name = 'l10n_ve.exchange.review.wizard'
-    _description = "Review the exchange difference before applying a credit"
+class ExchangeReviewMixin(models.AbstractModel):
+    """What is shown of a rehearsed cross before saving it: the exchange difference, the document
+    and journal that record it and the moved posting dates. The review of the invoice's cross and
+    «Conciliar» from Journal Items show the same."""
+    _name = 'l10n_ve.exchange.review.mixin'
+    _description = "Exchange difference shown before saving a cross"
 
-    move_id = fields.Many2one('account.move', readonly=True)
-    line_id = fields.Many2one('account.move.line', readonly=True)
-    st_line_id = fields.Many2one('account.bank.statement.line', readonly=True)
-    move_line_ids = fields.Many2many('account.move.line', 'l10n_ve_exchange_review_aml_rel', readonly=True)
     company_id = fields.Many2one('res.company', readonly=True)
     company_currency_id = fields.Many2one(related='company_id.currency_id')
     alternate_currency_id = fields.Many2one(related='company_id.foreign_currency_id')
@@ -88,6 +93,38 @@ class ExchangeReviewWizard(models.TransientModel):
     message = fields.Char(readonly=True)
     date_message = fields.Text(string="Moved posting dates", readonly=True)
     acknowledged = fields.Boolean(string="I have reviewed the exchange difference and the posting dates")
+
+    @api.model
+    def _l10n_ve_review_shown_values(self, company, info, message):
+        """The values shown for a rehearsed cross (`_l10n_ve_exchange_review_info`)."""
+        Move = self.env['account.move']
+        return {
+            'key': info['key'],
+            'native': info['native'],
+            'foreign': info['foreign'],
+            'date': info['date'],
+            'journal_id': info['journal_id'],
+            'document': self._l10n_ve_exchange_document_label(info),
+            'message': Move._l10n_ve_exchange_review_message(message, info, company) if info['has_exchange'] else False,
+            'date_message': Move._l10n_ve_date_shift_text(info['shifts']) or False,
+        }
+
+
+    @api.model
+    def _l10n_ve_exchange_document_label(self, summary):
+        """What records the exchange difference of `summary`: a debit/credit note or a journal entry."""
+        return _("Debit/credit note") if summary['has_note'] else _("Journal entry")
+
+
+class ExchangeReviewWizard(models.TransientModel):
+    _name = 'l10n_ve.exchange.review.wizard'
+    _inherit = 'l10n_ve.exchange.review.mixin'
+    _description = "Review the exchange difference before applying a credit"
+
+    move_id = fields.Many2one('account.move', readonly=True)
+    line_id = fields.Many2one('account.move.line', readonly=True)
+    st_line_id = fields.Many2one('account.bank.statement.line', readonly=True)
+    move_line_ids = fields.Many2many('account.move.line', 'l10n_ve_exchange_review_aml_rel', readonly=True)
 
     @api.model
     def _l10n_ve_run_reviewed(self, company, run, documents, values, message):
@@ -107,16 +144,8 @@ class ExchangeReviewWizard(models.TransientModel):
         wizard = self.create(dict(
             values,
             company_id=company.id,
-            key=info['key'],
             changed=bool(acknowledged_key) and acknowledged_key != info['key'],
-            native=info['native'],
-            foreign=info['foreign'],
-            date=info['date'],
-            journal_id=info['journal_id'],
-            document=_("Debit/credit note") if info['has_note'] else _("Journal entry"),
-            message=Move._l10n_ve_exchange_review_message(message, info, company)
-            if info['has_exchange'] else False,
-            date_message=Move._l10n_ve_date_shift_text(info['shifts']) or False,
+            **self._l10n_ve_review_shown_values(company, info, message),
         ))
         return {
             'type': 'ir.actions.act_window',

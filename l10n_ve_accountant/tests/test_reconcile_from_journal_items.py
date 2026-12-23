@@ -341,6 +341,14 @@ class TestReconcileFromJournalItems(ForeignExchangeDiffMixin, TransactionCase):
         for plan in wizard.plan_ids.sorted("sequence"):
             last_rows[plan.line_id] = plan
         self.assertAlmostEqual(sum(plan.credit_left for plan in last_rows.values()), 30.0, places=2)
+        # Each row shows what the invoice offers at that point: what is left of the credit after the rows before.
+        for plan in wizard.plan_ids:
+            self.assertAlmostEqual(plan.available - plan.applied, plan.credit_left, places=2, msg=plan.line_id.name)
+        seen = {}
+        for plan in wizard.plan_ids.sorted("sequence"):
+            if plan.line_id in seen:
+                self.assertAlmostEqual(plan.available, seen[plan.line_id].credit_left, places=2)
+            seen[plan.line_id] = plan
         shown = {line: plan.credit_left for line, plan in last_rows.items()}
         self._assert_summary_is_the_result(wizard, older | newer)
         for line, left in shown.items():
@@ -360,3 +368,73 @@ class TestReconcileFromJournalItems(ForeignExchangeDiffMixin, TransactionCase):
         self._assert_summary_is_the_result(wizard, invoice)
         self.assertEqual(invoice.payment_state, control.payment_state)
         self.assertAlmostEqual(abs(self._line(payment).amount_residual_currency), 50.0, places=2)
+
+    def test_each_payment_shows_its_own_exchange_difference(self):
+        """Two invoices at rate 40 against three credits from different rates: one exchange difference per
+        credit, each the one the invoice records applying that credit, and their sum is the total shown."""
+        middle_date = self.booking_date + timedelta(days=4)
+        self._set_usd_rate(middle_date, 45.0)
+
+        def scenario():
+            older = self._invoice(100.0, date=self.booking_date)
+            newer = self._invoice(100.0, date=self.booking_date + timedelta(days=1))
+            credits = (self._payment(60.0), self._payment(80.0, date=middle_date),
+                       self._entry(self.receivable, -2500.0))  # 2.500 Bs at rate 50: 50 USD
+            return older, newer, credits
+
+        older, newer, credits = scenario()
+        wizard = self._open(older, newer, *credits)
+        rows = wizard.plan_ids.filtered("apply").sorted("sequence")
+        self.assertTrue(wizard.message)
+        with_exchange = rows.filtered(lambda plan: not self.company.currency_id.is_zero(plan.exchange_native))
+        self.assertGreaterEqual(len(with_exchange.line_id), 3, "Every credit records its own exchange difference")
+        self.assertEqual(set(with_exchange.mapped("exchange_document")), {"Journal entry"})
+        # Rate 50 and rate 45 against rate 40: 10 Bs and 5 Bs per USD.
+        per_usd = {plan.line_id: abs(plan.exchange_native) / plan.applied for plan in with_exchange if plan.applied}
+        self.assertAlmostEqual(per_usd[self._line(credits[0])], 10.0, places=2)
+        self.assertAlmostEqual(per_usd[self._line(credits[1])], 5.0, places=2)
+        self.assertAlmostEqual(sum(rows.mapped("exchange_native")), wizard.native, places=2,
+                               msg="The rows add up to the total shown")
+
+        # The same credits applied one by one from each invoice, in the same order.
+        c_older, c_newer, c_credits = scenario()
+        to_control = {older: c_older, newer: c_newer}
+        to_control.update({self._line(credit): self._line(control) for credit, control in zip(credits, c_credits)})
+        for plan in rows:
+            control, line = to_control[plan.document_id], to_control[plan.line_id]
+            if line.reconciled or control.payment_state not in ("not_paid", "partial"):
+                continue  # Used up by an earlier row, as the invoice would no longer offer it.
+            control.js_assign_outstanding_line(line.id)
+        shown = {invoice: abs(sum(rows.filtered(lambda p: p.document_id == invoice).mapped("exchange_native")))
+                 for invoice in (older, newer)}
+        for invoice, control in ((older, c_older), (newer, c_newer)):
+            self.assertAlmostEqual(shown[invoice], self._exchange_bs(control), places=2, msg=invoice.name)
+
+        self._assert_summary_is_the_result(wizard, older | newer)
+        for invoice in (older, newer):
+            self.assertAlmostEqual(self._exchange_bs(invoice), shown[invoice], places=2, msg=invoice.name)
+
+    def test_gain_and_loss_shown_per_payment(self):
+        """A payment at a higher rate (gain) and one at a lower rate (loss) on the same invoice: each row shows
+        its own amount with its effect, and the total adds both."""
+        low_date = self.booking_date + timedelta(days=2)
+        self._set_usd_rate(low_date, 35.0)
+        invoice = self._invoice(100.0)
+        high, low = self._payment(50.0), self._payment(50.0, date=low_date)
+        wizard = self._open(invoice, high, low)
+        rows = {plan.line_id: plan for plan in wizard.plan_ids if plan.applied}
+        gain, loss = rows[self._line(high)], rows[self._line(low)]
+        # Rate 50 and rate 35 against rate 40: +10 Bs and -5 Bs per USD.
+        self.assertAlmostEqual(gain.exchange_native, 500.0, places=2)
+        self.assertAlmostEqual(loss.exchange_native, -250.0, places=2)
+        self.assertIn("gain", gain.exchange_native_text)
+        self.assertIn("loss", loss.exchange_native_text)
+        self.assertFalse(gain.exchange_foreign_text, "No alternate difference: nothing shown for it")
+        self.assertAlmostEqual(wizard.native, 250.0, places=2, msg="The total adds the gain and the loss")
+        self.assertTrue(wizard.exchange_native_shown)
+        shown = {plan.line_id: (plan.exchange_date, plan.exchange_native) for plan in (gain, loss)}
+        self._confirm(wizard)
+        for line, (date, amount) in shown.items():
+            exchange = line.matched_debit_ids.exchange_move_id
+            self.assertEqual(exchange.date, date, line.name)
+            self.assertAlmostEqual(sum(exchange.line_ids.mapped("debit")), abs(amount), places=2)
