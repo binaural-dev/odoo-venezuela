@@ -153,6 +153,17 @@ class StockQuantityHistoryInh(models.TransientModel):
             sum(prod["total_cost"] for prod in products_filter),
             precision_rounding=currency_rounding,
         )
+        # Suma de productos con unidades distintas: se redondea con la precisión
+        # general de unidades de medida. "+ 0.0" evita mostrar "-0,00".
+        total_qty = (
+            float_round(
+                sum(prod["qty_available"] for prod in products_filter),
+                precision_digits=self.env["decimal.precision"].precision_get(
+                    "Product Unit"
+                ),
+            )
+            + 0.0
+        )
         total_cost_foreign = False
         if foreign_cost_installed:
             total_cost_foreign = float_round(
@@ -189,6 +200,7 @@ class StockQuantityHistoryInh(models.TransientModel):
             "product_ids": products_filter,
             "last_cost": last_cost_installed,
             "foreign_cost": foreign_cost_installed,
+            "total_qty": total_qty,
             "total_cost": total_cost,
             "total_cost_foreign": total_cost_foreign,
             "rate_label": rate_label,
