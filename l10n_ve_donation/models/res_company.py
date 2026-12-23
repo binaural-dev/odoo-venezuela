@@ -50,6 +50,14 @@ class ResCompany(models.Model):
         "boxes). Without accounts, no entry is a received donation.",
     )
 
+    donation_auto_credit_note = fields.Boolean(
+        string="Create automatic credit note on donation sale",
+        default=True,
+        help="When checked, confirming a donation sale invoice creates a posted credit "
+        "note that reverses it (invoice plus paid credit note). When unchecked, only the "
+        "invoice is generated, keeping its receivable open and its tax debit.",
+    )
+
     @api.constrains("donation_account_id", "donation_expense_account_ids")
     def _check_donation_account_is_an_expense_account(self):
         # Saving the settings writes each field apart, in no fixed order: the
