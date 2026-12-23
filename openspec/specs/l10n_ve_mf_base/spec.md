@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Base compartida (frontend JavaScript) para la integración de impresoras fiscales The Factory HKA (TFHKA) vía Web Serial API, sin IoT Box. Provee la capa de transporte (`SerialConnection`), la capa de protocolo (`FiscalProtocol` + `StatusParser`) y el driver de alto nivel (`TfhkaDriver`) con los comandos de facturación, notas de crédito/débito, reportes, reimpresión y consultas de datos. No define modelos Odoo: solo assets en `web.assets_backend`. Depende de `web`; lo consumen `l10n_ve_account_mf` (backend de Facturación) y `l10n_ve_pos_mf` (POS).
+Base compartida para la integración de impresoras fiscales The Factory HKA (TFHKA) vía Web Serial API, sin IoT Box. Provee la capa de transporte (`SerialConnection`), la capa de protocolo (`FiscalProtocol` + `StatusParser`) y el driver de alto nivel (`TfhkaDriver`) con los comandos de facturación, notas de crédito/débito, reportes, reimpresión y consultas de datos. El driver son assets en `web.assets_backend`. En Python define solo `account.tax.fiscal_code` y su lugar en el formulario del impuesto. Depende de `web` y `account`; lo consumen `l10n_ve_account_mf` (backend de Facturación) y `l10n_ve_pos_mf` (POS).
 
 ## Requirements
 
