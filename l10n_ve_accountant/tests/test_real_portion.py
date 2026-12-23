@@ -3,7 +3,6 @@ from datetime import timedelta
 
 from odoo.tests import TransactionCase, tagged
 from odoo import fields, Command
-from odoo.tools import float_round
 
 _logger = logging.getLogger(__name__)
 
@@ -1942,25 +1941,19 @@ class TestRealPortion(TransactionCase):
     # que verifica.
     # ═══════════════════════════════════════════════════════════════
 
-    def test_29_foreign_price_keeps_field_precision(self):
-        """foreign_price debe redondearse a la precision del campo
-           ("Foreign Product Price", configurable) y no a los decimales de la
-           moneda destino.
+    def test_29_foreign_price_does_not_depend_on_field_precision(self):
+        """foreign_price guarda la conversion completa, igual que price_unit
+           en Odoo 19: "Foreign Product Price" solo fija los decimales que se
+           muestran (min_display_digits), no lo que se guarda (ticket 16962).
 
-           REVERSION: si se quita el round=False + float_round y se deja que
-           _convert() redondee por defecto, un precio unitario pequeno se
-           pierde: 0,0567 VEF / 50 = 0,001134 USD se guardaria como 0,00, y
-           foreign_subtotal (= foreign_price x cantidad) arrastraria ese cero
-           multiplicado por la cantidad.
+           REVERSION: si se vuelve a redondear a "Foreign Product Price", con
+           la precision en 2 el precio 9.520,00 VEF / 849,564 = 11,20574... USD
+           se guarda como 11,21 y foreign_subtotal (= foreign_price x 1.000)
+           sale 11.210,00 en vez de 11.205,75.
         """
-        self._set_usd_rate(50.0)
-        precision = self.env["decimal.precision"].precision_get(
-            "Foreign Product Price"
-        )
-        self.assertGreater(
-            precision, 2,
-            "El test asume que Foreign Product Price tiene mas de 2 decimales"
-        )
+        self._set_usd_rate(849.564)
+        self.env.ref("l10n_ve_accountant.alternative_price_product").digits = 2
+        self.env.registry.clear_cache()
 
         invoice = self.env["account.move"].create({
             "move_type": "out_invoice",
@@ -1972,8 +1965,8 @@ class TestRealPortion(TransactionCase):
             "invoice_line_ids": [
                 Command.create({
                     "product_id": self.product.id,
-                    "quantity": 10000.0,
-                    "price_unit": 0.0567,
+                    "quantity": 1000.0,
+                    "price_unit": 9520.0,
                     "account_id": self.acc_inc.id,
                     "tax_ids": [(5, 0, 0)],
                 }),
@@ -1981,22 +1974,116 @@ class TestRealPortion(TransactionCase):
         })
 
         line = invoice.invoice_line_ids
-        # El esperado se calcula con la precision configurada, no con un
-        # numero fijo de decimales: "Foreign Product Price" es editable.
-        expected = float_round(0.0567 / 50.0, precision_digits=precision)
         self.assertAlmostEqual(
-            line.foreign_price, expected, places=precision,
-            msg=f"foreign_price perdio precision: {line.foreign_price} "
-                f"(esperado {expected}). Con el redondeo de la moneda seria 0.00"
+            line.foreign_price, 9520.0 / 849.564, places=10,
+            msg=f"foreign_price se redondeo a la precision: {line.foreign_price}"
         )
-        self.assertNotEqual(
-            line.foreign_price, 0.0,
-            "Un precio unitario pequeno no debe colapsar a cero"
-        )
-        # Y el subtotal no se va a cero por culpa del redondeo del unitario
         self.assertAlmostEqual(
-            line.foreign_subtotal, 11.34, places=2,
-            msg=f"foreign_subtotal = {line.foreign_subtotal}, esperado 11.34"
+            line.foreign_subtotal, 11205.75, places=2,
+            msg=f"foreign_subtotal = {line.foreign_subtotal}, esperado 11205.75 "
+                "(con el precio redondeado a 11,21 seria 11210.00)"
+        )
+
+    def test_29b_usd_invoice_foreign_amounts_are_its_amount_currency(self):
+        """En una factura en la moneda alterna, los montos alternos de todas
+           las lineas son su propio amount_currency (ticket 16962).
+
+           REVERSION: si la linea de impuesto toma el foreign_balance que
+           recalcula _sync_tax_lines, con el USD a 4 decimales el IVA alterno
+           sale 66.729,3207 y el de la factura 66.729,3206, y la cuenta por
+           cobrar alterna 483.787,5750 contra 483.787,5749.
+        """
+        self.currency_usd.rounding = 0.0001
+        self._set_usd_rate(36.5432)
+        invoice = self.env["account.move"].create({
+            "move_type": "out_invoice",
+            "partner_id": self.partner.id,
+            "journal_id": self.sale_journal.id,
+            "currency_id": self.currency_usd.id,
+            "date": fields.Date.today(),
+            "invoice_date": fields.Date.today(),
+            "invoice_line_ids": [
+                Command.create({
+                    "product_id": self.product.id,
+                    "quantity": 12345.0,
+                    "price_unit": 1234.56 / 36.5432,
+                    "account_id": self.acc_inc.id,
+                    "tax_ids": [(6, 0, self.tax_16.ids)],
+                }),
+            ],
+        })
+        invoice.action_post()
+        for line in invoice.line_ids:
+            self.assertAlmostEqual(
+                line.foreign_debit - line.foreign_credit, line.amount_currency, places=4,
+                msg=f"Linea {line.display_type}: alterno "
+                    f"{line.foreign_debit - line.foreign_credit} distinto de su "
+                    f"amount_currency {line.amount_currency}"
+            )
+
+    def test_29c_foreign_price_without_foreign_currency_nor_journal(self):
+        """Without an alternate currency foreign_price is 0 and the currency of
+        the line is not read: on an unsaved invoice it comes from the sales
+        journal, and a company without one raised an error (ticket 16962)."""
+        company = self.env["res.company"].create({
+            "name": "No alternate currency",
+            "currency_id": self.currency_usd.id,
+            "foreign_currency_id": False,
+        })
+        self.assertFalse(self.env["account.journal"].search(
+            [("company_id", "=", company.id), ("type", "=", "sale")]
+        ))
+        move = self.env["account.move"].new({
+            "move_type": "out_invoice",
+            "company_id": company.id,
+            "partner_id": self.partner.id,
+            "invoice_line_ids": [Command.create({
+                "name": "Line",
+                "quantity": 1.0,
+                "price_unit": 100.0,
+                "tax_ids": [Command.set([])],
+            })],
+        })
+        self.assertEqual(move.invoice_line_ids.foreign_price, 0.0)
+
+    def test_29d_duplicate_recomputes_foreign_price_and_credit_note_keeps_it(self):
+        """An invoice created before ticket 16962 has its alternate price
+        rounded. Its duplicate computes it again; its credit note keeps it, so
+        both cancel out in the alternate currency."""
+        self._set_usd_rate(849.564)
+        invoice = self.env["account.move"].create({
+            "move_type": "out_invoice",
+            "partner_id": self.partner.id,
+            "journal_id": self.sale_journal.id,
+            "currency_id": self.currency_vef.id,
+            "date": fields.Date.today(),
+            "invoice_date": fields.Date.today(),
+            "invoice_line_ids": [
+                Command.create({
+                    "product_id": self.product.id,
+                    "quantity": 1000.0,
+                    "price_unit": 9520.0,
+                    "account_id": self.acc_inc.id,
+                    "tax_ids": [Command.set(self.tax_16.ids)],
+                }),
+            ],
+        })
+        invoice.invoice_line_ids.foreign_price = 11.21
+        invoice.with_context(move_action_post_alert=True).action_post()
+
+        duplicate = invoice.copy()
+        duplicate.with_context(move_action_post_alert=True).action_post()
+        self.assertAlmostEqual(
+            duplicate.invoice_line_ids.foreign_price, 9520.0 / 849.564, places=10
+        )
+        receivable = duplicate.line_ids.filtered(lambda l: l.display_type == "payment_term")
+        self.assertAlmostEqual(sum(receivable.mapped("foreign_balance")), 12998.67, places=2)
+
+        credit_note = invoice._reverse_moves([{"invoice_date": invoice.invoice_date}])
+        self.assertAlmostEqual(credit_note.invoice_line_ids.foreign_price, 11.21, places=10)
+        self.assertAlmostEqual(
+            credit_note.invoice_line_ids.foreign_subtotal,
+            invoice.invoice_line_ids.foreign_subtotal, places=2,
         )
 
     def test_30_foreign_subtotal_with_price_included_tax(self):
