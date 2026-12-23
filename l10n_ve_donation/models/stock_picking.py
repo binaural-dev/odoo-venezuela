@@ -3,7 +3,7 @@ from ast import literal_eval
 from odoo import Command, models, fields, api, _
 from odoo.exceptions import UserError
 from odoo.tools import float_compare
-from odoo.tools.misc import format_datetime
+from odoo.tools.misc import format_amount, format_datetime
 
 
 class StockPicking(models.Model):
@@ -311,26 +311,33 @@ class StockPicking(models.Model):
 
     def _get_donation_market_value_errors(self):
         """The unit market value of each line of a donation delivery is required
-        and cannot be lower than the unit cost of the line."""
+        and cannot be lower than the unit cost of the line. The check does not
+        depend on «Create Invoice»: it applies to every donation delivery."""
         self.ensure_one()
         errors = []
         precision = self.env["decimal.precision"].precision_get("Product Price")
+        currency = self.company_id.currency_id
         for move in self.move_ids.filtered(lambda m: m.state != "cancel"):
             if float_compare(move.donation_market_value, 0.0, precision_digits=precision) <= 0:
                 errors.append(_(
-                    "The Unit Market Value of the product %(product)s is required: set it in "
-                    "the line of the delivery.",
+                    "The Unit Market Value of the product %(product)s is missing. It is required "
+                    "in every donation delivery, even if «Create Invoice» is not used: the delivery "
+                    "is not validated until it is set in the Unit Market Value column of its line.",
                     product=move.product_id.display_name,
                 ))
                 continue
             cost = move._get_donation_unit_cost()
             if float_compare(move.donation_market_value, cost, precision_digits=precision) < 0:
                 errors.append(_(
-                    "The Unit Market Value (%(value)s) of the product %(product)s cannot be "
-                    "lower than its unit cost (%(cost)s).",
-                    value=move.donation_market_value,
+                    "The Unit Market Value of the product %(product)s (%(value)s) is lower than its "
+                    "unit cost (%(cost)s). It is required in every donation delivery, even if "
+                    "«Create Invoice» is not used: the delivery is not validated until it is "
+                    "corrected in the Unit Market Value column of its line. It is proposed with the "
+                    "sales price of the product: if that price is lower than the cost, update it "
+                    "for the next deliveries.",
                     product=move.product_id.display_name,
-                    cost=cost,
+                    value=format_amount(self.env, move.donation_market_value, currency),
+                    cost=format_amount(self.env, cost, currency),
                 ))
         return errors
 
