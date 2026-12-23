@@ -182,6 +182,20 @@ Con TFHKA activa en la compañía, los avisos de configuración de `l10n_ve_invo
 - **WHEN** un diario de caja de TFHKA tiene un método de pago entrante sin cuenta
 - **THEN** el diario lo avisa; si el diario deja de ser digital, no
 
+### Requirement: Estado de TFHKA en la lista de facturas
+
+En la lista de facturas, la columna del estado de digitalización de TFHKA DEBE (MUST) quedar vacía en las facturas de diarios que no son de TFHKA. La búsqueda DEBE (MUST) ofrecer el filtro «TFHKA: Digitalizado».
+
+#### Scenario: Factura de otro diario
+
+- **WHEN** la lista muestra una factura de TFHKA y otra de un diario que no es digital o es de otra imprenta
+- **THEN** solo la primera muestra su estado
+
+#### Scenario: Filtrar las digitalizadas
+
+- **WHEN** se aplica el filtro «TFHKA: Digitalizado»
+- **THEN** la lista muestra solo las facturas digitalizadas en TFHKA
+
 ### Requirement: Una factura de otra imprenta sale de la cola de TFHKA
 
 Si una factura en cola es de un diario que no procesa TFHKA (se encoló antes de que el diario declarara su imprenta, o el diario cambió de imprenta mientras esperaba), el cron DEBE (MUST) pasarla a «No aplica» con una nota en el chatter, sin llamar a TFHKA y sin detener la cola de su diario. La migración DEBE (MUST) hacer lo mismo con las facturas de diarios digitales de otra imprenta en `queued`, `processing`, `error` o `data_error`, salvo una en `processing` con una emisión exitosa en el log de la API, que el cron recupera como digitalizada.

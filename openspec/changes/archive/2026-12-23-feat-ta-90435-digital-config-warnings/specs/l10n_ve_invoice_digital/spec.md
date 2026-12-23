@@ -118,3 +118,17 @@ El error de un rechazo de negocio NO DEBE (MUST NOT) mostrar «None» cuando TFH
 
 - **WHEN** TFHKA rechaza un documento con código 203 y sin `mensaje`
 - **THEN** el error dice que no hay mensaje e indica el código 203
+
+### Requirement: Estado de TFHKA en la lista de facturas
+
+En la lista de facturas, la columna del estado de digitalización de TFHKA DEBE (MUST) quedar vacía en las facturas de diarios que no son de TFHKA. La búsqueda DEBE (MUST) ofrecer el filtro «TFHKA: Digitalizado».
+
+#### Scenario: Factura de otro diario
+
+- **WHEN** la lista muestra una factura de TFHKA y otra de un diario que no es digital o es de otra imprenta
+- **THEN** solo la primera muestra su estado
+
+#### Scenario: Filtrar las digitalizadas
+
+- **WHEN** se aplica el filtro «TFHKA: Digitalizado»
+- **THEN** la lista muestra solo las facturas digitalizadas en TFHKA

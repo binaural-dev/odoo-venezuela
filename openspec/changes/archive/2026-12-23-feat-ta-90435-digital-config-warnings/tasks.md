@@ -13,3 +13,8 @@
 - [x] 2.3 Número que seguía en el salto de numeración (`l10n_ve_invoice_digital/models/account_move.py`)
 - [x] 2.4 Nombre repetido (`l10n_ve_accountant/models/account_move.py`)
 - [x] 2.5 Traducciones es_VE y pruebas (`l10n_ve_accountant/tests/test_account_move_core.py`, `l10n_ve_invoice_digital/tests/test_account_move.py`, `test_tfhka_api_log.py`)
+
+## 3. Estado visible en la lista
+
+- [x] 3.1 Celda vacía en diarios que no son de TFHKA y filtro «TFHKA: Digitalizado» (`l10n_ve_invoice_digital/views/account_move_view.xml`)
+- [x] 3.2 Traducciones es_VE y prueba (`l10n_ve_invoice_digital/tests/test_journal_provider.py`)

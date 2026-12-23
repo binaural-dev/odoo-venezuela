@@ -15,6 +15,7 @@ También hay errores que no dicen el dato que hace falta para resolverlos: el re
 - `l10n_ve_invoice_digital`: declara sus diarios para el aviso; la respuesta del token que no es JSON pide revisar la URL, queda en el registro de llamadas y conserva el token anterior.
 - Mensajes de TFHKA: el rechazo por duplicado dice el último número de The Factory y el que espera (se consulta solo después del rechazo; si la consulta falla, sale el mensaje de siempre); el salto de numeración dice qué número seguía; un rechazo sin detalle ya no muestra «None».
 - `l10n_ve_accountant`: el error por nombre repetido dice el nombre y el diario. Solo cambia el mensaje (`_sql_error_to_message`): el índice y su condición quedan igual. No sirve declararlo en el índice, porque Odoo usa antes el mensaje que guardó `account`.
+- Lista de facturas: la columna de TFHKA queda vacía en los diarios que no son de TFHKA, y hay un filtro «TFHKA: Digitalizado».
 
 No se repone la validación de secuencia de V17/V18 en modo «digitalizar con pago»: bloquearía la factura que sigue a una hija de terceros en espera.
 
@@ -22,4 +23,4 @@ No se repone la validación de secuencia de V17/V18 en modo «digitalizar con pa
 
 - **Módulos:** `l10n_ve_accountant` (20.0.1.0.3), `l10n_ve_invoice` (20.0.1.0.3), `l10n_ve_invoice_digital` (20.0.1.0.6). En `integra-addons`, `binaural_unidigital` amplía el mismo aviso y requiere esta versión de `l10n_ve_invoice`.
 - **Datos:** ninguno. El campo no se guarda y no hay migración.
-- **Usuarios:** quien abra un diario digital mal configurado ve un recuadro amarillo. El de una sucursal del mismo RIF mira las alícuotas de su matriz, que son las del libro consolidado.
+- **Usuarios:** quien no use TFHKA en un diario deja de ver «Sin Digitalizar» en su lista. Quien abra un diario digital mal configurado ve un recuadro amarillo. El de una sucursal del mismo RIF mira las alícuotas de su matriz, que son las del libro consolidado.

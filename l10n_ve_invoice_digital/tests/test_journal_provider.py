@@ -173,6 +173,28 @@ class TestJournalProvider(TransactionCase):
         cash.write({"digital_invoice": False, "digital_invoice_provider": False})
         self.assertFalse(cash.digital_invoice_warning)
 
+    def test_list_shows_the_tfhka_state_only_for_tfhka_journals(self):
+        """Tarea 90435: la celda queda vacía en los diarios que no son de
+        TFHKA, y hay un filtro para las ya digitalizadas."""
+        arch = etree.fromstring(
+            self.env["account.move"].get_view(
+                self.env.ref("account.view_out_invoice_tree").id, "list"
+            )["arch"]
+        )
+        state = arch.xpath("//field[@name='tfhka_digitalization_state']")[0]
+        self.assertEqual(state.get("invisible"), "not journal_is_tfhka")
+        self.assertTrue(arch.xpath("//field[@name='journal_is_tfhka']"))
+
+        search = etree.fromstring(
+            self.env["account.move"].get_view(
+                self.env.ref("account.view_account_invoice_filter").id, "search"
+            )["arch"]
+        )
+        self.assertEqual(
+            search.xpath("//filter[@name='tfhka_digitized']")[0].get("domain"),
+            "[('is_digitalized', '=', True)]",
+        )
+
     def test_constraint_digital_without_provider(self):
         with self.assertRaises(ValidationError):
             self.tfhka_journal.digital_invoice_provider = False

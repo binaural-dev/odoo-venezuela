@@ -927,6 +927,11 @@ msgid "TFHKA Digital Invoicing Active"
 msgstr "Facturación digital TFHKA activa"
 
 #. module: l10n_ve_invoice_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_account_invoice_filter_inherit_tfhka_digitalization
+msgid "TFHKA: Digitized"
+msgstr "TFHKA: Digitalizado"
+
+#. module: l10n_ve_invoice_digital
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/models/res_company.py:0
 msgid ""
