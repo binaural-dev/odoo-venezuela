@@ -544,6 +544,15 @@ class AccountMove(models.Model):
 
         return super()._reverse_moves(default_values_list, cancel)
 
+    def _stock_account_prepare_realtime_out_lines_vals(self):
+        """The document of an inventory withdrawal by donation has no cost of
+        goods sold: the goods already left the inventory with the valuation
+        entry of the delivery (Debit donation expense / Credit Inventory), so
+        its COGS lines would credit the inventory a second time."""
+        return super(
+            AccountMove, self.filtered(lambda move: not move.is_donation_withdrawal)
+        )._stock_account_prepare_realtime_out_lines_vals()
+
     def _create_donation_withdrawal_closing_entry(self):
         """Closing entry of the document of an inventory withdrawal by donation:
         it cancels the receivable of the invoice against the accounts of its

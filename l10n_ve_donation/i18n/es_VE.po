@@ -1820,14 +1820,34 @@ msgstr ""
 #. module: l10n_ve_donation
 #. odoo-python
 #: code:addons/l10n_ve_donation/models/stock_picking.py:0
-msgid "The Unit Market Value of the product %(product)s is required: set it in the line of the delivery."
-msgstr "El valor de mercado unitario del producto %(product)s es obligatorio: indíquelo en la línea de la entrega."
+msgid ""
+"The Unit Market Value of the product %(product)s is missing. It is required "
+"in every donation delivery, even if «Create Invoice» is not used: the "
+"delivery is not validated until it is set in the Unit Market Value column of"
+" its line."
+msgstr ""
+"Falta el valor de mercado unitario del producto %(product)s. Es obligatorio "
+"en toda entrega de donación, aunque no se use «Crear factura»: la entrega no"
+" se valida hasta indicarlo en la columna «Valor de mercado unitario» de su "
+"línea."
 
 #. module: l10n_ve_donation
 #. odoo-python
 #: code:addons/l10n_ve_donation/models/stock_picking.py:0
-msgid "The Unit Market Value (%(value)s) of the product %(product)s cannot be lower than its unit cost (%(cost)s)."
-msgstr "El valor de mercado unitario (%(value)s) del producto %(product)s no puede ser menor que su costo unitario (%(cost)s)."
+msgid ""
+"The Unit Market Value of the product %(product)s (%(value)s) is lower than "
+"its unit cost (%(cost)s). It is required in every donation delivery, even if"
+" «Create Invoice» is not used: the delivery is not validated until it is "
+"corrected in the Unit Market Value column of its line. It is proposed with "
+"the sales price of the product: if that price is lower than the cost, update"
+" it for the next deliveries."
+msgstr ""
+"El valor de mercado unitario del producto %(product)s (%(value)s) es menor "
+"que su costo unitario (%(cost)s). Es obligatorio en toda entrega de donación,"
+" aunque no se use «Crear factura»: la entrega no se valida hasta corregirlo "
+"en la columna «Valor de mercado unitario» de su línea. Se propone con el "
+"precio de venta del producto: si ese precio es menor que el costo, "
+"actualícelo para las próximas entregas."
 
 #. module: l10n_ve_donation
 #. odoo-python

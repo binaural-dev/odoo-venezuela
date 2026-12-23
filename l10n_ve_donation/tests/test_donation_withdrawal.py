@@ -1,4 +1,4 @@
-from odoo import Command
+from odoo import Command, fields
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
 
@@ -26,9 +26,12 @@ class TestDonationWithdrawal(TestDonationCommon):
         cls.sale_tax.invoice_repartition_line_ids.filtered(
             lambda l: l.repartition_type == "tax"
         ).account_id = cls.account_vat_output
+        cls.exempt_tax_group = cls.env["account.tax.group"].create({
+            "name": "Test Exempt Group", "company_id": company.id, "country_id": cls.country_ve.id,
+        })
         cls.exempt_tax = cls.env["account.tax"].create({
             "name": "Test Exempt", "amount": 0, "type_tax_use": "sale",
-            "company_id": company.id, "tax_group_id": cls.tax_group.id,
+            "company_id": company.id, "tax_group_id": cls.exempt_tax_group.id,
             "country_id": cls.country_ve.id,
         })
         company.customer_journal_id = cls.journal_sale
@@ -69,6 +72,70 @@ class TestDonationWithdrawal(TestDonationCommon):
         # The valuation entry of the delivery stays at cost.
         self.assertEqual(abs(sum(picking.move_ids.mapped("value"))), 10000.0)
 
+    def test_withdrawal_has_no_cost_of_goods_sold(self):
+        """The goods left the inventory with the delivery: the withdrawal
+        invoice must not credit the inventory again (no COGS lines)."""
+        picking = self._delivery()
+        all_moves = self.env["account.move"].search([("company_id", "=", self.company.id)])
+        stock_before = self._balance(self.account_stock, all_moves)
+        expense_before = self._balance(self.account_expense, all_moves)
+        self.assertEqual(stock_before, -10000.0)
+        invoice = picking.create_invoice()
+        self.assertFalse(invoice.line_ids.filtered(lambda l: l.display_type == "cogs"))
+        all_moves = self.env["account.move"].search([("company_id", "=", self.company.id)])
+        self.assertEqual(self._balance(self.account_stock, all_moves), stock_before)
+        self.assertEqual(self._balance(self.account_expense, all_moves), expense_before)
+
+    def test_regular_invoice_keeps_its_cost_of_goods_sold(self):
+        """Regression: only the withdrawal is excluded, a customer invoice of
+        the same product keeps its COGS lines."""
+        invoice = self.env["account.move"].create({
+            "move_type": "out_invoice",
+            "partner_id": self.partner.id,
+            "journal_id": self.journal_sale.id,
+            "currency_id": self.company.currency_id.id,
+            "invoice_line_ids": [Command.create({
+                "product_id": self.product_storable.id, "quantity": 1.0, "price_unit": 20000.0,
+            })],
+        })
+        invoice.with_context(move_action_post_alert=True).action_post()
+        self.assertEqual(invoice.state, "posted")
+        self.assertTrue(invoice.line_ids.filtered(lambda l: l.display_type == "cogs"))
+
+    def _sales_book_row(self, invoice):
+        self.company.exent_aliquot_sale = self.exempt_tax
+        self.company.general_aliquot_sale = self.sale_tax
+        wizard = self.env["wizard.accounting.reports"].create({
+            "report": "sale",
+            "company_id": self.company.id,
+            "date_from": fields.Date.subtract(invoice.date, days=1),
+            "date_to": fields.Date.add(invoice.date, days=1),
+        })
+        rows = [row for row in wizard.parse_sale_book_data() if row["_id"] == invoice.id]
+        self.assertEqual(len(rows), 1)
+        return wizard, rows[0]
+
+    def test_taxed_withdrawal_in_sales_book(self):
+        invoice = self._delivery().create_invoice()
+        _wizard, row = self._sales_book_row(invoice)
+        self.assertEqual(row["correlative"], invoice.correlative)
+        self.assertEqual(row["tax_base_general_aliquot"], 40000.0)
+        self.assertEqual(row["amount_general_aliquot"], 6400.0)
+        self.assertEqual(row["total_sales_not_iva"], 0.0)
+
+    def test_exempt_withdrawal_in_sales_book(self):
+        """An exempt withdrawal goes to the Sales Book with its base at the
+        market value, as a non-taxed internal sale (not in zero)."""
+        invoice = self._delivery(self.product_exempt, 3.0).create_invoice()
+        wizard, row = self._sales_book_row(invoice)
+        self.assertTrue(row["correlative"] and row["correlative"] != "--")
+        self.assertEqual(row["total_sales"], 900.0)
+        self.assertEqual(row["total_sales_not_iva"], 900.0)
+        self.assertEqual(row["tax_base_general_aliquot"], 0.0)
+        resume = wizard._resume_sale_book_fields(invoice)[0]
+        self.assertEqual(resume["name"], "Ventas Internas no Gravadas")
+        self.assertEqual(resume["values"][0], 900.0)
+
     def test_no_automatic_credit_note(self):
         invoice = self._delivery().create_invoice()
         self.assertFalse(self.env["account.move"].search([("reversed_entry_id", "=", invoice.id)]))
@@ -95,7 +162,43 @@ class TestDonationWithdrawal(TestDonationCommon):
         picking.action_confirm()
         picking.action_assign()
         picking.move_ids.write({"quantity": 1.0, "picked": True})
-        with self.assertRaisesRegex(UserError, "cannot be lower than its unit cost"):
+        with self.assertRaisesRegex(UserError, "is lower than its unit cost") as error:
+            picking.button_validate()
+        self.assertNotEqual(picking.state, "done")
+        message = error.exception.args[0]
+        self.assertIn("even if «Create Invoice» is not used", message)
+        self.assertIn("Unit Market Value column of its line", message)
+        self.assertIn("sales price of the product", message)
+
+    def test_market_value_message_in_spanish(self):
+        """The message explains, in Spanish, that the delivery is not validated
+        until the market value is corrected, even without «Crear factura»."""
+        self.env["res.lang"]._activate_lang("es_VE")
+        self.env["ir.module.module"].search([("name", "=", "l10n_ve_donation")])._update_translations(["es_VE"])
+        self.product_storable.list_price = 1000.0
+        picking = self._create_donation_picking(quantity=1.0, partner=self.partner, reason="x")
+        picking.move_ids.donation_market_value = 1000.0
+        self._create_stock(self.product_storable, 1.0, picking.location_id)
+        picking.action_confirm()
+        picking.action_assign()
+        picking.move_ids.write({"quantity": 1.0, "picked": True})
+        with self.assertRaises(UserError) as error:
+            picking.with_context(lang="es_VE").button_validate()
+        message = error.exception.args[0]
+        self.assertIn("es menor que su costo unitario", message)
+        self.assertIn("aunque no se use «Crear factura»", message)
+        self.assertIn("la entrega no se valida hasta corregirlo", message)
+        self.assertIn("columna «Valor de mercado unitario»", message)
+        self.assertNotEqual(picking.state, "done")
+
+    def test_missing_market_value_blocks_validation(self):
+        picking = self._create_donation_picking(quantity=1.0, partner=self.partner, reason="x")
+        picking.move_ids.donation_market_value = 0.0
+        self._create_stock(self.product_storable, 1.0, picking.location_id)
+        picking.action_confirm()
+        picking.action_assign()
+        picking.move_ids.write({"quantity": 1.0, "picked": True})
+        with self.assertRaisesRegex(UserError, "is missing. It is required in every donation delivery"):
             picking.button_validate()
         self.assertNotEqual(picking.state, "done")
 
