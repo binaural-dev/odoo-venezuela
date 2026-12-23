@@ -66,7 +66,7 @@ class TestReturnTransferReason(StockAccountTestCommon):
         self.assertNotIn("Otras causas: Devolución", html.decode())
         self.assertNotIn("Autoconsumo:", html.decode())
 
-    def test_06_dispatch_guide_rules(self):
+    def test_06_returns_are_not_dispatch_guides(self):
         # Devolucion de cliente (entrada): no es guia ni consume numero.
         delivery = self._delivery_from_sale(self.product, 10)
         customer_return = self._make_return(delivery, {self.product: 5})
@@ -74,14 +74,45 @@ class TestReturnTransferReason(StockAccountTestCommon):
         self._validate_picking(customer_return)
         self.assertFalse(customer_return.guide_number)
 
-        # Devolucion a proveedor (salida): es guia.
+        # Devolucion a proveedor (salida): tampoco; se valida sin guia, sin numero y sin «Por facturar».
         supplier_return = self._supplier_return()
-        self.assertTrue(supplier_return.is_dispatch_guide)
+        self.assertFalse(supplier_return.is_dispatch_guide)
+        self._validate_picking(supplier_return)
+        self.assertFalse(supplier_return.guide_number)
+        self.assertFalse(supplier_return.match_guide_dispatch_domain)
+        self.assertFalse(supplier_return.dispatch_guide_controls)
 
-        # Con datos de transporte obligatorios exige conductor y vehiculo.
+        # Sin guia no se piden datos de transporte.
         self.company.transport_data_required = True
-        self.assertTrue(supplier_return._must_check_transport_data())
+        self.assertFalse(supplier_return._must_check_transport_data())
         self.assertFalse(customer_return._must_check_transport_data())
+
+    def test_06b_other_causes_outside_a_return_still_is_a_guide(self):
+        # Fuera de las devoluciones, «Otras causas» sigue siendo guia de despacho.
+        picking = self._supplier_return()
+        self.assertFalse(picking.is_dispatch_guide)
+        picking.is_return = False
+        self.assertEqual(picking.transfer_reason_id, self.other_causes)
+        self.assertTrue(picking.is_dispatch_guide)
+
+    def test_06c_guide_labels_the_supplier_of_a_supplier_return(self):
+        report = self.env.ref("l10n_ve_stock_account.action_dispatch_guide")
+        supplier_return = self._supplier_return()
+        html, _ = report._render_qweb_html(report.report_name, supplier_return.ids)
+        self.assertIn("Proveedor:", html.decode())
+        self.assertNotIn("Cliente:", html.decode())
+
+    def test_06d_notice_only_for_dispatch_guides(self):
+        # El aviso del numero de guia era un `confirm` fijo de los botones de validar (salia en todo
+        # picking): ahora es un banner que solo se ve si el picking es guia de despacho.
+        arch = self.env["stock.picking"].get_view(
+            self.env.ref("stock.view_picking_form").id, "form"
+        )["arch"]
+        validate_buttons = [chunk for chunk in arch.split("<button") if 'name="button_validate"' in chunk]
+        self.assertTrue(validate_buttons)
+        self.assertFalse([chunk for chunk in validate_buttons if "confirm=" in chunk.split(">")[0]])
+        self.assertIn("dispatch_guide_number_notice", arch)
+        self.assertIn("not is_dispatch_guide", arch.split("dispatch_guide_number_notice")[1].split(">")[0])
 
     def test_07_exchange_does_not_get_wizard_defaults(self):
         receipt = self._make_receipt(self.product, 10)
