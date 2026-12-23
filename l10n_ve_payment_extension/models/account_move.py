@@ -1027,7 +1027,10 @@ class AccountMoveRetention(models.Model):
     def _discard_zero_islr_lines(self, retention):
         """Remove the lines with nothing to withhold (the subtrahend covers
         them), which would otherwise block the confirmation of the bill.
-        Returns an empty recordset when no line is left."""
+        Returns an empty recordset when no line is left.
+
+        The records were just created by the system, so they are removed with
+        sudo: the user confirming the bill may not have delete rights."""
         self.ensure_one()
         lines = retention.retention_line_ids
         zero_lines = lines.filtered(
@@ -1036,9 +1039,9 @@ class AccountMoveRetention(models.Model):
         if not zero_lines:
             return retention
         if zero_lines != lines:
-            zero_lines.unlink()
+            zero_lines.sudo().unlink()
             return retention
-        retention.unlink()
+        retention.sudo().unlink()
         self.message_post(
             body=_(
                 "No ISLR retention was created: the subtrahend is greater than or equal"
