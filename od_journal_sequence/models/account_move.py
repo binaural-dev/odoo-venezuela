@@ -18,15 +18,7 @@ class AccountMove(models.Model):
                     and move.journal_id
                     and move.journal_id.sequence_id
             ):
-                if (
-                        move.move_type in ("out_refund", "in_refund")
-                        and move.journal_id.type in ("sale", "purchase")
-                        and move.journal_id.refund_sequence
-                        and move.journal_id.refund_sequence_id
-                ):
-                    seq = move.journal_id.refund_sequence_id
-                else:
-                    seq = move.journal_id.sequence_id
+                seq = move._od_numbering_sequence()
                 if move.date:
                     if isinstance(move.date, date) and not isinstance(move.date, datetime):
                         sequence_date = datetime.combine(move.date, datetime.min.time())
@@ -37,6 +29,20 @@ class AccountMove(models.Model):
                     name = seq.next_by_id()
             move.name = name
             move._compute_payment_reference()
+
+    def _od_numbering_sequence(self):
+        """The journal sequence that numbers this move: the credit note one for refunds of a sale or
+        purchase journal that has it, otherwise the journal's own."""
+        self.ensure_one()
+        journal = self.journal_id
+        if (
+                self.move_type in ("out_refund", "in_refund")
+                and journal.type in ("sale", "purchase")
+                and journal.refund_sequence
+                and journal.refund_sequence_id
+        ):
+            return journal.refund_sequence_id
+        return journal.sequence_id
 
     def _constrains_date_sequence(self):
         return True

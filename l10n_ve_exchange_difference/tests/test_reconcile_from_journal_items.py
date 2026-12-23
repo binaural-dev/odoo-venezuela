@@ -114,6 +114,53 @@ class TestJournalItemsExchangeMode(test_exchange_mode_89944.TestExchangeMode8994
         self._assert_entry(invoice)
         self._assert_closed(invoice)
 
+    def _sequence_numbers(self):
+        """Next number of every sequence and date range: `nextval` is not undone by a rollback."""
+        self.env.invalidate_all()
+        numbers = {("seq", s.id): s.number_next_actual for s in self.env["ir.sequence"].sudo().search([])}
+        numbers.update({("range", r.id): r.number_next_actual
+                        for r in self.env["ir.sequence.date_range"].sudo().search([])})
+        return numbers
+
+    def _saved_records(self):
+        return {model: self.env[model].sudo().search_count([])
+                for model in ("account.move", "account.move.line", "account.partial.reconcile",
+                              "account.full.reconcile")}
+
+    def test_verify_saves_nothing_and_takes_no_number(self):
+        """«Verify» (twice) and «Back» rehearse the cross with a note and roll it back: no entry, line or
+        reconciliation is left and no sequence number is taken. «Reconcile» then numbers the note with
+        the first free number of its journal."""
+        self.company.l10n_ve_exchange_use_nd_nc_vendor = False
+        bill = self._post(self._create_bill("2026-01-01"))
+        line = self._outstanding_payment("outbound", "supplier", "2026-08-01")
+        residual, state = bill.amount_residual, bill.payment_state
+        records, numbers = self._saved_records(), self._sequence_numbers()
+        wizard = self._open_from_journal_items(self._rp_line(bill), line)
+        self._choose(wizard, "note")
+        verify(wizard)
+        self._choose(wizard, "note", correlative="00-NC-7401")
+        self.assertTrue(self._rows_with_exchange(wizard), "The rehearsal found the exchange difference")
+        self.assertEqual(wizard.action_back(), {"type": "ir.actions.client", "tag": "l10n_ve_reconcile_back"})
+        self.env.invalidate_all()
+        self.assertEqual(self._saved_records(), records, "The rehearsal leaves nothing saved")
+        self.assertEqual(self._sequence_numbers(), numbers, "The rehearsal takes no sequence number")
+        self.assertFalse(line.reconciled)
+        self.assertFalse(self._notes(bill))
+        self.assertEqual((bill.amount_residual, bill.payment_state), (residual, state))
+
+        self._confirm(wizard)
+        note = self._assert_note(bill, "in_refund", 400.0, self.acc_exchange_gain)
+        self.assertEqual(note.correlative, "00-NC-7401")
+        taken = {key: value - numbers[key] for key, value in self._sequence_numbers().items()
+                 if key in numbers and value != numbers[key]}
+        sequence = note.journal_id.refund_sequence_id
+        self.assertEqual(sum(value for (kind, rid), value in taken.items()
+                             if (kind, rid) == ("seq", sequence.id)
+                             or (kind == "range" and rid in sequence.date_range_ids.ids)), 1,
+                         "Only the real run takes the note's number")
+        self._assert_closed(bill)
+
     def _rows_with_exchange(self, wizard):
         return wizard.plan_ids.sorted("sequence").filtered(lambda plan: plan.exchange_native)
 

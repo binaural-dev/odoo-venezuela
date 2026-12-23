@@ -453,6 +453,17 @@ class AccountMove(models.Model):
             and m.move_type in ('out_invoice', 'out_refund', 'in_invoice')
         )
         other_moves = self - exchange_moves
+        # Vendor exchange Credit Notes (`in_refund`) keep the journal's own numbering, but in a rehearsal that
+        # may be rolled back they must not take its number either (`nextval` is not undone): they get the
+        # number they will take, like the notes above.
+        rehearsed = other_moves.filtered(
+            lambda m: m.l10n_ve_exchange_diff_entry and m.move_type == 'in_refund' and m.state == 'posted'
+            and (not m.name or m.name == '/') and m.journal_id.sequence_id
+        )
+        if rehearsed and self._l10n_ve_skip_external():
+            for move in rehearsed:
+                move.name = move._l10n_ve_exchange_note_preview_name(move._od_numbering_sequence())
+            other_moves -= rehearsed
         if other_moves:
             super(AccountMove, other_moves)._compute_name_by_sequence()
 
