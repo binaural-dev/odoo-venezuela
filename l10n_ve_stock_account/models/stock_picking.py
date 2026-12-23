@@ -1,3 +1,4 @@
+import gc
 import logging
 import re
 
@@ -30,6 +31,87 @@ DRIVER_LICENSE_TYPES = [
     ("4", "4th Degree"),
     ("5", "5th Degree"),
 ]
+
+# One-time catch-up for this module's heavy store=True fields, see
+# StockPicking._l10n_ve_stock_account_batch_recompute_heavy_fields below. Order matters:
+# stock.picking's own fields read from sale.order.is_consignation and stock.move.qty_return,
+# so those two compute first; account.move and stock.move.line read the picking's own
+# (non-computed) guide_number, so they compute last.
+HEAVY_RECOMPUTE_DONE_FLAG = "l10n_ve_stock_account.heavy_fields_batch_recomputed_19_0_2_1_14"
+HEAVY_RECOMPUTE_PLAN = [
+    ("stock.move", ["qty_return"]),
+    ("sale.order", ["is_consignation"]),
+    (
+        "stock.picking",
+        [
+            "match_guide_dispatch_domain",
+            "is_dispatch_guide",
+            "is_transfer_between_warehouses",
+            "partner_required",
+            "is_consignment",
+            "type_of_return",
+            "dispatch_guide_controls",
+            "allowed_reason_ids",
+        ],
+    ),
+    ("account.move", ["guide_number"]),
+    ("stock.move.line", ["qty_invoiced", "date_done", "guide_number"]),
+]
+HEAVY_RECOMPUTE_CHUNK_SIZE = 1000
+
+# (table, column, pg_type) for every column this module's heavy computes could touch: this
+# module's own store=True fields (the original HEAVY_RECOMPUTE_PLAN columns), plus every OTHER
+# plain (non-compute) field this module adds to a model it only `_inherit`s -- stock.warehouse,
+# stock.location, sale.order, res.company, res.partner, account.move, account.move.line. The
+# second group exists because Odoo's own ORM prefetch, not just the specific field a compute
+# reads, is what crashes: fetching ANY one field of a record prefetches every simple stored
+# field of that record's model in the same query (models.py _fetch_field/_fetch_query), so a
+# compute that reads e.g. order.warehouse_id.is_consignation_warehouse pulls in every other new
+# column stock.warehouse has too, not just that one. Found by auditing every field definition
+# in this module's models/*.py for compute=False and related=False (plain, store=True by
+# default): stock.picking's own plain fields are excluded on purpose, since super()._auto_init()
+# below creates those correctly on its own, same-model, no cross-model ordering risk.
+#
+# Why here and not only in migrations/.../pre-10-create_missing_columns.py: Odoo's own
+# load_module_graph only runs a module's 'pre' migration scripts `if not new_install`
+# (odoo/modules/loading.py) -- on a database where l10n_ve_stock_account installs fresh
+# (state 'to install', not 'to upgrade'), that script never runs at all, and _auto_init below
+# hits the exact same missing-column crash the migration script was meant to prevent. Creating
+# these columns here, in Python, runs unconditionally on both install and upgrade (init_models
+# is called either way), independent of module state and of model initialization order.
+MISSING_COLUMNS = [
+    ("stock_move", "qty_return", "numeric"),
+    ("sale_order", "is_consignation", "bool"),
+    ("stock_picking", "match_guide_dispatch_domain", "bool"),
+    ("stock_picking", "is_dispatch_guide", "bool"),
+    ("stock_picking", "is_transfer_between_warehouses", "bool"),
+    ("stock_picking", "partner_required", "bool"),
+    ("stock_picking", "is_consignment", "bool"),
+    ("stock_picking", "type_of_return", "varchar"),
+    ("stock_picking", "dispatch_guide_controls", "bool"),
+    ("account_move", "guide_number", "varchar"),
+    ("stock_move_line", "qty_invoiced", "numeric"),
+    ("stock_move_line", "date_done", "timestamp"),
+    ("stock_move_line", "guide_number", "varchar"),
+    ("stock_warehouse", "is_consignation_warehouse", "bool"),
+    ("sale_order", "document", "varchar"),
+    ("stock_location", "partner_id", "integer"),
+    ("account_move", "from_picking", "bool"),
+    ("account_move_line", "from_picking_line", "bool"),
+    ("res_company", "customer_journal_id", "integer"),
+    ("res_company", "vendor_journal_id", "integer"),
+    ("res_company", "internal_consigned_journal_id", "integer"),
+    ("res_company", "invoice_cron_type", "varchar"),
+    ("res_company", "invoice_cron_time", "numeric"),
+    ("res_company", "indexed_dispatch_guide", "bool"),
+    ("res_company", "hide_weight_field_dispatch_guide", "bool"),
+    ("res_company", "internal_transfer_reason_id", "integer"),
+    ("res_company", "group_dispatch_note_print", "bool"),
+    ("res_company", "transport_data_source", "varchar"),
+    ("res_company", "transport_data_required", "bool"),
+    ("res_partner", "default_document", "varchar"),
+]
+
 
 class StockPicking(models.Model):
     _inherit = "stock.picking"
@@ -264,6 +346,140 @@ class StockPicking(models.Model):
     order_is_consignment = fields.Boolean(compute="_compute_order_is_consignment")
 
     location_id = fields.Many2one(compute="_compute_location_id")
+
+    def _auto_init(self):
+        self._l10n_ve_stock_account_create_missing_columns()
+        result = super()._auto_init()
+        self._l10n_ve_stock_account_protect_heavy_fields()
+        return result
+
+    def _l10n_ve_stock_account_create_missing_columns(self):
+        """Create MISSING_COLUMNS by raw SQL, empty, before super()._auto_init() can see any
+        of them missing and queue a whole-table recompute/read for it.
+
+        Runs once per process (module load, not per database): the same per-pool guard as
+        _l10n_ve_stock_account_protect_heavy_fields, for the same reason -- _auto_init runs once
+        per module touching stock.picking, not once per process.
+        """
+        if getattr(self.pool, "_l10n_ve_stock_account_missing_columns_created", False):
+            return
+        for table, column, pg_type in MISSING_COLUMNS:
+            self._cr.execute(
+                f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "{column}" {pg_type}'
+            )
+        # Many2many relation tables: same missing-on-fresh-install risk as the columns above,
+        # but for the m2m fields this module's heavy computes read directly instead of a plain
+        # column -- not caught by the prefetch-column audit that built MISSING_COLUMNS, since
+        # m2m fields are resolved by their own id1/id2 query (fields.py Many2many.read), not the
+        # batched column SELECT _fetch_query does. Found the same way as the columns: a heavy
+        # compute crashing, traced to the m2m it reads.
+        #   - allowed_reason_ids (stock.picking -> transfer.reason): this module's own field,
+        #     one of the 13 heavy fields itself.
+        #   - picking_ids (account.move -> stock.picking, explicit relation="pickings_invoice_rel"):
+        #     account.move.guide_number's own compute does `for picking in record.picking_ids`.
+        #   - transfer_ids (account.move -> stock.picking, implicit relation, Odoo's own naming:
+        #     sorted(["account_move", "stock_picking"]) + "_rel", see fields.py Many2many._setup):
+        #     stock.move.line.qty_invoiced's compute searches
+        #     account.move.line on "move_id.transfer_ids".
+        # transfer_reason and stock_picking already exist by this point (both load earlier than
+        # account.move in this module's own models/__init__.py import order); account_move
+        # exists too, created by core account before this module even loads.
+        for relation, column1, column2, table1, table2 in (
+            ("stock_picking_transfer_reason_rel", "stock_picking_id", "transfer_reason_id", "stock_picking", "transfer_reason"),
+            ("pickings_invoice_rel", "account_move_id", "stock_picking_id", "account_move", "stock_picking"),
+            ("account_move_stock_picking_rel", "account_move_id", "stock_picking_id", "account_move", "stock_picking"),
+        ):
+            self._cr.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS "{relation}" (
+                    "{column1}" INTEGER NOT NULL REFERENCES "{table1}"(id) ON DELETE CASCADE,
+                    "{column2}" INTEGER NOT NULL REFERENCES "{table2}"(id) ON DELETE CASCADE,
+                    PRIMARY KEY ("{column1}", "{column2}")
+                )
+                """
+            )
+        self.pool._l10n_ve_stock_account_missing_columns_created = True
+
+    def _l10n_ve_stock_account_protect_heavy_fields(self):
+        """Protect this module's heavy store=True fields (HEAVY_RECOMPUTE_PLAN) while this
+        module's data/views load, and recompute them once in batches.
+
+        Why: loading this module's own views (stock_picking_guide_dispatch_views.xml's action
+        embeds match_guide_dispatch_domain in a domain) retriggers Odoo's dependency graph into
+        marking these fields dirty for virtually the whole stock_picking table, on every single
+        module update, not just the first, and whether or not their column is new. Recomputing
+        (or even just fetching) that for the whole table in one transaction is what killed the
+        Odoo.sh build with "odoo-bin process got killed, most likely hit a memory limit" (task
+        https://binaural.odoo.com/odoo/action-341/87317). env.protected() is what BaseModel.modified() checks before queueing anything
+        ("records -= self.env.protected(field)"), so it is the only thing that stops the sweep —
+        and it has to stay pushed for this module's entire load, every load, not just the
+        one-time recompute. migrations/19.0.2.1.14/post-10-release_heavy_fields_protection.py
+        pops it once this module's own data/views finish loading.
+
+        If it does not run: the first load with enough pickings crashes the same way, forever,
+        regardless of HEAVY_RECOMPUTE_DONE_FLAG — the trigger doesn't care the data is correct.
+
+        How to revert: delete ir.config_parameter HEAVY_RECOMPUTE_DONE_FLAG to force a harmless
+        redundant recompute. To remove the mechanism entirely, also delete
+        migrations/19.0.2.1.14/pre-10-create_missing_columns.py and post-10-release_heavy_fields_protection.py.
+        """
+        # _auto_init runs once per module touching stock.picking (stock, sale_stock, sale_zmart,
+        # ...), not once per process: without this guard every one of those re-ran the full
+        # protect setup below, including Model.search([]).ids over 1.1M+ stock.move rows.
+        if getattr(self.pool, "_l10n_ve_stock_account_heavy_fields_protected", False):
+            return
+
+        env = self.env
+        ids_and_fields = []
+        env.transaction.protected.pushmap()
+        for model_name, field_names in HEAVY_RECOMPUTE_PLAN:
+            Model = env[model_name].with_context(active_test=False)
+            ids = Model.search([]).ids
+            fields_ = [Model._fields[name] for name in field_names]
+            for field in fields_:
+                env.transaction.protected[field] = frozenset(ids)
+            ids_and_fields.append((model_name, ids, fields_))
+        # Tells migrations/.../post-10-release_heavy_fields_protection.py there is a layer to
+        # pop: the registry is the one object a migration script (which only gets a bare cr, no
+        # access to this model instance) can reach that lives for this whole process.
+        self.pool._l10n_ve_stock_account_heavy_fields_protected = True
+
+        ICP = env["ir.config_parameter"].sudo()
+        if ICP.get_param(HEAVY_RECOMPUTE_DONE_FLAG):
+            return
+
+        _logger.info("l10n_ve_stock_account: starting one-time batch recompute of heavy fields")
+        for model_name, ids, fields_ in ids_and_fields:
+            if not ids:
+                continue
+            _logger.info(
+                "l10n_ve_stock_account: recomputing %s on %s (%d records)",
+                [f.name for f in fields_], model_name, len(ids),
+            )
+            Model = env[model_name]
+            field_names = [f.name for f in fields_]
+            for offset in range(0, len(ids), HEAVY_RECOMPUTE_CHUNK_SIZE):
+                chunk = Model.browse(ids[offset:offset + HEAVY_RECOMPUTE_CHUNK_SIZE])
+                for field in fields_:
+                    # Covers the case where the field was not already queued (super()._auto_init
+                    # only queues it itself when the column/relation table was genuinely new);
+                    # when it was, this is a harmless no-op on top of what is already queued.
+                    env.add_to_compute(field, chunk)
+                # chunk.flush_recordset(field_names), unlike Model.flush_model(field_names) or
+                # env.flush_all(), scopes the recompute to chunk's own ids
+                # (BaseModel._recompute_recordset passes self._ids to _recompute_field). Without
+                # this, a field super()._auto_init() already queued whole-table (because its
+                # column/relation table was genuinely new) would get recomputed for every
+                # pending id the first time any chunk touches it, not just this chunk's 1000 —
+                # which is exactly the original crash, just moved one call deeper.
+                chunk.flush_recordset(field_names)
+                self._cr.commit()
+                env.invalidate_all()
+                gc.collect()
+
+        ICP.set_param(HEAVY_RECOMPUTE_DONE_FLAG, "1")
+        self._cr.commit()
+        _logger.info("l10n_ve_stock_account: batch recompute of heavy fields done")
 
     def _set_guide_number(self):
         for picking in self:
