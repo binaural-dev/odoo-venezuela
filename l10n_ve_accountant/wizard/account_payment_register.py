@@ -1,5 +1,4 @@
 from collections import defaultdict
-from datetime import timedelta
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 from odoo.tools import float_compare
@@ -80,6 +79,8 @@ class AccountPaymentRegister(models.TransientModel):
     )
 
     indexed_default = fields.Boolean(default=lambda self: self.env.company.indexed_default, string="Payment indexed")
+    l10n_ve_indexed_chosen = fields.Boolean(string="Indexation chosen by the user")
+    l10n_ve_indexed_choice = fields.Boolean(string="Indexation chosen")
 
     @api.depends("currency_id", "indexed_default", "payment_date")
     def _compute_rates(self):
@@ -131,55 +132,55 @@ class AccountPaymentRegister(models.TransientModel):
             payment.update(rate_values)
 
     def _get_conversion_date(self):
-        if not self.indexed_default and self.currency_id != self.company_currency_id:
-            invoice_dates = self.line_ids.move_id.filtered(
-                lambda m: m.is_invoice(include_receipts=True)
-            ).mapped('invoice_date')
-            if invoice_dates:
-                return min(invoice_dates)
+        """Date of the rate the wizard converts with: always the payment date, since a payment
+        in a foreign currency is always indexed. Kept as a hook: other modules (e.g.
+        binaural_payment_multi_subsidiary) call or override it."""
         return self.payment_date
 
+    def _l10n_ve_indexed_choice_applies(self):
+        """The "Payment indexed" box is a real choice only for a Bs. payment of foreign
+        currency documents; any other payment is indexed."""
+        self.ensure_one()
+        comp_curr = self.company_currency_id
+        return bool(
+            self.currency_id == comp_curr
+            and self.line_ids
+            and all(line.currency_id != comp_curr for line in self.line_ids)
+        )
+
+    def _l10n_ve_fixed_invoice_rate(self):
+        """Non-indexed payment: only a Bs. payment of foreign currency documents with the box
+        unchecked; any other payment is indexed. It pays the Bs. of issue and settles the
+        foreign currency at the documents' rate, with no exchange difference in Bs. The payment
+        keeps the alternate rate of its date, so the alternate difference is recorded as usual."""
+        self.ensure_one()
+        return not self.indexed_default and self._l10n_ve_indexed_choice_applies()
+
+    @api.onchange("currency_id", "line_ids")
+    def _onchange_l10n_ve_fixed_invoice_rate(self):
+        """Where the choice applies, the box shows what the user chose (kept in
+        l10n_ve_indexed_choice), or the company's choice if the user has not chosen yet;
+        elsewhere the payment is shown as indexed. So in "To be agreed", switching to a
+        foreign currency journal and back to Bs. keeps the user's choice."""
+        for wizard in self:
+            if not wizard._l10n_ve_indexed_choice_applies():
+                wizard.indexed_default = True
+            elif wizard.l10n_ve_indexed_chosen:
+                wizard.indexed_default = wizard.l10n_ve_indexed_choice
+            else:
+                wizard.indexed_default = wizard.company_id.indexed_default
+
     @api.onchange("indexed_default")
-    def _onchange_indexed_default(self):
-        if not self.payment_date or not self.currency_id:
-            return
+    def _onchange_l10n_ve_indexed_choice(self):
+        """Keeps the box's value while it is a real choice, to restore it after a currency change."""
+        for wizard in self:
+            if wizard._l10n_ve_indexed_choice_applies():
+                wizard.l10n_ve_indexed_chosen = True
+                wizard.l10n_ve_indexed_choice = wizard.indexed_default
 
-        # 1. Guardamos la fecha y la tasa original
-        fecha_original = self.payment_date
-        wizard_currency = self.currency_id
-        company = self.company_id or self.env.company
-
-        # Obtener la tasa de la fecha actual (Odoo busca la más cercana hacia atrás)
-        tasa_actual = wizard_currency._get_rates(company, fecha_original).get(wizard_currency.id, 1.0)
-
-        # 2. Buscamos dinámicamente hacia atrás una fecha con tasa distinta
-        fecha_con_tasa_diferente = fecha_original
-        encontrado = False
-        
-        # Buscamos hasta 10 días hacia atrás (para cubrir puentes o feriados largos)
-        for i in range(1, 10):
-            fecha_evaluar = fecha_original - timedelta(days=i)
-            tasa_evaluar = wizard_currency._get_rates(company, fecha_evaluar).get(wizard_currency.id, 1.0)
-            
-            if tasa_evaluar != tasa_actual:
-                fecha_con_tasa_diferente = fecha_evaluar
-                encontrado = True
-                break
-
-        # Si no encontró una tasa diferente (ej. base de datos nueva), restamos 1 día por defecto
-        if not encontrado:
-            fecha_con_tasa_diferente = fecha_original - timedelta(days=1)
-
-        # 3. Aplicamos el truco del cambio temporal
-        self.payment_date = fecha_con_tasa_diferente
-        
-        # Forzamos a Odoo a ejecutar la lógica de conversión con la tasa vieja
-        if hasattr(self, '_compute_amount'):
-            self._compute_amount()
-            
-        # 4. Restauramos la fecha original (Odoo volverá a calcular usando la tasa correcta)
-        self.payment_date = fecha_original
-
+    @api.depends("indexed_default")
+    def _compute_amount(self):
+        return super()._compute_amount()
 
     @api.onchange("amount", "payment_date")
     def _onchange_amount(self):
@@ -214,7 +215,7 @@ class AccountPaymentRegister(models.TransientModel):
             if currency == wizard_curr:
                 total_amount += amount_residual_currency
             elif currency != comp_curr and wizard_curr == comp_curr:
-                if self.indexed_default and same_date_as_invoice:
+                if self._l10n_ve_fixed_invoice_rate() or same_date_as_invoice:
                     total_amount += amount_residual
                 else:
                     total_amount += currency._convert(
@@ -243,17 +244,6 @@ class AccountPaymentRegister(models.TransientModel):
             }
         )
 
-        conversion_date = self._get_conversion_date()
-        if conversion_date != self.payment_date and self.currency_id != self.company_currency_id:
-            for line_vals in payment_vals.get('write_off_line_vals', []):
-                if 'amount_currency' in line_vals and 'balance' in line_vals:
-                    line_vals['balance'] = self.currency_id._convert(
-                        line_vals['amount_currency'],
-                        self.company_id.currency_id,
-                        self.company_id,
-                        conversion_date,
-                    )
-
         return payment_vals
 
     def action_create_payments(self):
@@ -262,18 +252,19 @@ class AccountPaymentRegister(models.TransientModel):
                 raise UserError(_("The amount to pay cannot be 0.0."))
         return super().action_create_payments()
 
-    def _create_payments(self):
-        """
-        Pass the indexation conversion date via context instead of a stored field on
-        account.payment: _prepare_move_lines_per_type (account_payment.py) reads
-        context key 'l10n_ve_conversion_date' to convert the liquidity line using the
-        invoice date when the payment is not indexed.
-        """
-        return super(
-            AccountPaymentRegister,
-            self.with_context(l10n_ve_conversion_date=self._get_conversion_date()),
-        )._create_payments()
-
-  
-
-    
+    def _reconcile_payments(self, to_process, edit_mode=False):
+        # Non-indexed Bs. payment: Odoo's forced rate (`forced_rate_from_register_payment`) is the
+        # invoice's one, so the Bs. settle the foreign currency at the issue rate. The invoices of
+        # a payment share the rate (account.move.action_force_register_payment), so any of them
+        # gives it. Only foreign currency invoices: in the company currency the rate is always 1.
+        # A rate Odoo already forced (payment difference written off to the exchange account,
+        # "Mark as fully paid") is kept: it settles the whole document and sends the
+        # difference to the exchange difference, as the user chose.
+        if len(self) == 1 and self._l10n_ve_fixed_invoice_rate():
+            for vals in to_process:
+                invoice = vals['to_reconcile'].move_id.filtered(
+                    lambda move: move.currency_id != self.company_currency_id
+                )[:1]
+                if 'rate' not in vals and invoice.invoice_currency_rate:
+                    vals['rate'] = invoice.invoice_currency_rate
+        return super()._reconcile_payments(to_process, edit_mode=edit_mode)

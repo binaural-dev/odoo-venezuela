@@ -9,13 +9,14 @@
             <xpath expr="//field[@name='l10n_ve_exchange_document']" position="before">
                 <field name="l10n_ve_exchange_note_available" invisible="1"/>
                 <field name="l10n_ve_exchange_mode_shown" invisible="1"/>
+                <!-- Only a difference in Bs. can be a note: an alternate-only difference is always a journal entry. -->
                 <field name="l10n_ve_exchange_mode" widget="radio"
-                       invisible="not l10n_ve_exchange_message"
+                       invisible="not l10n_ve_exchange_message or not l10n_ve_exchange_native"
                        readonly="not l10n_ve_exchange_note_available and l10n_ve_exchange_mode == 'entry'"/>
                 <field name="l10n_ve_exchange_correlative_allowed" invisible="1"/>
                 <field name="l10n_ve_exchange_note_correlative"
                        placeholder="Optional: it can be assigned later"
-                       invisible="not l10n_ve_exchange_message or l10n_ve_exchange_mode != 'note' or not l10n_ve_exchange_correlative_allowed"/>
+                       invisible="not l10n_ve_exchange_message or not l10n_ve_exchange_native or l10n_ve_exchange_mode != 'note' or not l10n_ve_exchange_correlative_allowed"/>
             </xpath>
             <xpath expr="//field[@name='l10n_ve_review_acknowledged']/.." position="before">
                 <div class="text-muted small mb-2"
@@ -23,7 +24,7 @@
                     The exchange difference will be recalculated with the selected option and shown again before saving.
                 </div>
                 <div class="text-muted small mb-2"
-                     invisible="not l10n_ve_exchange_message or l10n_ve_exchange_note_available or l10n_ve_exchange_mode == 'note'">
+                     invisible="not l10n_ve_exchange_message or not l10n_ve_exchange_native or l10n_ve_exchange_note_available or l10n_ve_exchange_mode == 'note'">
                     The Debit/Credit Note is not available for this payment (configuration or contact), so the journal entry is used.
                 </div>
             </xpath>
@@ -38,18 +39,18 @@
             <xpath expr="//field[@name='document']" position="before">
                 <field name="exchange_note_available" invisible="1"/>
                 <field name="exchange_mode_shown" invisible="1"/>
-                <field name="exchange_mode" widget="radio" readonly="not exchange_note_available and exchange_mode == 'entry'"/>
+                <field name="exchange_mode" widget="radio" invisible="not native" readonly="not exchange_note_available and exchange_mode == 'entry'"/>
                 <field name="exchange_correlative_allowed" invisible="1"/>
                 <field name="exchange_note_correlative"
                        placeholder="Optional: it can be assigned later"
-                       invisible="not message or exchange_mode != 'note' or not exchange_correlative_allowed"/>
+                       invisible="not message or not native or exchange_mode != 'note' or not exchange_correlative_allowed"/>
             </xpath>
             <xpath expr="//field[@name='acknowledged']/.." position="before">
                 <div class="text-muted small mb-2"
                      invisible="not message or exchange_mode == exchange_mode_shown">
                     The exchange difference will be recalculated with the selected option and shown again before saving.
                 </div>
-                <div class="text-muted small mb-2" invisible="not message or exchange_note_available or exchange_mode == 'note'">
+                <div class="text-muted small mb-2" invisible="not message or not native or exchange_note_available or exchange_mode == 'note'">
                     The Debit/Credit Note is not available here (configuration or contact), so the journal entry is used.
                 </div>
             </xpath>

@@ -1156,6 +1156,10 @@ class AccountMoveLine(models.Model):
 
         move = self.env['account.move'].with_company(company).with_context(no_exchange_difference=True).create({
             'move_type': 'entry',
+            # A branch uses its parent's exchange journal: without an explicit company the
+            # entry would belong to the parent and could not point to the branch's
+            # documents (`check_company`).
+            'company_id': company.id,
             'journal_id': journal.id,
             'date': entry_date,
             'l10n_ve_exchange_foreign_diff_entry': True,

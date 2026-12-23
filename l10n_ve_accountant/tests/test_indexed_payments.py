@@ -42,12 +42,10 @@ class TestIndexedPayments(TestForeignBalance):
             "foreign_currency_id": self.currency_usd.id,
             "account_fiscal_country_id": self.country_ve.id,
             "country_id": self.country_ve.id,
-            # The wizard's indexed_default field is only editable when the
-            # company is set to "to be agreed" (see
-            # l10n_ve_accountant/wizard/account_payment_register.xml:
-            # readonly="indexaxion_payment_mode != 'to_agreed' or
-            # company_currency_id == currency_id"). These tests need to
-            # toggle it per payment, so the company must opt into that mode.
+            # The wizard's indexed_default box only shows when the company is
+            # set to "to be agreed", and it is only editable when a foreign
+            # currency document is paid in Bs. (see
+            # l10n_ve_accountant/wizard/account_payment_register.xml).
             "indexaxion_payment_mode": "to_agreed",
         })
         self.env.user.write({"company_ids": [(4, self.company.id)], "company_id": self.company.id})
@@ -265,6 +263,9 @@ class TestIndexedPayments(TestForeignBalance):
         indexed_default/currency_id) silently override an explicitly-passed
         value."""
         journal = self._get_foreign_bank_journal(currency)
+        if currency != self.company.currency_id or invoice.currency_id == currency:
+            # The box is read-only here: set the company's value instead.
+            self.company.indexed_default = indexed_default
         with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
             pay_form.journal_id = journal
             pay_form.save()
@@ -272,8 +273,9 @@ class TestIndexedPayments(TestForeignBalance):
             pay_form.save()
             pay_form.payment_date = self.payment_date
             pay_form.save()
-            pay_form.indexed_default = indexed_default
-            pay_form.save()
+            if currency == self.company.currency_id and invoice.currency_id != currency:
+                pay_form.indexed_default = indexed_default
+                pay_form.save()
             if amount is not None:
                 pay_form.amount = amount
                 pay_form.save()
@@ -331,126 +333,90 @@ class TestIndexedPayments(TestForeignBalance):
             "produce an exchange difference, same as standard Odoo.",
         )
 
-    def test_non_indexed_uses_invoice_date_rate_and_skips_exchange_diff(self):
-        """indexed_default=False must anchor the conversion to the invoice
-        date's rate (reproducing the reported case: 1.011.998,59 VEF /
-        1.351,52 USD invoice paid later, non-indexed) and must NOT generate an
-        exchange difference, since the payment is booked at the exact same
-        VEF value as the invoice."""
+    def test_foreign_payment_of_bs_invoice_is_indexed_even_if_not_indexed(self):
+        """Task 89206: a non-indexed payment only exists in Bs. for foreign currency
+        documents. Paying a Bs. invoice in USD or EUR with the company not indexed still
+        converts at the payment date, like an indexed payment."""
         self._set_rate(self.currency_usd, self.invoice_date, 40.0)
         self._set_rate(self.currency_usd, self.payment_date, 50.0)
-
-        invoice = self._create_vef_invoice(amount=1000.0)
-        residual_vef = invoice.amount_residual
-
-        wizard = self._register_payment(invoice, self.currency_usd, indexed_default=False)
-        conversion_date = wizard._get_conversion_date()
-        self.assertEqual(
-            conversion_date, self.invoice_date,
-            "Non-indexed payments must be anchored to the invoice date.",
-        )
-
-        expected_amount = self.currency_vef._convert(
-            residual_vef, self.currency_usd, self.company, self.invoice_date,
-        )
-        self.assertAlmostEqual(
-            wizard.amount, expected_amount, places=2,
-            msg="Non-indexed payment amount must be converted at the invoice date's rate, not today's.",
-        )
-
-        payment = wizard._create_payments()
-        self.assertIn(payment.state, ["posted", "paid"])
-        self.assertEqual(
-            invoice.amount_residual, 0.0,
-            "The invoice must be fully settled: the VEF value booked by the "
-            "non-indexed payment must match the invoice's own VEF residual exactly.",
-        )
-
-        diff_moves = self._exchange_diff_moves(invoice)
-        self.assertFalse(
-            diff_moves,
-            "Non-indexed payments must NOT create an exchange difference: the "
-            "whole point is to book the payment at the invoice's original rate.",
-        )
-
-    def test_non_indexed_eur_payment_also_uses_invoice_date_rate(self):
-        """Same non-indexed guarantee, but paying in EUR instead of USD, to
-        confirm the fix is not USD-specific."""
         self._set_rate(self.currency_eur, self.invoice_date, 44.0)
         self._set_rate(self.currency_eur, self.payment_date, 55.0)
-        # the company's alternate currency is USD: its rate must exist too
+
+        for currency in (self.currency_usd, self.currency_eur):
+            with self.subTest(currency=currency.name):
+                invoice = self._create_vef_invoice(amount=1000.0)
+                residual_vef = invoice.amount_residual
+
+                wizard = self._register_payment(invoice, currency, indexed_default=False)
+                self.assertTrue(wizard.indexed_default, "The box shows the payment as indexed.")
+                self.assertFalse(wizard._l10n_ve_fixed_invoice_rate())
+                self.assertEqual(wizard._get_conversion_date(), self.payment_date)
+                self.assertAlmostEqual(
+                    wizard.amount,
+                    self.currency_vef._convert(residual_vef, currency, self.company, self.payment_date),
+                    places=2,
+                    msg="A foreign currency payment converts at the payment date, not the invoice's.",
+                )
+
+                payment = wizard._create_payments()
+                self.assertIn(payment.state, ["posted", "paid"])
+                self.assertEqual(invoice.amount_residual, 0.0)
+
+    def test_foreign_payment_of_foreign_invoice_is_indexed_even_if_not_indexed(self):
+        """Task 89206: USD invoice paid in USD with the company not indexed: same as the
+        indexed payment, the payment is booked at the payment date and leaves an exchange
+        difference."""
         self._set_rate(self.currency_usd, self.invoice_date, 40.0)
-        self._set_rate(self.currency_usd, self.payment_date, 40.0)
+        self._set_rate(self.currency_usd, self.payment_date, 50.0)
 
-        invoice = self._create_vef_invoice(amount=880.0)
-        residual_vef = invoice.amount_residual
-
-        wizard = self._register_payment(invoice, self.currency_eur, indexed_default=False)
-        self.assertEqual(wizard._get_conversion_date(), self.invoice_date)
-
-        expected_amount = self.currency_vef._convert(
-            residual_vef, self.currency_eur, self.company, self.invoice_date,
-        )
-        self.assertAlmostEqual(wizard.amount, expected_amount, places=2)
+        invoice = self._create_foreign_invoice(self.currency_usd, amount=100.0)
+        wizard = self._register_payment(invoice, self.currency_usd, indexed_default=False)
+        self.assertFalse(wizard._l10n_ve_fixed_invoice_rate())
+        self.assertEqual(wizard._get_conversion_date(), self.payment_date)
 
         payment = wizard._create_payments()
-        self.assertIn(payment.state, ["posted", "paid"])
-        self.assertEqual(invoice.amount_residual, 0.0)
-        self.assertFalse(
-            self._exchange_diff_moves(invoice),
-            "EUR non-indexed payment must not create an exchange difference either.",
+        liquidity = payment.move_id.line_ids.filtered(lambda l: l.account_id == payment.outstanding_account_id)
+        self.assertAlmostEqual(
+            abs(liquidity.balance),
+            self.currency_usd._convert(payment.amount, self.currency_vef, self.company, self.payment_date),
+            places=2,
         )
+        self.assertEqual(invoice.amount_residual, 0.0)
+        self.assertTrue(self._exchange_diff_moves(invoice))
 
-    def test_non_indexed_overpayment_writeoff_uses_invoice_date_rate(self):
-        """When overpaying (sobrante/write-off) on a non-indexed payment, the
-        write-off line's VEF balance must also be converted at the invoice
-        date's rate, not today's -- otherwise the sobrante alone would carry
-        an inconsistent rate versus the rest of the entry."""
+    def test_foreign_overpayment_writeoff_uses_payment_date_rate_even_if_not_indexed(self):
+        """Task 89206: the write-off of a foreign currency overpayment is converted at the
+        payment date, also with the company not indexed."""
         self._set_rate(self.currency_usd, self.invoice_date, 40.0)
         self._set_rate(self.currency_usd, self.payment_date, 50.0)
 
         invoice = self._create_vef_invoice(amount=1000.0)
-        residual_vef = invoice.amount_residual
-        residual_usd_at_invoice_rate = self.currency_vef._convert(
-            residual_vef, self.currency_usd, self.company, self.invoice_date,
+        residual_usd = self.currency_vef._convert(
+            invoice.amount_residual, self.currency_usd, self.company, self.payment_date,
         )
-        overpay_extra_usd = 25.0
-        overpay_amount = residual_usd_at_invoice_rate + overpay_extra_usd
-
         wizard = self._register_payment(
-            invoice, self.currency_usd, indexed_default=False, amount=overpay_amount,
+            invoice, self.currency_usd, indexed_default=False, amount=residual_usd + 25.0,
         )
         wizard.payment_difference_handling = "reconcile"
         wizard.writeoff_account_id = self.account_income
 
         payment_vals = wizard._create_payment_vals_from_wizard(wizard.batches[0])
-        write_off_lines = payment_vals.get("write_off_line_vals", [])
+        write_off_lines = [v for v in payment_vals.get("write_off_line_vals", []) if v.get("amount_currency")]
         self.assertTrue(write_off_lines, "Overpayment must produce a write-off line.")
-
         for line_vals in write_off_lines:
-            if not line_vals.get("amount_currency"):
-                continue
-            expected_balance = self.currency_usd._convert(
-                line_vals["amount_currency"], self.currency_vef, self.company, self.invoice_date,
-            )
-            wrong_balance_at_payment_date = self.currency_usd._convert(
-                line_vals["amount_currency"], self.currency_vef, self.company, self.payment_date,
-            )
             self.assertAlmostEqual(
-                line_vals["balance"], expected_balance, places=2,
-                msg="Write-off balance must be converted at the invoice date's rate, not today's.",
-            )
-            self.assertNotAlmostEqual(
-                line_vals["balance"], wrong_balance_at_payment_date, places=2,
-                msg="Write-off balance must NOT match the (different) payment-date rate.",
+                line_vals["balance"],
+                self.currency_usd._convert(
+                    line_vals["amount_currency"], self.currency_vef, self.company, self.payment_date,
+                ),
+                places=2,
             )
 
     def test_igtf_calculate_for_payment_honors_conversion_date_context(self):
         """account.payment.calculate_igtf_for_payment (l10n_ve_igtf) must use
-        the l10n_ve_conversion_date context key -- set by the wizard's
-        _create_payments -- instead of always the raw payment_date argument,
-        so IGTF for a non-indexed payment is computed at the invoice date's
-        rate rather than today's."""
+        the l10n_ve_conversion_date context key -- set by external
+        integrations that create payments with a given conversion date --
+        instead of always the raw payment_date argument."""
         if "l10n_ve_igtf.utils" not in self.env:
             self.skipTest("l10n_ve_igtf is not installed")
 

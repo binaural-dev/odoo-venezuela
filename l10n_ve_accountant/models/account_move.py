@@ -1631,14 +1631,22 @@ class AccountMove(models.Model):
         """
         Add the foreign rate and foreign inverse rate to the context of the action_register_payment.
         """
-        if len(set(self.mapped("foreign_rate"))) > 1:
-            raise UserError(
-                _("You can only register payments for one foreign rate at a time.")
-            )
         res = super().action_register_payment()
         res["context"]["default_foreign_rate"] = self[0].foreign_rate
         res["context"]["default_foreign_inverse_rate"] = self[0].foreign_inverse_rate
         return res
+
+    def action_force_register_payment(self):
+        """
+        Only documents of the same foreign rate can be paid together. The check is here because
+        both buttons go through this method: the invoice form one (action_register_payment calls
+        it) and the "Pay" button of the invoice list, which calls it directly.
+        """
+        if len(set(self.mapped("foreign_rate"))) > 1:
+            raise UserError(
+                _("You can only register payments for one foreign rate at a time.")
+            )
+        return super().action_force_register_payment()
 
     
     def action_update_account_id(self):
