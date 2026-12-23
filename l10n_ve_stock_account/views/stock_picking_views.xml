@@ -70,13 +70,13 @@
                 <field name="allowed_reason_ids" invisible="1" />
                 <field 
                     name="transfer_reason_id"
-                    invisible="operation_code != 'outgoing'"
+                    invisible="operation_code != 'outgoing' and not is_return"
                     readonly="state == 'done'"/>
                 <field
                     name="other_causes_transfer_reason"
                     invisible="not show_other_causes_transfer_reason"
                     readonly="state == 'done' or is_consignment_readonly"
-                    required="operation_code == 'outgoing' and show_other_causes_transfer_reason" />
+                    required="show_other_causes_transfer_reason and (operation_code == 'outgoing' or is_return)" />
                 <field name="allowed_reason_ids" invisible="1" />
                 <field name="dispatch_guide_controls" invisible="1" />
                 <field 

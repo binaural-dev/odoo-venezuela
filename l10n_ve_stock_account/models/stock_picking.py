@@ -1182,6 +1182,10 @@ class StockPicking(models.Model):
             elif picking.document == "dispatch_guide":
                 picking.is_dispatch_guide = True
                 continue
+            elif picking.operation_code == "incoming":
+                # La devolucion de cliente no es guia de despacho: no consume
+                # numero de guia aunque lleve «Otras causas».
+                picking.is_dispatch_guide = False
             elif (
                 picking.transfer_reason_id
                 and (
@@ -1226,7 +1230,7 @@ class StockPicking(models.Model):
     def _allowed_reason_ids_depends(self):
         """The point of sale writes pos_order_id and pos_session_id after creating the picking: the
         reasons are computed again then, only when point_of_sale is installed."""
-        depends = ["is_dispatch_guide", "operation_code", "location_dest_id"]
+        depends = ["is_dispatch_guide", "operation_code", "location_dest_id", "is_return"]
         if "pos_order_id" in self._fields:
             depends += ["pos_order_id", "pos_session_id"]
         return depends
@@ -1337,6 +1341,11 @@ class StockPicking(models.Model):
                         # post_init_hook rellena los historicos cuando los motivos existen.
                         if reason:
                             picking.transfer_reason_id = reason
+
+            # Una devolucion siempre puede llevar «Otras causas» (no se fuerza).
+            if picking.is_return and reasons["other_causes"]:
+                if reasons["other_causes"].id not in allowed_reason_ids and allowed_reason_ids:
+                    allowed_reason_ids.append(reasons["other_causes"].id)
 
             # Force update of transfer_reason_id field to avoid inconsistencies
             if allowed_reason_ids:
