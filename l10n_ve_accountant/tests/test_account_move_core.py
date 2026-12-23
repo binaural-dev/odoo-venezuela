@@ -1,7 +1,12 @@
 import logging
+from types import SimpleNamespace
+
+from psycopg2 import IntegrityError
+
 from odoo.tests import TransactionCase, tagged
 from odoo import fields, Command
 from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tools import mute_logger
 
 _logger = logging.getLogger(__name__)
 
@@ -691,3 +696,53 @@ class TestAccountMoveCore(TransactionCase):
         invoice.write({"invoice_date": new_date})
         invoice.invalidate_recordset()
         self.assertAlmostEqual(invoice.foreign_rate, 150.0, places=4)
+
+    # ═══════════════════════════════════════════════════════════════
+    # Nombre repetido (tarea 90435)
+    # ═══════════════════════════════════════════════════════════════
+
+    def _duplicate_name_message(self, moves, name):
+        """Publica ``moves`` con el mismo nombre y devuelve el mensaje que Odoo
+        arma con el error de la base de datos."""
+        with (
+            self.assertRaises(IntegrityError) as caught,
+            mute_logger("odoo.sql_db"),
+            self.env.cr.savepoint(),
+        ):
+            moves.write({"state": "posted", "name": name})
+            self.env.flush_all()
+        return self.env["account.move"]._sql_error_to_message(caught.exception)
+
+    def test_duplicate_name_is_shown(self):
+        """El mensaje dice qué nombre se repite y en qué diario, también si
+        tiene comas y paréntesis."""
+        for name in ("F/2026/0001", "F, (B)/0001"):
+            with self.subTest(name=name):
+                posted = self._create_simple_invoice(self.currency_vef, 100.0)
+                posted.write({"state": "posted", "name": name})
+                self.env.flush_all()
+                message = self._duplicate_name_message(
+                    self._create_simple_invoice(self.currency_vef, 100.0), name
+                )
+                self.assertIn("named %s for" % name, message)
+                self.assertIn(self.sale_journal.display_name, message)
+
+    def test_duplicate_name_is_shown_when_posting_several(self):
+        """Varias facturas publicadas en la misma operación."""
+        moves = self.env["account.move"].union(
+            *(self._create_simple_invoice(self.currency_vef, 100.0) for _n in range(3))
+        )
+        message = self._duplicate_name_message(moves, "F/2026/0002")
+        self.assertIn("named F/2026/0002 for", message)
+
+    def test_duplicate_name_without_detail_keeps_the_generic_message(self):
+        """Si la base de datos no da el detalle, queda el mensaje de Odoo."""
+        error = SimpleNamespace(
+            diag=SimpleNamespace(
+                constraint_name="account_move_unique_name", message_detail=None
+            )
+        )
+        self.assertEqual(
+            self.env["account.move"]._sql_error_to_message(error),
+            "Another entry with the same name already exists.",
+        )

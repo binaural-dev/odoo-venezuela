@@ -324,6 +324,30 @@ msgid "Created on"
 msgstr "Creado en"
 
 #. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/models/account_journal.py:0
+msgid ""
+"Credit notes: the journal has no sequence of its own for them, so they take "
+"their number from the invoice sequence. Set it in the Sequence tab if this "
+"journal also issues invoices."
+msgstr ""
+"Notas de crédito: el diario no tiene una secuencia propia para ellas, así "
+"que toman su número de la secuencia de facturas. Configúrela en la pestaña "
+"de secuencias si este diario también emite facturas."
+
+#. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/models/account_journal.py:0
+msgid ""
+"Credit notes: their sequence has the same prefix and suffix as the invoice "
+"sequence, so a credit note and an invoice can get the same name. Change one "
+"of them in the Sequence tab."
+msgstr ""
+"Notas de crédito: su secuencia tiene el mismo prefijo y sufijo que la de "
+"facturas, así que una nota y una factura pueden llamarse igual. Cambie una "
+"de las dos en la pestaña de secuencias."
+
+#. module: l10n_ve_invoice
 #: model:ir.model.fields,field_description:l10n_ve_invoice.field_wizard_accounting_reports__date_to
 msgid "Date End"
 msgstr "Fecha de Fin"
@@ -346,6 +370,16 @@ msgstr ""
 #: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_move__declaration_unique_of_customs
 msgid "Declaration unique of customs"
 msgstr "Declaración Única de Aduana"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_journal__digital_invoice_warning
+msgid "Digital Invoicing Warning"
+msgstr "Aviso de facturación digital"
+
+#. module: l10n_ve_invoice
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice.view_account_journal_form
+msgid "Digital invoicing: settings to review"
+msgstr "Facturación digital: configuración por revisar"
 
 #. module: l10n_ve_invoice
 #: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_bank_statement_line__display_date_warning
@@ -381,6 +415,12 @@ msgid "Exento"
 msgstr ""
 
 #. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/models/account_journal.py:0
+msgid "Extended Aliquot"
+msgstr "Alícuota extendida"
+
+#. module: l10n_ve_invoice
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice.report_freeform_document
 msgid "FACTURA"
 msgstr ""
@@ -410,6 +450,12 @@ msgstr "Forma Libre (Binaural)"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice.wizard_binaural_facturacion_reportes_view
 msgid "Generar Informe"
 msgstr ""
+
+#. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/models/account_journal.py:0
+msgid "General Aliquot"
+msgstr "Alícuota general"
 
 #. module: l10n_ve_invoice
 #: model:ir.model.fields,field_description:l10n_ve_invoice.field_res_company__group_sales_invoicing_series
@@ -462,6 +508,20 @@ msgstr "Es Contingencia"
 #: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_journal__is_debit
 msgid "Is Debit"
 msgstr "Débito"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_journal__digital_invoice_provider
+msgid "Digital Invoice Provider"
+msgstr "Imprenta digital"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,help:l10n_ve_invoice.field_account_journal__digital_invoice_provider
+msgid ""
+"Digital invoice printer (imprenta digital) that processes the invoices of "
+"this journal. Each printer module adds its own option."
+msgstr ""
+"Imprenta digital que procesa las facturas de este diario. Cada módulo de "
+"imprenta agrega su propia opción."
 
 #. module: l10n_ve_invoice
 #: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_bank_statement_line__is_debit_journal
@@ -568,6 +628,18 @@ msgid "Number of Declaration Unique of Customs"
 msgstr "Declaración Única de Aduana"
 
 #. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/models/account_journal.py:0
+msgid ""
+"Payments: these payment methods have no payment account: %(methods)s. Their "
+"payments get no journal entry and cannot be reported to the digital "
+"printer. Set the account in the Incoming Payments tab."
+msgstr ""
+"Pagos: estos métodos de pago no tienen cuenta de pago: %(methods)s. Sus "
+"pagos no generan asiento y no se pueden informar a la imprenta digital. "
+"Configure la cuenta en la pestaña Pagos entrantes."
+
+#. module: l10n_ve_invoice
 #: model:ir.actions.act_window,name:l10n_ve_invoice.action_accounting_report_purchase
 #: model:ir.ui.menu,name:l10n_ve_invoice.account_report_purchase_menu
 msgid "Purchase Book"
@@ -583,6 +655,12 @@ msgstr "Fuera del Periodo Fiscal"
 #: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_move__invoice_reception_date
 msgid "Reception Date"
 msgstr "Fecha de Recepción"
+
+#. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/models/account_journal.py:0
+msgid "Reduced Aliquot"
+msgstr "Alícuota reducida"
 
 #. module: l10n_ve_invoice
 #: model:ir.model.fields,field_description:l10n_ve_invoice.field_wizard_accounting_reports__report
@@ -603,6 +681,18 @@ msgid "Sale Book"
 msgstr "Libro de Ventas"
 
 #. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/models/account_journal.py:0
+msgid ""
+"Sales book: %(company)s has no %(aliquots)s. Amounts with those rates are "
+"left out of the book. Set them in the accounting settings, or hide the "
+"reduced and extended ones if the company does not use them."
+msgstr ""
+"Libro de ventas: %(company)s no tiene %(aliquots)s. Los montos con esas "
+"alícuotas quedan fuera del libro. Configúrelas en los ajustes de "
+"contabilidad, u oculte la reducida y la extendida si la compañía no las usa."
+
+#. module: l10n_ve_invoice
 #: model:ir.model.fields,help:l10n_ve_invoice.field_account_bank_statement_line__correlative
 #: model:ir.model.fields,help:l10n_ve_invoice.field_account_move__correlative
 msgid "Sequence control number"
@@ -617,6 +707,15 @@ msgstr "Grupo para Series de Facturación"
 #: model:ir.model.fields,field_description:l10n_ve_invoice.field_account_journal__series_correlative_sequence_id
 msgid "Series control number"
 msgstr "Número de control para series"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,help:l10n_ve_invoice.field_account_journal__digital_invoice_warning
+msgid ""
+"Settings that are missing for this journal and would show up later, at the "
+"digital printer or in the sales book. It never blocks saving."
+msgstr ""
+"Lo que le falta a este diario y aparecería después, en la imprenta digital "
+"o en el libro de ventas. Nunca impide guardar."
 
 #. module: l10n_ve_invoice
 #: model:ir.model.fields,field_description:l10n_ve_invoice.field_res_company__show_column_default_code_free_form
