@@ -173,6 +173,17 @@ class TestJournalProvider(TransactionCase):
     # Posteo / cola
     # ------------------------------------------------------------------
 
+    def test_journal_of_a_company_that_left_tfhka_can_be_opened(self):
+        """La migración deja sin imprenta el diario de una compañía con TFHKA
+        apagado; si ya tenía facturas digitalizadas, abrirlo daba error."""
+        self._create_invoice(self.tfhka_journal, post=True).is_digitalized = True
+        self.company.invoice_digital_tfhka = False
+        self.env.flush_all()
+        self._set_provider_sql(self.tfhka_journal, None)
+        self.tfhka_journal.invalidate_recordset()
+        self.assertTrue(self.tfhka_journal.digital_invoice_lock)
+        self.assertTrue(self.tfhka_journal.digital_invoice)
+
     def test_post_tfhka_journal_queues_invoice(self):
         inv = self._create_invoice(self.tfhka_journal)
         self._confirm_wizard(inv)
