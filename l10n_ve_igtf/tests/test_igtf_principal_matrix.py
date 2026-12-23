@@ -17,6 +17,7 @@ from odoo import Command
 from odoo.tests import Form, tagged
 
 from . import test_igtf_same_date_payment_balance as _same_date
+from .form_helpers import assert_not_offered_as_payment, assert_surplus_applied, assert_surplus_reconciled
 
 # Referenced by module (the class is not imported) so the test
 # loader does not pick it up from this file too and run it twice.
@@ -300,7 +301,18 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                 self._assert_igtf_state(invoice, ("paid", "in_payment"), 1000.0, "pago de más con anticipo")
                 rest = self.env["account.move"].search([("origin_payment_advanced_payment_id", "=", pay.id)])
                 self.assertTrue(rest, "El sobrante de 70 queda como anticipo.")
-                self.assertAlmostEqual(abs(sum(l.amount_currency for l in rest.line_ids if l.account_id.is_advance_account)), 70.0, 2)
+                advance = rest.line_ids.filtered(lambda l: l.account_id.is_advance_account)
+                # a liability with the customer (credit), an asset with the supplier (debit)
+                self.assertAlmostEqual(advance.amount_currency, -70.0 if side == "ven" else 70.0, 2)
+                assert_surplus_reconciled(self, pay, rest)
+                other = self._invoice(side, self.currency_usd, date=self.d_pay2)
+                assert_not_offered_as_payment(self, other, pay)
+                offered = other.invoice_outstanding_credits_debits_widget_advance_payment["content"]
+                self.assertEqual([round(item["amount"], 2) for item in offered], [70.0])
+                other.with_context({}).js_assign_outstanding_line(offered[0]["id"])
+                # the advance carries its IGTF: 70 / 1.03 = 67.96 of principal
+                self.assertAlmostEqual(other.amount_residual, 932.04, 2)
+                assert_surplus_applied(self, pay, rest, 0.0)
             with self.subTest(side=side, manejo="reconcile"), self.env.cr.savepoint():
                 invoice = self._invoice(side, self.currency_usd, date=self.d_pay2)
                 pay, _p, _w = self._pay(invoice, "USD-IGTF", self.currency_usd, self.d_pay2,

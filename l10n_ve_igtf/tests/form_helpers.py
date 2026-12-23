@@ -27,3 +27,32 @@ def disable_inherited_tests(cls):
                 and callable(getattr(cls, name))):
             setattr(cls, name, None)
     return cls
+
+
+def assert_surplus_reconciled(test, payment, surplus):
+    """The entry that moves the surplus to the advance account closes it on the receivable/payable
+    of the payment: nothing stays open there."""
+    lines = (payment.move_id | surplus).line_ids.filtered(
+        lambda line: line.account_id == payment.destination_account_id)
+    test.assertEqual(len(lines), 2, "Payment and surplus entry, one line each")
+    test.assertEqual(lines.mapped("reconciled"), [True, True], "The surplus is left unreconciled")
+
+
+def assert_not_offered_as_payment(test, invoice, payment):
+    """The surplus is offered only as an advance, not as an outstanding payment too."""
+    content = (invoice.invoice_outstanding_credits_debits_widget or {}).get("content", [])
+    test.assertNotIn(payment.move_id.id, [item.get("move_id") for item in content])
+
+
+def assert_surplus_applied(test, payment, surplus, left):
+    """After applying the advance nothing is left loose: the advance keeps exactly `left` (in its
+    currency) and what was used is reconciled against the invoice."""
+    advance = surplus.line_ids.filtered(lambda line: line.account_id.is_advance_account)
+    test.assertAlmostEqual(abs(advance.amount_residual_currency), left, 2)
+    if not left:
+        test.assertTrue(advance.reconciled, "The used advance is left open")
+        test.assertAlmostEqual(advance.amount_residual, 0.0, 2)
+    crosses = payment.advanced_move_ids - surplus
+    partner = crosses.line_ids.filtered(lambda line: line.account_id == payment.destination_account_id)
+    test.assertTrue(partner, "The advance was not applied")
+    test.assertEqual(set(partner.mapped("reconciled")), {True}, "The cross entry is left unreconciled")
