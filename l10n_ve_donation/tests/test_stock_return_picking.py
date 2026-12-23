@@ -154,8 +154,9 @@ class TestStockReturnPicking(TestDonationCommon):
         self.assertNotEqual(return_picking.transfer_reason_id, donation_reason)
         self.assertEqual(picking.transfer_reason_id, donation_reason)
 
-    def test_06_return_of_a_regular_delivery_keeps_its_reason(self):
-        """Only the donation pickings drop their reason."""
+    def test_06_return_of_a_regular_delivery_gets_other_causes_return(self):
+        """Every return takes 'Other causes' by default from the return wizard
+        of l10n_ve_stock_account, not the reason of the delivery."""
         product = self._storable_product("Return Regular Test Product")
         self._create_stock(product, 10.0, self.warehouse_normal.lot_stock_id)
         picking_type = self.warehouse_normal.out_type_id
@@ -182,5 +183,7 @@ class TestStockReturnPicking(TestDonationCommon):
 
         return_picking = self._returns_of(picking)
         self.assertTrue(return_picking)
-        self.assertEqual(return_picking.transfer_reason_id, sale_reason)
+        other_causes = self.env.ref("l10n_ve_stock_account.transfer_reason_other_causes")
+        self.assertEqual(return_picking.transfer_reason_id, other_causes)
+        self.assertEqual(picking.transfer_reason_id, sale_reason)
 
