@@ -10,8 +10,6 @@ _logger = logging.getLogger(__name__)
 # Texto fijo (sin traducir) que la guía imprime junto a «Otras causas».
 RETURN_TRANSFER_REASON_TEXT = "Devolución"
 
-from odoo.exceptions import UserError
-
 
 class StockReturnInvoicePicking(models.TransientModel):
     _inherit = "stock.return.picking"
