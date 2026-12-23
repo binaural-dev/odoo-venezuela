@@ -4035,3 +4035,13 @@ msgstr "El código del concepto ya existe"
 #: code:addons/l10n_ve_payment_extension/models/res_partner.py:0
 msgid "A non resident partner cannot be a special taxpayer."
 msgstr "Un contacto no residente no puede ser contribuyente especial."
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/account_move.py:0
+msgid ""
+"No ISLR retention was created: the subtrahend is greater than or equal to the"
+" calculated retention."
+msgstr ""
+"No se creó retención de ISLR: el sustraendo es mayor o igual que la retención"
+" calculada."
