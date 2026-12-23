@@ -5,7 +5,8 @@
         <field name="name">l10n_ve.reconcile.wizard.form</field>
         <field name="model">l10n_ve.reconcile.wizard</field>
         <field name="arch" type="xml">
-            <form string="Reconcile">
+            <form string="Reconcile" class="o_l10n_ve_reconcile_wizard">
+                <widget name="l10n_ve_reconcile_auto_rehearse"/>
                 <field name="company_id" invisible="1"/>
                 <field name="company_currency_id" invisible="1"/>
                 <field name="alternate_currency_id" invisible="1"/>
@@ -13,6 +14,8 @@
                 <field name="available_document_ids" invisible="1"/>
                 <field name="credits_selected" invisible="1"/>
                 <field name="key" invisible="1"/>
+                <field name="exchange_native_shown" invisible="1"/>
+                <field name="exchange_foreign_shown" invisible="1"/>
                 <div role="alert" class="alert alert-info" invisible="credits_selected">
                     Only invoices were selected: these are the credits and advances each one offers, with the
                     same filters as the invoice. Tick the ones to apply.
@@ -38,12 +41,36 @@
                         <field name="credit_move_id" options="{'no_open': True}"/>
                         <field name="line_id" column_invisible="1" force_save="1"/>
                         <field name="date"/>
-                        <field name="amount" force_save="1"/>
+                        <field name="amount" force_save="1" column_invisible="1"/>
+                        <field name="available"/>
                         <field name="applied"/>
                         <field name="credit_currency_id" column_invisible="1"/>
                         <field name="credit_left"/>
+                        <field name="company_currency_id" column_invisible="1"/>
+                        <field name="alternate_currency_id" column_invisible="1"/>
+                        <field name="exchange_native" column_invisible="1"/>
+                        <field name="exchange_foreign" column_invisible="1"/>
+                        <field name="exchange_native_text" width="140px" class="o_l10n_ve_exchange_first"
+                               column_invisible="not parent.exchange_native_shown and not parent.exchange_foreign_shown"
+                               decoration-success="exchange_native &gt; 0" decoration-danger="exchange_native &lt; 0"/>
+                        <field name="exchange_foreign_text" width="130px"
+                               column_invisible="not parent.exchange_foreign_shown"
+                               decoration-success="exchange_foreign &gt; 0" decoration-danger="exchange_foreign &lt; 0"/>
+                        <field name="exchange_document"
+                               column_invisible="not parent.exchange_native_shown and not parent.exchange_foreign_shown"/>
+                        <field name="exchange_date" width="90px"
+                               column_invisible="not parent.exchange_native_shown and not parent.exchange_foreign_shown"
+                               decoration-warning="exchange_date_warning"/>
+                        <field name="exchange_date_warning" width="120px" class="text-warning"
+                               column_invisible="not parent.date_message"/>
                     </list>
                 </field>
+                <div class="text-muted small mb-2">
+                    Tick or untick credits, change the invoices or an option and the cross is rehearsed again at once,
+                    without saving anything: every row shows again what is available, what it applies, what is left of
+                    the credit and, in the columns with a colored header, its own exchange difference (green: gain, red: loss), what
+                    records it and its posting date. <b>Reconcile</b> only saves when the result is the one shown.
+                </div>
                 <separator string="How each invoice ends up" invisible="not summary_ids"/>
                 <field name="summary_ids" nolabel="1" invisible="not summary_ids">
                     <list create="0" delete="0" no_open="1">
@@ -64,15 +91,19 @@
                 <div role="alert" class="alert alert-warning" invisible="not date_message">
                     <field name="date_message" class="fw-bold"/>
                 </div>
+                <div class="text-muted small" invisible="not message">
+                    Each payment or advance records its own exchange difference, shown on its row. These are the
+                    totals.
+                </div>
                 <group name="exchange" invisible="not message">
                     <group name="exchange_amounts">
                         <field name="native" invisible="not native"/>
                         <field name="foreign" invisible="not foreign"/>
                     </group>
                     <group name="exchange_document">
-                        <field name="exchange_document"/>
-                        <field name="exchange_journal_id" options="{'no_open': True}" invisible="not exchange_journal_id"/>
-                        <field name="exchange_date" invisible="not exchange_date"/>
+                        <field name="document"/>
+                        <field name="journal_id" options="{'no_open': True}" invisible="not journal_id"/>
+                        <field name="date" invisible="not date"/>
                     </group>
                 </group>
                 <div class="d-flex align-items-center gap-2 mt-2" invisible="not message and not date_message">
@@ -91,7 +122,6 @@
                 </field>
                 <footer>
                     <button name="action_reconcile" string="Reconcile" type="object" class="btn-primary" data-hotkey="q"/>
-                    <button name="action_preview" string="Recalculate" type="object" class="btn-secondary" data-hotkey="r"/>
                     <button string="Discard" special="cancel" data-hotkey="x"/>
                 </footer>
             </form>

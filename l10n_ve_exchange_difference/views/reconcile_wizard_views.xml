@@ -1,26 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- TA-89944: «Registrar diferencial como» en «Conciliar» desde Apuntes contables, solo con diferencial en Bs. -->
+    <!-- TA-89944: «Registrar diferencial como» en «Conciliar» desde Apuntes contables: cada crédito registra su
+         propio diferencial, así que cada fila elige nota o asiento donde la compañía y el contacto lo permiten. -->
     <record id="view_l10n_ve_reconcile_wizard_form_exchange_mode" model="ir.ui.view">
         <field name="name">l10n_ve.reconcile.wizard.form.exchange_mode</field>
         <field name="model">l10n_ve.reconcile.wizard</field>
         <field name="inherit_id" ref="l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//field[@name='exchange_document']" position="before">
-                <field name="exchange_note_available" invisible="1"/>
-                <field name="exchange_mode" widget="radio" invisible="not native"
-                       readonly="not exchange_note_available and exchange_mode == 'entry'"/>
-                <field name="exchange_correlative_allowed" invisible="1"/>
-                <field name="exchange_note_correlative"
-                       placeholder="Optional: it can be assigned later"
-                       invisible="not message or not native or exchange_mode != 'note' or not exchange_correlative_allowed"/>
+            <!-- A row that offers the choice shows only the selector: the same answer twice crowds the list. -->
+            <xpath expr="//field[@name='plan_ids']/list/field[@name='exchange_document']" position="attributes">
+                <attribute name="invisible">parent.exchange_choice_shown and exchange_native and exchange_note_available</attribute>
+                <attribute name="column_invisible">(not parent.exchange_native_shown and not parent.exchange_foreign_shown) or (parent.exchange_choice_shown and not parent.exchange_document_shown)</attribute>
             </xpath>
-            <xpath expr="//field[@name='acknowledged']/.." position="before">
-                <div class="text-muted small mb-2" invisible="not message or not native or exchange_note_available or exchange_mode == 'note'">
-                    The Debit/Credit Note is not available here (configuration or contact), so the journal entry is used.
-                </div>
-                <div class="text-muted small mb-2" invisible="not message or not native">
-                    If you change the option, press Recalculate: the exchange difference is shown again before saving.
+            <xpath expr="//field[@name='plan_ids']/list/field[@name='exchange_document']" position="after">
+                <field name="exchange_note_available" column_invisible="1"/>
+                <field name="exchange_correlative_allowed" column_invisible="1"/>
+                <field name="exchange_mode" string="Record as" width="150px"
+                       column_invisible="not parent.exchange_choice_shown"
+                       invisible="not exchange_native or not exchange_note_available"/>
+                <field name="exchange_note_correlative" width="120px"
+                       placeholder="Optional: it can be assigned later"
+                       column_invisible="not parent.exchange_correlative_shown"
+                       invisible="not exchange_native or exchange_mode != 'note' or not exchange_correlative_allowed"/>
+            </xpath>
+            <xpath expr="//field[@name='plan_ids']" position="after">
+                <field name="exchange_choice_shown" invisible="1"/>
+                <field name="exchange_correlative_shown" invisible="1"/>
+                <field name="exchange_document_shown" invisible="1"/>
+                <div class="text-muted small mb-2" invisible="not exchange_choice_shown">
+                    Where the company and the contact allow the note, choose in «Record as» a debit/credit note or a
+                    journal entry for each credit. The note only carries the native amount: the alternate one always
+                    goes in a journal entry.
                 </div>
             </xpath>
         </field>

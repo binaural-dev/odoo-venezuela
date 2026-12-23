@@ -205,8 +205,7 @@ class AccountMove(models.Model):
             finally:
                 setattr(cr, DATE_SHIFTS_ATTR, previous_shifts)
                 setattr(cr, REHEARSAL_ATTR, previous_rehearsal)
-            created = {(m.journal_id.id, m.date) for m in self.sudo().search([('id', '>', snapshot[0])])}
-            keep, info = review(result, self._l10n_ve_kept_shifts(shifts, created))
+            keep, info = review(result, self._l10n_ve_kept_shifts(shifts, self._l10n_ve_created_targets(snapshot)))
         except BaseException:
             savepoint.close(rollback=True)
             _restore_cursor_state(cr, state)
@@ -223,6 +222,11 @@ class AccountMove(models.Model):
         savepoint.close(rollback=True)
         _restore_cursor_state(cr, state)
         return False, None, info
+
+    @api.model
+    def _l10n_ve_created_targets(self, snapshot):
+        """Journal and date of the entries created since `snapshot`, for `_l10n_ve_kept_shifts`."""
+        return {(m.journal_id.id, m.date) for m in self.sudo().search([('id', '>', snapshot[0])])}
 
     @api.model
     def _l10n_ve_kept_shifts(self, shifts, targets):
@@ -264,6 +268,12 @@ class AccountMove(models.Model):
         return "\n".join(lines)
 
     @api.model
+    def _l10n_ve_date_shift_short(self, shifts):
+        """Why the posting date of one credit moved, short enough for a list cell: the date is in its own column."""
+        reasons = [_("Locked period") if shift['lock_dates'] else _("Journal sequence") for shift in shifts]
+        return ", ".join(dict.fromkeys(reasons)) or False
+
+    @api.model
     def _l10n_ve_date_shift_key(self, shifts):
         return ','.join('%s:%s>%s' % (s['journal_id'], s['date'], s['posted']) for s in shifts)
 
@@ -281,9 +291,21 @@ class AccountMove(models.Model):
                 "%(kind)s of %(amount)s (%(effect)s)",
                 kind=kind,
                 amount=formatLang(self.env, abs(amount), currency_obj=currency),
-                effect=_("gain") if amount > 0 else _("loss"),
+                effect=self._l10n_ve_exchange_effect(amount),
             ))
         return _(" and ").join(parts)
+
+    @api.model
+    def _l10n_ve_exchange_effect(self, amount):
+        """«gain» or «loss» of an exchange difference (positive = gain)."""
+        return _("gain") if amount > 0 else _("loss")
+
+    @api.model
+    def _l10n_ve_exchange_amount_text(self, amount, currency):
+        """«398,98 Bs · loss»: one exchange difference amount with its effect, empty when zero."""
+        if not currency or currency.is_zero(amount):
+            return False
+        return "%s · %s" % (formatLang(self.env, abs(amount), currency_obj=currency), self._l10n_ve_exchange_effect(amount))
 
     @api.model
     def _l10n_ve_exchange_preview_summary(self, preview, company):

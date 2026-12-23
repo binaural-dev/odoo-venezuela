@@ -1,0 +1,12 @@
+// «Conciliar» from Journal Items: the headers of the exchange difference columns stand apart from the
+// amounts. Only the headers are colored: in the cells, green or red tells a gain from a loss.
+.o_l10n_ve_reconcile_wizard .o_list_renderer .o_list_table {
+    thead th[data-name^="exchange_"] {
+        background-color: var(--info-bg-subtle, #{rgba($info, 0.15)});
+        color: var(--info-text-emphasis, #{$info});
+    }
+    thead th[data-name="exchange_native_text"],
+    td.o_l10n_ve_exchange_first {
+        border-left: 2px solid $info;
+    }
+}

@@ -23,9 +23,13 @@ se abre este asistente:
 
 Sin ninguna factura en la selección se usa el asistente nativo.
 """
+from functools import partial
+
 from odoo import _, api, fields, models
 from odoo.tools.misc import clean_context
 from odoo.exceptions import UserError
+
+from ..models.exchange_preview import DATE_SHIFTS_ATTR
 
 RECEIVABLE_PAYABLE = ('asset_receivable', 'liability_payable')
 # Context key set while this wizard applies its credits. Lets other code know the credit comes
@@ -119,11 +123,9 @@ class AccountMoveLine(models.Model):
 
 class L10nVeReconcileWizard(models.TransientModel):
     _name = 'l10n_ve.reconcile.wizard'
+    _inherit = 'l10n_ve.exchange.review.mixin'
     _description = "Reconcile journal items with the invoice's rules"
 
-    company_id = fields.Many2one('res.company', readonly=True)
-    company_currency_id = fields.Many2one(related='company_id.currency_id')
-    alternate_currency_id = fields.Many2one(related='company_id.foreign_currency_id')
     move_line_ids = fields.Many2many(
         'account.move.line', 'l10n_ve_reconcile_wizard_aml_rel', string="Selected journal items", readonly=True)
     available_document_ids = fields.Many2many(
@@ -140,20 +142,10 @@ class L10nVeReconcileWizard(models.TransientModel):
                                    store=True)
     summary_ids = fields.One2many('l10n_ve.reconcile.wizard.summary', 'wizard_id', readonly=True,
                                   string="How each invoice ends up")
+    exchange_native_shown = fields.Boolean(readonly=True)
+    exchange_foreign_shown = fields.Boolean(readonly=True)
 
-    # Rehearsal of the real cross (TA-88008), shown before saving.
-    key = fields.Char(readonly=True)
-    changed = fields.Boolean(readonly=True)
-    native = fields.Monetary(
-        string="Exchange difference (company currency)", currency_field='company_currency_id', readonly=True)
-    foreign = fields.Monetary(
-        string="Exchange difference (alternate currency)", currency_field='alternate_currency_id', readonly=True)
-    exchange_date = fields.Date(string="Entry date", readonly=True)
-    exchange_journal_id = fields.Many2one('account.journal', string="Journal", readonly=True)
-    exchange_document = fields.Char(string="Document", readonly=True)
-    message = fields.Char(readonly=True)
-    date_message = fields.Text(string="Moved posting dates", readonly=True)
-    acknowledged = fields.Boolean(string="I have reviewed the exchange difference and the posting dates")
+    # The rehearsal of the real cross (TA-88008) is shown with the fields of `l10n_ve.exchange.review.mixin`.
 
     # ------------------------------------------------------------------ open
 
@@ -249,6 +241,11 @@ class L10nVeReconcileWizard(models.TransientModel):
         """Context for one credit only (a choice made per row, such as the amount of a Bs advance)."""
         return {}
 
+    def _l10n_ve_apply_credit(self, plan, apply):
+        """Applies one credit of the plan (`apply()`). A module wraps it with what that credit needs (the
+        control number of its note)."""
+        return apply()
+
     def _l10n_ve_review_choices_key(self):
         """What the user chose that changes the result (nota o asiento, monto del anticipo): part of
         the key of what was shown, so changing it after the preview shows the result again."""
@@ -258,9 +255,13 @@ class L10nVeReconcileWizard(models.TransientModel):
         """Aplica cada crédito como «Agregar» en su factura. Devuelve (último resultado, montos
         aplicados por línea del plan en la moneda del documento, {lo que queda de cada crédito por línea
         del plan, cómo queda cada factura})."""
+        Move = self.env['account.move']
+        company = self.company_id
         result = None
         applied = {}
+        exchange = {}
         credit_left = {}
+        available = {}
         documents = self.document_ids._origin
         residual_before = {move.id: move.amount_residual for move in documents}
         # Without the list's `default_*` keys, as the invoice's widget does: a `default_move_type`
@@ -268,13 +269,25 @@ class L10nVeReconcileWizard(models.TransientModel):
         env_context = dict(clean_context(self.env.context), **self._l10n_ve_apply_context())
         for plan in self._l10n_ve_plan_to_apply():
             move, line = plan.document_id, plan.line_id
+            # What the invoice offers for this credit at this point, after the rows before it.
+            available[plan.id] = dict(move._l10n_ve_reconcile_candidates()).get(line, 0.0)
             if line.reconciled or move.payment_state not in ('not_paid', 'partial'):
                 applied[plan.id] = 0.0
                 credit_left[plan.id] = abs(line.amount_residual_currency)
                 continue
             before = move.amount_residual
-            result = move.with_context(env_context, **self._l10n_ve_plan_context(plan)).js_assign_outstanding_line(
-                line.id)
+            # Each payment or advance records its own exchange difference, with its own posting date: kept per row.
+            snapshot = Move._l10n_ve_exchange_snapshot()
+            shifts = getattr(self.env.cr, DATE_SHIFTS_ATTR, None)
+            shifts_before = len(shifts or [])
+            result = self._l10n_ve_apply_credit(plan, partial(
+                move.with_context(env_context, **self._l10n_ve_plan_context(plan)).js_assign_outstanding_line,
+                line.id))
+            exchange[plan.id] = dict(
+                Move._l10n_ve_exchange_since(company, move | line.move_id, snapshot),
+                shifts=Move._l10n_ve_kept_shifts(
+                    shifts[shifts_before:], Move._l10n_ve_created_targets(snapshot)) if shifts else [],
+            )
             applied[plan.id] = before - move.amount_residual
             credit_left[plan.id] = abs(line.amount_residual_currency)
         self._l10n_ve_recompute_states(documents)
@@ -285,7 +298,8 @@ class L10nVeReconcileWizard(models.TransientModel):
             'residual_after_company': abs(move.amount_residual_signed),
             'payment_state': move.payment_state,
         } for move in documents]
-        return result, applied, {'credit_left': credit_left, 'summary': summary}
+        return result, applied, {
+            'credit_left': credit_left, 'available': available, 'exchange': exchange, 'summary': summary}
 
     # ------------------------------------------------------------------ rehearsal
 
@@ -340,20 +354,32 @@ class L10nVeReconcileWizard(models.TransientModel):
         for plan in self.plan_ids:
             plan.applied = info['applied'].get(plan.id, 0.0)
             plan.credit_left = credit_left.get(plan.id, abs(plan.line_id.amount_residual_currency))
-        self.write({
-            'summary_ids': [fields.Command.clear()] + [
-                fields.Command.create(vals) for vals in info.get('summary', [])],
-            'key': info['key'],
-            'native': info['native'],
-            'foreign': info['foreign'],
-            'exchange_date': info['date'],
-            'exchange_journal_id': info['journal_id'],
-            'exchange_document': _("Debit/credit note") if info['has_note'] else _("Journal entry"),
-            'message': self.env['account.move']._l10n_ve_exchange_review_message(
-                _("Applying these credits will record an exchange difference: %s."), info, company)
-            if info['has_exchange'] else False,
-            'date_message': self.env['account.move']._l10n_ve_date_shift_text(info['shifts']) or False,
-        })
+            plan.available = info.get('available', {}).get(plan.id, plan.amount)
+            exchange = info.get('exchange', {}).get(plan.id)
+            recorded = exchange and (not company.currency_id.is_zero(exchange['native']) or bool(
+                company.foreign_currency_id and not company.foreign_currency_id.is_zero(exchange['foreign'])))
+            plan.exchange_native = exchange['native'] if recorded else 0.0
+            plan.exchange_foreign = exchange['foreign'] if recorded else 0.0
+            plan.exchange_document = self._l10n_ve_exchange_row_label(exchange) if recorded else False
+            plan.exchange_date = exchange['date'] if recorded else False
+            plan.exchange_date_warning = recorded and self.env['account.move']._l10n_ve_date_shift_short(
+                exchange['shifts'])
+        self.write(dict(
+            exchange_native_shown=any(not company.currency_id.is_zero(plan.exchange_native) for plan in self.plan_ids),
+            exchange_foreign_shown=bool(company.foreign_currency_id) and any(
+                not company.foreign_currency_id.is_zero(plan.exchange_foreign) for plan in self.plan_ids),
+            **self._l10n_ve_review_shown_values(
+                company, info, _("Applying these credits will record an exchange difference: %s.")),
+            summary_ids=[fields.Command.clear()] + [fields.Command.create(vals) for vals in info.get('summary', [])],
+        ))
+
+    def _l10n_ve_exchange_row_label(self, exchange):
+        """What records the exchange difference of one credit. The note only carries the native amount: the
+        alternate one goes apart in a journal entry."""
+        label = self._l10n_ve_exchange_document_label(exchange)
+        if exchange['has_note'] and exchange.get('alternate_date'):
+            return _("%s (native) + journal entry (alternate)", label)
+        return label
 
     def _l10n_ve_rehearse(self):
         """Vista previa al abrir y al cambiar el plan: siempre se deshace."""
@@ -397,15 +423,49 @@ class L10nVeReconcileWizardPlan(models.TransientModel):
     credit_move_id = fields.Many2one(related='line_id.move_id', string="Credit document")
     date = fields.Date(related='line_id.date')
     currency_id = fields.Many2one(related='document_id.currency_id')
-    amount = fields.Monetary(string="Available", readonly=True,
-                             help="What the invoice offers for this credit, in the invoice's currency.")
+    amount = fields.Monetary(string="Offered", readonly=True,
+                             help="What the invoice offers for this credit when the window opens, in the invoice's "
+                                  "currency.")
+    available = fields.Monetary(
+        string="Available", readonly=True,
+        help="What the invoice offers for this credit at this row, after the rows before it, in the invoice's "
+             "currency: what you would see applying the credits invoice by invoice.")
     applied = fields.Monetary(string="Applied", readonly=True,
                               help="What the rehearsal applied, in the invoice's currency.")
+    company_currency_id = fields.Many2one(related='document_id.company_currency_id')
+    alternate_currency_id = fields.Many2one(related='document_id.company_id.foreign_currency_id')
+    exchange_native = fields.Monetary(
+        string="Exchange difference", currency_field='company_currency_id', readonly=True,
+        help="Exchange difference that applying this credit records, in the company currency. Each payment or "
+             "advance records its own, from its own rate: the total is shown below the list.")
+    exchange_foreign = fields.Monetary(
+        string="Exchange difference (alternate)", currency_field='alternate_currency_id', readonly=True,
+        help="Exchange difference that applying this credit records, in the alternate currency.")
+    exchange_native_text = fields.Char(string="Native difference", compute='_compute_exchange_texts')
+    exchange_foreign_text = fields.Char(string="Alternate difference", compute='_compute_exchange_texts')
+    exchange_document = fields.Char(
+        string="Recorded as", readonly=True,
+        help="What records the exchange difference of this credit: a debit/credit note or a journal entry.")
+    exchange_date = fields.Date(string="Difference date", readonly=True,
+                                help="Posting date of the document that records this exchange difference.")
+    exchange_date_warning = fields.Char(
+        string="Posting date notice", readonly=True,
+        help="Why Odoo moves the posting date of this exchange difference: a locked period or the journal sequence. The date is in «Difference date».")
     credit_currency_id = fields.Many2one(related='line_id.currency_id')
     credit_left = fields.Monetary(
         string="Credit left", currency_field='credit_currency_id', readonly=True,
         help="What is left of this credit after this row, in the credit's currency. Above zero on its last row: "
              "the credit exceeds what the invoices take and the rest stays available.")
+
+
+    @api.depends('exchange_native', 'exchange_foreign', 'company_currency_id', 'alternate_currency_id')
+    def _compute_exchange_texts(self):
+        Move = self.env['account.move']
+        for plan in self:
+            plan.exchange_native_text = Move._l10n_ve_exchange_amount_text(
+                plan.exchange_native, plan.company_currency_id)
+            plan.exchange_foreign_text = Move._l10n_ve_exchange_amount_text(
+                plan.exchange_foreign, plan.alternate_currency_id)
 
 
 class L10nVeReconcileWizardSummary(models.TransientModel):
