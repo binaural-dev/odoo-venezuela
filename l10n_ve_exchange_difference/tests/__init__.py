@@ -7,3 +7,4 @@ from . import test_exchange_note_foreign_and_draft
 from . import test_exchange_note_foreign_residual
 from . import test_exchange_note_field_indexes
 from . import test_exchange_mode_89944
+from . import test_reconcile_from_journal_items

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Ticket 88205: cada anticipo en Bs muestra lo mismo que «Aplicar anticipo» de la factura; en Mixto se
+         elige por anticipo el monto histórico o el revalorizado. -->
+    <record id="view_l10n_ve_reconcile_wizard_form_igtf" model="ir.ui.view">
+        <field name="name">l10n_ve.reconcile.wizard.form.igtf</field>
+        <field name="model">l10n_ve.reconcile.wizard</field>
+        <field name="inherit_id" ref="l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='plan_ids']/list/field[@name='amount']" position="before">
+                <field name="revalorize_applies" column_invisible="1"/>
+                <field name="revalorize_choice" column_invisible="not parent.revalorize_needed"
+                       invisible="not revalorize_applies" readonly="not parent.revalorize_mixed"/>
+            </xpath>
+            <xpath expr="//field[@name='plan_ids']" position="after">
+                <field name="revalorize_needed" invisible="1"/>
+                <field name="revalorize_mixed" invisible="1"/>
+                <separator string="Bs advances: rates and amount with each option" invisible="not revalorize_needed"/>
+                <div class="text-muted small" invisible="not revalorize_needed">
+                    Historic: the Bs of the advance at the rate of the advance date. Conversion adjustment: the Bs at
+                    the rate of the later date between the invoice rate date and the advance date.
+                    <span invisible="not revalorize_mixed">In the Mixed mode choose the option of each advance in
+                    the list above: <b>Verify</b> shows the result.</span>
+                </div>
+                <field name="advance_plan_ids" nolabel="1" invisible="not revalorize_needed" readonly="1">
+                    <list create="0" delete="0" no_open="1">
+                        <field name="currency_id" column_invisible="1"/>
+                        <field name="company_currency_id" column_invisible="1"/>
+                        <field name="document_id" options="{'no_open': True}"/>
+                        <field name="credit_move_id" options="{'no_open': True}"/>
+                        <field name="advance_bs"/>
+                        <field name="historic_date"/>
+                        <field name="historic_rate"/>
+                        <field name="amount_historic"/>
+                        <field name="conversion_date"/>
+                        <field name="conversion_rate"/>
+                        <field name="amount_revalorized"/>
+                        <field name="revalorize_choice" string="Applied as"/>
+                    </list>
+                </field>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -241,6 +241,8 @@ msgstr "Empresas"
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_invoices_details__company_id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__company_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__company_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__company_id
 msgid "Company"
 msgstr "Compañia"
 
@@ -328,6 +330,10 @@ msgstr "Crear un cliente"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_move_action_post_alert_wizard__create_uid
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_payment_report__create_uid
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_tax_unit__create_uid
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__create_uid
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__create_uid
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__create_uid
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__create_uid
 msgid "Created by"
 msgstr "Creado por"
 
@@ -338,12 +344,21 @@ msgstr "Creado por"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_move_action_post_alert_wizard__create_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_payment_report__create_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_tax_unit__create_date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__create_date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__create_date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__create_date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__create_date
 msgid "Created on"
 msgstr "Creado en"
 
 #. module: l10n_ve_accountant
 #: model:ir.model,name:l10n_ve_accountant.model_res_currency
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__company_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__company_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__credit_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__company_currency_id
 msgid "Currency"
 msgstr "Moneda"
 
@@ -364,6 +379,7 @@ msgstr "Cobranza de clientes"
 
 #. module: l10n_ve_accountant
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.report_account_invoices_details
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__date
 msgid "Date"
 msgstr "Fecha"
 
@@ -446,6 +462,11 @@ msgstr "Descuento"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_res_currency__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_res_partner__display_name
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_tax_unit__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__display_name
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__display_name
 msgid "Display Name"
 msgstr "Nombre en pantalla"
 
@@ -588,6 +609,9 @@ msgstr "Ajuste de crédito alterno"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment__foreign_currency_id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__foreign_currency_id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__alternate_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__alternate_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__alternate_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__alternate_currency_id
 msgid "Foreign Currency"
 msgstr "Moneda alterna"
 
@@ -889,6 +913,8 @@ msgstr ""
 #: model:ir.model,name:l10n_ve_accountant.model_account_journal
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__journal_id
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_payment_report__journal_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__journal_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__journal_id
 msgid "Journal"
 msgstr "Diario"
 
@@ -920,6 +946,10 @@ msgstr "Ultima tasa"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_move_action_post_alert_wizard__write_uid
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_payment_report__write_uid
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_tax_unit__write_uid
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__write_uid
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__write_uid
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__write_uid
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__write_uid
 msgid "Last Updated by"
 msgstr "Última actualización por"
 
@@ -930,6 +960,10 @@ msgstr "Última actualización por"
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_move_action_post_alert_wizard__write_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_payment_report__write_date
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_tax_unit__write_date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__write_date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__write_date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__write_date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__write_date
 msgid "Last Updated on"
 msgstr "Última actualización en"
 
@@ -1296,6 +1330,7 @@ msgstr ""
 
 #. module: l10n_ve_accountant
 #: model:ir.ui.menu,name:l10n_ve_accountant.l10n_ve_accountant_ir_sequence
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__sequence
 msgid "Sequence"
 msgstr "Secuencia"
 
@@ -1551,6 +1586,7 @@ msgstr "Estos productos debe tener un solo impuesto."
 #: code:addons/l10n_ve_accountant/static/src/components/tax_totals/tax_totals.xml:0
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.l10n_ve_accountant_view_invoice_tree_inherit
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.report_account_invoices_details
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__amount_total
 msgid "Total"
 msgstr ""
 
@@ -2293,12 +2329,16 @@ msgstr "El pago se publicará el"
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_exchange_native
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__native
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__native
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__native
 msgid "Exchange difference (company currency)"
 msgstr "Diferencial cambiario (moneda de la compañía)"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_exchange_foreign
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__foreign
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__foreign
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__foreign
 msgid "Exchange difference (alternate currency)"
 msgstr "Diferencial cambiario (moneda alterna)"
 
@@ -2332,6 +2372,7 @@ msgstr "El período está bloqueado (%(lock_dates)s): el pago se publicará el %
 #. odoo-python
 #: code:addons/l10n_ve_accountant/wizard/exchange_review_wizard.py:0
 #: code:addons/l10n_ve_accountant/wizard/payment_register_review.py:0
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
 msgid "Debit/credit note"
 msgstr "Nota de débito/crédito"
 
@@ -2339,6 +2380,7 @@ msgstr "Nota de débito/crédito"
 #. odoo-python
 #: code:addons/l10n_ve_accountant/wizard/exchange_review_wizard.py:0
 #: code:addons/l10n_ve_accountant/wizard/payment_register_review.py:0
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
 msgid "Journal entry"
 msgstr "Asiento contable"
 
@@ -2387,6 +2429,8 @@ msgstr " y "
 #. module: l10n_ve_accountant
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_account_payment_register_form_l10n_ve_review
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_exchange_review_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
 msgid "The result changed since it was shown: review it again."
 msgstr "El resultado cambió desde que se mostró: revíselo de nuevo."
 
@@ -2422,6 +2466,7 @@ msgstr "Monto del pago en la moneda de la compañía, tal como se publica."
 
 #. module: l10n_ve_accountant
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_exchange_review_wizard_form
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__apply
 msgid "Apply"
 msgstr "Aplicar"
 
@@ -2433,6 +2478,8 @@ msgstr "Aplicar este crédito registrará un diferencial cambiario: %s."
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__changed
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__changed
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__changed
 msgid "Changed"
 msgstr "Cambió"
 
@@ -2456,11 +2503,15 @@ msgstr "Confirmar con esa fecha"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__document
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__document
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__document
 msgid "Document"
 msgstr "Documento"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__date
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__date
 msgid "Entry date"
 msgstr "Fecha del asiento"
 
@@ -2468,6 +2519,7 @@ msgstr "Fecha del asiento"
 #. odoo-python
 #: code:addons/l10n_ve_accountant/wizard/exchange_review_wizard.py:0
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_exchange_review_wizard_form
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__exchange_native
 msgid "Exchange difference"
 msgstr "Diferencial cambiario"
 
@@ -2478,6 +2530,8 @@ msgstr "Volver y cambiar la fecha"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__key
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__key
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__key
 msgid "Key"
 msgstr "Clave"
 
@@ -2490,6 +2544,7 @@ msgstr "Línea"
 #. odoo-python
 #: code:addons/l10n_ve_accountant/models/payment_lock_warning.py:0
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_payment_lock_confirm_form
+#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
 msgid "Locked period"
 msgstr "Periodo bloqueado"
 
@@ -2502,6 +2557,8 @@ msgstr "Conciliar este movimiento bancario registrará un diferencial cambiario:
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__message
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_payment_lock_confirm__message
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__message
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__message
 msgid "Message"
 msgstr "Mensaje"
 
@@ -2569,12 +2626,16 @@ msgstr "Confirme que revisó el diferencial cambiario y las fechas de publicaci�
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__acknowledged
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__acknowledged
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__acknowledged
 msgid "I have reviewed the exchange difference and the posting dates"
 msgstr "Revisé el diferencial cambiario y las fechas de publicación"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_review_date_message
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__date_message
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__date_message
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__date_message
 msgid "Moved posting dates"
 msgstr "Fechas de publicación movidas"
 
@@ -2599,6 +2660,9 @@ msgstr ""
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_exchange_review_wizard__alternate_currency_id
+#: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__alternate_currency_id
+#: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_exchange_review_mixin__alternate_currency_id
+#: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__alternate_currency_id
 msgid "Foreign currency for the company"
 msgstr "Moneda alterna de la compañía"
 
@@ -2706,3 +2770,488 @@ msgstr "En compras, la fecha de factura sigue a la fecha de tasa"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_res_config_settings_l10n_ve_accountant
 msgid "Purchase Rate Date"
 msgstr "Fecha de tasa en compras"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__account_id
+msgid "Account"
+msgstr "Cuenta"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid "Already reconciled."
+msgstr "Ya está conciliado."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid ""
+"Another account: %(account)s does not cross with the invoice's account."
+msgstr "Otra cuenta: %(account)s no se cruza con la cuenta de la factura."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid "Another contact: an invoice only takes credits of its own contact."
+msgstr "Otro contacto: una factura solo toma créditos de su propio contacto."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__applied
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__applied
+msgid "Applied"
+msgstr "Aplicado"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid "Applying these credits will record an exchange difference: %s."
+msgstr "Al aplicar estos créditos se registrará un diferencial cambiario: %s."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__available
+msgid "Available"
+msgstr "Disponible"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__amount
+msgid "Offered"
+msgstr "Ofrecido"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__available_document_ids
+msgid "Available Document"
+msgstr "Documentos disponibles"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid ""
+"Confirm that you have reviewed the exchange difference and the posting dates"
+" before reconciling."
+msgstr ""
+"Confirme que revisó el diferencial cambiario y las fechas de publicación "
+"antes de conciliar."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__line_id
+msgid "Credit"
+msgstr "Crédito"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__credit_move_id
+msgid "Credit document"
+msgstr "Documento del crédito"
+
+#. module: l10n_ve_accountant
+#: model:ir.model,name:l10n_ve_accountant.model_l10n_ve_reconcile_wizard_plan
+msgid "Credit to apply to an invoice from Journal Items"
+msgstr "Crédito a aplicar a una factura desde Apuntes contables"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__credits_selected
+msgid "Credits Selected"
+msgstr "Créditos seleccionados"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
+msgid "Credits to apply"
+msgstr "Créditos a aplicar"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+msgid "Discard"
+msgstr "Descartar"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__document_ids
+msgid ""
+"Documents that receive the credits, as if you applied them from each one."
+msgstr ""
+"Documentos que reciben los créditos, como si los aplicara desde cada uno."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__move_id
+msgid "Entry"
+msgstr "Asiento"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__document_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__document_id
+msgid "Invoice or bill"
+msgstr "Factura"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__document_ids
+msgid "Invoices and bills"
+msgstr "Facturas"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid "It belongs to another company."
+msgstr "Pertenece a otra compañía."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid "It is not a receivable or payable line of the document."
+msgstr "No es una línea por cobrar o por pagar del documento."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__line_id
+msgid "Journal item"
+msgstr "Apunte contable"
+
+#. module: l10n_ve_accountant
+#: model:ir.model,name:l10n_ve_accountant.model_l10n_ve_reconcile_wizard_rejected
+msgid "Journal item left out of the reconciliation"
+msgstr "Apunte contable que queda fuera de la conciliación"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+msgid "Left out"
+msgstr "Quedan fuera"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+msgid ""
+"Only invoices were selected: these are the credits and advances each one offers, with the\n"
+"                    same filters as the invoice. Tick the ones to apply."
+msgstr ""
+"Solo se seleccionaron facturas: estos son los créditos y anticipos que "
+"ofrece cada una, con los mismos filtros de la factura. Marque los que desea "
+"aplicar."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__partner_id
+msgid "Partner"
+msgstr "Contacto"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__plan_ids
+msgid "Plan"
+msgstr "Plan"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__reason
+msgid "Reason"
+msgstr "Motivo"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
+msgid "Reconcile"
+msgstr "Conciliar"
+
+#. module: l10n_ve_accountant
+#: model:ir.model,name:l10n_ve_accountant.model_l10n_ve_reconcile_wizard
+msgid "Reconcile journal items with the invoice's rules"
+msgstr "Conciliar apuntes contables con las reglas de la factura"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__rejected_ids
+msgid "Rejected"
+msgstr "Rechazados"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid "Same side: two debts or two credits do not cross."
+msgstr "Mismo lado: dos deudas o dos créditos no se cruzan."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid "Select at least one credit to apply."
+msgstr "Seleccione al menos un crédito para aplicar."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid "Select the invoice or bill that receives it."
+msgstr "Seleccione la factura que lo recibe."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__move_line_ids
+msgid "Selected journal items"
+msgstr "Apuntes contables seleccionados"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+msgid ""
+"Some selected journal items cannot be crossed with an invoice and are left out. The reason is\n"
+"                    shown for each one."
+msgstr ""
+"Algunos apuntes contables seleccionados no se pueden cruzar con una factura "
+"y quedan fuera. Se muestra el motivo de cada uno."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid "The account does not allow reconciliation."
+msgstr "La cuenta no permite conciliar."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid "The entry is not posted."
+msgstr "El asiento no está publicado."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid "The selected invoices do not offer it as a credit."
+msgstr "Las facturas seleccionadas no lo ofrecen como crédito."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__amount
+msgid ""
+"What the invoice offers for this credit when the window opens, in the "
+"invoice's currency."
+msgstr ""
+"Lo que la factura ofrece por este crédito al abrir la ventana, en la moneda "
+"de la factura."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__available
+msgid ""
+"What the invoice offers for this credit at this row, after the rows before "
+"it, in the invoice's currency: what you would see applying the credits "
+"invoice by invoice."
+msgstr ""
+"Lo que la factura ofrece por este crédito en esta fila, después de las filas "
+"anteriores, en la moneda de la factura: lo que vería aplicando los créditos "
+"factura por factura."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__applied
+msgid "What the rehearsal applied, in the invoice's currency."
+msgstr "Lo que aplicó el ensayo, en la moneda de la factura."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__wizard_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_rejected__wizard_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__wizard_id
+msgid "Wizard"
+msgstr "Asistente"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__company_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__company_currency_id
+msgid "Company Currency"
+msgstr "Moneda de la compañía"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__credit_left
+msgid "Credit left"
+msgstr "Queda del crédito"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__residual_after
+msgid "Due after"
+msgstr "Saldo después"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__residual_after_company
+msgid "Due after (company currency)"
+msgstr "Saldo después (moneda de la compañía)"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__residual_before
+msgid "Due before"
+msgstr "Saldo antes"
+
+#. module: l10n_ve_accountant
+#: model:ir.model,name:l10n_ve_accountant.model_l10n_ve_reconcile_wizard_summary
+msgid "How an invoice ends up after the reconciliation from Journal Items"
+msgstr "Cómo queda una factura después de conciliar desde Apuntes contables"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__summary_ids
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
+msgid "How each invoice ends up"
+msgstr "Cómo queda cada factura"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__payment_state
+msgid "Payment State"
+msgstr "Estado del pago"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_summary__payment_state_label
+msgid "Status after"
+msgstr "Estado después"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__credit_left
+msgid ""
+"What is left of this credit after this row, in the credit's currency. Above "
+"zero on its last row: the credit exceeds what the invoices take and the rest"
+" stays available."
+msgstr ""
+"Lo que queda de este crédito después de esta fila, en la moneda del crédito."
+" Si en su última fila es mayor que cero, el crédito supera lo que toman las "
+"facturas y el resto queda disponible."
+
+#. module: l10n_ve_accountant
+#: model:ir.model,name:l10n_ve_accountant.model_l10n_ve_exchange_review_mixin
+msgid "Exchange difference shown before saving a cross"
+msgstr "Diferencial cambiario que se muestra antes de guardar un cruce"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
+msgid ""
+"Each payment or advance records its own exchange difference, shown on its row. These are the\n"
+"                    totals."
+msgstr ""
+"Cada pago o anticipo registra su propio diferencial cambiario, que se "
+"muestra en su fila. Estos son los totales."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__exchange_foreign
+msgid "Exchange difference (alternate)"
+msgstr "Diferencial cambiario (alterno)"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__exchange_foreign
+msgid ""
+"Exchange difference that applying this credit records, in the alternate "
+"currency."
+msgstr ""
+"Diferencial cambiario que registra la aplicación de este crédito, en la "
+"moneda alterna."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__exchange_native
+msgid ""
+"Exchange difference that applying this credit records, in the company "
+"currency. Each payment or advance records its own, from its own rate: the "
+"total is shown below the list."
+msgstr ""
+"Diferencial cambiario que registra la aplicación de este crédito, en la "
+"moneda de la compañía. Cada pago o anticipo registra el suyo, según su "
+"propia tasa: el total se muestra debajo de la lista."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__exchange_document
+msgid "Recorded as"
+msgstr "Se registra como"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__exchange_document
+msgid ""
+"What records the exchange difference of this credit: a debit/credit note or "
+"a journal entry."
+msgstr ""
+"Lo que registra el diferencial cambiario de este crédito: una nota de "
+"débito/crédito o un asiento contable."
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid "%s (native) + journal entry (alternate)"
+msgstr "%s (nativo) + asiento contable (alterno)"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__exchange_foreign_text
+msgid "Alternate difference"
+msgstr "Dif. alterno"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__exchange_date
+msgid "Difference date"
+msgstr "Fecha del diferencial"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__exchange_native_text
+msgid "Native difference"
+msgstr "Dif. nativo"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__exchange_date_warning
+msgid "Posting date notice"
+msgstr "Aviso de fecha"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__exchange_date
+msgid "Posting date of the document that records this exchange difference."
+msgstr ""
+"Fecha de publicación del documento que registra este diferencial cambiario."
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__exchange_foreign_shown
+msgid "Exchange Foreign Shown"
+msgstr "Diferencial alterno visible"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__exchange_native_shown
+msgid "Exchange Native Shown"
+msgstr "Diferencial nativo visible"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
+msgid "Journal sequence"
+msgstr "Secuencia del diario"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__exchange_date_warning
+msgid ""
+"Why Odoo moves the posting date of this exchange difference: a locked period"
+" or the journal sequence. The date is in «Difference date»."
+msgstr ""
+"Por qué Odoo mueve la fecha de publicación de este diferencial cambiario: un"
+" período bloqueado o la secuencia del diario. La fecha está en «Fecha del "
+"diferencial»."
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
+msgid "Back"
+msgstr "Volver"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid "Reconcile: verification"
+msgstr "Conciliar: verificación"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
+msgid ""
+"The cross was rehearsed without saving anything: every row shows what is available, what it\n"
+"                    applies, what is left of the credit and, in the columns with a colored header, its own exchange\n"
+"                    difference (green: gain, red: loss), what records it and its posting date. <b>Reconcile</b> only\n"
+"                    saves when the result is the one shown; <b>Back</b> returns to the credits."
+msgstr ""
+"El cruce se ensayó sin guardar nada: cada fila muestra lo disponible, lo que"
+" aplica, lo que queda del crédito y, en las columnas con el título en color,"
+" su propio diferencial cambiario (verde: ganancia, rojo: pérdida), con qué "
+"se registra y su fecha de publicación. <b>Conciliar</b> solo guarda si el "
+"resultado es el que se mostró; <b>Volver</b> regresa a los créditos."
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+msgid ""
+"Tick the credits to apply to each invoice. Nothing is computed or saved while you choose:\n"
+"                    <b>Verify</b> shows how everything ends up (what each credit applies, its exchange difference and\n"
+"                    how each invoice is left) in a window on top of this one, where you reconcile or go back."
+msgstr ""
+"Marque los créditos que se aplican a cada factura. Mientras elige no se "
+"calcula ni se guarda nada: <b>Verificar</b> muestra cómo queda todo (lo que "
+"aplica cada crédito, su diferencial cambiario y cómo queda cada factura) en "
+"una ventana encima de esta, donde concilia o vuelve."
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
+msgid "Verification"
+msgstr "Verificación"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+msgid "Verify"
+msgstr "Verificar"

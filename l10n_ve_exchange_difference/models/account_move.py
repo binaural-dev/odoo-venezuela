@@ -4,6 +4,8 @@ from datetime import date, datetime
 from odoo import Command, api, fields, models, _
 from odoo.exceptions import UserError
 
+from odoo.addons.l10n_ve_accountant.models.exchange_preview import REHEARSAL_ATTR
+
 EXCHANGE_NOTE_TYPES = ('out_invoice', 'out_refund', 'in_invoice', 'in_refund')
 VENDOR_NOTE_TYPES = ('in_invoice', 'in_refund')
 
@@ -379,6 +381,43 @@ class AccountMove(models.Model):
         'origin_payment_id', 'l10n_ve_exchange_diff_entry',
         'l10n_ve_exchange_original_id',
     )
+    def _l10n_ve_exchange_note_sequence_date(self):
+        """The datetime an exchange note is numbered with: its own (backdated) date."""
+        self.ensure_one()
+        if isinstance(self.date, date) and not isinstance(self.date, datetime):
+            return datetime.combine(self.date, datetime.min.time())
+        return fields.Datetime.to_datetime(self.date)
+
+    def _l10n_ve_exchange_note_preview_name(self, sequence):
+        """The number `sequence` will give this note, without taking it: for a rehearsal that may be rolled back.
+        Odoo dates a later note of the same journal from the last number, so the rehearsal must see the real
+        one. Each note of the same rehearsal takes the next number."""
+        self.ensure_one()
+        rehearsal = getattr(self.env.cr, REHEARSAL_ATTR, None)
+        if not sequence or not self.date or rehearsal is None:
+            return 'PREVIEW/%s' % uuid.uuid4().hex[:12]
+        sequence_date = self._l10n_ve_exchange_note_sequence_date()
+        day = sequence_date.date()
+        sequence = sequence.with_context(ir_sequence_date=fields.Datetime.to_string(sequence_date))
+        if sequence.use_date_range:
+            date_range = self.env['ir.sequence.date_range'].search([
+                ('sequence_id', '=', sequence.id), ('date_from', '<=', day), ('date_to', '>=', day)], limit=1)
+            # Without a range for that date, `ir.sequence` creates one that starts at 1.
+            number = date_range.number_next_actual if date_range else 1
+            sequence = sequence.with_context(ir_sequence_date_range=fields.Date.to_string(
+                date_range.date_from if date_range else day))
+            key = (sequence.id, date_range.id or day.year)
+        else:
+            number = sequence.number_next_actual
+            key = (sequence.id,)
+        taken = rehearsal.setdefault('exchange_note_numbers', {})
+        taken[key] = taken.get(key, -1) + 1
+        name = sequence.get_next_char(number + taken[key])
+        if self.sudo().search_count([('journal_id', '=', self.journal_id.id), ('name', '=', name)], limit=1):
+            # The number is already used in the journal (a note numbered another way): keep a neutral name.
+            return 'PREVIEW/%s' % uuid.uuid4().hex[:12]
+        return name
+
     def _compute_name_by_sequence(self):
         """Numbers exchange difference Debit/Credit Notes with their own
         sequence (`l10n_ve_exchange_debit_note_sequence_id` for Debit
@@ -414,6 +453,17 @@ class AccountMove(models.Model):
             and m.move_type in ('out_invoice', 'out_refund', 'in_invoice')
         )
         other_moves = self - exchange_moves
+        # Vendor exchange Credit Notes (`in_refund`) keep the journal's own numbering, but in a rehearsal that
+        # may be rolled back they must not take its number either (`nextval` is not undone): they get the
+        # number they will take, like the notes above.
+        rehearsed = other_moves.filtered(
+            lambda m: m.l10n_ve_exchange_diff_entry and m.move_type == 'in_refund' and m.state == 'posted'
+            and (not m.name or m.name == '/') and m.journal_id.sequence_id
+        )
+        if rehearsed and self._l10n_ve_skip_external():
+            for move in rehearsed:
+                move.name = move._l10n_ve_exchange_note_preview_name(move._od_numbering_sequence())
+            other_moves -= rehearsed
         if other_moves:
             super(AccountMove, other_moves)._compute_name_by_sequence()
 
@@ -423,18 +473,19 @@ class AccountMove(models.Model):
                 continue
             if move.name and move.name != '/':
                 continue
-            if self._l10n_ve_skip_external():
-                # Rehearsal that may be rolled back: a sequence number taken now would be lost
-                # (`nextval` is not undone). The note is numbered in the real run.
-                move.name = 'PREVIEW/%s' % uuid.uuid4().hex[:12]
-                continue
-
             is_debit_note = move.move_type in ('out_invoice', 'in_invoice')
             sequence = (
                 move.journal_id.l10n_ve_exchange_debit_note_sequence_id
                 if is_debit_note
                 else move.journal_id.refund_sequence_id
             )
+
+            if self._l10n_ve_skip_external():
+                # Rehearsal that may be rolled back: a sequence number taken now would be lost
+                # (`nextval` is not undone). The note is numbered in the real run; here it gets the number
+                # it will take, so the date of a later note in the same journal is the real one.
+                move.name = move._l10n_ve_exchange_note_preview_name(sequence)
+                continue
 
             if sequence and move.date:
                 # `sequence_date` explícito -- estas notas se emiten con
@@ -448,10 +499,7 @@ class AccountMove(models.Model):
                 # tomaría el correlativo del rango de HOY, no el del mes
                 # al que en realidad pertenece. Mismo patrón que
                 # `od_journal_sequence.account_move._compute_name_by_sequence`.
-                if isinstance(move.date, date) and not isinstance(move.date, datetime):
-                    sequence_date = datetime.combine(move.date, datetime.min.time())
-                else:
-                    sequence_date = fields.Datetime.to_datetime(move.date)
+                sequence_date = move._l10n_ve_exchange_note_sequence_date()
                 # El kwarg `sequence_date` de `next_by_id()` SOLO afecta
                 # la rama `use_date_range=True` de `ir.sequence._next()`
                 # (`odoo/addons/base/models/ir_sequence.py`): si la
