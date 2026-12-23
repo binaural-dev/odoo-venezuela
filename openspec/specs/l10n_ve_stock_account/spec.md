@@ -17,7 +17,7 @@ El sistema DEBE (MUST) proveer el modelo `transfer.reason` con las razones carga
 
 ### Requirement: Razones de traslado permitidas según la operación
 
-El campo `allowed_reason_ids` de `stock.picking` (`_compute_allowed_reason_ids`) DEBE (MUST) limitar las razones seleccionables según la operación: salida con venta ofrece `sale` (asignada por defecto solo si el traslado aún no tiene razón) y `export`, o solo `self_consumption` si es donación; una salida del punto de venta (con `pos_order_id` o `pos_session_id`, campos que solo se leen si `point_of_sale` está instalado, vía `_is_point_of_sale_picking`) se trata como salida con venta aunque no tenga `sale_id`, y como el punto de venta asigna esos campos después de crear el traslado, el cómputo depende de ellos cuando existen; salida sin venta ofrece `self_consumption`, `other_causes`, `repair_improvement` y `external_storage`; interno ofrece `consignment`, `transfer` y `other_causes`, forzando `consignment` y `is_consignment_readonly` cuando el almacén del destino es de consignación; si el destino no es de consignación y el traslado no tiene una razón permitida, se asigna la razón interna por defecto de la compañía (`internal_transfer_reason_id`) o, si no hay, `transfer`, nunca `consignment` por posición. Si la razón asignada no está entre las permitidas, se reemplaza por la primera permitida. Cuando no se calculó ninguna razón permitida —caso de las entradas (`incoming`) y de cualquier otro código de operación— el campo DEBE (MUST) quedar con TODAS las razones del catálogo, no vacío.
+El campo `allowed_reason_ids` de `stock.picking` (`_compute_allowed_reason_ids`) DEBE (MUST) limitar las razones seleccionables según la operación: salida con venta ofrece `sale` (asignada por defecto solo si el traslado aún no tiene razón) y `export`, o solo `self_consumption` si es donación; una salida del punto de venta (con `pos_order_id` o `pos_session_id`, campos que solo se leen si `point_of_sale` está instalado, vía `_is_point_of_sale_picking`) se trata como salida con venta aunque no tenga `sale_id`, y como el punto de venta asigna esos campos después de crear el traslado, el cómputo depende de ellos cuando existen; salida sin venta ofrece `self_consumption`, `other_causes`, `repair_improvement` y `external_storage`; interno ofrece `consignment`, `transfer` y `other_causes`, forzando `consignment` y `is_consignment_readonly` cuando el almacén del destino es de consignación; si el destino no es de consignación y el traslado no tiene una razón permitida, se asigna la razón interna por defecto de la compañía (`internal_transfer_reason_id`) o, si no hay, `transfer`, nunca `consignment` por posición. Un traslado con `is_return` DEBE (MUST) tener siempre `other_causes` entre las razones permitidas cuando la lista no está vacía (no se fuerza: el usuario puede cambiar el motivo y la razón elegida se conserva); el cómputo depende también de `is_return`. Si la razón asignada no está entre las permitidas, se reemplaza por la primera permitida. Cuando no se calculó ninguna razón permitida —caso de las entradas (`incoming`) y de cualquier otro código de operación— el campo DEBE (MUST) quedar con TODAS las razones del catálogo, no vacío.
 
 #### Scenario: Despacho de una venta
 
@@ -39,6 +39,11 @@ El campo `allowed_reason_ids` de `stock.picking` (`_compute_allowed_reason_ids`)
 - **WHEN** un traslado interno, creado a mano o como paso 2 o 3 de una recepción, no tiene razón, la compañía no tiene razón interna por defecto y el destino no es de consignación
 - **THEN** la razón queda en traslado entre almacenes (`transfer`) y el traslado no se marca como consignación
 
+#### Scenario: Devolución a proveedor
+
+- **WHEN** el traslado de salida es una devolución (`is_return`)
+- **THEN** `allowed_reason_ids` incluye `other_causes` además de las razones de una salida sin venta, y el motivo elegido por el usuario (p. ej. autoconsumo) se conserva
+
 #### Scenario: Recepción de mercancía
 
 - **WHEN** el traslado es de entrada (`incoming`)
@@ -55,7 +60,7 @@ La constraint `_check_transfer_reason_required` DEBE (MUST) impedir guardar un t
 
 ### Requirement: Determinación de guía de despacho
 
-El campo `is_dispatch_guide` de `stock.picking` (`_compute_is_dispatch_guide`) DEBE (MUST) quedar en `False` cuando el documento de la venta es `invoice`, en `True` cuando es `dispatch_guide`, y en `True` cuando la razón de traslado es consignación u otras causas; además, al seleccionar la razón `self_consumption` el flag DEBE (MUST) apagarse (`_compute_show_other_causes_transfer_reason`).
+El campo `is_dispatch_guide` de `stock.picking` (`_compute_is_dispatch_guide`) DEBE (MUST) quedar en `False` cuando el documento de la venta es `invoice`, en `True` cuando es `dispatch_guide`, y en `True` cuando la razón de traslado es consignación u otras causas, salvo en las entradas (`incoming`), que NO DEBEN (MUST NOT) ser guía de despacho —así la devolución de un cliente no consume número `GUIDE`—; la devolución a proveedor (salida) con «Otras causas» sí es guía. Además, al seleccionar la razón `self_consumption` el flag DEBE (MUST) apagarse (`_compute_show_other_causes_transfer_reason`).
 
 #### Scenario: Venta con documento guía de despacho
 
@@ -66,6 +71,30 @@ El campo `is_dispatch_guide` de `stock.picking` (`_compute_is_dispatch_guide`) D
 
 - **WHEN** se asigna la razón con código `self_consumption`
 - **THEN** `is_dispatch_guide` queda en `False`
+
+#### Scenario: Devolución de cliente con Otras causas
+
+- **WHEN** una devolución de cliente (entrada) toma el motivo `other_causes`
+- **THEN** `is_dispatch_guide` queda en `False` y no se consume `guide_number`
+
+#### Scenario: Devolución a proveedor con Otras causas
+
+- **WHEN** una devolución a proveedor (salida) toma el motivo `other_causes`
+- **THEN** `is_dispatch_guide` queda en `True`
+
+### Requirement: Motivo Otras causas en la guía impresa
+
+La guía de despacho impresa (`report/dispatch_guide_template.xml`) DEBE (MUST), cuando `transfer_reason_id.code` es `other_causes` y `other_causes_transfer_reason` tiene texto, imprimir el nombre del motivo seguido de `: <texto>` (p. ej. «Otras causas: Devolución»); con cualquier otro motivo, o sin texto, imprime solo el nombre.
+
+#### Scenario: Guía de una devolución
+
+- **WHEN** se imprime la guía de una devolución a proveedor con motivo «Otras causas» y texto «Devolución»
+- **THEN** el Motivo de traslado dice «Otras causas: Devolución»
+
+#### Scenario: Guía con otro motivo
+
+- **WHEN** se imprime la guía con un motivo distinto de `other_causes`
+- **THEN** el Motivo de traslado muestra solo el nombre del motivo
 
 ### Requirement: Numeración de la guía de despacho por secuencia
 
@@ -214,7 +243,7 @@ Cada uno de los métodos `create_customer_credit` y `create_vendor_credit` DEBE 
 
 ### Requirement: Marcado de devoluciones
 
-El wizard `stock.return.picking` DEBE (MUST) marcar con `is_return = True` el traslado generado por `_create_return`, y el campo `type_of_return` del traslado original DEBE (MUST) computarse desde las cantidades devueltas (`qty_return` de `stock.move`): `n/a` sin devoluciones, `total` cuando todas las líneas devolvieron su cantidad completa y `partial` en cualquier otro caso.
+El wizard `stock.return.picking` DEBE (MUST) marcar con `is_return = True` el traslado generado por `_create_return` y asignarle por defecto (`_prepare_picking_default_values`) `transfer_reason_id` = `other_causes` y `other_causes_transfer_reason` = «Devolución» (texto fijo, sin traducir; solo si el motivo existe). Estos valores NO DEBEN (MUST NOT) aplicarse al cambio (exchange), que usa `_prepare_picking_default_values_based_on`. El campo `transfer_reason_id` y el texto son visibles y editables también en las devoluciones de entrada, y el texto es obligatorio con «Otras causas» en salidas y devoluciones. Además, el campo `type_of_return` del traslado original DEBE (MUST) computarse desde las cantidades devueltas (`qty_return` de `stock.move`): `n/a` sin devoluciones, `total` cuando todas las líneas devolvieron su cantidad completa y `partial` en cualquier otro caso.
 
 #### Scenario: Devolución completa
 
@@ -225,6 +254,16 @@ El wizard `stock.return.picking` DEBE (MUST) marcar con `is_return = True` el tr
 
 - **WHEN** se devuelve solo parte de las cantidades
 - **THEN** el traslado original queda con `type_of_return = partial`
+
+#### Scenario: Valores por defecto de la devolución
+
+- **WHEN** se crea una devolución con el asistente
+- **THEN** el nuevo traslado tiene motivo `other_causes` y texto «Devolución», tanto si es a proveedor como de cliente
+
+#### Scenario: Cambio desde una recepción
+
+- **WHEN** se crea un cambio (exchange) desde una recepción
+- **THEN** el traslado del cambio no recibe esos valores por defecto
 
 ### Requirement: Tipo de comprobante ofrecido según operación y devolución
 
