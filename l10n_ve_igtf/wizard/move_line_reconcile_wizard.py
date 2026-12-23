@@ -89,7 +89,6 @@ class L10nVeReconcileWizard(models.TransientModel):
 class L10nVeReconcileWizardPlan(models.TransientModel):
     _inherit = "l10n_ve.reconcile.wizard.plan"
 
-    company_currency_id = fields.Many2one(related="document_id.company_currency_id")
     revalorize_applies = fields.Boolean(compute="_compute_revalorize_applies", store=True)
     revalorize_choice = fields.Selection(
         REVALORIZE_CHOICES, string="Bs. advance amount to apply",

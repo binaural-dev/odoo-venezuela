@@ -29,18 +29,24 @@ class AccountMove(models.Model):
         """Lo que se muestra de un cruce ensayado: diferencial, fechas movidas y la llave que
         identifica ese resultado. Devuelve (hay que mostrarlo, info)."""
         summary = self._l10n_ve_exchange_since(company, documents, snapshot)
-        has_exchange = not company.currency_id.is_zero(summary['native']) or bool(
-            company.foreign_currency_id and not company.foreign_currency_id.is_zero(summary['foreign']))
+        has_exchange = self._l10n_ve_exchange_is_recorded(company, summary)
         info = dict(summary, has_exchange=has_exchange, shifts=shifts)
         info['key'] = '%s|%s|%s|%s%s' % (
             summary['native'], summary['foreign'], summary['date'], self._l10n_ve_date_shift_key(shifts), extra_key)
         return has_exchange or bool(shifts), info
 
     @api.model
-    def _l10n_ve_exchange_since(self, company, documents, snapshot):
+    def _l10n_ve_exchange_is_recorded(self, company, summary):
+        """True if `summary` ({'native', 'foreign'}) records an exchange difference in either currency."""
+        return not company.currency_id.is_zero(summary['native']) or bool(
+            company.foreign_currency_id and not company.foreign_currency_id.is_zero(summary['foreign']))
+
+    @api.model
+    def _l10n_ve_exchange_since(self, company, documents, snapshot, created=None):
         """Exchange difference recorded since `snapshot` by the crosses that touch `documents` (or the
-        moves created since), summed as the review shows it. Used for a whole cross and for each credit."""
-        all_documents = documents | self.search([('id', '>', snapshot[0])])
+        moves created since, `created` when already searched), summed as the review shows it. Used for a
+        whole cross and for each credit."""
+        all_documents = documents | (self._l10n_ve_created_since(snapshot) if created is None else created)
         rows = self._l10n_ve_exchange_rows_since(snapshot, all_documents)
         return self._l10n_ve_exchange_preview_summary({'rows': rows, 'error': False}, company)
 

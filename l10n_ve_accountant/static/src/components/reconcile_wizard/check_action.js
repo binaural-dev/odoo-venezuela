@@ -4,14 +4,13 @@
 import { registry } from "@web/core/registry";
 import { FormViewDialog } from "@web/views/view_dialogs/form_view_dialog";
 
-// The verification windows open (at most one): their close functions.
-const openChecks = new Set();
+// Close function of the open verification window, if any.
+let closeCheck = null;
 
 function closeChecks() {
-    for (const close of [...openChecks]) {
-        close();
-    }
-    openChecks.clear();
+    const close = closeCheck;
+    closeCheck = null;
+    close?.();
 }
 
 /**
@@ -34,9 +33,15 @@ function openReconcileCheck(env, action) {
             canExpand: false,
             size: "xl",
         },
-        { onClose: () => openChecks.delete(close) }
+        {
+            onClose: () => {
+                if (closeCheck === close) {
+                    closeCheck = null;
+                }
+            },
+        }
     );
-    openChecks.add(close);
+    closeCheck = close;
 }
 
 registry.category("actions").add("l10n_ve_reconcile_check", openReconcileCheck);
