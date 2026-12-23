@@ -8,14 +8,13 @@
     """,
     "license": "LGPL-3",
     "category": "Accounting",
-    "version": "19.0.1.0.5",
+    "version": "19.0.1.0.4",
     "author": "binaural-dev",
     "website": "https://binauraldev.com",
     "depends": [
         "iot",
         "account",
         "web",
-        "l10n_ve_mf_base",
         "l10n_ve_invoice",
         "l10n_ve_tax_payer",
         "l10n_ve_stock_account",
@@ -23,6 +22,7 @@
     "data": [
         "security/ir.model.access.csv",
         "data/iot_port.xml",
+        "views/account_tax.xml",
         "views/account_move.xml",
         "views/iot_device.xml",
         "views/iot_box.xml",

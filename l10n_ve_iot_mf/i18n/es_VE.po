@@ -233,6 +233,11 @@ msgstr ""
 "                                y es usado para pagar facturas y notas de credito"
 
 #. module: l10n_ve_iot_mf
+#: model:ir.model.fields,field_description:l10n_ve_iot_mf.field_account_tax__fiscal_code
+msgid "Fiscal Code"
+msgstr "Código en Maquina fiscal"
+
+#. module: l10n_ve_iot_mf
 #: model:ir.model.fields,field_description:l10n_ve_iot_mf.field_account_bank_statement_line__iot_mf
 #: model:ir.model.fields,field_description:l10n_ve_iot_mf.field_account_move__iot_mf
 #: model:ir.model.fields,field_description:l10n_ve_iot_mf.field_account_payment__iot_mf
