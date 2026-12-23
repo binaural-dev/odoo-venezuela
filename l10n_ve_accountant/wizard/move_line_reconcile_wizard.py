@@ -174,13 +174,18 @@ class L10nVeReconcileWizard(models.TransientModel):
             'context': dict(clean_context(self.env.context), dialog_size='extra-large'),
         }
 
+    @api.model
+    def _l10n_ve_sorted_documents(self, documents):
+        """Oldest document first, as the credits are applied."""
+        return documents.sorted(lambda m: (m.invoice_date or m.date, m.id))
+
     @api.depends('available_document_ids')
     def _compute_document_ids(self):
         """Por defecto, las facturas, notas de débito y recibos; una nota de crédito o una
         factura que otra factura elegida ofrece como crédito queda como crédito."""
         for wizard in self:
             # In an onchange the documents come as new records: the invoice's widget only reads real ones.
-            documents = wizard.available_document_ids._origin.sorted(lambda m: (m.invoice_date or m.date, m.id))
+            documents = self._l10n_ve_sorted_documents(wizard.available_document_ids._origin)
             debts = documents.filtered(lambda m: m.move_type not in ('out_refund', 'in_refund'))
             chosen = self.env['account.move']
             offered = self.env['account.move.line']
@@ -197,7 +202,7 @@ class L10nVeReconcileWizard(models.TransientModel):
     @api.depends('document_ids', 'move_line_ids')
     def _compute_plan(self):
         for wizard in self:
-            documents = wizard.document_ids._origin.sorted(lambda m: (m.invoice_date or m.date, m.id))
+            documents = self._l10n_ve_sorted_documents(wizard.document_ids._origin)
             anchors = self.env['account.move.line'].concat(
                 *[move._l10n_ve_reconcile_pay_term_lines() for move in documents])
             selected = wizard.move_line_ids._origin
@@ -251,9 +256,9 @@ class L10nVeReconcileWizard(models.TransientModel):
         return ''
 
     def _l10n_ve_apply_plan(self):
-        """Aplica cada crédito como «Agregar» en su factura. Devuelve (último resultado, montos
-        aplicados por línea del plan en la moneda del documento, {lo que queda de cada crédito por línea
-        del plan, cómo queda cada factura})."""
+        """Aplica cada crédito como «Agregar» en su factura. Devuelve (último resultado, {montos aplicados
+        por línea del plan en la moneda del documento, lo que queda de cada crédito, lo que ofrecía la
+        factura, su diferencial y cómo queda cada factura})."""
         Move = self.env['account.move']
         company = self.company_id
         result = None
@@ -270,7 +275,7 @@ class L10nVeReconcileWizard(models.TransientModel):
             move, line = plan.document_id, plan.line_id
             # What the invoice offers for this credit at this point, after the rows before it.
             available[plan.id] = dict(move._l10n_ve_reconcile_candidates()).get(line, 0.0)
-            if line.reconciled or move.payment_state not in ('not_paid', 'partial'):
+            if line.reconciled or not move._l10n_ve_reconcile_is_document():
                 applied[plan.id] = 0.0
                 credit_left[plan.id] = abs(line.amount_residual_currency)
                 continue
@@ -282,10 +287,11 @@ class L10nVeReconcileWizard(models.TransientModel):
             result = self._l10n_ve_apply_credit(plan, partial(
                 move.with_context(env_context, **self._l10n_ve_plan_context(plan)).js_assign_outstanding_line,
                 line.id))
+            created = Move._l10n_ve_created_since(snapshot)
             exchange[plan.id] = dict(
-                Move._l10n_ve_exchange_since(company, move | line.move_id, snapshot),
+                Move._l10n_ve_exchange_since(company, move | line.move_id, snapshot, created=created),
                 shifts=Move._l10n_ve_kept_shifts(
-                    shifts[shifts_before:], Move._l10n_ve_created_targets(snapshot)) if shifts else [],
+                    shifts[shifts_before:], Move._l10n_ve_created_targets(snapshot, created=created)) if shifts else [],
             )
             applied[plan.id] = before - move.amount_residual
             credit_left[plan.id] = abs(line.amount_residual_currency)
@@ -297,41 +303,34 @@ class L10nVeReconcileWizard(models.TransientModel):
             'residual_after_company': abs(move.amount_residual_signed),
             'payment_state': move.payment_state,
         } for move in documents]
-        return result, applied, {
-            'credit_left': credit_left, 'available': available, 'exchange': exchange, 'summary': summary}
+        return result, {'applied': applied, 'credit_left': credit_left, 'available': available,
+                        'exchange': exchange, 'summary': summary}
 
     # ------------------------------------------------------------------ rehearsal
-
-    def _l10n_ve_documents(self):
-        return self.document_ids | self._l10n_ve_plan_to_apply().line_id.move_id
 
     def _l10n_ve_run(self, acknowledged_key):
         """Ensaya el plan de verdad (`_l10n_ve_exchange_attempt`). Se conserva si no hay nada que
         avisar o si coincide con lo ya mostrado y aceptado; si no, se deshace y se guarda lo que
         hay que mostrar."""
         self.ensure_one()
+        plan = self._l10n_ve_plan_to_apply()
+        if not plan:
+            raise UserError(_("Select at least one credit to apply."))
         Move = self.env['account.move']
-        documents = self._l10n_ve_documents()
+        documents = self.document_ids | plan.line_id.move_id
         snapshot = Move._l10n_ve_exchange_snapshot()
         company = self.company_id
 
         def review(result, shifts):
             # The amounts applied per credit are part of what was shown.
-            applied = result[1]
             needed, info = Move._l10n_ve_exchange_review_info(
                 company, documents, snapshot, shifts,
-                extra_key='|%s|%s' % (sorted(applied.items()), self._l10n_ve_review_choices_key()))
-            info['applied'] = applied
-            info.update(result[2])
+                extra_key='|%s|%s' % (sorted(result[1]['applied'].items()), self._l10n_ve_review_choices_key()))
+            info.update(result[1])
             return acknowledged_key is not None and (not needed or info['key'] == acknowledged_key), info
 
         kept, result, info = Move._l10n_ve_exchange_attempt(self._l10n_ve_apply_plan, review, documents=documents)
-        if kept:
-            # A kept cross can come from a rehearsal that was rolled back and run again (a step that
-            # takes a number): recompute the documents' residual and payment state from the database,
-            # so the result does not depend on the order the pending computes ran in.
-            self._l10n_ve_recompute_states(documents)
-        else:
+        if not kept:
             self._l10n_ve_show(info)
         return kept, result and result[0]
 
@@ -349,27 +348,34 @@ class L10nVeReconcileWizard(models.TransientModel):
 
     def _l10n_ve_show(self, info):
         company = self.company_id
-        credit_left = info.get('credit_left', {})
+        Move = self.env['account.move']
+        rows = []
         for plan in self.plan_ids:
-            plan.applied = info['applied'].get(plan.id, 0.0)
-            plan.credit_left = credit_left.get(plan.id, abs(plan.line_id.amount_residual_currency))
-            plan.available = info.get('available', {}).get(plan.id, plan.amount)
-            exchange = info.get('exchange', {}).get(plan.id)
-            recorded = exchange and (not company.currency_id.is_zero(exchange['native']) or bool(
-                company.foreign_currency_id and not company.foreign_currency_id.is_zero(exchange['foreign'])))
-            plan.exchange_native = exchange['native'] if recorded else 0.0
-            plan.exchange_foreign = exchange['foreign'] if recorded else 0.0
-            plan.exchange_document = self._l10n_ve_exchange_row_label(exchange) if recorded else False
-            plan.exchange_date = exchange['date'] if recorded else False
-            plan.exchange_date_warning = recorded and self.env['account.move']._l10n_ve_date_shift_short(
-                exchange['shifts'])
+            exchange = info['exchange'].get(plan.id)
+            vals = {
+                'applied': info['applied'].get(plan.id, 0.0),
+                'credit_left': info['credit_left'].get(plan.id, abs(plan.line_id.amount_residual_currency)),
+                'available': info['available'].get(plan.id, plan.amount),
+                'exchange_native': 0.0, 'exchange_foreign': 0.0, 'exchange_document': False,
+                'exchange_date': False, 'exchange_date_warning': False,
+            }
+            if exchange and Move._l10n_ve_exchange_is_recorded(company, exchange):
+                vals.update(
+                    exchange_native=exchange['native'],
+                    exchange_foreign=exchange['foreign'],
+                    exchange_document=self._l10n_ve_exchange_row_label(exchange),
+                    exchange_date=exchange['date'],
+                    exchange_date_warning=Move._l10n_ve_date_shift_short(exchange['shifts']),
+                )
+            rows.append(fields.Command.update(plan.id, vals))
+        self.write({'plan_ids': rows})
         self.write(dict(
             exchange_native_shown=any(not company.currency_id.is_zero(plan.exchange_native) for plan in self.plan_ids),
             exchange_foreign_shown=bool(company.foreign_currency_id) and any(
                 not company.foreign_currency_id.is_zero(plan.exchange_foreign) for plan in self.plan_ids),
             **self._l10n_ve_review_shown_values(
                 company, info, _("Applying these credits will record an exchange difference: %s.")),
-            summary_ids=[fields.Command.clear()] + [fields.Command.create(vals) for vals in info.get('summary', [])],
+            summary_ids=[fields.Command.clear()] + [fields.Command.create(vals) for vals in info['summary']],
         ))
 
     def _l10n_ve_exchange_row_label(self, exchange):
@@ -403,8 +409,6 @@ class L10nVeReconcileWizard(models.TransientModel):
 
         It is the only rehearsal before «Conciliar»: changing credits or options in the plan rehearses nothing."""
         self.ensure_one()
-        if not self._l10n_ve_plan_to_apply():
-            raise UserError(_("Select at least one credit to apply."))
         self.write({'acknowledged': False, 'changed': False})
         self._l10n_ve_run(acknowledged_key=None)
         return self._l10n_ve_check_action()
@@ -424,8 +428,6 @@ class L10nVeReconcileWizard(models.TransientModel):
 
     def action_reconcile(self):
         self.ensure_one()
-        if not self._l10n_ve_plan_to_apply():
-            raise UserError(_("Select at least one credit to apply."))
         if (self.message or self.date_message) and not self.acknowledged:
             raise UserError(_(
                 "Confirm that you have reviewed the exchange difference and the posting dates before reconciling."))

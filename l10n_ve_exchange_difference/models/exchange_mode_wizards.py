@@ -106,13 +106,12 @@ class ExchangeModeMixin(models.AbstractModel):
 class ExchangeModeChoiceMixin(models.AbstractModel):
     """The choice itself, for the windows that show the rehearsed cross before saving it (the review
     of the invoice's cross and «Conciliar» from Journal Items). Each one says on which of its fields the
-    documents depend (`_l10n_ve_exchange_mode_depends` and `_l10n_ve_exchange_documents_depends`)."""
+    documents depend (`_l10n_ve_exchange_depends`)."""
     _name = 'l10n_ve.exchange.mode.choice.mixin'
     _inherit = 'l10n_ve.exchange.mode.mixin'
     _description = "Choice of how the exchange difference is recorded"
     # The mixin has no fields of its own to depend on: each window sets them.
-    _l10n_ve_exchange_mode_depends = ()
-    _l10n_ve_exchange_documents_depends = ()
+    _l10n_ve_exchange_depends = ()
 
     exchange_mode = fields.Selection(
         EXCHANGE_MODES,
@@ -125,19 +124,19 @@ class ExchangeModeChoiceMixin(models.AbstractModel):
     exchange_correlative_allowed = fields.Boolean(compute='_compute_exchange_correlative_allowed')
     exchange_note_correlative = fields.Char(string="Note control number", help=CORRELATIVE_HELP)
 
-    @api.depends(lambda self: self._l10n_ve_exchange_mode_depends)
+    @api.depends(lambda self: self._l10n_ve_exchange_depends)
     def _compute_exchange_mode(self):
         # Shown again after a change of option: it keeps the option that was chosen.
         mode = self.env.context.get(MODE_CONTEXT_KEY)
         for wizard in self:
             wizard.exchange_mode = mode or wizard._l10n_ve_exchange_default_mode()
 
-    @api.depends(lambda self: self._l10n_ve_exchange_documents_depends)
+    @api.depends(lambda self: self._l10n_ve_exchange_depends)
     def _compute_exchange_note_available(self):
         for wizard in self:
             wizard.exchange_note_available = wizard._l10n_ve_exchange_note_is_available()
 
-    @api.depends(lambda self: self._l10n_ve_exchange_documents_depends)
+    @api.depends(lambda self: self._l10n_ve_exchange_depends)
     def _compute_exchange_correlative_allowed(self):
         for wizard in self:
             wizard.exchange_correlative_allowed = wizard._l10n_ve_exchange_correlative_is_allowed()
@@ -211,8 +210,7 @@ class AccountPaymentRegister(models.TransientModel):
 class ExchangeReviewWizard(models.TransientModel):
     _name = 'l10n_ve.exchange.review.wizard'
     _inherit = ['l10n_ve.exchange.review.wizard', 'l10n_ve.exchange.mode.choice.mixin']
-    _l10n_ve_exchange_mode_depends = ('move_id', 'line_id', 'move_line_ids', 'company_id')
-    _l10n_ve_exchange_documents_depends = _l10n_ve_exchange_mode_depends
+    _l10n_ve_exchange_depends = ('move_id', 'line_id', 'move_line_ids', 'company_id')
 
     exchange_mode_shown = fields.Selection(EXCHANGE_MODES, readonly=True)
 
@@ -284,8 +282,7 @@ class L10nVeReconcileWizardPlan(models.TransientModel):
     queda lo establecido."""
     _name = 'l10n_ve.reconcile.wizard.plan'
     _inherit = ['l10n_ve.reconcile.wizard.plan', 'l10n_ve.exchange.mode.choice.mixin']
-    _l10n_ve_exchange_mode_depends = ('document_id', 'line_id')
-    _l10n_ve_exchange_documents_depends = _l10n_ve_exchange_mode_depends
+    _l10n_ve_exchange_depends = ('document_id', 'line_id')
 
     company_id = fields.Many2one(related='wizard_id.company_id')
 

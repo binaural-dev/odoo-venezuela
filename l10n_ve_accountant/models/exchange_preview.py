@@ -224,9 +224,16 @@ class AccountMove(models.Model):
         return False, None, info
 
     @api.model
-    def _l10n_ve_created_targets(self, snapshot):
-        """Journal and date of the entries created since `snapshot`, for `_l10n_ve_kept_shifts`."""
-        return {(m.journal_id.id, m.date) for m in self.sudo().search([('id', '>', snapshot[0])])}
+    def _l10n_ve_created_since(self, snapshot):
+        """Entries created since `snapshot`."""
+        return self.sudo().search([('id', '>', snapshot[0])])
+
+    @api.model
+    def _l10n_ve_created_targets(self, snapshot, created=None):
+        """Journal and date of the entries created since `snapshot` (`created` when already searched), for
+        `_l10n_ve_kept_shifts`."""
+        created = self._l10n_ve_created_since(snapshot) if created is None else created
+        return {(m.journal_id.id, m.date) for m in created}
 
     @api.model
     def _l10n_ve_kept_shifts(self, shifts, targets):
@@ -472,3 +479,35 @@ class AccountMoveLine(models.Model):
             'journal_id': self._get_exchange_journal(company).id,
             'company_id': company.id,
         }
+
+
+def _rehearsed_number(record, sequence):
+    """The number `record` (an `ir.sequence` or its date range) would give now, without taking it, while a
+    rehearsal that may be rolled back is running; None otherwise. Only `standard` sequences need it: their
+    `nextval` is not undone by the rollback, while a `no_gap` one is a row update the rollback undoes. Taking
+    no number marks the rehearsal so that, if it is kept, it is run again for real and the number is taken
+    then. Each call of the same rehearsal gives the next number, so later documents see the real ones."""
+    rehearsal = getattr(record.env.cr, REHEARSAL_ATTR, None)
+    if rehearsal is None or sequence.implementation != 'standard':
+        return None
+    record.env['account.move']._l10n_ve_skip_external()
+    taken = rehearsal.setdefault('sequence_numbers', {})
+    key = (record._name, record.id)
+    taken[key] = taken.get(key, -1) + 1
+    return sequence.get_next_char(record.number_next_actual + taken[key] * sequence.number_increment)
+
+
+class IrSequence(models.Model):
+    _inherit = 'ir.sequence'
+
+    def _next_do(self):
+        name = _rehearsed_number(self, self)
+        return super()._next_do() if name is None else name
+
+
+class IrSequenceDateRange(models.Model):
+    _inherit = 'ir.sequence.date_range'
+
+    def _next(self):
+        name = _rehearsed_number(self, self.sequence_id)
+        return super()._next() if name is None else name
