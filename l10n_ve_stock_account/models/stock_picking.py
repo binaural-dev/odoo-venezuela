@@ -1158,7 +1158,7 @@ class StockPicking(models.Model):
             else:
                 picking.is_consignment = False
 
-    @api.depends("transfer_reason_id")
+    @api.depends("transfer_reason_id", "is_return", "operation_code")
     def _compute_is_dispatch_guide(self):
         consignment_reason = self.env.ref(
             "l10n_ve_stock_account.transfer_reason_consignment",
@@ -1176,16 +1176,18 @@ class StockPicking(models.Model):
                 if picking.is_dispatch_guide is None
                 else picking.is_dispatch_guide
             )
+            if picking.is_return:
+                # Una devolucion (a proveedor o de cliente) no es guia de despacho ni consume
+                # numero de guia, aunque lleve «Otras causas»: se valida y listo. La guia, si se
+                # imprime, sigue mostrando el texto de «Otras causas».
+                picking.is_dispatch_guide = False
+                continue
             if picking.document == "invoice":
                 picking.is_dispatch_guide = False
                 continue
             elif picking.document == "dispatch_guide":
                 picking.is_dispatch_guide = True
                 continue
-            elif picking.operation_code == "incoming":
-                # La devolucion de cliente no es guia de despacho: no consume
-                # numero de guia aunque lleve «Otras causas».
-                picking.is_dispatch_guide = False
             elif (
                 picking.transfer_reason_id
                 and (
