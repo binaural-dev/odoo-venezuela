@@ -3590,7 +3590,7 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
         self.assertEqual(additional_information[0]["campo"], "PDF")
         parsed = ast.literal_eval(additional_information[0]["valor"])
         self.assertEqual(parsed, {"Orservaciones": "Nota de factura"})
-        self.assertNotIn("Orden Info adicional", parsed)
+        self.assertNotIn("OrdenInfoAdicional", parsed)
 
     def test_prepare_additional_information_strips_whitespace_only_additional_info(self):
         """Solo espacios en tfhka_additional_info equivale a vacio: no envia Orden Info adicional."""
@@ -3602,7 +3602,7 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
         invoice.tfhka_additional_info = "   \n\t  "
         additional_information = self.env["tfhka.document.service"]._prepare_additional_information(invoice)
         parsed = ast.literal_eval(additional_information[0]["valor"])
-        self.assertNotIn("Orden Info adicional", parsed)
+        self.assertNotIn("OrdenInfoAdicional", parsed)
 
     def test_prepare_additional_information_includes_orden_info_and_preserves_observations(self):
         """Con tfhka_additional_info, envia Orden Info adicional sin pisar Orservaciones (Escenario 2 y 5, ta-84817)."""
@@ -3620,7 +3620,7 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
             ast.literal_eval(additional_information[0]["valor"]),
             {
                 "Orservaciones": "Observacion general",
-                "Orden Info adicional": "Entrega en horario matutino",
+                "OrdenInfoAdicional": "Entrega en horario matutino",
             },
         )
 
@@ -3635,7 +3635,7 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
         invoice.tfhka_additional_info = text
         additional_information = self.env["tfhka.document.service"]._prepare_additional_information(invoice)
         parsed = ast.literal_eval(additional_information[0]["valor"])
-        self.assertEqual(parsed["Orden Info adicional"], text)
+        self.assertEqual(parsed["OrdenInfoAdicional"], text)
 
     def test_generate_document_data_uses_latest_additional_info(self):
         """Integracion: al editar tfhka_additional_info antes de digitalizar se envia el ultimo valor (Escenario 4, ta-84817)."""
@@ -3657,7 +3657,7 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
             self.assertEqual(len(info_adicional), 1)
             self.assertEqual(info_adicional[0]["campo"], "PDF")
             self.assertEqual(
-                ast.literal_eval(info_adicional[0]["valor"])["Orden Info adicional"],
+                ast.literal_eval(info_adicional[0]["valor"])["OrdenInfoAdicional"],
                 "Pedido urgente actualizado",
             )
 

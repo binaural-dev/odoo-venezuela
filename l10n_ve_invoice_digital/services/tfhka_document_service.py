@@ -1242,7 +1242,7 @@ class TfhkaDocumentService(models.AbstractModel):
         pdf_values = {"Orservaciones": narration}
         additional_info_text = (invoice.tfhka_additional_info or "").strip()
         if additional_info_text:
-            pdf_values["Orden Info adicional"] = additional_info_text
+            pdf_values["OrdenInfoAdicional"] = additional_info_text
         return pdf_values
 
     def _prepare_additional_information(self, invoice):
