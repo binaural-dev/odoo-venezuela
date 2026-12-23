@@ -1214,17 +1214,6 @@ msgid "Record as"
 msgstr "Registrar como"
 
 #. module: l10n_ve_exchange_difference
-#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_l10n_ve_reconcile_wizard_form_exchange_mode
-msgid ""
-"Where the company and the contact allow the note, choose in «Record as» a debit/credit note or a\n"
-"                    journal entry for each credit. The note only carries the native amount: the alternate one always\n"
-"                    goes in a journal entry."
-msgstr ""
-"Donde la compañía y el contacto permiten la nota, elija en «Registrar como» "
-"una nota de débito/crédito o un asiento contable para cada crédito. La nota "
-"solo lleva el monto nativo: el alterno siempre va en un asiento contable."
-
-#. module: l10n_ve_exchange_difference
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard_plan__company_id
 msgid "Company"
 msgstr "Compañía"
@@ -1243,3 +1232,20 @@ msgstr "Número de control visible"
 #: model:ir.model.fields,field_description:l10n_ve_exchange_difference.field_l10n_ve_reconcile_wizard__exchange_document_shown
 msgid "Exchange Document Shown"
 msgstr "Documento del diferencial visible"
+
+#. module: l10n_ve_exchange_difference
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_l10n_ve_reconcile_wizard_form_exchange_mode
+msgid "Verify again"
+msgstr "Verificar de nuevo"
+
+#. module: l10n_ve_exchange_difference
+#: model_terms:ir.ui.view,arch_db:l10n_ve_exchange_difference.view_l10n_ve_reconcile_wizard_form_exchange_mode
+msgid ""
+"Where the company and the contact allow the note, choose in «Record as» a debit/credit note or a\n"
+"                    journal entry for each credit. The note only carries the native amount: the alternate one always\n"
+"                    goes in a journal entry. After changing it, <b>Verify again</b> shows the new result."
+msgstr ""
+"Donde la compañía y el contacto permiten la nota, elija en «Registrar como» "
+"una nota de débito/crédito o un asiento contable para cada crédito. La nota "
+"solo lleva el monto nativo: el alterno siempre va en un asiento contable. "
+"Después de cambiarla, <b>Verificar de nuevo</b> muestra el resultado nuevo."

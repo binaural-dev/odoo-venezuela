@@ -1,10 +1,12 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from odoo import Command
 from odoo.exceptions import UserError
 from odoo.tests import Form, TransactionCase, tagged
 
 from .common_rates import set_rate
+from .common_reconcile_from_journal_items import acknowledge, shows_check, verify
 from .test_foreign_exchange_diff import ForeignExchangeDiffMixin
 
 
@@ -93,15 +95,15 @@ class TestReconcileFromJournalItems(ForeignExchangeDiffMixin, TransactionCase):
         lines = self.env["account.move.line"].concat(*[self._line(r) for r in records])
         action = lines.action_reconcile()
         self.assertEqual(action.get("res_model"), "l10n_ve.reconcile.wizard")
-        return self.env["l10n_ve.reconcile.wizard"].browse(action["res_id"])
+        wizard = self.env["l10n_ve.reconcile.wizard"].browse(action["res_id"])
+        if wizard._l10n_ve_plan_to_apply():
+            verify(wizard)
+        return wizard
 
     def _confirm(self, wizard):
-        if wizard.message or wizard.date_message:
-            with Form(wizard) as form:
-                form.acknowledged = True
+        acknowledge(wizard)
         result = wizard.action_reconcile()
-        self.assertNotEqual(result.get("res_model"), "l10n_ve.reconcile.wizard",
-                            "The result changed between the preview and the reconciliation.")
+        self.assertFalse(shows_check(result), "The result changed between the verification and the reconciliation.")
         return result
 
     def _exchange_bs(self, invoice):
@@ -187,7 +189,7 @@ class TestReconcileFromJournalItems(ForeignExchangeDiffMixin, TransactionCase):
             for index in range(len(form.plan_ids)):
                 with form.plan_ids.edit(index) as row:
                     row.apply = row.line_id == self._line(second)
-        wizard.action_preview()
+        verify(wizard)
         self._confirm(wizard)
         self.assertTrue(self._line(second).reconciled)
         self.assertFalse(self._line(first).reconciled)
@@ -275,6 +277,48 @@ class TestReconcileFromJournalItems(ForeignExchangeDiffMixin, TransactionCase):
         rejected = {row.line_id.move_id: row.reason for row in wizard.rejected_ids}
         self.assertIn("another company", rejected[independent_credit])
 
+    def test_only_verify_rehearses(self):
+        """Opening the window and ticking credits rehearse nothing: only «Verify» does, once, and it shows the
+        result in the verification window on top of the plan."""
+        invoice = self._invoice(100.0)
+        first, second = self._payment(40.0), self._payment(60.0)
+        Move = self.registry["account.move"]
+        original = Move._l10n_ve_exchange_attempt
+        calls = []
+
+        def counted(records, *args, **kwargs):
+            calls.append(records)
+            return original(records, *args, **kwargs)
+
+        with patch.object(Move, "_l10n_ve_exchange_attempt", counted):
+            action = (self._line(invoice) | self._line(first) | self._line(second)).action_reconcile()
+            wizard = self.env["l10n_ve.reconcile.wizard"].browse(action["res_id"])
+            with Form(wizard) as form:
+                for index in range(len(form.plan_ids)):
+                    with form.plan_ids.edit(index) as row:
+                        row.apply = row.line_id == self._line(second)
+            self.assertFalse(calls, "Opening and choosing credits rehearse nothing")
+            self.assertFalse(wizard.summary_ids)
+            result = wizard.action_verify()
+            self.assertEqual(len(calls), 1)
+        self.assertTrue(shows_check(result))
+        self.assertEqual(result["params"]["res_id"], wizard.id)
+        self.assertEqual(result["params"]["view_id"],
+                         self.env.ref("l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form").id)
+        self.assertEqual(wizard.summary_ids.document_id, invoice)
+        self.assertEqual(wizard.plan_ids.filtered("apply").applied, 60.0)
+        # «Back» closes only the verification: nothing is saved and the plan stays as it was.
+        self.assertEqual(wizard.action_back(), {"type": "ir.actions.client", "tag": "l10n_ve_reconcile_back"})
+        self.assertFalse(self._line(second).reconciled)
+        self.assertEqual(wizard.plan_ids.filtered("apply").line_id, self._line(second))
+        result = self._confirm(wizard)
+        self.assertEqual(result, {"type": "ir.actions.client", "tag": "l10n_ve_reconcile_done",
+                                  "params": {"next": {"type": "ir.actions.act_window_close"}}},
+                         "Reconciled: the verification closes, then the plan")
+        self.assertTrue(self._line(second).reconciled)
+        self.assertFalse(self._line(first).reconciled)
+        self.assertEqual(invoice.payment_state, "partial")
+
     def test_choosing_the_invoice_in_the_form_recomputes_the_plan(self):
         older = self._invoice(100.0, date=self.booking_date)
         newer = self._invoice(100.0, date=self.booking_date + timedelta(days=1))
@@ -288,7 +332,7 @@ class TestReconcileFromJournalItems(ForeignExchangeDiffMixin, TransactionCase):
             self.assertEqual(len(form.plan_ids), 1)
         self.assertEqual(wizard.plan_ids.document_id, newer)
         self.assertEqual(wizard.plan_ids.line_id, self._line(payment))
-        wizard.action_preview()
+        verify(wizard)
         self._confirm(wizard)
         self.assertEqual(newer.payment_state, "paid")
         self.assertEqual(older.payment_state, "not_paid")

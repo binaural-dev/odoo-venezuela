@@ -2430,6 +2430,7 @@ msgstr " y "
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_account_payment_register_form_l10n_ve_review
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_exchange_review_wizard_form
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
 msgid "The result changed since it was shown: review it again."
 msgstr "El resultado cambió desde que se mostró: revíselo de nuevo."
 
@@ -2853,6 +2854,7 @@ msgstr "Créditos seleccionados"
 
 #. module: l10n_ve_accountant
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
 msgid "Credits to apply"
 msgstr "Créditos a aplicar"
 
@@ -2940,6 +2942,7 @@ msgstr "Motivo"
 #. odoo-python
 #: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
 msgid "Reconcile"
 msgstr "Conciliar"
 
@@ -3069,6 +3072,7 @@ msgstr "Cómo queda una factura después de conciliar desde Apuntes contables"
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_l10n_ve_reconcile_wizard__summary_ids
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
 msgid "How each invoice ends up"
 msgstr "Cómo queda cada factura"
 
@@ -3100,6 +3104,7 @@ msgstr "Diferencial cambiario que se muestra antes de guardar un cruce"
 
 #. module: l10n_ve_accountant
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
 msgid ""
 "Each payment or advance records its own exchange difference, shown on its row. These are the\n"
 "                    totals."
@@ -3205,16 +3210,48 @@ msgstr ""
 "diferencial»."
 
 #. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
+msgid "Back"
+msgstr "Volver"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/wizard/move_line_reconcile_wizard.py:0
+msgid "Reconcile: verification"
+msgstr "Conciliar: verificación"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
+msgid ""
+"The cross was rehearsed without saving anything: every row shows what is available, what it\n"
+"                    applies, what is left of the credit and, in the columns with a colored header, its own exchange\n"
+"                    difference (green: gain, red: loss), what records it and its posting date. <b>Reconcile</b> only\n"
+"                    saves when the result is the one shown; <b>Back</b> returns to the credits."
+msgstr ""
+"El cruce se ensayó sin guardar nada: cada fila muestra lo disponible, lo que"
+" aplica, lo que queda del crédito y, en las columnas con el título en color,"
+" su propio diferencial cambiario (verde: ganancia, rojo: pérdida), con qué "
+"se registra y su fecha de publicación. <b>Conciliar</b> solo guarda si el "
+"resultado es el que se mostró; <b>Volver</b> regresa a los créditos."
+
+#. module: l10n_ve_accountant
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
 msgid ""
-"Tick or untick credits, change the invoices or an option and the cross is rehearsed again at once,\n"
-"                    without saving anything: every row shows again what is available, what it applies, what is left of\n"
-"                    the credit and, in the columns with a colored header, its own exchange difference (green: gain, red: loss), what\n"
-"                    records it and its posting date. <b>Reconcile</b> only saves when the result is the one shown."
+"Tick the credits to apply to each invoice. Nothing is computed or saved while you choose:\n"
+"                    <b>Verify</b> shows how everything ends up (what each credit applies, its exchange difference and\n"
+"                    how each invoice is left) in a window on top of this one, where you reconcile or go back."
 msgstr ""
-"Al marcar o desmarcar créditos, cambiar las facturas o una opción, el cruce "
-"se vuelve a ensayar en el acto, sin guardar nada: cada fila muestra de nuevo"
-" lo disponible, lo que aplica, lo que queda del crédito y, en las columnas "
-"con el título en color, su propio diferencial cambiario (verde: ganancia, "
-"rojo: pérdida), con qué se registra y su fecha de publicación. "
-"<b>Conciliar</b> solo guarda si el resultado es el que se mostró."
+"Marque los créditos que se aplican a cada factura. Mientras elige no se "
+"calcula ni se guarda nada: <b>Verificar</b> muestra cómo queda todo (lo que "
+"aplica cada crédito, su diferencial cambiario y cómo queda cada factura) en "
+"una ventana encima de esta, donde concilia o vuelve."
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_check_form
+msgid "Verification"
+msgstr "Verificación"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
+msgid "Verify"
+msgstr "Verificar"

@@ -8,6 +8,9 @@ from odoo.tests import tagged
 
 from odoo.addons.l10n_ve_accountant.tests.common_reconcile_from_journal_items import (
     ReconcileFromJournalItemsMixin,
+    acknowledge,
+    shows_check,
+    verify,
 )
 from . import test_igtf_partner_formal_VEF
 from . import test_igtf_partner_special_VEF
@@ -108,14 +111,15 @@ class TestJournalItemsAdvances(_rv.TestRevalorizeAlterAdvanceWizard):
             selection |= line
         action = selection.action_reconcile()
         self.assertEqual(action["res_model"], "l10n_ve.reconcile.wizard")
-        return self.env["l10n_ve.reconcile.wizard"].browse(action["res_id"])
+        wizard = self.env["l10n_ve.reconcile.wizard"].browse(action["res_id"])
+        if wizard._l10n_ve_plan_to_apply():
+            verify(wizard)
+        return wizard
 
     def _confirm(self, wizard):
-        if wizard.message or wizard.date_message:
-            with Form(wizard) as form:
-                form.acknowledged = True
+        acknowledge(wizard)
         result = wizard.action_reconcile()
-        self.assertNotEqual(result.get("res_model"), "l10n_ve.reconcile.wizard")
+        self.assertFalse(shows_check(result))
 
     def _manual_advance_entry(self, amount=5000.0):
         journal = self.env["account.journal"].search(
@@ -149,7 +153,7 @@ class TestJournalItemsAdvances(_rv.TestRevalorizeAlterAdvanceWizard):
         self.assertFalse(manual.matched_debit_ids | manual.matched_credit_ids)
 
     def _choose(self, wizard, choices):
-        """Pick the option of each advance row in the window ({payment: choice}) and recalculate."""
+        """Pick the option of each advance row in the window ({payment: choice}) and verify."""
         with Form(wizard) as form:
             for index in range(len(form.plan_ids)):
                 with form.plan_ids.edit(index) as row:
@@ -157,7 +161,7 @@ class TestJournalItemsAdvances(_rv.TestRevalorizeAlterAdvanceWizard):
                     payment = line.payment_id or line.move_id.origin_payment_advanced_payment_id
                     if payment in choices:
                         row.revalorize_choice = choices[payment]
-        wizard.action_preview()
+        verify(wizard)
 
     def test_mixed_asks_the_amount_and_follows_the_payment(self):
         historic = self._advance("mixed", revalorize=False)
@@ -229,9 +233,9 @@ class TestJournalItemsAdvances(_rv.TestRevalorizeAlterAdvanceWizard):
         with Form(wizard) as form:
             with form.plan_ids.edit(1) as row:
                 row.revalorize_choice = "revalorized" if row.revalorize_choice == "historic" else "historic"
-            form.acknowledged = True
+        acknowledge(wizard)
         result = wizard.action_reconcile()
-        self.assertEqual(result["res_model"], "l10n_ve.reconcile.wizard")
+        self.assertTrue(shows_check(result))
         self.assertTrue(wizard.changed)
         self.assertEqual(invoice.payment_state, "not_paid")
 
