@@ -68,7 +68,9 @@ class AccountJournal(models.Model):
                 )
             )
             journal.digital_invoice_lock = has_moves
-            if has_moves:
+            # Solo si hace falta: escribirlo dispara la validación de imprenta y
+            # el diario de una compañía que dejó TFHKA no se podría ni abrir.
+            if has_moves and not journal.digital_invoice:
                 journal.digital_invoice = True
 
     def write(self, vals):

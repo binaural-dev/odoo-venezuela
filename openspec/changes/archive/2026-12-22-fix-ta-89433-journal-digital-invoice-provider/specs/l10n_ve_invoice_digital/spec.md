@@ -9,6 +9,12 @@
 - **WHEN** se guarda un diario de venta con facturación digital y sin imprenta
 - **THEN** el sistema lo impide con un error que pide elegirla
 
+#### Scenario: Diario de una compañía que dejó TFHKA
+
+- **GIVEN** un diario sin imprenta con facturas ya digitalizadas en TFHKA y la compañía con TFHKA apagado
+- **WHEN** se abre el diario
+- **THEN** abre sin error, y la imprenta se pide solo al guardar cambios
+
 #### Scenario: Una sola imprenta instalada
 
 - **WHEN** solo TFHKA está instalada y se crea un diario
