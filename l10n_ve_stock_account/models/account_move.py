@@ -18,7 +18,7 @@ class AccountMove(models.Model):
     @api.depends("picking_ids")
     def _compute_guide_number(self):
         for record in self:
-            list_guide_number = [picking.guide_number for picking in record.picking_ids]
+            list_guide_number = [picking.guide_number for picking in record.picking_ids if picking.guide_number]
             record.guide_number = "/".join(list_guide_number)
 
     def _has_picking_invoicing_effects(self):

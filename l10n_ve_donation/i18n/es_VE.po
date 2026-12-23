@@ -1705,3 +1705,78 @@ msgstr "Recibidas"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_report_view_search
 msgid "Current Donations"
 msgstr "Vigentes"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_res_company__donation_withdrawal_vat_account_id
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_res_config_settings__donation_withdrawal_vat_account_id
+msgid "Donation Withdrawal VAT Expense Account"
+msgstr "Cuenta de gasto por IVA de retiros por donación"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_stock_move__donation_market_value
+msgid "Unit Market Value"
+msgstr "Valor de mercado unitario"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_stock_picking__donation_withdrawal_move_id
+msgid "Donation Withdrawal Document"
+msgstr "Documento de retiro por donación"
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid "Inventory withdrawal by donation"
+msgstr "Retiro de inventario por donación"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_receipt_body
+msgid "Inventory withdrawal document: "
+msgstr "Documento de retiro de inventario: "
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/res_company.py:0
+msgid ""
+"The Donation Withdrawal VAT Expense Account cannot be the output VAT account (%(account)s): the entry would be Debit output VAT / Credit output VAT and the output VAT would not be recorded. Choose an expense account."
+msgstr ""
+"La cuenta de gasto por IVA de retiros por donación no puede ser la cuenta del IVA débito fiscal (%(account)s): el asiento quedaría Debe IVA débito fiscal / Haber IVA débito fiscal y el débito fiscal no se registraría. Elija una cuenta de gasto."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid ""
+"The Unit Market Value of the product %(product)s is missing. It is required "
+"in every donation delivery, even if «Create Invoice» is not used: the "
+"delivery is not validated until it is set in the Unit Market Value column of"
+" its line."
+msgstr ""
+"Falta el valor de mercado unitario del producto %(product)s. Es obligatorio "
+"en toda entrega de donación, aunque no se use «Crear factura»: la entrega no"
+" se valida hasta indicarlo en la columna «Valor de mercado unitario» de su "
+"línea."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid ""
+"The Unit Market Value of the product %(product)s (%(value)s) is lower than "
+"its unit cost (%(cost)s). It is required in every donation delivery, even if"
+" «Create Invoice» is not used: the delivery is not validated until it is "
+"corrected in the Unit Market Value column of its line. It is proposed with "
+"the sales price of the product: if that price is lower than the cost, update"
+" it for the next deliveries."
+msgstr ""
+"El valor de mercado unitario del producto %(product)s (%(value)s) es menor "
+"que su costo unitario (%(cost)s). Es obligatorio en toda entrega de donación,"
+" aunque no se use «Crear factura»: la entrega no se valida hasta corregirlo "
+"en la columna «Valor de mercado unitario» de su línea. Se propone con el "
+"precio de venta del producto: si ese precio es menor que el costo, "
+"actualícelo para las próximas entregas."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid ""
+"Set the Donation Withdrawal VAT Expense Account in Settings > Dispatch Guide Settings to create the withdrawal document of a taxed product."
+msgstr ""
+"Configure la cuenta de gasto por IVA de retiros por donación en Ajustes > Ajustes de guía de despacho para crear el documento de retiro de un producto gravado."

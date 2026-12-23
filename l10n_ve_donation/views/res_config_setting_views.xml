@@ -50,4 +50,31 @@
             </xpath>
         </field>
     </record>
+
+    <!-- In the block of the Dispatch Guide Settings, next to the donation accounts. -->
+    <record id="l10n_ve_donation_withdrawal_inherit_l10n_ve_stock_account" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.inherit.l10n_ve_donation.withdrawal</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="l10n_ve_stock_account.l10n_ve_stock_inherit_l10n_ve_stock_account"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@id='l10n_ve_settings_internal_transfer_reason_id']" position="after">
+                <div class="col-12 col-lg-6 o_setting_box" id="l10n_ve_settings_donation_withdrawal_vat_account_id">
+                    <div class="o_setting_left_pane"/>
+                    <div class="o_setting_right_pane">
+                        <label for="donation_withdrawal_vat_account_id"/>
+                        <div class="text-muted">
+                            Debit account of the VAT entry of the inventory withdrawals by donation. It cannot be the output VAT account.
+                        </div>
+                        <div class="content-group">
+                            <div class="mt16">
+                                <field name="donation_withdrawal_vat_account_id"
+                                       options="{'no_create': True}"
+                                       domain="[('company_ids', 'parent_of', company_id)]"/>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </xpath>
+        </field>
+    </record>
 </odoo>

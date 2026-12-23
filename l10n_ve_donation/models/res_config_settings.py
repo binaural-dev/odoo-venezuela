@@ -22,6 +22,14 @@ class ResConfigSettings(models.TransientModel):
         readonly=False,
     )
 
+    donation_withdrawal_vat_account_id = fields.Many2one(
+        "account.account",
+        string="Donation Withdrawal VAT Expense Account",
+        related="company_id.donation_withdrawal_vat_account_id",
+        check_company=True,
+        readonly=False,
+    )
+
     @api.model_create_multi
     def create(self, vals_list):
         """The fields of the company are written one by one: the default
