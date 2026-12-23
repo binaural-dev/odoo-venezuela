@@ -4,7 +4,7 @@ from odoo.exceptions import UserError, ValidationError
 from odoo import Command, fields
 
 from .test_igtf_common_providers_special_VEF import IGTFTestCommon 
-from .form_helpers import set_payment_amount
+from .form_helpers import assert_not_offered_as_payment, assert_surplus_applied, assert_surplus_reconciled, set_payment_amount
 
 _logger = logging.getLogger(__name__)
 
@@ -343,7 +343,7 @@ class TestIGTFNEW(IGTFTestCommon):
         
         residual_advance = self.env['account.move'].search([('l10n_ve_exchange_foreign_diff_entry', '=', False)], order='id desc', limit=1)
         outstanding_line = residual_advance.line_ids.filtered(
-            lambda l: l.account_id == self.advance_supp_acc and l.credit > 0
+            lambda l: l.account_id == self.advance_supp_acc and l.debit > 0
         )
 
         invoice = self.env['account.move'].browse(invoice.id)
@@ -357,16 +357,18 @@ class TestIGTFNEW(IGTFTestCommon):
         
 
         expected_lines = [
-            {'account': self.advance_supp_acc, 'amount_currency': -470},
-            {'account': self.acc_payable,  'amount_currency': 470 },
+            {'account': self.advance_supp_acc, 'amount_currency': 470},
+            {'account': self.acc_payable, 'amount_currency': -470},
             
         ]
         self._assert_move_lines_equal(residual_advance, expected_lines)
+        assert_surplus_reconciled(self, payment, residual_advance)
 
         
         invoice_2 = self._create_invoice_usd(invoice_amount2)
         invoice_2.with_context(move_action_post_alert=True).action_post()
         invoice_2 = self.env['account.move'].browse(invoice_2.id)
+        assert_not_offered_as_payment(self, invoice_2, payment)
         invoice_2.with_context({}).js_assign_outstanding_line(outstanding_line.id)
 
        
@@ -379,6 +381,7 @@ class TestIGTFNEW(IGTFTestCommon):
         ]
         self._assert_move_lines_equal(cross_move_advance, expected_lines)
 
+        assert_surplus_applied(self, payment, residual_advance, 58.0)
         self.assert_invoice_values(invoice_2, 400, 0.0, 'paid')
 
     def test08_payment_from_invoice_with_igtf_journal_2(self):
@@ -410,7 +413,7 @@ class TestIGTFNEW(IGTFTestCommon):
         
         residual_advance = self.env['account.move'].search([('l10n_ve_exchange_foreign_diff_entry', '=', False)], order='id desc', limit=1)
         outstanding_line = residual_advance.line_ids.filtered(
-            lambda l: l.account_id == self.advance_supp_acc and l.credit > 0
+            lambda l: l.account_id == self.advance_supp_acc and l.debit > 0
         )
 
         invoice = self.env['account.move'].browse(invoice.id)
@@ -424,15 +427,17 @@ class TestIGTFNEW(IGTFTestCommon):
         
 
         expected_lines = [
-            {'account': self.advance_supp_acc, 'amount_currency': -470},
-            {'account': self.acc_payable,  'amount_currency': 470 },
+            {'account': self.advance_supp_acc, 'amount_currency': 470},
+            {'account': self.acc_payable, 'amount_currency': -470},
             
         ]
         self._assert_move_lines_equal(residual_advance, expected_lines)
+        assert_surplus_reconciled(self, payment, residual_advance)
 
         invoice_2 = self._create_invoice_usd(invoice_amount2)
         invoice_2.with_context(move_action_post_alert=True).action_post()
         invoice_2 = self.env['account.move'].browse(invoice_2.id)
+        assert_not_offered_as_payment(self, invoice_2, payment)
         invoice_2.with_context({}).js_assign_outstanding_line(outstanding_line.id)
 
        
@@ -445,6 +450,7 @@ class TestIGTFNEW(IGTFTestCommon):
         ]
         self._assert_move_lines_equal(cross_move_advance, expected_lines)
 
+        assert_surplus_applied(self, payment, residual_advance, 58.0)
         self.assert_invoice_values(invoice_2, 400.00, 0.0, 'paid')
 
         invoice_3 = self._create_invoice_usd(invoice_amount3)
@@ -613,16 +619,18 @@ class TestIGTFNEW(IGTFTestCommon):
         residual_advance = payment.advanced_move_ids[0]
 
         expected_lines = [
-            {'account': self.advance_supp_acc, 'amount_currency': -680.49},
-            {'account': self.acc_payable, 'amount_currency': 680.49},
+            {'account': self.advance_supp_acc, 'amount_currency': 680.49},
+            {'account': self.acc_payable, 'amount_currency': -680.49},
         ]
         self._assert_move_lines_equal(residual_advance, expected_lines)
+        assert_surplus_reconciled(self, payment, residual_advance)
 
 
         outstanding_line = residual_advance.line_ids.filtered(
-            lambda l: l.account_id == self.advance_supp_acc and l.credit > 0
+            lambda l: l.account_id == self.advance_supp_acc and l.debit > 0
         )
 
+        assert_not_offered_as_payment(self, invoice2, payment)
         invoice2.with_context({}).js_assign_outstanding_line(outstanding_line.id)
 
         cross_move = self.env['account.move'].search([], order='id desc', limit=2)
@@ -632,8 +640,9 @@ class TestIGTFNEW(IGTFTestCommon):
             {'account': self.acc_payable, 'amount_currency': 660.67},
             {'account': self.acc_igtf_prov, 'amount_currency': 19.82 },
         ]
-        self._assert_move_lines_equal(cross_move[0], expected_lines)
+        self._assert_move_lines_equal(cross_move[1], expected_lines)
 
+        assert_surplus_applied(self, payment, residual_advance, 0.0)
         self.assert_invoice_values(invoice2, 545.35,  254.65, 'partial')
 
     def test11_payment_from_invoice_with_igtf_journal(self):
