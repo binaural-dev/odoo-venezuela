@@ -3,6 +3,8 @@ from odoo.exceptions import ValidationError, UserError
 import json
 import logging
 
+from ..services.tfhka_client import TfhkaConnectionError
+
 _logger = logging.getLogger(__name__)
 
 
@@ -114,7 +116,7 @@ class ResCompany(models.Model):
         _logger.info("TFHKA credentials validated successfully.")
 
     def _handle_tfhka_response(self, response, payload):
-        data = response.json()
+        data = self._get_tfhka_token_data(response, payload)
         success = response.status_code == 200 and data.get("codigo") == 200
         self.env["tfhka.api.client"]._log_call(
             self,
@@ -135,6 +137,30 @@ class ResCompany(models.Model):
                 raise ValidationError(_("Error processing TFHKA API response."))
         else:
             self._handle_tfhka_http_error(response, data)
+
+    def _get_tfhka_token_data(self, response, payload):
+        """JSON de la respuesta del token. Con la URL del portal en vez de la
+        de la API llega una página web, y el usuario veía un traceback (HT-01).
+
+        Es un error de conexión y no de datos para que la cola siga
+        reintentando sola cuando el servidor falla un momento."""
+        try:
+            data = response.json()
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            return data
+        self.env["tfhka.api.client"]._log_call(
+            self, "/Autenticacion", payload, None, response.status_code, response.text, False
+        )
+        raise TfhkaConnectionError(
+            _(
+                "The Factory did not return a valid answer when generating the token "
+                "(HTTP %(status_code)s). Check the URL in the settings: it must be the "
+                "address of the API, not the one of the portal.",
+                status_code=response.status_code,
+            )
+        )
 
     def _process_tfhka_response_data(self, data):
         if "token" in data:

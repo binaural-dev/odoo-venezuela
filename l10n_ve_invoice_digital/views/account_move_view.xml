@@ -88,9 +88,11 @@
         <field name="inherit_id" ref="account.view_invoice_tree"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='name']" position="after">
+                <field name="journal_is_tfhka" column_invisible="True"/>
                 <field name="tfhka_digitalization_state"
                        string="TFHKA Digitalization Status"
                        widget="badge"
+                       invisible="not journal_is_tfhka"
                        decoration-success="tfhka_digitalization_state == 'success'"
                        decoration-danger="tfhka_digitalization_state in ('error', 'data_error')"
                        decoration-info="tfhka_digitalization_state == 'processing'"
@@ -125,6 +127,8 @@
                         domain="[('tfhka_digitalization_state', '=', 'data_error')]"/>
                 <filter name="tfhka_digitalization_queued" string="TFHKA: Queued"
                         domain="[('tfhka_digitalization_state', '=', 'queued')]"/>
+                <filter name="tfhka_digitized" string="TFHKA: Digitized"
+                        domain="[('is_digitalized', '=', True)]"/>
                 <filter name="tfhka_digitalization_not_applicable" string="TFHKA: Not Applicable"
                         domain="[('tfhka_digitalization_state', '=', 'not_applicable')]"/>
             </xpath>
