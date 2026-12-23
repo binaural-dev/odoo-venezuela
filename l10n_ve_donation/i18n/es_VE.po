@@ -1754,6 +1754,7 @@ msgstr "Crear operaciones de donación"
 msgid "Go to Settings"
 msgstr "Ir a Ajustes"
 
+#. module: l10n_ve_donation
 #: model:ir.model.fields,field_description:l10n_ve_donation.field_res_company__donation_auto_credit_note
 #: model:ir.model.fields,field_description:l10n_ve_donation.field_res_config_settings__donation_auto_credit_note
 msgid "Create automatic credit note on donation sale"
