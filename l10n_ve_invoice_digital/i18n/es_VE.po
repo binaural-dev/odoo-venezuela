@@ -1764,6 +1764,16 @@ msgstr ""
 #. module: l10n_ve_invoice_digital
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid ""
+"The payment methods (formasPago) of %(invoice)s could not be built: "
+"%(error)s"
+msgstr ""
+"No se pudieron armar las formas de pago (formasPago) de %(invoice)s: "
+"%(error)s"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
 msgid " (series %s)"
 msgstr " (serie %s)"
 
@@ -1808,6 +1818,40 @@ msgstr ""
 "digitaliza. Suele ser el número de la secuencia del diario; difiere cuando "
 "el documento se envió con un número reservado en otro lado (p. ej. una "
 "factura hija de terceros, que toma el siguiente al de su padre)."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid ""
+"These payments of %(invoice)s have no journal entry, so they cannot be "
+"reported in formasPago:\n"
+"%(payments)s\n"
+"Set the payment account on the payment method of each journal, or register "
+"the payment again from a journal that has one."
+msgstr ""
+"Estos pagos de %(invoice)s no tienen asiento contable, por eso no se pueden "
+"informar en formasPago:\n"
+"%(payments)s\n"
+"Configure la cuenta de pago en el método de pago de cada diario, o registre "
+"el pago de nuevo desde un diario que la tenga."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid "%(payment)s (journal %(journal)s, payment method %(method)s)"
+msgstr "%(payment)s (diario %(journal)s, método de pago %(method)s)"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid ""
+"The payment methods reported to TFHKA (formasPago) add up to %(reported)s, "
+"but %(invoice)s was paid %(paid)s plus %(igtf)s of IGTF (%(expected)s). "
+"Check its payments: one in another currency is converted at its own rate."
+msgstr ""
+"Las formas de pago informadas a TFHKA (formasPago) suman %(reported)s, pero "
+"a %(invoice)s se le pagó %(paid)s más %(igtf)s de IGTF (%(expected)s). "
+"Revise sus pagos: uno en otra moneda se convierte a su propia tasa."
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
