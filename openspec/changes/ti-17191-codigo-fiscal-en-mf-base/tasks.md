@@ -17,4 +17,4 @@ Los escenarios 3.2 y 3.3 se corrieron en copias de la base de un cliente con 9 i
 - [x] 3.2 `-u l10n_ve_pos_mf` y después `-u l10n_ve_mf_base`: los códigos no cambian. Sin la pre-migración, el primer paso borra la columna
 - [x] 3.3 Lo mismo con `l10n_ve_account_mf`, con el mismo resultado
 - [x] 3.4 `l10n_ve_mf_base`, `l10n_ve_pos_mf` y `l10n_ve_account_mf` instalados juntos: 105 pruebas, 0 fallos, y el campo una sola vez en el formulario
-- [ ] 3.5 Factura con el código en 1 impresa en la máquina física con IVA general, sin PdV instalado
+- [x] 3.5 Factura en la máquina física sin PdV: la 713 (serial Z7C7046254, 23-12-2026) imprimió la línea con código 1 como (G), base 1.000,00 e IVA 160,00, y la de código 0 como exenta

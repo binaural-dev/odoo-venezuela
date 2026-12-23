@@ -32,3 +32,27 @@ msgstr "El pago de %(journal)s va a la máquina fiscal con el código de divisa 
 #: code:addons/l10n_ve_account_mf/models/account_move.py:0
 msgid "%(document)s is not fully paid and the company prints documents on the fiscal printer only when they are paid. Register the remaining payment, or change the fiscal printer setting for unpaid documents."
 msgstr "%(document)s no está pagada completa y la compañía solo imprime por máquina fiscal los documentos pagados. Registra el pago que falta o cambia el ajuste de la máquina fiscal para documentos sin pagar."
+
+#. module: l10n_ve_account_mf
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.account_move_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.res_config_settings_view_form_inherit_l10n_ve_account_mf
+msgid "Fiscal Machine"
+msgstr "Máquina Fiscal"
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_bank_statement_line__mf_serial
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move__mf_serial
+msgid "Fiscal machine serial"
+msgstr "Serial de la máquina fiscal"
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_bank_statement_line__mf_reportz
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move__mf_reportz
+msgid "Report number Z"
+msgstr "Número de reporte Z"
+
+#. module: l10n_ve_account_mf
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_bank_statement_line__mf_invoice_number
+#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move__mf_invoice_number
+msgid "Sequence number"
+msgstr "Número de secuencia"
