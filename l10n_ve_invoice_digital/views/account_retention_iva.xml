@@ -21,9 +21,9 @@
                     <attribute name="name">action_cancel_retention</attribute>
                 </xpath>
                 <xpath expr="//field[@name='type']" position="before">
-                    <field name="is_digitalized" string="Digitized" readonly="True"
+                    <field name="is_digitalized" string="Digitized (TFHKA)" readonly="True"
                            invisible="type in ('out_invoice', 'out_refund', 'out_debit')"/>
-                    <field name="tfhka_digitalization_state" string="Digitalization Status" readonly="True"
+                    <field name="tfhka_digitalization_state" string="TFHKA Digitalization Status" readonly="True"
                            invisible="type in ('out_invoice', 'out_refund', 'out_debit') or tfhka_digitalization_state == 'success'"
                            widget="badge"
                            decoration-success="tfhka_digitalization_state == 'success'"
@@ -31,7 +31,7 @@
                            decoration-info="tfhka_digitalization_state == 'processing'"
                            decoration-warning="tfhka_digitalization_state == 'queued'"
                            decoration-primary="tfhka_digitalization_state == 'none'"/>
-                    <field name="tfhka_digitalization_error" string="Digitalization Error"
+                    <field name="tfhka_digitalization_error" string="TFHKA Digitalization Error"
                            invisible="type in ('out_invoice', 'out_refund', 'out_debit') or not tfhka_digitalization_error or tfhka_digitalization_state not in ('error', 'data_error', 'queued')" readonly="True"
                            groups="l10n_ve_invoice_digital.group_l10n_ve_invoice_digital_admin"/>
                 </xpath>
@@ -49,7 +49,7 @@
             <field name="arch" type="xml">
                 <xpath expr="//field[@name='number']" position="after">
                     <field name="tfhka_digitalization_state"
-                           string="Digitalization Status"
+                           string="TFHKA Digitalization Status"
                            widget="badge"
                            invisible="type in ('out_invoice', 'out_refund', 'out_debit')"
                            decoration-success="tfhka_digitalization_state == 'success'"

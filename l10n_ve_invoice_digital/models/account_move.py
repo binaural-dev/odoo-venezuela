@@ -315,6 +315,24 @@ class AccountMove(models.Model):
         eligible = self.filtered(lambda record: record._tfhka_is_eligible_for_digitalization())
         eligible._tfhka_enqueue_digitalization()
 
+    def _tfhka_process_digitalization(self):
+        """Override: an invoice already queued whose journal is not processed
+        by TFHKA (queued before journals declared their printer, or whose
+        journal changed printer while it waited) leaves the queue without
+        calling TFHKA. Returns True so it does not halt its journal."""
+        self.ensure_one()
+        if self.tfhka_digitalization_state == "queued" and not self.journal_id._is_tfhka_journal():
+            self.write({
+                "tfhka_digitalization_state": "not_applicable",
+                "tfhka_digitalization_error": False,
+                "tfhka_connection_retry_count": 0,
+            })
+            self.message_post(
+                body=_("Removed from the TFHKA queue: its journal is not processed by TFHKA.")
+            )
+            return True
+        return super()._tfhka_process_digitalization()
+
     def _tfhka_reconcile_success_from_log(self, log_entry):
         """See ``tfhka.digitalization.mixin._tfhka_recover_stuck_processing``:
         replays ``tfhka.document.service._register_success`` using the
@@ -610,9 +628,13 @@ class AccountMove(models.Model):
         string='Multi-Currency Invoice Lock',
     )
 
-    @api.depends('show_payment_box', 'invoice_payments_widget')
+    @api.depends('show_payment_box', 'invoice_payments_widget',
+                 'journal_id.digital_invoice', 'journal_id.digital_invoice_provider')
     def _compute_multi_currency_invoice_lock(self):
         for move in self:
+            if move._is_other_printer_journal():
+                move.multi_currency_invoice_lock = False
+                continue
             is_locked = move.show_payment_box and move._has_usd_reconciled_payment()
             move.multi_currency_invoice_lock = is_locked
             if is_locked and not move.multi_currency_invoice:
@@ -626,6 +648,15 @@ class AccountMove(models.Model):
                     move.multi_currency_invoice = False
                     move.line_currency_id = False
 
+    def _is_other_printer_journal(self):
+        """La factura es de un diario digital de otra imprenta. Las imprentas
+        comparten ``multi_currency_invoice``, y cada una decide el de sus
+        facturas: TFHKA marcaba las de Unidigital al recibir un pago en
+        divisa, y Unidigital rechazaba el pago (tarea 89433)."""
+        self.ensure_one()
+        journal = self.journal_id
+        return bool(journal.digital_invoice and not journal._is_tfhka_journal())
+
     def _apply_payment_driven_multi_currency(self):
         """Fuerza la multi-moneda cuando la dirige un pago en divisa conciliado.
 
@@ -637,6 +668,8 @@ class AccountMove(models.Model):
         """
         for move in self:
             if move.move_type not in ('out_invoice', 'out_refund'):
+                continue
+            if move._is_other_printer_journal():
                 continue
             if not (move.show_payment_box and move._has_usd_reconciled_payment()):
                 continue

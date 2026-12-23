@@ -12,6 +12,8 @@ import importlib.util
 import os
 from unittest.mock import patch
 
+from lxml import etree
+
 from odoo import Command, fields
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import TransactionCase, tagged
@@ -284,6 +286,39 @@ class TestJournalProvider(TransactionCase):
         self.assertFalse(inv.tfhka_queued_at)
 
     # ------------------------------------------------------------------
+    # Facturas de otra imprenta que ya estaban en la cola
+    # ------------------------------------------------------------------
+
+    def _queue(self, inv, state="queued"):
+        inv.write({
+            "tfhka_digitalization_state": state,
+            "tfhka_queued_at": fields.Datetime.now(),
+        })
+
+    def test_cron_releases_queued_invoice_of_other_printer(self):
+        inv = self._create_invoice(self.other_journal, post=True)
+        after = self._create_invoice(self.other_journal, post=True)
+        self._queue(inv)
+        self._queue(after)
+        with patch(REQUEST_PATCH) as request:
+            self.env["account.move"]._tfhka_cron_process_queue_multi(["account.move"])
+        request.assert_not_called()
+        # Las dos salen en la misma corrida: la primera no detiene el diario.
+        self.assertEqual(inv.tfhka_digitalization_state, "not_applicable")
+        self.assertEqual(after.tfhka_digitalization_state, "not_applicable")
+        self.assertIn("TFHKA", inv.message_ids[0].body)
+
+    def test_cron_still_sends_tfhka_invoice(self):
+        inv = self._create_invoice(self.tfhka_journal, post=True)
+        self._queue(inv)
+        with patch.object(
+            self.env.registry["account.move"], "generate_document_digital", autospec=True
+        ) as generate:
+            self.env["account.move"]._tfhka_cron_process_queue_multi(["account.move"])
+        generate.assert_called_once()
+        self.assertEqual(inv.tfhka_digitalization_state, "success")
+
+    # ------------------------------------------------------------------
     # Entradas manuales
     # ------------------------------------------------------------------
 
@@ -302,6 +337,42 @@ class TestJournalProvider(TransactionCase):
         inv = self._create_invoice(self.other_journal, post=True)
         with self.assertRaises(UserError):
             self.env["tfhka.batch.service"].create_batch(inv)
+
+    def test_retention_labels_name_the_printer(self):
+        """Con las dos imprentas, la retención muestra los campos de ambas:
+        los de TFHKA dicen su nombre, igual que en la factura (H-10)."""
+        for retention_type in ("iva", "islr"):
+            view = self.env.ref(
+                f"l10n_ve_payment_extension.view_retention_{retention_type}_form_l10n_ve_payment_extension"
+            )
+            arch = etree.fromstring(
+                self.env["account.retention"].get_view(view.id, "form")["arch"]
+            )
+            for name in ("is_digitalized", "tfhka_digitalization_state"):
+                with self.subTest(retention_type=retention_type, field=name):
+                    self.assertIn("TFHKA", arch.find(f".//field[@name='{name}']").get("string"))
+
+    # ------------------------------------------------------------------
+    # Multimoneda por un pago en divisa
+    # ------------------------------------------------------------------
+
+    def test_foreign_payment_does_not_mark_other_printer_invoices(self):
+        """Un pago en divisa vuelve multimoneda la factura de TFHKA y la de un
+        diario sin facturación digital, pero no la de otra imprenta: esa marca
+        es la misma para todas y cada imprenta decide la de sus facturas."""
+        plain_journal = self._create_journal("Plano", "JPL", digital_invoice=False)
+        tfhka = self._create_invoice(self.tfhka_journal)
+        plain = self._create_invoice(plain_journal)
+        other = self._create_invoice(self.other_journal)
+        moves = tfhka | plain | other
+        with patch.object(
+            self.env.registry["account.move"], "_has_usd_reconciled_payment", return_value=True
+        ):
+            moves.write({"show_payment_box": True})
+            moves._compute_multi_currency_invoice_lock()
+            self.assertEqual(moves.mapped("multi_currency_invoice"), [True, True, False])
+            self.assertEqual(moves.mapped("multi_currency_invoice_lock"), [True, True, False])
+            self.assertFalse(other.line_currency_id)
 
     # ------------------------------------------------------------------
     # Botones y campos
@@ -323,9 +394,9 @@ class TestJournalProvider(TransactionCase):
     def _load_migration(self):
         path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "migrations", "20.0.1.0.7", "post-migrate.py",
+            "migrations", "20.0.1.0.11", "post-migrate.py",
         )
-        spec = importlib.util.spec_from_file_location("tfhka_post_migrate_20_0_1_0_1", path)
+        spec = importlib.util.spec_from_file_location("tfhka_post_migrate_20_0_1_0_5", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module
@@ -374,3 +445,33 @@ class TestJournalProvider(TransactionCase):
         self.other_journal.invalidate_recordset()
         self.assertEqual(self.tfhka_journal.digital_invoice_provider, "tfhka")
         self.assertFalse(self.other_journal.digital_invoice_provider)
+
+    def test_migration_releases_queued_invoices_of_other_printer(self):
+        migration = self._load_migration()
+        states = ("queued", "processing", "error", "data_error")
+        released = self.env["account.move"]
+        for state in states:
+            inv = self._create_invoice(self.other_journal, post=True)
+            self._queue(inv, state)
+            released |= inv
+        # Interrumpida, pero el log dice que TFHKA la emitió: no se esconde.
+        issued = self._create_invoice(self.other_journal, post=True)
+        self._queue(issued, "processing")
+        self.env["tfhka.api.log"].create({
+            "endpoint": "/Emision",
+            "company_id": self.company.id,
+            "success": True,
+            "res_model": "account.move",
+            "res_id": issued.id,
+        })
+        done = self._create_invoice(self.other_journal, post=True)
+        done.write({"tfhka_digitalization_state": "success", "is_digitalized": True})
+        own = self._create_invoice(self.tfhka_journal, post=True)
+        self._queue(own)
+        self.env.flush_all()
+        migration.migrate(self.env.cr, "20.0.1.0.0")
+        (released | issued | done | own).invalidate_recordset()
+        self.assertEqual(set(released.mapped("tfhka_digitalization_state")), {"not_applicable"})
+        self.assertEqual(issued.tfhka_digitalization_state, "processing")
+        self.assertEqual(done.tfhka_digitalization_state, "success")
+        self.assertEqual(own.tfhka_digitalization_state, "queued")

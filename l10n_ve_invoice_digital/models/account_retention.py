@@ -6,7 +6,7 @@ from odoo import _, models, api, fields
 class AccountRetention(models.Model):
     _inherit = ["account.retention", "tfhka.digitalization.mixin"]
 
-    is_digitalized = fields.Boolean(string="Digitized", default=False, copy=False, tracking=True)
+    is_digitalized = fields.Boolean(string="Digitized (TFHKA)", default=False, copy=False, tracking=True)
     show_digital_retention_iva = fields.Boolean(string="Show Digital Retention", compute="_compute_visibility_button", copy=False)
     show_digital_retention_islr = fields.Boolean(string="Show Digital Retention", compute="_compute_visibility_button", copy=False)
     control_number_tfhka = fields.Char(string="Control Number", copy=False)
