@@ -382,6 +382,8 @@ class AccountMove(models.Model):
             return res
 
         donation_moves = draft_invoices.filtered(lambda m: m.state == "posted")
+        # Companies that turned the setting off keep only the invoice.
+        donation_moves = donation_moves.filtered("company_id.donation_auto_credit_note")
         for move in donation_moves:
             wizard = self.env["account.move.reversal"].with_context(
                 active_ids=move.ids,

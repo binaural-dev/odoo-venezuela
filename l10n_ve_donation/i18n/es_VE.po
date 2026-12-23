@@ -1753,3 +1753,30 @@ msgstr "Crear operaciones de donación"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_donation.stock_picking_form_view_donation
 msgid "Go to Settings"
 msgstr "Ir a Ajustes"
+
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_res_company__donation_auto_credit_note
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_res_config_settings__donation_auto_credit_note
+msgid "Create automatic credit note on donation sale"
+msgstr "Crear nota de crédito automática en la venta de donación"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,help:l10n_ve_donation.field_res_company__donation_auto_credit_note
+msgid ""
+"When checked, confirming a donation sale invoice creates a posted credit "
+"note that reverses it (invoice plus paid credit note). When unchecked, only "
+"the invoice is generated, keeping its receivable open and its tax debit."
+msgstr ""
+"Si está marcado, al confirmar una factura de venta de donación se crea una "
+"nota de crédito publicada que la revierte (factura más nota de crédito "
+"pagada). Si no, solo se genera la factura, que mantiene su cuenta por cobrar "
+"abierta y su débito fiscal."
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.l10n_ve_donation_inherit_l10n_ve_stock_account
+msgid ""
+"Confirming a donation sale creates a credit note that reverses the invoice. "
+"When unchecked, only the invoice is generated and its receivable stays open."
+msgstr ""
+"Al confirmar una venta de donación se crea una nota de crédito que revierte "
+"la factura. Si no está marcado, solo se genera la factura y su cuenta por "
+"cobrar queda abierta."

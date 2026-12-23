@@ -47,6 +47,17 @@
                         </div>
                     </div>
                 </div>
+                <div class="col-12 col-lg-6 o_setting_box" id="l10n_ve_settings_donation_auto_credit_note">
+                    <div class="o_setting_left_pane">
+                        <field name="donation_auto_credit_note"/>
+                    </div>
+                    <div class="o_setting_right_pane">
+                        <label for="donation_auto_credit_note"/>
+                        <div class="text-muted">
+                            Confirming a donation sale creates a credit note that reverses the invoice. When unchecked, only the invoice is generated and its receivable stays open.
+                        </div>
+                    </div>
+                </div>
             </xpath>
         </field>
     </record>

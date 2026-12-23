@@ -21,6 +21,9 @@ class ResConfigSettings(models.TransientModel):
         check_company=True,
         readonly=False,
     )
+    donation_auto_credit_note = fields.Boolean(
+        related="company_id.donation_auto_credit_note", readonly=False
+    )
 
     @api.model_create_multi
     def create(self, vals_list):
