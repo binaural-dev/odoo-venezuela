@@ -2750,7 +2750,7 @@ class TestAccountMoveApiCalls(TransactionCase):
         stored.tfhka_document_number = "77"
         self.env.flush_all()
         path = file_path(
-            "l10n_ve_invoice_digital/migrations/20.0.1.0.4/post-tfhka_backfill_document_number.py"
+            "l10n_ve_invoice_digital/migrations/20.0.1.0.10/post-tfhka_backfill_document_number.py"
         )
         runpy.run_path(path)["migrate"](self.env.cr, "20.0.1.0.1")
         self.env.invalidate_all()
