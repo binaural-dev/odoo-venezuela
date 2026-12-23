@@ -7,7 +7,7 @@
 - `l10n_ve_mf_base`: define `account.tax.fiscal_code` y lo pone en el formulario del impuesto. Pasa a depender de `account`.
 - `l10n_ve_pos_mf` y `l10n_ve_account_mf`: dejan de definir el campo y su vista.
 - Pre-migración en esos dos módulos: crea el xmlid `l10n_ve_mf_base.field_account_tax__fiscal_code` si no existe. Sin él, actualizar uno solo de los dos hace que `ir.model.data._process_end` borre el campo, la columna y los códigos configurados.
-- Versiones: `l10n_ve_mf_base` 19.0.1.3.0, `l10n_ve_pos_mf` 19.0.3.4.0, `l10n_ve_account_mf` 19.0.1.4.1.
+- Versiones: `l10n_ve_mf_base` 19.0.1.3.0, `l10n_ve_pos_mf` 19.0.3.4.0, `l10n_ve_account_mf` 19.0.1.4.2.
 
 ## Impact
 
