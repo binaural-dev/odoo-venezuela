@@ -570,15 +570,20 @@ class AccountMove(models.Model):
         # Se comparan cantidades, no los números uno a uno: un diario recién
         # alineado con la imprenta puede saltar millones.
         missing = self.sequence_number - previous.sequence_number - 1
+        taken = set()
         if missing > 0:
             reserved = self._tfhka_get_reserved_documents_since(previous)
-            missing -= len(set(reserved.mapped("tfhka_batch_document_number")))
+            taken = set(reserved.mapped("tfhka_batch_document_number"))
+            missing -= len(taken)
         if missing:
+            expected = previous.sequence_number + 1
+            while expected in taken:
+                expected += 1
             raise ValidationError(_(
                 "Cannot queue %(name)s for digitalization: there is a numbering gap "
-                "between it and the previous document, %(previous_name)s. Fix the "
-                "sequence irregularity in Odoo first."
-            ) % {"name": self.name, "previous_name": previous.name})
+                "between it and the previous document, %(previous_name)s. The next "
+                "number was %(expected)s. Fix the sequence irregularity in Odoo first."
+            ) % {"name": self.name, "previous_name": previous.name, "expected": expected})
 
     def _tfhka_check_previous_document_queued(self, previous):
         """Hard block: the previous document in this numbering sequence (see

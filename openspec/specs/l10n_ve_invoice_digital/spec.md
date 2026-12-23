@@ -484,13 +484,23 @@ Al neutralizar una base (la copia de producción que se restaura en staging o en
 
 ### Requirement: Mensaje del rechazo por número duplicado
 
-Cuando `/Emision` rechaza un documento con el código de negocio 201 («Documento duplicado»), el error DEBE (MUST) indicar el número enviado, su serie si la tiene, y el diario de la factura; DEBE (MUST) advertir que reintentar envía el mismo número y decir qué revisar antes: si la factura ya se emitió en The Factory y, si no, ajustar la secuencia del diario para que el próximo número esté libre; y DEBE (MUST) conservar la respuesta original de TFHKA. El error DEBE (MUST) seguir llevando el código 201, de modo que la factura quede en `error` como antes. Los rechazos con otros códigos NO DEBEN (MUST NOT) cambiar su mensaje.
+Cuando `/Emision` rechaza un documento con el código de negocio 201 («Documento duplicado»), el error DEBE (MUST) indicar el número enviado, su serie si la tiene, y el diario de la factura; DEBE (MUST) advertir que reintentar envía el mismo número y decir qué revisar antes: si la factura ya se emitió en The Factory y, si no, ajustar la secuencia del diario para que el próximo número esté libre; y DEBE (MUST) conservar la respuesta original de TFHKA. DEBE (MUST) decir además el último número que tiene The Factory y el que espera, consultándolo solo después del rechazo; si la consulta falla o no hay número, el error sale sin ese dato. El error DEBE (MUST) seguir llevando el código 201, de modo que la factura quede en `error` como antes. Los rechazos con otros códigos NO DEBEN (MUST NOT) cambiar su mensaje.
 
 #### Scenario: Número ya registrado en The Factory
 
 - **WHEN** se digitaliza una factura del diario FDT con número 1 y TFHKA responde 201 «Documento duplicado»
 - **THEN** el error dice que The Factory rechazó el número 1 del diario FDT por duplicado, qué revisar antes de reintentar, e incluye la respuesta de TFHKA
 - **AND** la factura queda en `error` y no se marca como digitalizada
+
+#### Scenario: Próximo número esperado
+
+- **WHEN** TFHKA rechaza el número por duplicado y su último número es el 3181
+- **THEN** el error dice que espera el 3182
+
+#### Scenario: La consulta del último número falla
+
+- **WHEN** TFHKA rechaza el número por duplicado y no responde a la consulta del último número
+- **THEN** el error del duplicado sale igual, sin el número esperado
 
 #### Scenario: Documento con serie
 
@@ -501,6 +511,20 @@ Cuando `/Emision` rechaza un documento con el código de negocio 201 («Document
 
 - **WHEN** TFHKA rechaza el documento con otro código (por ejemplo 203)
 - **THEN** el error sube sin cambios
+
+### Requirement: Rechazos de TFHKA sin detalle
+
+El error de un rechazo de negocio NO DEBE (MUST NOT) mostrar «None» cuando TFHKA manda vacíos `mensaje` o `validaciones`. Sin `mensaje`, DEBE (MUST) mostrar el código de la respuesta.
+
+#### Scenario: Rechazo sin validaciones
+
+- **WHEN** TFHKA rechaza un documento con `mensaje` y sin `validaciones`
+- **THEN** el error muestra solo el mensaje
+
+#### Scenario: Rechazo sin mensaje
+
+- **WHEN** TFHKA rechaza un documento con código 203 y sin `mensaje`
+- **THEN** el error dice que no hay mensaje e indica el código 203
 
 ### Requirement: Tipo y número de identificación del contacto
 
@@ -583,7 +607,7 @@ Si `_tfhka_get_blocking_document` devuelve un documento, el cron NO DEBE (MUST N
 
 ### Requirement: Salto de numeración antes de encolar en modo con pago
 
-En modo «digitalizar con pago», una factura NO DEBE (MUST NOT) entrar a la cola si falta algún número entre ella y la anterior de su numeración, o si la anterior no ha entrado a la cola. Los números que tomó un documento de otro diario (`tfhka_batch_document_number`, según `_tfhka_get_reserved_documents_since`) NO DEBEN (MUST NOT) contarse como salto, y ese documento DEBE (MUST) haber entrado a la cola como cualquier otro anterior. La misma regla del salto aplica entre las facturas de un lote. Como el lote numera corrido desde el último de la imprenta, un lote NO DEBE (MUST NOT) incluir una factura si el número anterior lo reservó un documento de otro diario que no se ha digitalizado; el error DEBE (MUST) nombrar ese documento. Una factura que ya tiene un número reservado fuera de un lote NO DEBE (MUST NOT) entrar en uno, porque el lote se lo cambiaría: se digitaliza de forma individual.
+En modo «digitalizar con pago», una factura NO DEBE (MUST NOT) entrar a la cola si falta algún número entre ella y la anterior de su numeración, o si la anterior no ha entrado a la cola. Los números que tomó un documento de otro diario (`tfhka_batch_document_number`, según `_tfhka_get_reserved_documents_since`) NO DEBEN (MUST NOT) contarse como salto, y ese documento DEBE (MUST) haber entrado a la cola como cualquier otro anterior. El error DEBE (MUST) decir el primer número que falta, sin contar los que tomó otro diario. La misma regla del salto aplica entre las facturas de un lote. Como el lote numera corrido desde el último de la imprenta, un lote NO DEBE (MUST NOT) incluir una factura si el número anterior lo reservó un documento de otro diario que no se ha digitalizado; el error DEBE (MUST) nombrar ese documento. Una factura que ya tiene un número reservado fuera de un lote NO DEBE (MUST NOT) entrar en uno, porque el lote se lo cambiaría: se digitaliza de forma individual.
 
 #### Scenario: Número tomado por la hija de terceros
 
@@ -598,7 +622,7 @@ En modo «digitalizar con pago», una factura NO DEBE (MUST NOT) entrar a la col
 #### Scenario: Salto real
 
 - **WHEN** falta un número que ningún documento reservó
-- **THEN** la factura no entra a la cola y el error dice que hay un salto de numeración
+- **THEN** la factura no entra a la cola y el error dice que hay un salto de numeración y qué número seguía
 
 #### Scenario: Lote que saltaría el número de la hija
 

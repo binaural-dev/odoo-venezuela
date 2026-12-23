@@ -174,6 +174,32 @@ class TestTfhkaApiLog(TransactionCase):
         self.assertFalse(log["success"])
         self.assertFalse(log["status_code"])
 
+    def test_business_error_without_details_does_not_say_none(self):
+        """Tarea 90435: TFHKA manda «mensaje» o «validaciones» vacíos."""
+        cases = [
+            (
+                {"codigo": "203", "mensaje": "No procesado", "validaciones": None},
+                "Error in the API response: No procesado",
+            ),
+            (
+                {"codigo": "203", "mensaje": None, "validaciones": None},
+                "Error in the API response: no message (code 203)",
+            ),
+            (
+                {"codigo": "203", "mensaje": "No procesado", "validaciones": "Falta el RIF"},
+                "Error in the API response: No procesado \nFalta el RIF",
+            ),
+        ]
+        for data, expected in cases:
+            with (
+                self.subTest(data=data),
+                patch(CLIENT_REQUESTS_PATH, return_value=_response(json_data=data)),
+                self.assertRaises(UserError) as caught,
+            ):
+                self.client.emit(self.company, {"foo": "bar"})
+            self.assertEqual(caught.exception.args[0], expected)
+            self.assertEqual(caught.exception.tfhka_code, "203")
+
     def test_request_logs_origin(self):
         with patch(
             CLIENT_REQUESTS_PATH,

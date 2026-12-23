@@ -21,6 +21,74 @@ Cada compañía DEBE (MUST) poder configurar sus credenciales TFHKA (`username_t
 - **WHEN** se genera el token con una URL que responde una página web
 - **THEN** el mensaje pide revisar la URL de la API, la llamada queda en el registro y el token anterior no cambia
 
+### Requirement: Mensaje del rechazo por número duplicado
+
+Cuando `/Emision` rechaza un documento con el código de negocio 201 («Documento duplicado»), el error DEBE (MUST) indicar el número enviado, su serie si la tiene, y el diario de la factura; DEBE (MUST) advertir que reintentar envía el mismo número y decir qué revisar antes: si la factura ya se emitió en The Factory y, si no, ajustar la secuencia del diario para que el próximo número esté libre; y DEBE (MUST) conservar la respuesta original de TFHKA. DEBE (MUST) decir además el último número que tiene The Factory y el que espera, consultándolo solo después del rechazo; si la consulta falla o no hay número, el error sale sin ese dato. El error DEBE (MUST) seguir llevando el código 201, de modo que la factura quede en `error` como antes. Los rechazos con otros códigos NO DEBEN (MUST NOT) cambiar su mensaje.
+
+(Antes: no decía qué número esperaba The Factory.)
+
+#### Scenario: Número ya registrado en The Factory
+
+- **WHEN** se digitaliza una factura del diario FDT con número 1 y TFHKA responde 201 «Documento duplicado»
+- **THEN** el error dice que The Factory rechazó el número 1 del diario FDT por duplicado, qué revisar antes de reintentar, e incluye la respuesta de TFHKA
+- **AND** la factura queda en `error` y no se marca como digitalizada
+
+#### Scenario: Próximo número esperado
+
+- **WHEN** TFHKA rechaza el número por duplicado y su último número es el 3181
+- **THEN** el error dice que espera el 3182
+
+#### Scenario: La consulta del último número falla
+
+- **WHEN** TFHKA rechaza el número por duplicado y no responde a la consulta del último número
+- **THEN** el error del duplicado sale igual, sin el número esperado
+
+#### Scenario: Documento con serie
+
+- **WHEN** el documento rechazado por duplicado lleva serie B
+- **THEN** el error indica el número con su serie («número 7 (serie B)»)
+
+#### Scenario: Otro rechazo de TFHKA
+
+- **WHEN** TFHKA rechaza el documento con otro código (por ejemplo 203)
+- **THEN** el error sube sin cambios
+
+### Requirement: Salto de numeración antes de encolar en modo con pago
+
+En modo «digitalizar con pago», una factura NO DEBE (MUST NOT) entrar a la cola si falta algún número entre ella y la anterior de su numeración, o si la anterior no ha entrado a la cola. Los números que tomó un documento de otro diario (`tfhka_batch_document_number`, según `_tfhka_get_reserved_documents_since`) NO DEBEN (MUST NOT) contarse como salto, y ese documento DEBE (MUST) haber entrado a la cola como cualquier otro anterior. El error DEBE (MUST) decir el primer número que falta, sin contar los que tomó otro diario. La misma regla del salto aplica entre las facturas de un lote. Como el lote numera corrido desde el último de la imprenta, un lote NO DEBE (MUST NOT) incluir una factura si el número anterior lo reservó un documento de otro diario que no se ha digitalizado; el error DEBE (MUST) nombrar ese documento. Una factura que ya tiene un número reservado fuera de un lote NO DEBE (MUST NOT) entrar en uno, porque el lote se lo cambiaría: se digitaliza de forma individual.
+
+(Antes: el error no decía qué número faltaba.)
+
+#### Scenario: Número tomado por la hija de terceros
+
+- **WHEN** la padre tiene el 3178, su hija reservó el 3179 en el diario de terceros y ambas entraron a la cola
+- **THEN** la factura 3180 entra a la cola sin renumerarse
+
+#### Scenario: La hija no ha entrado a la cola
+
+- **WHEN** la hija con el 3179 no se ha enviado a digitalizar
+- **THEN** la 3180 no entra a la cola y el error nombra a la hija
+
+#### Scenario: Salto real
+
+- **WHEN** falta un número que ningún documento reservó
+- **THEN** la factura no entra a la cola y el error dice que hay un salto de numeración y qué número seguía
+
+#### Scenario: Lote que saltaría el número de la hija
+
+- **WHEN** la hija tiene reservado el 3179 sin digitalizar y se arma un lote con la 3180, sola o junto con la 3178
+- **THEN** el lote se rechaza con un error que nombra a la hija, sin reservar números en The Factory
+
+#### Scenario: Lote después de digitalizada la hija
+
+- **WHEN** la hija ya se digitalizó con el 3179 y se arma un lote que empieza en la 3180
+- **THEN** la 3180 recibe el número 3180
+
+#### Scenario: La hija dentro de un lote
+
+- **WHEN** se arma un lote que incluye una hija con el 3179 reservado
+- **THEN** el lote se rechaza con un error que nombra a la hija y su número, y ella conserva el 3179
+
 ## ADDED Requirements
 
 ### Requirement: Avisos de configuración en los diarios de TFHKA
@@ -36,3 +104,17 @@ Con TFHKA activa en la compañía, los avisos de configuración de `l10n_ve_invo
 
 - **WHEN** un diario de caja de TFHKA tiene un método de pago entrante sin cuenta
 - **THEN** el diario lo avisa; si el diario deja de ser digital, no
+
+### Requirement: Rechazos de TFHKA sin detalle
+
+El error de un rechazo de negocio NO DEBE (MUST NOT) mostrar «None» cuando TFHKA manda vacíos `mensaje` o `validaciones`. Sin `mensaje`, DEBE (MUST) mostrar el código de la respuesta.
+
+#### Scenario: Rechazo sin validaciones
+
+- **WHEN** TFHKA rechaza un documento con `mensaje` y sin `validaciones`
+- **THEN** el error muestra solo el mensaje
+
+#### Scenario: Rechazo sin mensaje
+
+- **WHEN** TFHKA rechaza un documento con código 203 y sin `mensaje`
+- **THEN** el error dice que no hay mensaje e indica el código 203
