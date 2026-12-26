@@ -18,12 +18,12 @@
                 <button name="action_tfhka_retry_digitalization" string="Retry Digitalization" type="object"
                     invisible="tfhka_digitalization_state not in ('error', 'data_error')"
                     class="btn-danger"/>
-                <field name="tfhka_needs_verification" invisible="1"/>
+                <field name="tfhka_sent_number" invisible="1"/>
                 <button name="action_tfhka_open_issued_wizard" string="Issued by TFHKA" type="object"
-                    invisible="tfhka_digitalization_state != 'error' or not tfhka_needs_verification"
+                    invisible="tfhka_digitalization_state != 'error' or not tfhka_sent_number"
                     groups="account.group_account_manager"/>
                 <button name="action_tfhka_confirm_not_issued" string="Not issued by TFHKA" type="object"
-                    invisible="tfhka_digitalization_state != 'error' or not tfhka_needs_verification"
+                    invisible="tfhka_digitalization_state != 'error' or not tfhka_sent_number"
                     confirm="Did you check in The Factory HKA that this number was not issued? The document will be sent again."
                     groups="account.group_account_manager"/>
             </xpath>

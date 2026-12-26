@@ -27,6 +27,14 @@ TFHKA_TIMEOUT = 10
 # transitorio y la cola reintenta.
 TFHKA_TRANSIENT_HTTP_STATUS_FROM = 500
 
+# Además: HTTP y "codigo" de negocio que significan "vuelve a intentarlo"
+# (tiempo agotado, demasiadas peticiones, consulta repetida antes de tiempo, o
+# el servicio interno de TFHKA sin responder), no un rechazo del documento.
+TFHKA_TRANSIENT_HTTP_STATUS = (408, 429)
+TFHKA_TRANSIENT_CODES = ("99", "500")
+# Rechazos que aseguran que el documento NO se emitió (datos inválidos).
+TFHKA_REJECTED_CODES = ("203", "205")
+
 # Rechazo de /Emision porque ese número ya está registrado.
 TFHKA_DUPLICATE_DOCUMENT_CODE = "201"
 
@@ -194,11 +202,12 @@ class TfhkaApiClient(models.AbstractModel):
                     self._log_call(
                         company, endpoint, payload, origin, response.status_code, response_json, False
                     )
-                    raise TfhkaBusinessError(
-                        _("Error in the API response: %(message)s \n%(validation)s")
-                        % {"message": data.get('mensaje'), "validation": data.get('validaciones')},
-                        tfhka_code=code,
-                    )
+                    message = _("Error in the API response: %(message)s \n%(validation)s") % {
+                        "message": data.get('mensaje'), "validation": data.get('validaciones'),
+                    }
+                    if code in TFHKA_TRANSIENT_CODES:
+                        raise TfhkaConnectionError(message)
+                    raise TfhkaBusinessError(message, tfhka_code=code)
             if response.status_code == 401:
                 if _retried:
                     _logger.error("TFHKA authentication still failing after token refresh.")
@@ -225,7 +234,13 @@ class TfhkaApiClient(models.AbstractModel):
                 # with no .tfhka_code, so the mixin could never classify them
                 # as 'data_error' even for codes 203/205.
                 tfhka_code = _business_code(response)
-                if tfhka_code is None and response.status_code >= TFHKA_TRANSIENT_HTTP_STATUS_FROM:
+                if tfhka_code in TFHKA_TRANSIENT_CODES or (
+                    tfhka_code is None
+                    and (
+                        response.status_code >= TFHKA_TRANSIENT_HTTP_STATUS_FROM
+                        or response.status_code in TFHKA_TRANSIENT_HTTP_STATUS
+                    )
+                ):
                     raise TfhkaConnectionError(
                         _("The Factory HKA is temporarily unavailable (HTTP %(status_code)s).")
                         % {"status_code": response.status_code}

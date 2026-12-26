@@ -125,6 +125,7 @@ class AccountMove(models.Model):
         return self.browse(lines.mapped("move_id").ids)
 
     def button_draft(self):
+        self._tfhka_check_no_unconfirmed_emission()
         locked = self._tfhka_locked_for_editing()
         if locked:
             raise UserError(
@@ -147,6 +148,7 @@ class AccountMove(models.Model):
         return super().button_draft()
 
     def button_cancel(self):
+        self._tfhka_check_no_unconfirmed_emission()
         locked = self._tfhka_locked_for_editing()
         if locked:
             raise UserError(

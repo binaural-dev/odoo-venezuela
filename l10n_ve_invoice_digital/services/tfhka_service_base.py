@@ -5,7 +5,12 @@ from odoo import models, fields, _
 from odoo.exceptions import UserError
 from pytz import timezone, utc
 
-from .tfhka_client import TFHKA_DUPLICATE_DOCUMENT_CODE, TFHKA_ENDPOINTS, TfhkaBusinessError
+from .tfhka_client import (
+    TFHKA_DUPLICATE_DOCUMENT_CODE,
+    TFHKA_ENDPOINTS,
+    TFHKA_REJECTED_CODES,
+    TfhkaBusinessError,
+)
 
 # Zona horaria por defecto cuando el usuario no tiene una configurada.
 TFHKA_DEFAULT_TZ = "America/Caracas"
@@ -78,30 +83,39 @@ class TfhkaServiceBase(models.AbstractModel):
         try:
             return self.env["tfhka.api.client"].emit(record.company_id, payload, origin=record)
         except TfhkaBusinessError as error:
-            if error.tfhka_code != TFHKA_DUPLICATE_DOCUMENT_CODE:
+            if error.tfhka_code == TFHKA_DUPLICATE_DOCUMENT_CODE:
+                registered, _last = self._resolve_unconfirmed_emission(record, document_type, series)
+                if registered:
+                    return None
+            elif error.tfhka_code in TFHKA_REJECTED_CODES:
+                # Solo estos aseguran que no se emitió. Ante cualquier otro
+                # error se conserva el número y se consulta antes de reenviar.
                 record.tfhka_sent_number = False
-                raise
-            if self._resolve_unconfirmed_emission(record, document_type, series):
-                return None
             raise
 
     def _resolve_unconfirmed_emission(self, record, document_type, series=""):
         """Aclara un envío sin respuesta definitiva preguntando a TFHKA.
 
-        ``True``: TFHKA emitió este documento y quedó registrado, no hay que
-        enviarlo. ``False``: no lo emitió, se puede enviar. Si no se puede
-        saber, levanta ``UserError`` y lo resuelve una persona.
+        Devuelve ``(registrado, último)``. ``registrado``: TFHKA ya había
+        emitido este documento y quedó registrado, no hay que enviarlo.
+        ``último``: el último documento de TFHKA si hubo que consultarlo, para
+        no repetir la consulta (TFHKA rechaza repetirla antes de 30 segundos),
+        o ``None``. Si no se puede saber si lo emitió, levanta ``UserError`` y
+        lo resuelve una persona.
         """
         number = record.tfhka_sent_number
         if not number:
-            return False
+            return False, None
         client = self.env["tfhka.api.client"]
         company = record.company_id
         state = client.get_document_state(company, document_type, number, series, origin=record)
-        owner = state.get("transaccionId")
         control_number = state.get("numeroControl")
 
-        if owner and owner == record.tfhka_transaction_id and control_number:
+        if (
+            record.tfhka_transaction_id
+            and state.get("transaccionId") == record.tfhka_transaction_id
+            and control_number
+        ):
             record._tfhka_register_issued(control_number, number)
             record.tfhka_sent_number = False
             record.message_post(
@@ -111,24 +125,24 @@ class TfhkaServiceBase(models.AbstractModel):
                 )
                 % {"number": number},
             )
-            return True
+            return True, None
 
-        if not (owner and owner != record.tfhka_transaction_id):
-            last = int(client.get_last_document_number(company, document_type, series, origin=record) or 0)
-            if last >= int(number) and not self._is_number_taken_by_another(record, document_type, series, number):
-                record.tfhka_needs_verification = True
-                raise UserError(
-                    _(
-                        "A previous attempt to send number %(number)s got no answer and it "
-                        "could not be confirmed whether The Factory HKA issued it. Check "
-                        "number %(number)s in The Factory HKA and then use 'Issued by TFHKA' "
-                        "or 'Not issued by TFHKA' on this document."
-                    )
-                    % {"number": number}
+        if self._is_number_taken_by_another(record, document_type, series, number):
+            record.tfhka_sent_number = False
+            return False, None
+
+        last = int(client.get_last_document_number(company, document_type, series, origin=record) or 0)
+        if last >= int(number):
+            raise UserError(
+                _(
+                    "A previous attempt to send number %(number)s got no answer and it "
+                    "could not be confirmed whether The Factory HKA issued it. Check "
+                    "number %(number)s in The Factory HKA and then use 'Issued by TFHKA' "
+                    "or 'Not issued by TFHKA' on this document."
                 )
-
-        record.tfhka_sent_number = False
-        return False
+                % {"number": number}
+            )
+        return False, last
 
     def _is_number_taken_by_another(self, record, document_type, series, number):
         """``True`` si el log muestra que otro documento emitió ese número (la

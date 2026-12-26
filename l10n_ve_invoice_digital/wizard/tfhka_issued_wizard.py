@@ -29,7 +29,6 @@ class TfhkaIssuedWizard(models.TransientModel):
             "is_digitalized": True,
             "tfhka_connection_retry_count": 0,
             "tfhka_sent_number": False,
-            "tfhka_needs_verification": False,
         })
         record.message_post(
             body=status_message(

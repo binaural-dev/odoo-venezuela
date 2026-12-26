@@ -2,7 +2,7 @@ import json
 from unittest.mock import MagicMock, patch
 
 from odoo import Command
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase, new_test_user, tagged
 
 from odoo.addons.l10n_ve_invoice_digital.models.tfhka_digitalization_mixin import MAX_CONNECTION_RETRIES
@@ -39,6 +39,7 @@ class FakeTfhka:
         self.last = 100
         self.sent = []
         self.docs = {}
+        self.last_queries = 0
 
     def accept(self, number, transaction_id):
         self.last = number
@@ -52,6 +53,7 @@ class FakeTfhka:
             return _response(200, {"codigo": "200", "numeraciones": [
                 {"serie": "NO APLICA", "correlativo": "1", "hasta": "100000"}]})
         if url.endswith("/UltimoDocumento"):
+            self.last_queries += 1
             return _response(200, {"codigo": "200", "numeroDocumento": self.last})
         if url.endswith("/EstadoDocumento"):
             state = self.docs.get(int(json["numeroDocumento"]))
@@ -297,7 +299,6 @@ class TestTfhkaTransientErrors(TransactionCase):
             self._tick()
             self._tick()
         self.assertEqual(invoice.tfhka_digitalization_state, "error")
-        self.assertTrue(invoice.tfhka_needs_verification)
         self.assertEqual(invoice.tfhka_sent_number, "101")
         return invoice, waiting, fake
 
@@ -322,7 +323,7 @@ class TestTfhkaTransientErrors(TransactionCase):
             self.assertEqual(invoice.tfhka_digitalization_state, "success")
             self.assertTrue(invoice.is_digitalized)
             self.assertEqual(invoice.correlative, "00-00000101")
-            self.assertFalse(invoice.tfhka_needs_verification)
+            self.assertFalse(invoice.tfhka_sent_number)
             self._tick()
         self.assertEqual(waiting.tfhka_digitalization_state, "success")
         self.assertEqual(fake.sent, [101, 102])
@@ -336,13 +337,67 @@ class TestTfhkaTransientErrors(TransactionCase):
             invoice.with_user(user).action_tfhka_open_issued_wizard()
 
     def test_i_cancelled_document_releases_the_queue(self):
-        invoice, waiting, fake = self._blocked_by_guard()
-        invoice.button_draft()
-        invoice.button_cancel()
+        invoice = self._queued_invoice()
+        waiting = self._queued_invoice()
+        fake = FakeTfhka([_response(200, {"codigo": "203", "mensaje": "x"})])
         with patch(POST, fake):
             self._tick()
+            invoice.button_draft()
+            invoice.button_cancel()
+            self._tick()
         self.assertEqual(waiting.tfhka_digitalization_state, "success")
-        self.assertEqual(fake.sent, [101, 102])
+
+    def test_unconfirmed_document_cannot_be_edited_or_cancelled(self):
+        invoice, _waiting, _fake = self._blocked_by_guard()
+        with self.assertRaises(UserError):
+            invoice.button_draft()
+        with self.assertRaises(UserError):
+            invoice.button_cancel()
+        invoice.action_tfhka_confirm_not_issued()
+        self.assertFalse(invoice.tfhka_sent_number)
+
+    def test_resend_queries_last_document_only_once(self):
+        invoice = self._queued_invoice()
+        fake = FakeTfhka([HTML_502])
+        with patch(POST, fake):
+            self._tick()
+            fake.last_queries = 0
+            self._tick()
+        self.assertEqual(invoice.tfhka_digitalization_state, "success")
+        self.assertEqual(fake.last_queries, 1)
+
+    def test_internal_failure_after_accepting_is_not_sent_twice(self):
+        fake = FakeTfhka(accepts_before_failing=True)
+        for status, body in ((200, {"codigo": "500"}), (200, {"codigo": "99"}), (429, "slow down")):
+            invoice = self._queued_invoice()
+            fake.emision = [_response(status, body)]
+            sent = len(fake.sent)
+            with patch(POST, fake):
+                self._tick()
+                self.assertEqual(invoice.tfhka_digitalization_state, "queued", body)
+                self._tick()
+            self.assertEqual(invoice.tfhka_digitalization_state, "success", body)
+            self.assertEqual(len(fake.sent), sent + 1, body)
+
+    def test_upgrade_backfills_and_never_trusts_a_foreign_document(self):
+        invoice = self._queued_invoice()
+        fake = FakeTfhka([HTML_502], accepts_before_failing=True)
+        with patch(POST, fake):
+            self._tick()
+            # Como quedaba antes de actualizar: sin número ni transacción.
+            invoice.write({"tfhka_sent_number": False, "tfhka_transaction_id": False})
+            self.env["account.move"]._tfhka_backfill_sent_number()
+            self.assertEqual(invoice.tfhka_sent_number, "101")
+            self._tick()
+        self.assertEqual(invoice.tfhka_digitalization_state, "error")
+        self.assertEqual(fake.sent, [101])
+
+    def test_failed_registration_leaves_nothing_half_done(self):
+        invoice = self._queued_invoice()
+        with self.assertRaises(AttributeError):
+            # Sin "resultado": falla después de marcarla digitalizada.
+            self.env["tfhka.document.service"]._register_success(invoice, {}, "999")
+        self.assertFalse(invoice.is_digitalized)
 
     def test_j_answered_rejection_and_null_code(self):
         rejected = self._queued_invoice()

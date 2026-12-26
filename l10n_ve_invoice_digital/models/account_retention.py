@@ -71,6 +71,14 @@ class AccountRetention(models.Model):
             }
         }
 
+    def action_draft(self):
+        self._tfhka_check_no_unconfirmed_emission()
+        return super().action_draft()
+
+    def action_cancel(self):
+        self._tfhka_check_no_unconfirmed_emission()
+        return super().action_cancel()
+
     def _tfhka_register_issued(self, control_number, document_number):
         self.ensure_one()
         self.env["tfhka.retention.service"]._register_success(

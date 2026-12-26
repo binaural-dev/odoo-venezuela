@@ -65,9 +65,11 @@ class TfhkaDispatchGuideService(models.AbstractModel):
         company = picking.company_id
 
         client.query_numbering(company)
-        if self._resolve_unconfirmed_emission(picking, DOCUMENT_TYPE):
+        registered, document_number = self._resolve_unconfirmed_emission(picking, DOCUMENT_TYPE)
+        if registered:
             return
-        document_number = client.get_last_document_number(company, DOCUMENT_TYPE)
+        if document_number is None:
+            document_number = client.get_last_document_number(company, DOCUMENT_TYPE)
         document_number = document_number + 1
 
         sequence = self.env["ir.sequence"].sudo()
@@ -118,14 +120,16 @@ class TfhkaDispatchGuideService(models.AbstractModel):
             self._register_success(picking, response)
 
     def _register_success(self, picking, response):
-        picking.control_number_tfhka = response.get("resultado").get("numeroControl")
-        picking.is_digitalized = True
-        picking._set_guide_number()
-        emission_date = fields.Datetime.now().strftime("%d/%m/%Y")
-        picking.message_post(
-            body=_("Document successfully digitized on %(date)s") % {"date": emission_date},
-            message_type='comment',
-        )
+        # Atómico: o queda registrado completo o no queda nada.
+        with picking.env.cr.savepoint():
+            picking.control_number_tfhka = response.get("resultado").get("numeroControl")
+            picking.is_digitalized = True
+            picking._set_guide_number()
+            emission_date = fields.Datetime.now().strftime("%d/%m/%Y")
+            picking.message_post(
+                body=_("Document successfully digitized on %(date)s") % {"date": emission_date},
+                message_type='comment',
+            )
 
     def _prepare_extra_payload_values(self, picking):
         """Hook de extensión: valores extra del payload. Por defecto vacío."""

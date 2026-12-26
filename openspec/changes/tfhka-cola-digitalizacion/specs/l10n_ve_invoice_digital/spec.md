@@ -103,8 +103,9 @@ método DEBE (MUST) devolver una lista vacía sin ejecutar ninguna búsqueda.
 
 Un timeout, un fallo de red o un HTTP 500 o superior sin `codigo` de negocio, en la
 autenticación o en cualquier endpoint, DEBE (MUST) tratarse como fallo de conexión: el documento
-vuelve a `queued` y se reintenta hasta `MAX_CONNECTION_RETRIES`. Una respuesta con `codigo` es un
-rechazo y NO DEBE (MUST NOT) reintentarse.
+vuelve a `queued` y se reintenta hasta `MAX_CONNECTION_RETRIES`. Igual con HTTP 408 y 429 y con
+`codigo` 99 o 500. Cualquier otro `codigo` es un rechazo y NO DEBE (MUST NOT) reintentarse solo.
+Agotados los intentos, el documento queda en `error` y lo reintenta una persona.
 
 #### Scenario: 502 del gateway
 - **WHEN** `/Emision` responde HTTP 502 sin `codigo`
@@ -117,11 +118,13 @@ Antes de llamar a `/Emision` el sistema DEBE (MUST) guardar de forma durable el 
 intento DEBE (MUST) consultar `/EstadoDocumento` antes de enviar:
 
 - si el documento es el propio (mismo `transaccionId`), se registra con su número de control sin reenviar;
-- si es de otro documento, o `/UltimoDocumento` es menor que el número, se envía;
+- si el log muestra que otro documento emitió ese número, o `/UltimoDocumento` es menor, se envía;
 - si no se puede saber, queda en `error` y un administrador de contabilidad DEBE (MUST) resolverlo con
   "Emitido por TFHKA" o "No emitido por TFHKA".
 
-Aplica a facturas, notas, retenciones y guías de despacho.
+Aplica a facturas, notas, retenciones y guías de despacho. Mientras el envío no tenga respuesta, el
+documento NO DEBE (MUST NOT) poder pasarse a borrador ni cancelarse. El número solo se descarta con un
+`codigo` 203 o 205. Al actualizar, los documentos con un envío sin respuesta en el log quedan marcados.
 
 #### Scenario: TFHKA emitió y la respuesta se perdió
 - **WHEN** `/Emision` responde 502 y `/EstadoDocumento` devuelve el `transaccionId` del documento

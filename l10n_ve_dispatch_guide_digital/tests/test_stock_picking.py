@@ -356,6 +356,12 @@ class TestStockPickingApiCalls(TransactionCase):
 
     @patch(TFHKA_REQUEST_PATCH, side_effect=mock_api)
     def test_generate_document_data_full_flow_sale_vef_with_tax(self, mock_call):
+        # Sin moneda alterna la orden no puede calcular sus totales al guardarse.
+        self.env["res.currency.rate"].create({
+            "name": fields.Date.today(), "currency_id": self.currency_vef.id,
+            "company_id": self.company.id, "rate": 10.0,
+        })
+        self.company.foreign_currency_id = self.currency_vef
         sequence = self.env["ir.sequence"].search(
             [("code", "=", "guide.number"), ("company_id", "=", self.company.id)]
         )
@@ -942,7 +948,6 @@ class TestStockPickingApiCalls(TransactionCase):
             self.env["stock.picking"]._tfhka_cron_process_queue()
             self.env["stock.picking"]._tfhka_cron_process_queue()
             self.assertEqual(picking.tfhka_digitalization_state, "error")
-            self.assertTrue(picking.tfhka_needs_verification)
             self.assertEqual(picking.tfhka_sent_number, "2")
             picking.action_tfhka_retry_digitalization()
             self.env["stock.picking"]._tfhka_cron_process_queue()

@@ -98,7 +98,8 @@ class TfhkaDocumentService(models.AbstractModel):
 
         client.query_numbering(company, series, origin=invoice)
 
-        if self._resolve_unconfirmed_emission(invoice, document_type, series):
+        registered, last = self._resolve_unconfirmed_emission(invoice, document_type, series)
+        if registered:
             return
 
         # Secuencia: si la factura pertenece a un lote (tfhka.batch.service ya
@@ -114,7 +115,8 @@ class TfhkaDocumentService(models.AbstractModel):
         elif company.digitalization_with_payment_tfhka:
             document_number = invoice.sequence_number
         else:
-            last = client.get_last_document_number(company, document_type, series, origin=invoice)
+            if last is None:
+                last = client.get_last_document_number(company, document_type, series, origin=invoice)
             try:
                 last = int(last)
             except (ValueError, TypeError):
@@ -177,29 +179,31 @@ class TfhkaDocumentService(models.AbstractModel):
             return
 
     def _register_success(self, invoice, response, document_number):
-        invoice.is_digitalized = True
-        invoice.message_post(
-            body=status_message(_("Document successfully digitized"), "success"),
-            message_type='comment',
-        )
-        num_control_tfhka = response.get("resultado").get("numeroControl")
-        invoice.correlative = num_control_tfhka
+        # Atómico: o queda registrado completo o no queda nada.
+        with invoice.env.cr.savepoint():
+            invoice.is_digitalized = True
+            invoice.message_post(
+                body=status_message(_("Document successfully digitized"), "success"),
+                message_type='comment',
+            )
+            num_control_tfhka = response.get("resultado").get("numeroControl")
+            invoice.correlative = num_control_tfhka
 
-        # Sincronización de secuencia: si se adoptó el correlativo de The Factory
-        # (modo normal) y difiere del de Odoo, se avanza el diario y se renombra
-        # la factura al número asignado por The Factory.
-        company = invoice.company_id
-        if (
-            not company.digitalization_with_payment_tfhka
-            and str(invoice.sequence_number) != str(document_number)
-        ):
-            try:
-                number = int(document_number)
-                field = self._get_sequence_field(invoice)
-                invoice.journal_id.sudo().write({field: number + 1})
-                invoice.name = self._get_document_name(invoice, number)
-            except Exception as error:
-                _logger.error("No se pudo sincronizar la secuencia del diario TFHKA: %s", error)
+            # Sincronización de secuencia: si se adoptó el correlativo de The Factory
+            # (modo normal) y difiere del de Odoo, se avanza el diario y se renombra
+            # la factura al número asignado por The Factory.
+            company = invoice.company_id
+            if (
+                not company.digitalization_with_payment_tfhka
+                and str(invoice.sequence_number) != str(document_number)
+            ):
+                try:
+                    number = int(document_number)
+                    field = self._get_sequence_field(invoice)
+                    invoice.journal_id.sudo().write({field: number + 1})
+                    invoice.name = self._get_document_name(invoice, number)
+                except Exception as error:
+                    _logger.error("No se pudo sincronizar la secuencia del diario TFHKA: %s", error)
 
         self._send_digitalization_email(invoice)
 

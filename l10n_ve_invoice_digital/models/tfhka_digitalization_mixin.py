@@ -1,3 +1,4 @@
+import json
 import logging
 import time
 from datetime import timedelta
@@ -5,7 +6,12 @@ from datetime import timedelta
 from odoo import _, fields, models, tools
 from odoo.exceptions import AccessError, UserError
 
-from ..services.tfhka_client import TFHKA_ENDPOINTS, TfhkaConnectionError, _is_rate_limit_message
+from ..services.tfhka_client import (
+    TFHKA_ENDPOINTS,
+    TFHKA_REJECTED_CODES,
+    TfhkaConnectionError,
+    _is_rate_limit_message,
+)
 from ..services.tfhka_service_base import TfhkaDataError
 from ..utils import status_message
 
@@ -166,13 +172,6 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         help="Number sent to TFHKA and not yet answered for good. While set, "
              "the document is checked in TFHKA before being sent again.",
     )
-    tfhka_needs_verification = fields.Boolean(
-        string="TFHKA Needs Verification",
-        copy=False,
-        readonly=True,
-        help="Odoo could not tell whether TFHKA issued the number sent: a "
-             "person has to check it there.",
-    )
 
     def write(self, vals):
         """Stamps date_state on every tfhka_digitalization_state change --
@@ -259,7 +258,6 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 "is_digitalized": True,
                 "tfhka_connection_retry_count": 0,
                 "tfhka_sent_number": False,
-                "tfhka_needs_verification": False,
             })
             return True
         except Exception as error:
@@ -429,6 +427,7 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 "tfhka_digitalization_state": "success",
                 "tfhka_digitalization_error": False,
                 "is_digitalized": True,
+                "tfhka_sent_number": False,
             })
             self.message_post(
                 body=status_message(
@@ -451,9 +450,8 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 "tfhka_digitalization_error": _(
                     "TFHKA digitalization was interrupted and no successful response "
                     "was found in the API log after waiting %(minutes)s minute(s). "
-                    "There is no confirmation TFHKA received this document -- verify "
-                    "with TFHKA before retrying manually, or a retry may submit a "
-                    "duplicate."
+                    "There is no confirmation TFHKA received this document. Retrying "
+                    "checks with TFHKA before sending it again."
                 ) % {"minutes": minutes},
             })
             self.message_post(
@@ -462,9 +460,8 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                         "TFHKA digitalization was interrupted before Odoo could record the "
                         "result, and no matching successful call was found in the API log "
                         "after waiting %(minutes)s minute(s). Marked as error instead of "
-                        "being requeued automatically, since a blind retry risks submitting "
-                        "a duplicate if TFHKA actually received the original request -- "
-                        "verify directly with TFHKA before retrying."
+                        "being requeued automatically. Retrying checks with TFHKA before "
+                        "sending it again."
                     ) % {"minutes": minutes},
                     "error",
                 ),
@@ -658,14 +655,63 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             "tfhka_digitalization_state": "queued",
             "tfhka_digitalization_error": False,
             "tfhka_connection_retry_count": 0,
-            "tfhka_needs_verification": False,
         })
+
+    def _tfhka_check_no_unconfirmed_emission(self):
+        """A document whose delivery is unconfirmed may already exist in TFHKA
+        with its current amounts: it cannot be edited nor cancelled."""
+        pending = self.filtered(lambda r: r.tfhka_sent_number and not r.is_digitalized)
+        if pending:
+            raise UserError(
+                _(
+                    "%(names)s was sent to TFHKA and there is no confirmation yet. Retry "
+                    "the digitalization, or resolve it with 'Issued by TFHKA' or 'Not "
+                    "issued by TFHKA' first."
+                )
+                % {"names": ", ".join(pending.mapped("display_name"))}
+            )
+
+    def _tfhka_backfill_sent_number(self):
+        """Upgrade: documents whose last emission got no definitive answer
+        before this module tracked it, so they are checked before resending."""
+        records = self.search([
+            ("tfhka_digitalization_state", "in", ("queued", "processing", "error")),
+            ("tfhka_sent_number", "=", False),
+            ("is_digitalized", "=", False),
+        ])
+        for record in records:
+            log = self.env["tfhka.api.log"].sudo().search(
+                [
+                    ("res_model", "=", record._name),
+                    ("res_id", "=", record.id),
+                    ("endpoint", "=", TFHKA_ENDPOINTS["emision"]),
+                ],
+                order="id desc",
+                limit=1,
+            )
+            if not log or not log.request_payload:
+                continue
+            try:
+                response = json.loads(log.response_payload or "{}")
+            except ValueError:
+                response = {}
+            if isinstance(response, dict) and str(response.get("codigo")) in TFHKA_REJECTED_CODES:
+                continue
+            number = (
+                json.loads(log.request_payload)
+                .get("documentoElectronico", {})
+                .get("encabezado", {})
+                .get("identificacionDocumento", {})
+                .get("numeroDocumento")
+            )
+            if number:
+                record.tfhka_sent_number = number
 
     def _tfhka_check_can_resolve_unconfirmed(self):
         self.ensure_one()
         if not self.env.user.has_group("account.group_account_manager"):
             raise AccessError(_("Only an accounting administrator can resolve an unconfirmed document."))
-        if self.tfhka_digitalization_state != "error" or not self.tfhka_needs_verification:
+        if self.tfhka_digitalization_state != "error" or not self.tfhka_sent_number:
             raise UserError(_("This document has no unconfirmed delivery to resolve."))
 
     def action_tfhka_confirm_not_issued(self):
@@ -675,7 +721,6 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         number = self.tfhka_sent_number
         self.write({
             "tfhka_sent_number": False,
-            "tfhka_needs_verification": False,
             "tfhka_digitalization_state": "queued",
             "tfhka_digitalization_error": False,
             "tfhka_connection_retry_count": 0,

@@ -29,6 +29,10 @@ class StockPicking(models.Model):
         response = json.loads(log_entry.response_payload)
         self.env["tfhka.dispatch.guide.service"]._register_success(self, response)
 
+    def action_cancel(self):
+        self._tfhka_check_no_unconfirmed_emission()
+        return super().action_cancel()
+
     def _tfhka_register_issued(self, control_number, document_number):
         self.ensure_one()
         # La guía toma su número de la secuencia al registrarse: si ya no

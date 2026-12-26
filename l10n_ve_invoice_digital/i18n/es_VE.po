@@ -1079,39 +1079,6 @@ msgstr "Falló la digitalización TFHKA: %s"
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
 msgid ""
-"TFHKA digitalization was interrupted and no successful response was found "
-"in the API log after waiting %(minutes)s minute(s). There is no "
-"confirmation TFHKA received this document -- verify with TFHKA before "
-"retrying manually, or a retry may submit a duplicate."
-msgstr ""
-"La digitalización TFHKA se interrumpió y no se encontró una respuesta "
-"exitosa en el historial de API después de esperar %(minutes)s minuto(s). "
-"No hay confirmación de que TFHKA haya recibido este documento -- verifique "
-"con TFHKA antes de reintentar manualmente, o el reintento podría generar "
-"un duplicado."
-
-#. module: l10n_ve_invoice_digital
-#. odoo-python
-#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
-msgid ""
-"TFHKA digitalization was interrupted before Odoo could record the result, "
-"and no matching successful call was found in the API log after waiting "
-"%(minutes)s minute(s). Marked as error instead of being requeued "
-"automatically, since a blind retry risks submitting a duplicate if TFHKA "
-"actually received the original request -- verify directly with TFHKA "
-"before retrying."
-msgstr ""
-"La digitalización TFHKA se interrumpió antes de que Odoo pudiera registrar "
-"el resultado, y no se encontró una llamada exitosa coincidente en el "
-"historial de API después de esperar %(minutes)s minuto(s). Se marcó como "
-"error en vez de reencolarse automáticamente, ya que un reintento a ciegas "
-"podría generar un duplicado si TFHKA sí recibió la solicitud original -- "
-"verifique directamente con TFHKA antes de reintentar."
-
-#. module: l10n_ve_invoice_digital
-#. odoo-python
-#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
-msgid ""
 "TFHKA digitalization was interrupted before Odoo could record the result, "
 "but the API log shows it actually succeeded (see The Factory HKA API Log "
 "#%s). Recovered automatically -- the document was not resubmitted."
@@ -1775,18 +1742,6 @@ msgstr ""
 " 'No emitido por TFHKA' en este documento."
 
 #. module: l10n_ve_invoice_digital
-#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_released_log_id
-#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__tfhka_released_log_id
-#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_retention__tfhka_released_log_id
-#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_released_log_id
-msgid ""
-"API log entries up to this id were reviewed by a person who confirmed TFHKA "
-"did not receive the document."
-msgstr ""
-"Los registros del log hasta este id los revisó una persona que confirmó que "
-"TFHKA no recibió el documento."
-
-#. module: l10n_ve_invoice_digital
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
 msgid ""
 "Did you check in The Factory HKA that this number was not issued? The "
@@ -1799,20 +1754,6 @@ msgstr ""
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_issued_wizard__document_number
 msgid "Document Number"
 msgstr "Número de documento"
-
-#. module: l10n_ve_invoice_digital
-#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_unconfirmed_number
-#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__tfhka_unconfirmed_number
-#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_retention__tfhka_unconfirmed_number
-#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_unconfirmed_number
-msgid ""
-"Document number that was sent to TFHKA without getting an answer and that "
-"TFHKA may have issued. While set, a person has to confirm it in TFHKA before"
-" the document can be sent again."
-msgstr ""
-"Número enviado a TFHKA sin respuesta y que TFHKA pudo haber emitido. "
-"Mientras tenga valor, una persona debe confirmarlo en TFHKA antes de "
-"reenviar el documento."
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
@@ -1846,22 +1787,6 @@ msgid "TFHKA Issued Document Wizard"
 msgstr "Asistente de documento emitido por TFHKA"
 
 #. module: l10n_ve_invoice_digital
-#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_released_log_id
-#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_released_log_id
-#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_released_log_id
-#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_released_log_id
-msgid "TFHKA Released Log"
-msgstr "Log TFHKA liberado"
-
-#. module: l10n_ve_invoice_digital
-#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_unconfirmed_number
-#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_unconfirmed_number
-#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_unconfirmed_number
-#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_unconfirmed_number
-msgid "TFHKA Unconfirmed Number"
-msgstr "Número TFHKA sin confirmar"
-
-#. module: l10n_ve_invoice_digital
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_client.py:0
 msgid "The Factory HKA is temporarily unavailable (HTTP %(status_code)s)."
@@ -1879,3 +1804,45 @@ msgstr "Este documento no se puede resolver desde aquí."
 #: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
 msgid "This document has no unconfirmed delivery to resolve."
 msgstr "Este documento no tiene un envío sin confirmar por resolver."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "%(names)s was sent to TFHKA and there is no confirmation yet. Retry the digitalization, or resolve it with 'Issued by TFHKA' or 'Not issued by TFHKA' first."
+msgstr "%(names)s se envió a TFHKA y todavía no hay confirmación. Reintente la digitalización, o resuélvalo antes con 'Emitido por TFHKA' o 'No emitido por TFHKA'."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "TFHKA digitalization was interrupted and no successful response was found in the API log after waiting %(minutes)s minute(s). There is no confirmation TFHKA received this document. Retrying checks with TFHKA before sending it again."
+msgstr "La digitalización en TFHKA se interrumpió y no se encontró una respuesta exitosa en el log de la API tras esperar %(minutes)s minuto(s). No hay confirmación de que TFHKA haya recibido este documento. Al reintentar, se consulta a TFHKA antes de volver a enviarlo."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "TFHKA digitalization was interrupted before Odoo could record the result, and no matching successful call was found in the API log after waiting %(minutes)s minute(s). Marked as error instead of being requeued automatically. Retrying checks with TFHKA before sending it again."
+msgstr "La digitalización en TFHKA se interrumpió antes de que Odoo registrara el resultado, y no se encontró una llamada exitosa en el log de la API tras esperar %(minutes)s minuto(s). Se marcó como error en vez de volver a la cola automáticamente. Al reintentar, se consulta a TFHKA antes de volver a enviarlo."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
+msgid "A previous attempt to send number %(number)s got no answer and it could not be confirmed whether The Factory HKA issued it. Check number %(number)s in The Factory HKA and then use 'Issued by TFHKA' or 'Not issued by TFHKA' on this document."
+msgstr "Un intento anterior de enviar el número %(number)s no tuvo respuesta y no se pudo confirmar si The Factory HKA lo emitió. Revise el número %(number)s en The Factory HKA y luego use 'Emitido por TFHKA' o 'No emitido por TFHKA' en este documento."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
+msgid "The Factory HKA had already issued number %(number)s for this document. It was registered without sending it again."
+msgstr "The Factory HKA ya había emitido el número %(number)s para este documento. Se registró sin volver a enviarlo."
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_sent_number
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_sent_number
+msgid "TFHKA Number Sent"
+msgstr "Número enviado a TFHKA"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_transaction_id
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_transaction_id
+msgid "TFHKA Transaction ID"
+msgstr "ID de transacción TFHKA"
