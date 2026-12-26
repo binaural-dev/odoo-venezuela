@@ -1,4 +1,5 @@
 import logging
+import re
 from collections import defaultdict
 
 from markupsafe import Markup
@@ -74,6 +75,27 @@ class AccountMove(models.Model):
         "(name, partner_id, company_id, journal_id) WHERE (state = 'posted' AND name != '/')",
         "Another entry with the same name already exists.",
     )
+
+    @api.model
+    def _sql_error_to_message(self, exc):
+        """Dice qué nombre se repite y en qué diario (tarea 90435).
+
+        No sirve poner el mensaje en ``_unique_name``: Odoo usa antes el que
+        guardó ``account`` para el índice del mismo nombre."""
+        if exc.diag.constraint_name == "account_move_unique_name":
+            # "... (name, partner_id, company_id, journal_id)=(F/0001, 5, 1, 9) ..."
+            values = re.search(r"\)=\((.+)\)", exc.diag.message_detail or "")
+            values = values and values[1].rsplit(", ", 3)
+            if values and len(values) == 4 and values[3].isdigit():
+                journal = self.env["account.journal"].sudo().browse(int(values[3])).exists()
+                return _(
+                    "There is already a posted entry named %(name)s for the same "
+                    "partner in journal %(journal)s. Change the number or, if it was "
+                    "assigned automatically, check the sequences of the journal.",
+                    name=values[0],
+                    journal=journal.display_name,
+                )
+        return super()._sql_error_to_message(exc)
 
     company_currency_rate = fields.Float(
         string="Tasa de moneda de la compañía",

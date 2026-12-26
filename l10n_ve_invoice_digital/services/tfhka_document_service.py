@@ -2,6 +2,7 @@ import logging
 import re
 
 from odoo import _, fields, models
+from odoo.exceptions import UserError
 from odoo.tools import float_compare, float_is_zero, html2plaintext
 
 from ..utils import status_message
@@ -167,7 +168,9 @@ class TfhkaDocumentService(models.AbstractModel):
             if error.tfhka_code != TFHKA_DUPLICATE_DOCUMENT_CODE:
                 raise
             raise TfhkaBusinessError(
-                self._get_duplicate_document_message(invoice, document_number, series, error),
+                self._get_duplicate_document_message(
+                    invoice, document_number, document_type, series, error
+                ),
                 tfhka_code=error.tfhka_code,
             ) from error
 
@@ -175,7 +178,9 @@ class TfhkaDocumentService(models.AbstractModel):
             self._register_success(invoice, response, document_number)
             return
 
-    def _get_duplicate_document_message(self, invoice, document_number, series, error):
+    def _get_duplicate_document_message(
+        self, invoice, document_number, document_type, series, error
+    ):
         """Mensaje para un rechazo por número duplicado (código 201).
 
         TFHKA solo responde «Documento duplicado», y reintentar manda el mismo
@@ -184,7 +189,7 @@ class TfhkaDocumentService(models.AbstractModel):
         clasificación no cambia: la factura queda en 'error' y frena la cola
         de su diario hasta que alguien lo resuelva.
         """
-        return _(
+        message = _(
             "The Factory rejected number %(number)s%(series)s of journal %(journal)s "
             "as a duplicate: it already has a document with that number. Retrying "
             "sends the same number. First check in The Factory whether this invoice "
@@ -197,6 +202,26 @@ class TfhkaDocumentService(models.AbstractModel):
             "journal": invoice.journal_id.display_name,
             "response": error.args[0] if error.args else "",
         }
+        last_number = self._get_last_number_after_duplicate(invoice, document_type, series)
+        if last_number:
+            message += "\n\n" + _(
+                "Last number in The Factory: %(last)s. Next number it expects: %(next)s.",
+                last=last_number,
+                next=last_number + 1,
+            )
+        return message
+
+    def _get_last_number_after_duplicate(self, invoice, document_type, series):
+        """Último número en TFHKA, para decir cuál sigue (tarea 90435). Solo se
+        consulta después de un rechazo. Si la consulta falla, devuelve 0: el
+        aviso del duplicado no puede perderse por ella."""
+        try:
+            return self.env["tfhka.api.client"].get_last_document_number(
+                invoice.company_id, document_type, series, origin=invoice
+            )
+        except UserError as error:
+            _logger.warning("TFHKA: last number not available after a duplicate: %s", error)
+            return 0
 
     def _register_success(self, invoice, response, document_number):
         invoice.is_digitalized = True

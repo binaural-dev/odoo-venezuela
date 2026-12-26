@@ -152,6 +152,49 @@ class TestJournalProvider(TransactionCase):
         plain = self._create_journal("Plano", "JPL", digital_invoice=False)
         self.assertFalse(plain._is_tfhka_journal())
 
+    def test_digital_warning_only_for_tfhka_journals(self):
+        """Tarea 90435: TFHKA responde por sus diarios y solo si la compañía la
+        tiene activa; un diario de otra imprenta o sin imprenta no avisa."""
+        self.company.general_aliquot_sale = False
+        plain = self._create_journal("Plano", "JPL", digital_invoice=False)
+        self.assertIn("General Aliquot", self.tfhka_journal.digital_invoice_warning)
+        self.assertFalse(self.other_journal.digital_invoice_warning)
+        self.assertFalse(plain.digital_invoice_warning)
+
+        self.company.invoice_digital_tfhka = False
+        self.assertFalse(self.tfhka_journal.digital_invoice_warning)
+
+    def test_digital_warning_for_payment_methods_without_account(self):
+        """HT-06: el cobro de un método sin cuenta no llega a TFHKA."""
+        cash = self._create_journal("Efectivo TFHKA", "EFT", type="cash")
+        cash.inbound_payment_method_line_ids.payment_account_id = False
+        self.assertIn("no payment account", cash.digital_invoice_warning)
+
+        cash.write({"digital_invoice": False, "digital_invoice_provider": False})
+        self.assertFalse(cash.digital_invoice_warning)
+
+    def test_list_shows_the_tfhka_state_only_for_tfhka_journals(self):
+        """Tarea 90435: la celda queda vacía en los diarios que no son de
+        TFHKA, y hay un filtro para las ya digitalizadas."""
+        arch = etree.fromstring(
+            self.env["account.move"].get_view(
+                self.env.ref("account.view_out_invoice_tree").id, "list"
+            )["arch"]
+        )
+        state = arch.xpath("//field[@name='tfhka_digitalization_state']")[0]
+        self.assertEqual(state.get("invisible"), "not journal_is_tfhka")
+        self.assertTrue(arch.xpath("//field[@name='journal_is_tfhka']"))
+
+        search = etree.fromstring(
+            self.env["account.move"].get_view(
+                self.env.ref("account.view_account_invoice_filter").id, "search"
+            )["arch"]
+        )
+        self.assertEqual(
+            search.xpath("//filter[@name='tfhka_digitized']")[0].get("domain"),
+            "[('is_digitalized', '=', True)]",
+        )
+
     def test_constraint_digital_without_provider(self):
         with self.assertRaises(ValidationError):
             self.tfhka_journal.digital_invoice_provider = False
