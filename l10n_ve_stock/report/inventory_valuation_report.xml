@@ -11,6 +11,7 @@
         
         <template id="report_inventory_valuation_template">
             <t t-set="company" t-value="env.company"/>
+            <t t-set="foreign_currency" t-value="company.foreign_currency_id or company.currency_id"/>
             <t t-call="web.html_container">
                 <t t-call="web.basic_layout">
                     <style>
@@ -71,56 +72,45 @@
                                     <tr style="border-bottom: 2px solid black">
                                         <th style="width:140px;text-align:center;">Artículo</th>
                                         <th style="width:140px;text-align:center;">Descripción</th>
-                                        <th style="width:140px;text-align:center;">Stock</th>
-                                        <th style="width:140px;text-align:center;">Costo</th>
-                                        <th style="width:140px;text-align:center;" t-if="last_cost">Ultimo Costo</th>
-                                        <th style="width:140px;text-align:center;">Costo Total</th>
-                                        <th style="width:140px;text-align:center;" t-if="foreign_cost">Costo Total USD</th>
+                                        <th style="width:140px;text-align:right;">Stock</th>
+                                        <th style="width:140px;text-align:right;">Costo</th>
+                                        <th style="width:140px;text-align:right;" t-if="last_cost">Ultimo Costo</th>
+                                        <th style="width:140px;text-align:right;">Costo Total</th>
+                                        <th style="width:140px;text-align:right;" t-if="foreign_cost">Costo Total USD</th>
                                     </tr>
                                 </thead>
                                 <tbody style="font-size:10px !important;">
-                                    <t t-set="total_qty" t-value="0"/>
                                     <t t-if="product_ids">
                                         <t t-foreach="product_ids" t-as="product">
                                             <tr class="tr-inside">
                                                 <td style="text-align:center"><label t-out="product['default_code']"/></td>
                                                 <td style="text-align:center" class="tr-back"><label t-out="product['name']"/></td>
-                                                <td style="text-align:center" class="tr-back"><label t-out="product['qty_available']"/></td>
-                                                <td style="text-align:center">
-                                                    <label t-out="company.currency_id.symbol" t-if="company.currency_id.position == 'before'" style="padding-right:3px;"/>
-                                                    <label t-out="'%.2f'% product['unit_cost']"/>
-                                                    <label t-out="company.currency_id.symbol" t-if="company.currency_id.position == 'after'"/>
+                                                <td style="text-align:right" class="tr-back"><label t-out="product['qty_available']" t-options="{'widget': 'float', 'decimal_precision': 'Product Unit'}"/></td>
+                                                <td style="text-align:right">
+                                                    <label t-out="product['unit_cost']" t-options="{'widget': 'monetary', 'display_currency': company.currency_id}"/>
                                                 </td>
-                                                <td style="text-align:center"  t-if="last_cost" class="tr-back">
-                                                    <label t-out="company.currency_id.symbol" t-if="company.currency_id.position == 'before'" style="padding-right:3px;"/>
-                                                    <label t-out="'%.2f'% product['latest_standard_price']"/>
-                                                    <label t-out="company.currency_id.symbol" t-if="company.currency_id.position == 'after'"/>
+                                                <td style="text-align:right" t-if="last_cost" class="tr-back">
+                                                    <label t-out="product['latest_standard_price']" t-options="{'widget': 'monetary', 'display_currency': company.currency_id}"/>
                                                 </td>
-                                                <td style="text-align:center" t-att-class="{'tr-back': True if not last_cost else False}">
-                                                    <label t-out="company.currency_id.symbol" t-if="company.currency_id.position == 'before'" style="padding-right:3px;"/>
-                                                    <label t-out="'%.2f'% product['total_cost']"/>
-                                                    <label t-out="company.currency_id.symbol" t-if="company.currency_id.position == 'after'"/>
+                                                <td style="text-align:right" t-att-class="{'tr-back': True if not last_cost else False}">
+                                                    <label t-out="product['total_cost']" t-options="{'widget': 'monetary', 'display_currency': company.currency_id}"/>
                                                 </td>
-                                                <td style="text-align:center" t-if="foreign_cost">
-                                                    <label t-out="'%.2f'% product['total_cost_foreign']"/>
+                                                <td style="text-align:right" t-if="foreign_cost">
+                                                    <label t-out="product['total_cost_foreign']" t-options="{'widget': 'float', 'precision': foreign_currency.decimal_places}"/>
                                                 </td>
-                                                <t t-set="total_qty" t-value="total_qty + product['qty_available']"/>
                                             </tr>
                                         </t>
                                         <tr id="total-tr">
                                             <td/>
-                                            <td/>
-                                            <td style="text-align:center"><label style="font-weight: bolder;">Total:</label></td>
-                                            <td style="text-align:center"><label style="font-weight: bolder;" t-out="total_qty"/></td>
+                                            <td style="text-align:right"><label style="font-weight: bolder;">Total:</label></td>
+                                            <td style="text-align:right"><label style="font-weight: bolder;" t-out="total_qty" t-options="{'widget': 'float', 'decimal_precision': 'Product Unit'}"/></td>
                                             <td/>
                                             <td t-if="last_cost"/>
-                                            <td style="text-align:center">
-                                                <label t-out="company.currency_id.symbol" t-if="company.currency_id.position == 'before'" style="padding-right:3px;"/>
-                                                <label style="font-weight: bolder; padding-right:3px;" t-out="'%.2f'% total_cost"/>
-                                                <label t-out="company.currency_id.symbol" t-if="company.currency_id.position == 'after'"/>
+                                            <td style="text-align:right">
+                                                <label style="font-weight: bolder;" t-out="total_cost" t-options="{'widget': 'monetary', 'display_currency': company.currency_id}"/>
                                             </td>
-                                            <td t-if="foreign_cost" style="text-align:center">
-                                                <label style="font-weight: bolder;" t-out="'%.2f'% total_cost_foreign"/>
+                                            <td t-if="foreign_cost" style="text-align:right">
+                                                <label style="font-weight: bolder;" t-out="total_cost_foreign" t-options="{'widget': 'float', 'precision': foreign_currency.decimal_places}"/>
                                             </td>
                                         </tr>
                                     </t>
