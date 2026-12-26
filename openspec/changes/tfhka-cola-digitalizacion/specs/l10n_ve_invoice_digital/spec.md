@@ -99,6 +99,43 @@ método DEBE (MUST) devolver una lista vacía sin ejecutar ninguna búsqueda.
 - **WHEN** un usuario portal/público carga una página
 - **THEN** no se ejecuta ninguna búsqueda de documentos bloqueados y el banner no muestra nada
 
+### Requirement: Reintento de fallos transitorios de The Factory HKA
+
+Un timeout, un fallo de red o un HTTP 500 o superior sin `codigo` de negocio, en la
+autenticación o en cualquier endpoint, DEBE (MUST) tratarse como fallo de conexión: el documento
+vuelve a `queued` y se reintenta hasta `MAX_CONNECTION_RETRIES`. Una respuesta con `codigo` es un
+rechazo y NO DEBE (MUST NOT) reintentarse.
+
+#### Scenario: 502 del gateway
+- **WHEN** `/Emision` responde HTTP 502 sin `codigo`
+- **THEN** el documento queda `queued` y el siguiente tick lo procesa de nuevo
+
+### Requirement: Un documento nunca se emite dos veces
+
+Antes de llamar a `/Emision` el sistema DEBE (MUST) guardar de forma durable el número enviado y un
+`transaccionId` propio del documento. Mientras ese envío no tenga respuesta definitiva, el siguiente
+intento DEBE (MUST) consultar `/EstadoDocumento` antes de enviar:
+
+- si el documento es el propio (mismo `transaccionId`), se registra con su número de control sin reenviar;
+- si es de otro documento, o `/UltimoDocumento` es menor que el número, se envía;
+- si no se puede saber, queda en `error` y un administrador de contabilidad DEBE (MUST) resolverlo con
+  "Emitido por TFHKA" o "No emitido por TFHKA".
+
+Aplica a facturas, notas, retenciones y guías de despacho.
+
+#### Scenario: TFHKA emitió y la respuesta se perdió
+- **WHEN** `/Emision` responde 502 y `/EstadoDocumento` devuelve el `transaccionId` del documento
+- **THEN** el documento queda `success` con ese número de control y no se envía otra vez
+
+#### Scenario: Rechazo por número duplicado
+- **WHEN** `/Emision` responde `codigo` 201 y el documento en TFHKA es el propio
+- **THEN** se registra como emitido
+
+### Requirement: Un documento cancelado no detiene la cola
+
+Un documento cancelado en `error` o `data_error` NO DEBE (MUST NOT) detener su ámbito ni listarse en
+la alerta.
+
 ## MODIFIED Requirements
 
 ### Requirement: Emisión digital de facturas, notas de débito y notas de crédito

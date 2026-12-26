@@ -3,7 +3,7 @@ import logging
 from odoo import Command, fields
 from odoo.exceptions import UserError
 from odoo.tests import Form, TransactionCase, tagged
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 _logger = logging.getLogger(__name__)
 
@@ -902,3 +902,56 @@ class TestStockPickingApiCalls(TransactionCase):
         self.assertFalse(form._get_modifier("transport_vehicle_plate", "readonly"))
         self.assertFalse(form._get_modifier("transport_driver_license_type", "readonly"))
 
+
+    # ==================================================================
+    # Envío sin confirmar
+    # ==================================================================
+
+    def test_unconfirmed_guide_is_not_sent_twice(self):
+        # La consulta de números tomados lee tfhka.api.log, escrito en un cursor aparte.
+        self.registry_enter_test_mode()
+        sequence = self.env["ir.sequence"].search(
+            [("code", "=", "guide.number"), ("company_id", "=", self.company.id)]
+        )
+        sequence.write({"number_next_actual": 2})
+        last = [1]
+        sent = []
+
+        def fake_post(url, json=None, **kwargs):
+            response = MagicMock(status_code=200)
+            body = {"codigo": "200"}
+            if url.endswith("/ConsultaNumeraciones"):
+                body["numeraciones"] = [{"serie": "NO APLICA", "hasta": "100000", "correlativo": "01"}]
+            elif url.endswith("/UltimoDocumento"):
+                body["numeroDocumento"] = last[0]
+            elif url.endswith("/Emision"):
+                # TFHKA la emite, pero el gateway responde 502.
+                number = int(json["documentoElectronico"]["encabezado"]["identificacionDocumento"]["numeroDocumento"])
+                sent.append(number)
+                last[0] = number
+                response.status_code = 502
+                response.text = "502 Bad Gateway"
+                response.json.side_effect = ValueError("not json")
+                return response
+            response.json.return_value = body
+            return response
+
+        picking = self.create_picking()
+        self.validate_picking(picking)
+        with patch("odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.requests.post", fake_post):
+            self.env["stock.picking"]._tfhka_cron_process_queue()
+            self.env["stock.picking"]._tfhka_cron_process_queue()
+            self.assertEqual(picking.tfhka_digitalization_state, "error")
+            self.assertTrue(picking.tfhka_needs_verification)
+            self.assertEqual(picking.tfhka_sent_number, "2")
+            picking.action_tfhka_retry_digitalization()
+            self.env["stock.picking"]._tfhka_cron_process_queue()
+        self.assertEqual(sent, [2])
+
+        wizard = self.env["tfhka.issued.wizard"].create({
+            "res_model": "stock.picking", "res_id": picking.id, "control_number": "00-00000002",
+        })
+        wizard.action_confirm()
+        self.assertEqual(picking.tfhka_digitalization_state, "success")
+        self.assertEqual(picking.control_number_tfhka, "00-00000002")
+        self.assertTrue(picking.guide_number)

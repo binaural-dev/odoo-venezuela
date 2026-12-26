@@ -152,6 +152,28 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
              "'error' instead of being requeued again.",
     )
 
+    tfhka_transaction_id = fields.Char(
+        string="TFHKA Transaction ID",
+        copy=False,
+        readonly=True,
+        help="Sent to TFHKA as transaccionId, so that Odoo can tell whether a "
+             "document found there is this one.",
+    )
+    tfhka_sent_number = fields.Char(
+        string="TFHKA Number Sent",
+        copy=False,
+        readonly=True,
+        help="Number sent to TFHKA and not yet answered for good. While set, "
+             "the document is checked in TFHKA before being sent again.",
+    )
+    tfhka_needs_verification = fields.Boolean(
+        string="TFHKA Needs Verification",
+        copy=False,
+        readonly=True,
+        help="Odoo could not tell whether TFHKA issued the number sent: a "
+             "person has to check it there.",
+    )
+
     def write(self, vals):
         """Stamps date_state on every tfhka_digitalization_state change --
         the crash-recovery guard (_tfhka_reconcile_stuck_processing) reads
@@ -236,6 +258,8 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 "tfhka_digitalization_error": False,
                 "is_digitalized": True,
                 "tfhka_connection_retry_count": 0,
+                "tfhka_sent_number": False,
+                "tfhka_needs_verification": False,
             })
             return True
         except Exception as error:
@@ -297,6 +321,14 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             self.write(write_vals)
             self.message_post(body=status_message(message, "error"))
             return False
+
+    def _tfhka_blocking_domain(self):
+        """Documents that hold their queue scope. A cancelled one never does:
+        it is not going to be sent, so nothing can resolve it."""
+        return [
+            ("tfhka_digitalization_state", "in", ("error", "data_error")),
+            ("state", "!=", "cancel"),
+        ]
 
     def _tfhka_queue_scope_domains(self, states):
         """Partitions this model's queue into independent scopes (see
@@ -481,7 +513,7 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         ):
             if not self._tfhka_recover_stuck_processing(domain_extra):
                 continue
-            if self.search_count([("tfhka_digitalization_state", "in", ("error", "data_error"))] + domain_extra):
+            if self.search_count(self._tfhka_blocking_domain() + domain_extra):
                 continue
             queued = self.search(
                 [("tfhka_digitalization_state", "=", "queued")] + domain_extra,
@@ -547,7 +579,7 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 if not model._tfhka_recover_stuck_processing(domain_extra):
                     halted.add(key)
                     continue
-                if model.search_count([("tfhka_digitalization_state", "in", ("error", "data_error"))] + domain_extra):
+                if model.search_count(model._tfhka_blocking_domain() + domain_extra):
                     halted.add(key)
                     continue
                 queue = model.search(
@@ -593,10 +625,9 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             if not hasattr(model, "_tfhka_process_digitalization"):
                 continue
             try:
-                records = model.search([
-                    ("tfhka_digitalization_state", "in", ("error", "data_error")),
-                    ("company_id", "in", self.env.companies.ids),
-                ])
+                records = model.search(
+                    model._tfhka_blocking_domain() + [("company_id", "in", self.env.companies.ids)]
+                )
             except AccessError:
                 continue
             for record in records:
@@ -627,7 +658,54 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             "tfhka_digitalization_state": "queued",
             "tfhka_digitalization_error": False,
             "tfhka_connection_retry_count": 0,
+            "tfhka_needs_verification": False,
         })
+
+    def _tfhka_check_can_resolve_unconfirmed(self):
+        self.ensure_one()
+        if not self.env.user.has_group("account.group_account_manager"):
+            raise AccessError(_("Only an accounting administrator can resolve an unconfirmed document."))
+        if self.tfhka_digitalization_state != "error" or not self.tfhka_needs_verification:
+            raise UserError(_("This document has no unconfirmed delivery to resolve."))
+
+    def action_tfhka_confirm_not_issued(self):
+        """The user checked TFHKA and the document is not there: stop taking
+        the earlier unanswered attempts into account and queue it again."""
+        self._tfhka_check_can_resolve_unconfirmed()
+        number = self.tfhka_sent_number
+        self.write({
+            "tfhka_sent_number": False,
+            "tfhka_needs_verification": False,
+            "tfhka_digitalization_state": "queued",
+            "tfhka_digitalization_error": False,
+            "tfhka_connection_retry_count": 0,
+        })
+        self.message_post(
+            body=_("%(user)s confirmed that TFHKA did not issue number %(number)s. Queued again.")
+            % {"user": self.env.user.name, "number": number},
+        )
+
+    def action_tfhka_open_issued_wizard(self):
+        self._tfhka_check_can_resolve_unconfirmed()
+        return {
+            "type": "ir.actions.act_window",
+            "name": _("Issued by TFHKA"),
+            "res_model": "tfhka.issued.wizard",
+            "view_mode": "form",
+            "target": "new",
+            "context": {
+                "default_res_model": self._name,
+                "default_res_id": self.id,
+                "default_document_number": self.tfhka_sent_number,
+            },
+        }
+
+    def _tfhka_register_issued(self, control_number, document_number):
+        """Records a document that TFHKA issued but Odoo never got the answer
+        for, without sending it again. Implemented by every queued model."""
+        raise NotImplementedError(
+            "%s must implement _tfhka_register_issued()" % self._name
+        )
 
     def action_tfhka_generate_digital(self):
         """Manual 'Generate Digital ...' button: enqueue only. The actual

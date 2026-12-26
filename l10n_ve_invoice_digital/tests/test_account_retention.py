@@ -337,6 +337,27 @@ class TestAccumulatedRate(ForeignRateTransactionCase):
 
         return retention
 
+    def test_retention_already_issued_is_registered_without_sending(self):
+        invoice = self._create_invoice()
+        invoice.action_post()
+        retention = self._create_retention("iva", invoice)
+        retention.action_post()
+        retention.write({"is_digitalized": False, "tfhka_transaction_id": "abc", "tfhka_sent_number": "7"})
+        self.company.write({"invoice_digital_tfhka": True})
+        client = type(self.env["tfhka.api.client"])
+        state = {"numeroControl": "00-00000007", "transaccionId": "abc"}
+
+        with patch.object(client, "query_numbering"), \
+                patch.object(client, "get_document_state", return_value=state), \
+                patch.object(client, "emit") as emit:
+            self.env["tfhka.retention.service"].send_retention(retention)
+
+        emit.assert_not_called()
+        self.assertTrue(retention.is_digitalized)
+        self.assertEqual(retention.control_number_tfhka, "00-00000007")
+        self.assertEqual(retention.document_number_tfhka, "7")
+        self.assertFalse(retention.tfhka_sent_number)
+
     # def _create_subsidiary(self, name="Sucursal prueba"):
     #     analytic_plan = self.env['account.analytic.plan'].create({
     #         'name': 'Plan para pruebas',

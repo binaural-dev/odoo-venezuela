@@ -65,6 +65,8 @@ class TfhkaDispatchGuideService(models.AbstractModel):
         company = picking.company_id
 
         client.query_numbering(company)
+        if self._resolve_unconfirmed_emission(picking, DOCUMENT_TYPE):
+            return
         document_number = client.get_last_document_number(company, DOCUMENT_TYPE)
         document_number = document_number + 1
 
@@ -110,7 +112,7 @@ class TfhkaDispatchGuideService(models.AbstractModel):
 
         payload["documentoElectronico"].update(self._prepare_extra_payload_values(picking))
 
-        response = self.env["tfhka.api.client"].emit(picking.company_id, payload, origin=picking)
+        response = self._emit_once(picking, payload, document_identification["numeroDocumento"], document_type)
 
         if response:
             self._register_success(picking, response)

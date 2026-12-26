@@ -98,6 +98,9 @@ class TfhkaDocumentService(models.AbstractModel):
 
         client.query_numbering(company, series, origin=invoice)
 
+        if self._resolve_unconfirmed_emission(invoice, document_type, series):
+            return
+
         # Secuencia: si la factura pertenece a un lote (tfhka.batch.service ya
         # reservó su número vía /AsignarNumeraciones), se usa ese número tal
         # cual -- no se vuelve a preguntar "último + 1", porque eso rompería
@@ -167,7 +170,7 @@ class TfhkaDocumentService(models.AbstractModel):
 
         payload["documentoElectronico"].update(self._prepare_extra_payload_values(invoice))
         _logger.info("Payload: %s", payload)
-        response = self.env["tfhka.api.client"].emit(invoice.company_id, payload, origin=invoice)
+        response = self._emit_once(invoice, payload, document_number, document_type, series)
 
         if response:
             self._register_success(invoice, response, document_number)

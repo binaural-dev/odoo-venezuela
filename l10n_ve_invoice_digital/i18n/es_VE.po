@@ -1740,3 +1740,142 @@ msgid "The selected invoices were queued for TFHKA batch digitalization."
 msgstr ""
 "Las facturas seleccionadas fueron encoladas para su digitalización por "
 "lote en TFHKA."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid ""
+"%(user)s confirmed that TFHKA did not issue number %(number)s. Queued again."
+msgstr ""
+"%(user)s confirmó que TFHKA no emitió el número %(number)s. Vuelve a la "
+"cola."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/wizard/tfhka_issued_wizard.py:0
+msgid ""
+"%(user)s registered this document as issued by TFHKA with control number "
+"%(control)s. It was not sent again."
+msgstr ""
+"%(user)s registró este documento como emitido por TFHKA con número de "
+"control %(control)s. No se reenvió."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
+msgid ""
+"A previous attempt to send this document got no answer, and The Factory HKA "
+"already reports document number %(last)s (sent: %(attempted)s). Check number"
+" %(attempted)s in The Factory HKA and then use 'Issued by TFHKA' or 'Not "
+"issued by TFHKA' on this document."
+msgstr ""
+"Un intento anterior de enviar este documento quedó sin respuesta y The "
+"Factory HKA ya reporta el número %(last)s (enviado: %(attempted)s). Revise "
+"el número %(attempted)s en The Factory HKA y luego use 'Emitido por TFHKA' o"
+" 'No emitido por TFHKA' en este documento."
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_released_log_id
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__tfhka_released_log_id
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_retention__tfhka_released_log_id
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_released_log_id
+msgid ""
+"API log entries up to this id were reviewed by a person who confirmed TFHKA "
+"did not receive the document."
+msgstr ""
+"Los registros del log hasta este id los revisó una persona que confirmó que "
+"TFHKA no recibió el documento."
+
+#. module: l10n_ve_invoice_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
+msgid ""
+"Did you check in The Factory HKA that this number was not issued? The "
+"document will be sent again."
+msgstr ""
+"¿Verificó en The Factory HKA que este número no se emitió? El documento se "
+"enviará de nuevo."
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_issued_wizard__document_number
+msgid "Document Number"
+msgstr "Número de documento"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_unconfirmed_number
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__tfhka_unconfirmed_number
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_retention__tfhka_unconfirmed_number
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_unconfirmed_number
+msgid ""
+"Document number that was sent to TFHKA without getting an answer and that "
+"TFHKA may have issued. While set, a person has to confirm it in TFHKA before"
+" the document can be sent again."
+msgstr ""
+"Número enviado a TFHKA sin respuesta y que TFHKA pudo haber emitido. "
+"Mientras tenga valor, una persona debe confirmarlo en TFHKA antes de "
+"reenviar el documento."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.tfhka_issued_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
+msgid "Issued by TFHKA"
+msgstr "Emitido por TFHKA"
+
+#. module: l10n_ve_invoice_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
+msgid "Not issued by TFHKA"
+msgstr "No emitido por TFHKA"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "Only an accounting administrator can resolve an unconfirmed document."
+msgstr ""
+"Solo un administrador de contabilidad puede resolver un documento sin "
+"confirmar."
+
+#. module: l10n_ve_invoice_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.tfhka_issued_wizard_form
+msgid "Register"
+msgstr "Registrar"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model,name:l10n_ve_invoice_digital.model_tfhka_issued_wizard
+msgid "TFHKA Issued Document Wizard"
+msgstr "Asistente de documento emitido por TFHKA"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_released_log_id
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_released_log_id
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_released_log_id
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_released_log_id
+msgid "TFHKA Released Log"
+msgstr "Log TFHKA liberado"
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_unconfirmed_number
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_unconfirmed_number
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_unconfirmed_number
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_digitalization_mixin__tfhka_unconfirmed_number
+msgid "TFHKA Unconfirmed Number"
+msgstr "Número TFHKA sin confirmar"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_client.py:0
+msgid "The Factory HKA is temporarily unavailable (HTTP %(status_code)s)."
+msgstr ""
+"The Factory HKA no está disponible temporalmente (HTTP %(status_code)s)."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/wizard/tfhka_issued_wizard.py:0
+msgid "This document cannot be resolved from here."
+msgstr "Este documento no se puede resolver desde aquí."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "This document has no unconfirmed delivery to resolve."
+msgstr "Este documento no tiene un envío sin confirmar por resolver."

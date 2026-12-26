@@ -299,6 +299,12 @@ class AccountMove(models.Model):
         )
         self.env["tfhka.document.service"]._register_success(self, response, document_number)
 
+    def _tfhka_register_issued(self, control_number, document_number):
+        self.ensure_one()
+        self.env["tfhka.document.service"]._register_success(
+            self, {"resultado": {"numeroControl": control_number}}, document_number
+        )
+
     def _is_eligible_for_tfhka(self):
         """Check if the invoice should process TFHKA logic."""
         self.ensure_one()

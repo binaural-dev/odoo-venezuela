@@ -34,6 +34,9 @@ class TfhkaRetentionService(models.AbstractModel):
         document_type = retention.env.context.get('document_type')
         validation_sequence = retention.env.context.get('account_retention_alert', False)
 
+        if self._resolve_unconfirmed_emission(retention, document_type):
+            return
+
         current_number, factory_number = self._tfhka_check_retention_sequence_gap(retention, document_type)
 
         if factory_number != current_number and not validation_sequence:
@@ -130,7 +133,7 @@ class TfhkaRetentionService(models.AbstractModel):
         }
         payload["documentoElectronico"].update(self._prepare_extra_retention_values(retention))
 
-        response = self.env["tfhka.api.client"].emit(retention.company_id, payload, origin=retention)
+        response = self._emit_once(retention, payload, document_number, document_type)
 
         if response:
             self._register_success(retention, response, document_number, validation_sequence)

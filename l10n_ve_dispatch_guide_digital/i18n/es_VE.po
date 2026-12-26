@@ -275,3 +275,61 @@ msgid ""
 msgstr ""
 "Las guías de despacho de salida necesitan conductor, cédula del conductor y "
 "placa del vehículo para poder validarse."
+
+#. module: l10n_ve_dispatch_guide_digital
+#: model:ir.model.fields,help:l10n_ve_dispatch_guide_digital.field_stock_picking__tfhka_released_log_id
+msgid ""
+"API log entries up to this id were reviewed by a person who confirmed TFHKA "
+"did not receive the document."
+msgstr ""
+"Los registros del log hasta este id los revisó una persona que confirmó que "
+"TFHKA no recibió el documento."
+
+#. module: l10n_ve_dispatch_guide_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_dispatch_guide_digital.view_stock_form_inherit
+msgid ""
+"Did you check in The Factory HKA that this number was not issued? The "
+"document will be sent again."
+msgstr ""
+"¿Verificó en The Factory HKA que este número no se emitió? El documento se "
+"enviará de nuevo."
+
+#. module: l10n_ve_dispatch_guide_digital
+#: model:ir.model.fields,help:l10n_ve_dispatch_guide_digital.field_stock_picking__tfhka_unconfirmed_number
+msgid ""
+"Document number that was sent to TFHKA without getting an answer and that "
+"TFHKA may have issued. While set, a person has to confirm it in TFHKA before"
+" the document can be sent again."
+msgstr ""
+"Número enviado a TFHKA sin respuesta y que TFHKA pudo haber emitido. "
+"Mientras tenga valor, una persona debe confirmarlo en TFHKA antes de "
+"reenviar el documento."
+
+#. module: l10n_ve_dispatch_guide_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_dispatch_guide_digital.view_stock_form_inherit
+msgid "Issued by TFHKA"
+msgstr "Emitido por TFHKA"
+
+#. module: l10n_ve_dispatch_guide_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_dispatch_guide_digital.view_stock_form_inherit
+msgid "Not issued by TFHKA"
+msgstr "No emitido por TFHKA"
+
+#. module: l10n_ve_dispatch_guide_digital
+#. odoo-python
+#: code:addons/l10n_ve_dispatch_guide_digital/models/stock_picking.py:0
+msgid ""
+"Set the next dispatch guide number to %s before registering this document."
+msgstr ""
+"Coloque %s como próximo número de guía de despacho antes de registrar este "
+"documento."
+
+#. module: l10n_ve_dispatch_guide_digital
+#: model:ir.model.fields,field_description:l10n_ve_dispatch_guide_digital.field_stock_picking__tfhka_released_log_id
+msgid "TFHKA Released Log"
+msgstr "Log TFHKA liberado"
+
+#. module: l10n_ve_dispatch_guide_digital
+#: model:ir.model.fields,field_description:l10n_ve_dispatch_guide_digital.field_stock_picking__tfhka_unconfirmed_number
+msgid "TFHKA Unconfirmed Number"
+msgstr "Número TFHKA sin confirmar"

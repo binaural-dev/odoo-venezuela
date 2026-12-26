@@ -71,6 +71,12 @@ class AccountRetention(models.Model):
             }
         }
 
+    def _tfhka_register_issued(self, control_number, document_number):
+        self.ensure_one()
+        self.env["tfhka.retention.service"]._register_success(
+            self, {"resultado": {"numeroControl": control_number}}, document_number
+        )
+
     def _tfhka_reconcile_success_from_log(self, log_entry):
         """See ``tfhka.digitalization.mixin._tfhka_recover_stuck_processing``.
         Unlike account.move, the retention's own document number
