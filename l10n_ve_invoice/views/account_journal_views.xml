@@ -4,6 +4,12 @@
         <field name="model">account.journal</field>
         <field name="inherit_id" ref="account.view_account_journal_form" />
         <field name="arch" type="xml">
+            <xpath expr="//sheet" position="before">
+                <div class="alert alert-warning mb-0" role="alert" invisible="not digital_invoice_warning">
+                    <strong>Digital invoicing: settings to review</strong>
+                    <field name="digital_invoice_warning"/>
+                </div>
+            </xpath>
             <xpath expr="//field[@name='type']" position="after">
                 <field name="is_contingency" invisible="type not in ('sale', 'purchase')"/>
                 <field name="is_debit" invisible="type not in ('sale', 'purchase')"/>

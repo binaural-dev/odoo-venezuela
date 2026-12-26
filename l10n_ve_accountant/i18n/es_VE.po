@@ -1480,6 +1480,18 @@ msgid ""
 msgstr ""
 
 #. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/account_move.py:0
+msgid ""
+"There is already a posted entry named %(name)s for the same partner in "
+"journal %(journal)s. Change the number or, if it was assigned "
+"automatically, check the sequences of the journal."
+msgstr ""
+"Ya existe un asiento publicado con el nombre %(name)s para el mismo "
+"contacto en el diario %(journal)s. Cambie el número o, si se asignó "
+"automáticamente, revise las secuencias del diario."
+
+#. module: l10n_ve_accountant
 #: model:ir.model.fields,help:l10n_ve_accountant.field_account_payment__other_rate_inverse
 msgid ""
 "This field is shown when the payment is different from the company currency "

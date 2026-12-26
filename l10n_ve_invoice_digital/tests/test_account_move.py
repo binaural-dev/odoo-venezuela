@@ -4075,9 +4075,12 @@ class TestAccountMoveApiCalls(TransactionCase):
         with patch(
             'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit',
             side_effect=TfhkaBusinessError(
-                "Error in the API response: Documento duplicado \nNone", tfhka_code="201"
+                "Error in the API response: Documento duplicado", tfhka_code="201"
             ),
-        ):
+        ), patch(
+            'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.get_last_document_number',
+            return_value=3181,
+        ) as mock_last:
             with self.assertRaises(TfhkaBusinessError) as caught:
                 self.env['tfhka.document.service'].generate_document_data(inv, "1", "01", "")
 
@@ -4088,9 +4091,15 @@ class TestAccountMoveApiCalls(TransactionCase):
         self.assertIn(inv.journal_id.display_name, message)
         self.assertIn("already has a document with that number", message)
         self.assertIn("Documento duplicado", message)
+        # Tarea 90435: además dice qué número espera The Factory.
+        mock_last.assert_called_once_with(inv.company_id, "01", "", origin=inv)
+        self.assertIn("Last number in The Factory: 3181", message)
+        self.assertIn("Next number it expects: 3182", message)
         self.assertFalse(inv.is_digitalized)
 
     def test_188c_duplicate_document_mentions_series(self):
+        # También sin el último número: si la consulta falla, o la serie no
+        # tiene documentos, queda el mensaje del duplicado (tarea 90435).
         inv = self._create_invoice(
             products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
             do_post=False,
@@ -4099,9 +4108,16 @@ class TestAccountMoveApiCalls(TransactionCase):
             'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit',
             side_effect=TfhkaBusinessError("Documento duplicado", tfhka_code="201"),
         ):
-            with self.assertRaises(TfhkaBusinessError) as caught:
-                self.env['tfhka.document.service'].generate_document_data(inv, "7", "01", "B")
-        self.assertIn("number 7 (series B)", caught.exception.args[0])
+            for last_number in ({"side_effect": UserError("sin conexion")}, {"return_value": 0}):
+                with self.subTest(last_number=last_number), patch(
+                    'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.get_last_document_number',
+                    **last_number,
+                ):
+                    with self.assertRaises(TfhkaBusinessError) as caught:
+                        self.env['tfhka.document.service'].generate_document_data(inv, "7", "01", "B")
+                    self.assertEqual(caught.exception.tfhka_code, "201")
+                    self.assertIn("number 7 (series B)", caught.exception.args[0])
+                    self.assertNotIn("Next number", caught.exception.args[0])
 
     def test_188d_other_business_errors_are_not_rewritten(self):
         # Solo el 201 cambia de mensaje; cualquier otro rechazo sube tal cual.
@@ -4299,7 +4315,7 @@ class TestAccountMoveSequenceValidation(TransactionCase):
         return inv
 
     def test_payment_first_mode_real_gap_blocks(self):
-        self._create_invoice()
+        inv_a = self._create_invoice()
         inv_b = self._create_invoice()
         # Simulate a real numbering gap: sequence_number is a readonly
         # compute (no direct write), but renaming triggers sequence_mixin's
@@ -4309,7 +4325,25 @@ class TestAccountMoveSequenceValidation(TransactionCase):
         with self.assertRaises(ValidationError) as e:
             inv_b.action_tfhka_generate_digital()
         self.assertIn("numbering gap", str(e.exception))
+        self.assertIn(
+            "The next number was %s." % (inv_a.sequence_number + 1), str(e.exception)
+        )
         self.assertEqual(inv_b.tfhka_digitalization_state, "none")
+
+    def test_gap_message_skips_the_numbers_taken_by_other_journals(self):
+        # Tarea 90435: el número que falta es el primero que nadie reservó.
+        inv_a = self._create_invoice()
+        reserved = self._create_invoice()
+        reserved.tfhka_batch_document_number = inv_a.sequence_number + 1
+        inv_b = self._create_invoice()
+        inv_b.name = "INV/0099"
+        with patch.object(
+            type(inv_b), "_tfhka_get_reserved_documents_since", return_value=reserved
+        ), self.assertRaises(ValidationError) as e:
+            inv_b._tfhka_check_sequence_gap(inv_a)
+        self.assertIn(
+            "The next number was %s." % (inv_a.sequence_number + 2), str(e.exception)
+        )
 
     def test_payment_first_mode_previous_none_blocks_across_shared_sequence_journals(self):
         # Real-world case that originally slipped past a journal-scoped

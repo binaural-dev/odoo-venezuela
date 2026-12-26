@@ -116,6 +116,15 @@ class TfhkaApiClient(models.AbstractModel):
         except Exception:
             _logger.exception("TFHKA: failed to persist API log entry for %s", endpoint)
 
+    def _get_business_error_message(self, data, code):
+        """Mensaje de un rechazo de negocio. TFHKA manda ``mensaje`` o
+        ``validaciones`` vacíos y el usuario veía «None» (tarea 90435)."""
+        message = data.get("mensaje") or _("no message (code %(code)s)", code=code)
+        return (
+            _("Error in the API response: %(message)s \n%(validation)s")
+            % {"message": message, "validation": data.get("validaciones") or ""}
+        ).strip()
+
     def _request(self, company, endpoint_key, payload, _retried=False, origin=None):
         """Ejecuta un POST a TFHKA y devuelve la respuesta decodificada.
 
@@ -169,8 +178,7 @@ class TfhkaApiClient(models.AbstractModel):
                         company, endpoint, payload, origin, response.status_code, response_json, False
                     )
                     raise TfhkaBusinessError(
-                        _("Error in the API response: %(message)s \n%(validation)s")
-                        % {"message": data.get('mensaje'), "validation": data.get('validaciones')},
+                        self._get_business_error_message(data, code),
                         tfhka_code=code,
                     )
             if response.status_code == 401:

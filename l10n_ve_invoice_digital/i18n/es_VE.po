@@ -169,12 +169,13 @@ msgstr ""
 #: code:addons/l10n_ve_invoice_digital/models/account_move.py:0
 msgid ""
 "Cannot queue %(name)s for digitalization: there is a numbering gap "
-"between it and the previous document, %(previous_name)s. Fix the "
-"sequence irregularity in Odoo first."
+"between it and the previous document, %(previous_name)s. The next number was "
+"%(expected)s. Fix the sequence irregularity in Odoo first."
 msgstr ""
 "No se puede colocar en cola de digitalización %(name)s: hay un salto de "
-"numeración entre este documento y el anterior, %(previous_name)s. Corrija "
-"la irregularidad de secuencia en Odoo primero."
+"numeración entre este documento y el anterior, %(previous_name)s. El número "
+"que seguía era el %(expected)s. Corrija la irregularidad de secuencia en Odoo "
+"primero."
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
@@ -603,6 +604,14 @@ msgid "Journal Is TFHKA"
 msgstr "Diario es de TFHKA"
 
 #. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid ""
+"Last number in The Factory: %(last)s. Next number it expects: %(next)s."
+msgstr ""
+"Último número en The Factory: %(last)s. Próximo número que espera: %(next)s."
+
+#. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention_alert_wizard__write_uid
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_payment_method_tfhka__write_uid
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_annul_wizard__write_uid
@@ -689,6 +698,12 @@ msgid ""
 msgstr ""
 "No se encontró tasa de cambio de %(currency)s para la fecha %(date)s. Por "
 "favor, configure la tasa de la moneda antes de digitalizar este documento."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_client.py:0
+msgid "no message (code %(code)s)"
+msgstr "sin mensaje (código %(code)s)"
 
 #. module: l10n_ve_invoice_digital
 #: model_terms:ir.actions.act_window,help:l10n_ve_invoice_digital.action_tfhka_api_log
@@ -910,6 +925,23 @@ msgstr ""
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__invoice_digital_tfhka_active
 msgid "TFHKA Digital Invoicing Active"
 msgstr "Facturación digital TFHKA activa"
+
+#. module: l10n_ve_invoice_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_account_invoice_filter_inherit_tfhka_digitalization
+msgid "TFHKA: Digitized"
+msgstr "TFHKA: Digitalizado"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/res_company.py:0
+msgid ""
+"The Factory did not return a valid answer when generating the token (HTTP "
+"%(status_code)s). Check the URL in the settings: it must be the address of "
+"the API, not the one of the portal."
+msgstr ""
+"The Factory no devolvió una respuesta válida al generar el token (HTTP "
+"%(status_code)s). Revise la URL en los ajustes: debe ser la dirección de la "
+"API, no la del portal."
 
 #. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__invoice_digital_tfhka_active

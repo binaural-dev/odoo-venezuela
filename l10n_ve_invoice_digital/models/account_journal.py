@@ -48,6 +48,22 @@ class AccountJournal(models.Model):
         self.ensure_one()
         return bool(self.digital_invoice and self.digital_invoice_provider == "tfhka")
 
+    @api.depends("digital_invoice", "company_id.invoice_digital_tfhka")
+    def _compute_digital_invoice_warning(self):
+        return super()._compute_digital_invoice_warning()
+
+    def _is_digital_invoice_journal(self):
+        return super()._is_digital_invoice_journal() or (
+            self.company_id.invoice_digital_tfhka and self._is_tfhka_journal()
+        )
+
+    def _reports_payments_to_printer(self):
+        """TFHKA informa los cobros de los diarios de banco o caja marcados
+        como digitales, que son los que llevan su forma de pago."""
+        return super()._reports_payments_to_printer() or (
+            self.company_id.invoice_digital_tfhka and self._is_tfhka_journal()
+        )
+
     def _compute_digital_invoice_lock(self):
         """Compute if the journal has digital invoices and lock the field with readonly attr.
 
