@@ -2,7 +2,7 @@ import logging
 import time
 from datetime import timedelta
 
-from odoo import _, fields, models, tools
+from odoo import _, api, fields, models, tools
 from odoo.exceptions import AccessError, UserError
 
 from ..services.tfhka_client import TFHKA_ENDPOINTS, TfhkaConnectionError, _is_rate_limit_message
@@ -154,6 +154,51 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
              "'error' instead of being requeued again.",
     )
 
+    tfhka_waiting_for = fields.Reference(
+        selection="_selection_tfhka_waiting_for",
+        string="TFHKA Waiting For",
+        copy=False,
+        readonly=True,
+        help="Document that must be digitalized before this one. Set by the "
+             "queue cron while this document waits, and cleared once it stops "
+             "waiting (see _tfhka_hold_if_waiting).",
+    )
+    tfhka_waiting_since = fields.Datetime(
+        string="TFHKA Waiting Since",
+        copy=False,
+        readonly=True,
+    )
+    tfhka_waiting_needs_action = fields.Boolean(
+        string="TFHKA Waiting Needs Action",
+        copy=False,
+        readonly=True,
+        help="The document this one waits for will not be digitalized by "
+             "itself (draft, unpaid, in error...). Lists the waiting document "
+             "in the alert banner.",
+    )
+    tfhka_waiting_reason = fields.Char(
+        string="TFHKA Waiting Reason",
+        compute="_compute_tfhka_waiting_reason",
+    )
+
+    def _selection_tfhka_waiting_for(self):
+        return [
+            (name, name)
+            for name in ("account.move", "account.retention", "stock.picking")
+            if name in self.env.registry
+        ]
+
+    @api.depends("tfhka_waiting_for", "tfhka_digitalization_state")
+    def _compute_tfhka_waiting_reason(self):
+        """Se calcula al leerlo, no se guarda: sale en el idioma de quien lo
+        mira y con el estado actual del documento esperado."""
+        for record in self:
+            blocker = record.tfhka_waiting_for and record.tfhka_waiting_for.exists()
+            waiting = record.tfhka_digitalization_state == "queued" and blocker
+            record.tfhka_waiting_reason = (
+                record._tfhka_get_waiting_reason(blocker) if waiting else False
+            )
+
     def write(self, vals):
         """Stamps date_state on every tfhka_digitalization_state change --
         the crash-recovery guard (_tfhka_reconcile_stuck_processing) reads
@@ -190,6 +235,96 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 "tfhka_queued_at": fields.Datetime.now(),
                 "tfhka_digitalization_error": False,
             })
+
+    def _tfhka_get_blocking_document(self):
+        """Hook: documento que debe digitalizarse antes que este, o ``None``
+        si puede salir ya (por defecto).
+
+        Lo usa la factura hija de terceros, que espera a su padre (tarea
+        90428). Es una consulta: no debe escribir ni publicar nada. Dejar
+        dicho a quién se espera, y dejar de decirlo, lo hace
+        ``_tfhka_hold_if_waiting`` para cualquiera que lo sobrescriba. Debe
+        devolver un registro de un modelo con este mixin."""
+        return None
+
+    def _tfhka_get_waiting_reason(self, blocker):
+        """Por qué espera este documento y qué hay que hacer con ``blocker``."""
+        self.ensure_one()
+        values = {"blocker": blocker.display_name}
+        if "state" in blocker._fields and blocker.state == "draft":
+            return _("Waiting for %(blocker)s, which is still a draft: confirm it.", **values)
+        if blocker.tfhka_digitalization_state in ("queued", "processing"):
+            return _(
+                "Waiting for %(blocker)s, which is already in the queue: this "
+                "document will follow it.", **values
+            )
+        if blocker.tfhka_digitalization_state in ("error", "data_error"):
+            return _(
+                "Waiting for %(blocker)s, whose digitalization failed: fix it "
+                "and retry.", **values
+            )
+        return _(
+            "Waiting for %(blocker)s, which has not been sent to the digitalization "
+            "queue: generate its digital document (if it must be paid first, "
+            "register its payment).", **values
+        )
+
+    def _tfhka_hold_if_waiting(self):
+        """Devuelve ``True`` si el documento espera a otro y no debe enviarse
+        en esta corrida; mantiene al día los avisos de la espera.
+
+        Un documento en espera sigue en 'queued' y NO detiene su ámbito: los
+        de detrás siguen su curso. A diferencia de uno en 'error', no se sabe
+        cuándo saldrá (la padre puede tardar en pagarse), y retener el diario
+        trababa facturas que no tienen que ver con ella (tarea 90428).
+
+        El chatter recibe una nota por documento esperado, no una por
+        corrida: se compara el documento, no el texto, que depende del
+        idioma. ``tfhka_waiting_needs_action`` lleva la espera al banner solo
+        si nadie va a digitalizar al esperado sin intervención: uno que ya
+        está en cola se resuelve solo, y si a su vez lo frena un error, ese
+        error ya sale en el banner.
+        """
+        self.ensure_one()
+        # El hook devuelve None aquí, pero otros módulos lo redefinen.
+        blocker = self._tfhka_get_blocking_document()  # pylint: disable=assignment-from-none
+        if not blocker:
+            if self.tfhka_waiting_since:
+                self.write({
+                    "tfhka_waiting_for": False,
+                    "tfhka_waiting_since": False,
+                    "tfhka_waiting_needs_action": False,
+                })
+            return False
+
+        needs_action = blocker.tfhka_digitalization_state not in ("queued", "processing")
+        if self.tfhka_waiting_for != blocker:
+            self.write({
+                "tfhka_waiting_for": "%s,%s" % (blocker._name, blocker.id),
+                "tfhka_waiting_since": fields.Datetime.now(),
+                "tfhka_waiting_needs_action": needs_action,
+            })
+            self.message_post(body=self._tfhka_get_waiting_reason(blocker))
+        elif self.tfhka_waiting_needs_action != needs_action:
+            self.tfhka_waiting_needs_action = needs_action
+        # Si se llegó hasta aquí, ningún error detiene ya el ámbito: el aviso
+        # de _tfhka_notify_queue_blocked quedó viejo, y como este documento
+        # no se envía, nadie más lo borraría.
+        if self.tfhka_digitalization_error:
+            self.tfhka_digitalization_error = False
+        return True
+
+    def _tfhka_search_queued(self, domain_extra):
+        """Documentos en cola del ámbito, por orden de llegada. Los que ya
+        esperan a otro no cuentan para ``QUEUE_BATCH_SIZE``: si no, muchas
+        esperas viejas llenarían el lote y nadie más saldría."""
+        domain = [("tfhka_digitalization_state", "=", "queued")] + domain_extra
+        waiting = self.search_count(domain + [("tfhka_waiting_since", "!=", False)])
+        return self.search(
+            domain,
+            order="tfhka_queued_at asc, id asc",
+            limit=QUEUE_BATCH_SIZE + waiting,
+        )
 
     def _tfhka_process_digitalization(self):
         """Digitalize this single document. Returns True/False (success/failure).
@@ -542,12 +677,10 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             if blocker:
                 self._tfhka_notify_queue_blocked(blocker, domain_extra)
                 continue
-            queued = self.search(
-                [("tfhka_digitalization_state", "=", "queued")] + domain_extra,
-                order="tfhka_queued_at asc, id asc",
-                limit=QUEUE_BATCH_SIZE,
-            )
-            for record in queued:
+            for record in self._tfhka_search_queued(domain_extra):
+                if record._tfhka_hold_if_waiting():
+                    self._tfhka_commit()
+                    continue  # espera a otro documento; los de detrás siguen
                 success = record._tfhka_process_digitalization()
                 # Commit right after each document so its result is visible in
                 # Odoo immediately, instead of only once the whole batch (up to
@@ -615,11 +748,7 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                     model._tfhka_notify_queue_blocked(blocker, domain_extra)
                     halted.add(key)
                     continue
-                queue = model.search(
-                    [("tfhka_digitalization_state", "=", "queued")] + domain_extra,
-                    order="tfhka_queued_at asc, id asc",
-                    limit=QUEUE_BATCH_SIZE,
-                )
+                queue = model._tfhka_search_queued(domain_extra)
                 if queue:
                     queues[key] = queue
 
@@ -629,6 +758,9 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 if key in halted or index >= len(queue):
                     continue
                 record = queue[index]
+                if record._tfhka_hold_if_waiting():
+                    self._tfhka_commit()
+                    continue  # espera a otro documento; los de detrás siguen
                 success = record._tfhka_process_digitalization()
                 self._tfhka_commit()
                 if not success:
@@ -648,10 +780,45 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         record rules, scoped to the companies actually allowed in this
         session (``self.env.companies``), not a client-supplied cookie.
         """
+        return [
+            {"name": record.display_name, "url": record._tfhka_alert_url()}
+            for record in self._tfhka_search_for_alert(
+                model_names, lambda model: model._tfhka_queue_blocker_domain()
+            )
+        ]
+
+    def _tfhka_digitalization_waiting_data(self, model_names):
+        """Documentos en cola que esperan a otro que no va a salir sin que
+        alguien actúe, para el bloque «En espera» del mismo banner. Mismas
+        reglas de acceso que ``_tfhka_digitalization_alert_data``."""
+        alerts = []
+        for record in self._tfhka_search_for_alert(model_names, lambda model: [
+            ("tfhka_digitalization_state", "=", "queued"),
+            ("tfhka_waiting_needs_action", "=", True),
+        ]):
+            blocker = record.tfhka_waiting_for and record.tfhka_waiting_for.exists()
+            # El esperado puede estar borrado o fuera del alcance de este
+            # usuario: no se muestra su nombre a quien no puede abrirlo.
+            if not blocker or not blocker.has_access("read"):
+                continue
+            alerts.append({
+                "name": record.display_name,
+                "url": record._tfhka_alert_url(),
+                "reason": record.tfhka_waiting_reason,
+                "blocker_url": blocker._tfhka_alert_url(),
+            })
+        return alerts
+
+    def _tfhka_alert_url(self):
+        self.ensure_one()
+        return "/mail/view?model=%s&res_id=%s" % (self._name, self.id)
+
+    def _tfhka_search_for_alert(self, model_names, get_domain):
+        """Registros de ``model_names`` que cumplen ``get_domain(modelo)`` y el
+        usuario puede ver. Lista vacía, sin buscar nada, si no es interno."""
         if not self.env.user._is_internal():
             return []
-
-        alerts = []
+        found = []
         for model_name in model_names:
             if model_name not in self.env.registry:
                 continue
@@ -659,18 +826,12 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             if not hasattr(model, "_tfhka_process_digitalization"):
                 continue
             try:
-                records = model.search(
-                    model._tfhka_queue_blocker_domain()
-                    + [("company_id", "in", self.env.companies.ids)]
-                )
+                found.extend(model.search(
+                    get_domain(model) + [("company_id", "in", self.env.companies.ids)]
+                ))
             except AccessError:
                 continue
-            for record in records:
-                alerts.append({
-                    "name": record.display_name,
-                    "url": "/mail/view?model=%s&res_id=%s" % (model_name, record.id),
-                })
-        return alerts
+        return found
 
     def action_tfhka_retry_digitalization(self):
         """Button shown when state is 'error' or 'data_error' (see the

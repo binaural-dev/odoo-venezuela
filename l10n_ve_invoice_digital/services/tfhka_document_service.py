@@ -5,9 +5,14 @@ from odoo import _, fields, models
 from odoo.tools import float_compare, float_is_zero, html2plaintext
 
 from ..utils import status_message
+from .tfhka_client import TfhkaBusinessError
 from .tfhka_service_base import TfhkaDataError
 
 _logger = logging.getLogger(__name__)
+
+# Código de negocio con el que /Emision rechaza un número que The Factory ya
+# tiene registrado («Documento duplicado»).
+TFHKA_DUPLICATE_DOCUMENT_CODE = "201"
 
 # Monedas que Odoo puede tener configuradas para el bolívar.
 VES_CURRENCY_NAMES = ("VEF", "VES")
@@ -92,7 +97,9 @@ class TfhkaDocumentService(models.AbstractModel):
         # entre medio. Fuera de un lote, el comportamiento es el de siempre:
         # en modo "pago primero" se usa el correlativo local de Odoo; en el
         # modo normal SIEMPRE se ADOPTA el correlativo de The Factory (último
-        # + 1) y luego se sincroniza el diario.
+        # + 1) y luego se sincroniza el diario. Un número reservado de otra
+        # forma (la factura hija de terceros reserva el siguiente al de su
+        # padre, tarea 90428) también llega por tfhka_batch_document_number.
         if invoice.tfhka_batch_document_number:
             document_number = invoice.tfhka_batch_document_number
         elif company.digitalization_with_payment_tfhka:
@@ -154,14 +161,46 @@ class TfhkaDocumentService(models.AbstractModel):
 
         payload["documentoElectronico"].update(self._prepare_extra_payload_values(invoice))
         _logger.info("Payload: %s", payload)
-        response = self.env["tfhka.api.client"].emit(invoice.company_id, payload, origin=invoice)
+        try:
+            response = self.env["tfhka.api.client"].emit(invoice.company_id, payload, origin=invoice)
+        except TfhkaBusinessError as error:
+            if error.tfhka_code != TFHKA_DUPLICATE_DOCUMENT_CODE:
+                raise
+            raise TfhkaBusinessError(
+                self._get_duplicate_document_message(invoice, document_number, series, error),
+                tfhka_code=error.tfhka_code,
+            ) from error
 
         if response:
             self._register_success(invoice, response, document_number)
             return
 
+    def _get_duplicate_document_message(self, invoice, document_number, series, error):
+        """Mensaje para un rechazo por número duplicado (código 201).
+
+        TFHKA solo responde «Documento duplicado», y reintentar manda el mismo
+        número y vuelve a fallar: el usuario tiene que saber qué número chocó,
+        de qué diario, y qué revisar antes de reintentar (tarea 90428). La
+        clasificación no cambia: la factura queda en 'error' y frena la cola
+        de su diario hasta que alguien lo resuelva.
+        """
+        return _(
+            "The Factory rejected number %(number)s%(series)s of journal %(journal)s "
+            "as a duplicate: it already has a document with that number. Retrying "
+            "sends the same number. First check in The Factory whether this invoice "
+            "was already issued. If it was not, the journal sequence is out of step "
+            "with The Factory's numbering: adjust it so the next number is free, "
+            "then retry.\n\nTFHKA response: %(response)s"
+        ) % {
+            "number": document_number,
+            "series": _(" (series %s)") % series if series else "",
+            "journal": invoice.journal_id.display_name,
+            "response": error.args[0] if error.args else "",
+        }
+
     def _register_success(self, invoice, response, document_number):
         invoice.is_digitalized = True
+        invoice.tfhka_document_number = str(document_number) if document_number else False
         invoice.message_post(
             body=status_message(_("Document successfully digitized"), "success"),
             message_type='comment',
@@ -249,7 +288,7 @@ class TfhkaDocumentService(models.AbstractModel):
         try:
             document_type = self._get_document_type(invoice)
             series = self._get_series(invoice)
-            document_number = str(invoice.sequence_number)
+            document_number = invoice._get_tfhka_document_number()
             response = self.env["tfhka.api.client"].download_document(
                 invoice.company_id, document_type, document_number, series=series, origin=invoice,
             )
@@ -585,7 +624,7 @@ class TfhkaDocumentService(models.AbstractModel):
             affected_invoice_series = ""
 
             if record.debit_origin_id:
-                affected_invoice_number = str(record.debit_origin_id.sequence_number)
+                affected_invoice_number = record.debit_origin_id._get_tfhka_document_number()
 
                 affected_invoice_date = record.debit_origin_id.invoice_date.strftime("%d/%m/%Y") if record.debit_origin_id.invoice_date else ""
 
@@ -600,7 +639,7 @@ class TfhkaDocumentService(models.AbstractModel):
                     affected_invoice_comment = record.ref.split(',', 1)[1].strip()
 
             if record.reversed_entry_id:
-                affected_invoice_number = str(record.reversed_entry_id.sequence_number)
+                affected_invoice_number = record.reversed_entry_id._get_tfhka_document_number()
 
                 affected_invoice_date = record.reversed_entry_id.invoice_date.strftime("%d/%m/%Y") if record.reversed_entry_id.invoice_date else ""
 
@@ -893,6 +932,7 @@ class TfhkaDocumentService(models.AbstractModel):
                     if any(not method.get('forma') for method in payment_forms):
                         raise TfhkaDataError(_("The payment method code is not configured in the journal."))
                     totals["formasPago"] = payment_forms
+                self._check_payment_forms_total(record, payment_forms or [], igtf_ves)
 
             if amounts_foreign:
                 foreign_totals = {
@@ -1122,7 +1162,14 @@ class TfhkaDocumentService(models.AbstractModel):
                 return "Inmediato"
 
     def _prepare_payments(self, invoice, ctx=None):
+        """Formas de pago (``formasPago``) a partir de lo conciliado con la
+        factura.
+
+        Antes, cualquier excepción se registraba en el log y la factura salía
+        sin ``formasPago`` (tarea 90605, HT-06). Ahora el error llega al cron
+        y la factura queda en error de datos con el motivo."""
         ctx = ctx or self._get_currency_context(invoice)
+        self._check_payments_without_entry(invoice)
         try:
             payment_data = []
             for record in invoice:
@@ -1143,7 +1190,7 @@ class TfhkaDocumentService(models.AbstractModel):
                         payment = self._get_payment(item.get('account_payment_id'))
 
                         if payment:
-                            payment_info = self._build_payment_info(record, payment, ctx)
+                            payment_info = self._build_payment_info(record, payment, ctx, item)
                         else:
                             # Sin account.payment de por medio: puede ser un
                             # asiento contable manual (move_type='entry')
@@ -1161,9 +1208,185 @@ class TfhkaDocumentService(models.AbstractModel):
                         payment_data.append(payment_info)
                     return payment_data
             return False
+        except TfhkaDataError:
+            raise
         except Exception as e:
-            _logger.error("Error processing payment methods: %s", e)
-            return False
+            _logger.exception("Error processing payment methods of %s", invoice.display_name)
+            raise TfhkaDataError(
+                _("The payment methods (formasPago) of %(invoice)s could not be built: %(error)s")
+                % {"invoice": invoice.display_name, "error": e}
+            ) from e
+
+    def _check_payments_without_entry(self, invoice):
+        """Un pago cuyo método de pago no tiene cuenta (``payment_account_id``)
+        no genera asiento en Odoo 20: queda ligado a la factura solo por
+        ``matched_payment_ids``, no baja su saldo y no aparece en el widget de
+        pagos, así que nunca llegaba a ``formasPago`` y no se avisaba (tarea
+        90605, HT-06). Se bloquea el envío nombrando el pago y su diario."""
+        for record in invoice:
+            without_entry = self._get_payments_without_entry(record)
+            if without_entry:
+                raise TfhkaDataError(
+                    _(
+                        "These payments of %(invoice)s have no journal entry, so they "
+                        "cannot be reported in formasPago:\n%(payments)s\nSet the "
+                        "payment account on the payment method of each journal, or "
+                        "register the payment again from a journal that has one."
+                    )
+                    % {
+                        "invoice": record.display_name,
+                        "payments": "\n".join(
+                            _("%(payment)s (journal %(journal)s, payment method %(method)s)")
+                            % {
+                                "payment": payment.name or payment.display_name,
+                                "journal": payment.journal_id.display_name,
+                                "method": payment.payment_method_line_id.display_name,
+                            }
+                            for payment in without_entry
+                        ),
+                    }
+                )
+
+    def _get_payments_without_entry(self, invoice):
+        """Pagos sin asiento de la factura cuyo dinero no llega a ``formasPago``.
+
+        Odoo marca ``reconciled`` un pago sin asiento cuando una conciliación
+        de la factura (por ejemplo, con una línea de extracto) cubre su monto
+        exacto (``account.partial.reconcile._get_to_update_payments``): ese
+        dinero ya viaja en ``formasPago`` por el asiento que se concilió, así
+        que el pago no se cuenta. Se aplica la misma regla, una conciliación
+        por pago. «Validar» (``action_validate``) también lo deja
+        ``reconciled``, pero sin conciliar nada: ese sí se bloquea.
+        """
+        invoice.ensure_one()
+        without_entry = invoice.matched_payment_ids.filtered(
+            lambda payment: not payment.move_id and payment.state in ("paid", "reconciled")
+        )
+        if not without_entry.filtered(lambda payment: payment.state == "reconciled"):
+            return without_entry
+        covering = [
+            partial["amount"]
+            for partial in invoice._get_all_reconciled_invoice_partials()
+            if not partial["is_exchange"]
+            and not partial["aml"].payment_id
+            and not partial["aml"].move_id.is_invoice(include_receipts=True)
+        ]
+        uncovered = self.env["account.payment"]
+        for payment in without_entry.sorted("id"):
+            match = None
+            if payment.state == "reconciled":
+                match = next(
+                    (
+                        index
+                        for index, amount in enumerate(covering)
+                        if not payment.currency_id.compare_amounts(abs(payment.amount_signed), abs(amount))
+                    ),
+                    None,
+                )
+            if match is None:
+                uncovered |= payment
+            else:
+                covering.pop(match)
+        return uncovered
+
+    def _check_payment_forms_total(self, invoice, payment_forms, igtf_ves):
+        """La suma de ``formasPago`` en bolívares debe ser lo pagado de la
+        factura más el IGTF (tarea 90605, HT-06). El IGTF viaja dentro del
+        monto del pago en divisa (l10n_ve_igtf lo separa a otra cuenta, no lo
+        concilia con la factura), por eso se suma a lo pagado.
+
+        Lo pagado sale de la contabilidad, en la moneda de la compañía (el
+        bolívar, ver ``_get_currency_context``): total menos saldo, sin los
+        cruces con otras facturas o notas de crédito, que no son forma de
+        pago. El margen cubre el redondeo de cada forma (monto a 2 decimales,
+        tipo de cambio a 4) y la diferencia de cambio que registra la propia
+        factura.
+
+        A esa diferencia de cambio se le suma su porcentaje de IGTF: el del
+        pago va a la tasa del pago y el del documento a la de la factura.
+
+        Cada pago se informa por lo aplicado a la factura
+        (``_get_payment_amount_for_invoice``), así que un pago que cubre
+        varias facturas o que cobra de más cuadra. Lo que se llevó a otra
+        cuenta (diferencia marcada como pagada, pronto pago) no lo pagó el
+        cliente y se resta de lo pagado. Bloquea, a propósito, uno en divisa
+        registrado a una tasa que no cuadra con su asiento: hay que revisarlo
+        antes de enviar."""
+        invoice.ensure_one()
+        currency = invoice.company_id.currency_id
+        reported = 0.0
+        tolerance = currency.rounding
+        for form in payment_forms:
+            amount = float(form.get("monto") or 0.0)
+            rate = form.get("tipoCambio")
+            if rate:
+                rate = float(rate)
+                reported += amount * rate
+                tolerance += 0.005 * rate + 0.00005 * amount
+            else:
+                reported += amount
+                tolerance += 0.005
+
+        netting = 0.0
+        exchange = 0.0
+        unpaid = 0.0
+        for partial in invoice._get_all_reconciled_invoice_partials():
+            if partial["is_exchange"]:
+                exchange += abs(partial["aml"].balance)
+            elif partial["aml"].move_id.is_invoice(include_receipts=True):
+                netting += partial["part_amount"]
+            else:
+                line = partial["aml"]
+                payment = line.payment_id
+                net_ratio = self._get_payment_net_ratio(payment, line) if payment else 1.0
+                unpaid += partial["part_amount"] * (1 - net_ratio)
+                if line.currency_id != currency and line.amount_currency:
+                    entry_rate = abs(line.balance / line.amount_currency)
+                    # El IGTF se redondea aparte, en la moneda del pago.
+                    tolerance += line.currency_id.rounding / 2 * entry_rate
+                    exchange += net_ratio * self._get_exchange_inside_payment(
+                        payment, partial["partial_id"], line, entry_rate
+                    )
+        if igtf_ves:
+            exchange *= 1 + invoice.company_id.igtf_percentage / 100
+        tolerance += exchange
+
+        paid = abs(invoice.amount_total_signed - invoice.amount_residual_signed) - netting - unpaid
+        expected = paid + (igtf_ves or 0.0)
+        if float_compare(abs(reported - expected), tolerance, precision_digits=2) > 0:
+            raise TfhkaDataError(
+                _(
+                    "The payment methods reported to TFHKA (formasPago) add up to "
+                    "%(reported)s, but %(invoice)s was paid %(paid)s plus %(igtf)s of "
+                    "IGTF (%(expected)s). Check its payments: one in another currency "
+                    "is converted at its own rate."
+                )
+                % {
+                    "reported": currency.format(reported),
+                    "invoice": invoice.display_name,
+                    "paid": currency.format(paid),
+                    "igtf": currency.format(igtf_ves or 0.0),
+                    "expected": currency.format(expected),
+                }
+            )
+
+    def _get_exchange_inside_payment(self, payment, partial_id, line, entry_rate):
+        """Diferencia de cambio que quedó dentro del asiento del pago.
+
+        Al marcar la factura como pagada, la línea por cobrar se lleva al
+        saldo de la factura y no hay asiento de diferencia aparte: se ve en
+        que esa línea y la del banco no están a la misma tasa. Se compara con
+        el banco y no con ``payment.foreign_rate``, para que un pago con la
+        tasa mal registrada se siga bloqueando."""
+        if not payment:
+            return 0.0
+        bank_lines = payment._seek_for_lines()[0]
+        bank_amount = sum(bank_lines.mapped("amount_currency"))
+        if not bank_amount:
+            return 0.0
+        bank_rate = abs(sum(bank_lines.mapped("balance")) / bank_amount)
+        partial = self.env["account.partial.reconcile"].browse(partial_id)
+        return self._get_partial_amount_currency(partial, line) * abs(bank_rate - entry_rate)
 
     def _get_payment(self, account_payment_id):
         return self.env['account.payment'].search([('id', '=', account_payment_id)])
@@ -1207,12 +1430,85 @@ class TfhkaDocumentService(models.AbstractModel):
 
         return payment_info
 
-    def _build_payment_info(self, invoice, payment, ctx=None):
+    def _build_payment_info(self, invoice, payment, ctx=None, widget_item=None):
         ctx = ctx or self._get_currency_context(invoice)
         payment_currency = payment.currency_id or invoice.company_id.currency_id
         return self._build_payment_info_values(
-            payment.journal_id, payment_currency, payment.date, payment.amount, payment.foreign_rate,
+            payment.journal_id,
+            payment_currency,
+            payment.date,
+            self._get_payment_amount_for_invoice(payment, widget_item),
+            payment.foreign_rate,
         )
+
+    def _get_payment_amount_for_invoice(self, payment, widget_item=None):
+        """Parte del pago que corresponde a la factura, en la moneda del pago.
+
+        Un pago que cubre varias facturas, o que cobra de más, se informaba
+        por su monto completo en cada factura (tarea 90605). Lo aplicado sale
+        de la conciliación de la línea del widget (``partial_id``), del lado
+        del asiento del pago, que está en la moneda del pago, sin lo que se
+        llevó a otra cuenta porque el cliente no lo pagó. l10n_ve_igtf deja
+        el IGTF en otra cuenta, sin conciliar con la factura: se le suma la
+        parte que le toca. Un pago de una sola factura, sin sobrante, queda
+        igual que antes: por su monto completo.
+        """
+        partial, line = self._get_widget_partial(widget_item, payment.move_id)
+        if not line:
+            return payment.amount
+        applied = self._get_partial_amount_currency(partial, line)
+        currency = payment.currency_id or payment.company_id.currency_id
+        return currency.round(
+            applied * self._get_payment_net_ratio(payment, line)
+            + abs(sum(self._get_igtf_lines(line.move_id).mapped("amount_currency")))
+            * self._get_igtf_share(partial, line)
+        )
+
+    def _get_widget_partial(self, widget_item, move):
+        """Conciliación de una línea del widget de pagos y la línea de ``move``
+        (el asiento del pago o del cruce) que participa en ella."""
+        partial = self.env["account.partial.reconcile"].browse(
+            (widget_item or {}).get("partial_id")
+        ).exists()
+        return partial, (partial.debit_move_id | partial.credit_move_id).filtered(
+            lambda line: line.move_id == move
+        )[:1]
+
+    def _get_partial_amount_currency(self, partial, line):
+        if partial.debit_move_id == line:
+            return partial.debit_amount_currency
+        return partial.credit_amount_currency
+
+    def _get_igtf_lines(self, move):
+        """Líneas de IGTF del asiento. Salen de la cuenta y no de
+        ``payment.igtf_amount``: el cruce de un anticipo no tiene pago, y con
+        l10n_ve_igtf_note_debit el IGTF se cobra aparte y no está en el pago."""
+        accounts = move.company_id.customer_account_igtf_id | move.company_id.supplier_account_igtf_id
+        return move.line_ids.filtered(lambda line: line.account_id in accounts)
+
+    def _get_igtf_share(self, partial, line):
+        """Parte del IGTF del asiento que toca a esta conciliación, en
+        proporción a lo aplicado a facturas: lo que sobra de un cobro de más
+        queda como anticipo y no lleva IGTF."""
+        siblings = line.move_id.line_ids.filtered(lambda sibling: sibling.account_id == line.account_id)
+        total = 0.0
+        for sibling in siblings:
+            for other in sibling.matched_debit_ids | sibling.matched_credit_ids:
+                counterpart = (other.debit_move_id | other.credit_move_id) - sibling
+                if counterpart.move_id.is_invoice(include_receipts=True):
+                    total += self._get_partial_amount_currency(other, sibling)
+        return self._get_partial_amount_currency(partial, line) / total if total else 0.0
+
+    def _get_payment_net_ratio(self, payment, line):
+        """Parte de lo conciliado que el cliente pagó. Con la diferencia
+        llevada a otra cuenta («Marcar como pagada») o un descuento por pronto
+        pago, la línea por cobrar del pago cubre más de lo que entró."""
+        siblings = line.move_id.line_ids.filtered(lambda sibling: sibling.account_id == line.account_id)
+        settled = abs(sum(siblings.mapped("amount_currency")))
+        if not settled:
+            return 1.0
+        igtf = abs(sum(self._get_igtf_lines(line.move_id).mapped("amount_currency")))
+        return min((payment.amount - igtf) / settled, 1.0)
 
     def _build_payment_info_from_move(self, invoice, entry, widget_item):
         payment_currency = (
@@ -1220,6 +1516,11 @@ class TfhkaDocumentService(models.AbstractModel):
             or invoice.company_id.currency_id
         )
         amount = abs(widget_item.get('amount') or 0.0)
+        partial, line = self._get_widget_partial(widget_item, entry)
+        igtf_lines = self._get_igtf_lines(entry) if line else line
+        if igtf_lines:
+            field = "amount_currency" if payment_currency == line.currency_id else "balance"
+            amount += abs(sum(igtf_lines.mapped(field))) * self._get_igtf_share(partial, line)
         return self._build_payment_info_values(
             self._get_payment_move_journal(entry), payment_currency, entry.date, amount, entry.foreign_rate,
         )

@@ -241,6 +241,7 @@ class TestAccumulatedRate(TransactionCase):
             "name": "Test Partner A",
             "customer_rank": 1,
             'vat': 'J12345678',
+            'prefix_vat': 'J',
             "country_id": self.env.ref('base.ve').id,
             'phone': '04141234567',
             'email': 'cliente@prueba.com',
