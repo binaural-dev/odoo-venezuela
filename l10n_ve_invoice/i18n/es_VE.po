@@ -1002,3 +1002,69 @@ msgstr "(sin compañía)"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice.report_invoice_document_debit_note_title
 msgid "Vendor Debit Note"
 msgstr "Nota de débito de proveedor"
+
+#. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/wizard/accounting_reports.py:0
+msgid "The book cannot be generated because you do not have access to: %s"
+msgstr "No se puede generar el libro porque no tiene acceso a: %s"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields.selection,name:l10n_ve_invoice.selection__wizard_accounting_reports__branch_scope__branch
+msgid "A specific branch"
+msgstr "Una sucursal específica"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,field_description:l10n_ve_invoice.field_wizard_accounting_reports__branch_company_id
+msgid "Branch"
+msgstr "Sucursal"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,field_description:l10n_ve_invoice.field_wizard_accounting_reports__report_company_ids
+msgid "Companies in the report"
+msgstr "Compañías del informe"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,help:l10n_ve_invoice.field_wizard_accounting_reports__branch_scope
+msgid ""
+"Companies whose documents are included in the book. Branches are only "
+"considered when they share the RIF of the main company."
+msgstr "Compañías cuyos documentos se incluyen en el libro. Las sucursales solo se consideran cuando comparten el RIF de la empresa principal."
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields.selection,name:l10n_ve_invoice.selection__wizard_accounting_reports__branch_scope__all
+msgid "Consolidated (main company and branches)"
+msgstr "Consolidado (empresa principal y sucursales)"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,field_description:l10n_ve_invoice.field_wizard_accounting_reports__has_branches
+msgid "Has branches"
+msgstr "Tiene sucursales"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields.selection,name:l10n_ve_invoice.selection__wizard_accounting_reports__branch_scope__main
+msgid "Main company only (excluding branches)"
+msgstr "Solo empresa principal (sin sucursales)"
+
+#. module: l10n_ve_invoice
+#: model:ir.model.fields,field_description:l10n_ve_invoice.field_wizard_accounting_reports__branch_scope
+msgid "Scope"
+msgstr "Alcance"
+
+#. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/wizard/accounting_reports.py:0
+msgid "Select the branch to generate the book for."
+msgstr "Seleccione la sucursal para la que desea generar el libro."
+
+#. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/wizard/accounting_reports.py:0
+msgid "The branch must belong to the company and share its RIF."
+msgstr "La sucursal debe pertenecer a la compañía y compartir su RIF."
+
+#. module: l10n_ve_invoice
+#. odoo-python
+#: code:addons/l10n_ve_invoice/controllers/accounting_reports.py:0
+msgid "You cannot access this report."
+msgstr "No tiene acceso a este informe."
