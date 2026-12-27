@@ -5,6 +5,8 @@ from odoo import fields
 from odoo.addons.l10n_ve_igtf.tests.test_igtf_common_partner_formal_VEF import IGTFTestCommon
 from odoo.addons.l10n_ve_igtf.tests.form_helpers import set_payment_amount
 
+from .common_checks import assert_debit_note_closed
+
 
 @tagged("igtf_note_debit", "-at_install", "post_install")
 class TestIgtfNoteDebitMulticurrency(IGTFTestCommon):
@@ -121,6 +123,7 @@ class TestIgtfNoteDebitMulticurrency(IGTFTestCommon):
         self.assertEqual(payment.state, "paid")
         self.assertEqual(float_compare(payment.amount, 600.00, precision_digits=2), 0)
         self._assert_debit_note_generated(invoice, payment, expected_igtf_amount_foreign_curr=17.48)  # principal 582,52 x 3 %
+        assert_debit_note_closed(self, invoice, payment, invoice_open=1000.0 - 582.52)
 
     def test_eur_invoice_full_payment_generates_debit_note(self):
         """Factura en EUR, pagada en su totalidad a través del diario IGTF
@@ -133,6 +136,7 @@ class TestIgtfNoteDebitMulticurrency(IGTFTestCommon):
         self.assertEqual(payment.state, "paid")
         # the typed amount (500) includes the IGTF: principal 485,44 x 3 % = 14,56
         self._assert_debit_note_generated(invoice, payment, expected_igtf_amount_foreign_curr=14.56)
+        assert_debit_note_closed(self, invoice, payment, invoice_open=500.0 - 485.44)
 
     def test_usd_invoice_separate_vef_payment_mode(self):
         """Con el check "Incluir IGTF en el pago" desmarcado en el wizard,
@@ -183,6 +187,7 @@ class TestIgtfNoteDebitMulticurrency(IGTFTestCommon):
         ])
         self.assertTrue(vef_payments, "Debe existir un pago aparte en VEF por el IGTF.")
         self.assertEqual(vef_payments.state, "paid")
+        assert_debit_note_closed(self, invoice, payment)
 
     def test_vef_journal_without_igtf_does_not_generate_debit_note(self):
         """Control negativo: pagar por un diario que NO es IGTF (VEF local)

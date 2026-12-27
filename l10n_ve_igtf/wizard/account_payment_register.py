@@ -545,19 +545,23 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
                     and self.payment_difference_handling != 'reconcile' 
                     and not self.group_payment
                 ):
-                    difference = amount - due_amount
-                    
-                    move_to_reconcile_with_payment_difference = (
-                        self._create_move_to_reconcile_with_payment_difference(payment,difference,due_currency_id)
-                    )
-                    if move_to_reconcile_with_payment_difference:
-                        move_to_reconcile_with_payment_difference.action_post()
-                    
-                        self._reconcile_payment_and_move_lines(
-                            payment, move_to_reconcile_with_payment_difference
-                        )
-                        payment.write({"advanced_move_ids": [(4, move_to_reconcile_with_payment_difference.id)]})
+                    if not self._l10n_ve_defers_payment_surplus():
+                        self._l10n_ve_move_surplus_to_advance(payment, amount - due_amount, due_currency_id)
         return payments
+
+    def _l10n_ve_defers_payment_surplus(self):
+        """Hook: True when something else still has to be charged to the payment entry, so
+        the surplus is moved to the advance account afterwards."""
+        return False
+
+    def _l10n_ve_move_surplus_to_advance(self, payment, difference, due_currency_id):
+        """Create the advance entry for what the payment leaves open and reconcile both."""
+        move = self._create_move_to_reconcile_with_payment_difference(payment, difference, due_currency_id)
+        if not move:
+            return
+        move.action_post()
+        self._reconcile_payment_and_move_lines(payment, move)
+        payment.write({"advanced_move_ids": [(4, move.id)]})
 
     def _create_move_to_reconcile_with_payment_difference(self, payment, diff,due_currency_id):
         """

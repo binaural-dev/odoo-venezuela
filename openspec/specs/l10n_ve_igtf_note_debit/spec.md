@@ -95,6 +95,13 @@ IGTF en el pago":
 - **THEN** la ND queda conciliada contra el residual del mismo asiento de pago
 - **AND** el `payment_state` de la ND queda en `paid`
 
+#### Scenario: Pago mayor que la deuda con el IGTF incluido
+
+- **GIVEN** un pago mayor que la factura más el IGTF (checkbox marcado)
+- **WHEN** se postea el pago
+- **THEN** primero se cobra la ND del asiento del pago, con una o varias cuotas
+- **AND** solo lo que sobra pasa a la cuenta de anticipo y queda conciliado con el pago
+
 #### Scenario: ND conciliada con un pago aparte en VEF
 
 - **GIVEN** un pago que cubre solo la factura (checkbox desmarcado)

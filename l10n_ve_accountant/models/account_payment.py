@@ -370,24 +370,24 @@ class AccountPayment(models.Model):
                         )
                     )
         res = super().action_post()
-        self._l10n_ve_post_pending_cash_moves()
+        self._l10n_ve_post_pending_liquidity_moves()
         # Establecer el booleano en todos los pagos en una sola escritura para mayor eficiencia
         self.write({"block_change_partner_after_post": True})
         return res
             
 
-    def _l10n_ve_post_pending_cash_moves(self):
-        """Post the entries that core leaves in draft on cash payments.
+    def _l10n_ve_post_pending_liquidity_moves(self):
+        """Post the entries that core leaves in draft on payments already paid.
 
         ``action_post`` in core only writes ``state = 'paid'`` on payments that are
         still draft or in process, and that write is what posts the entry. A
         pending ``_compute_state`` (for instance after the wizard adjusts the
         entry lines to match the invoice rate) can turn the payment into ``paid``
-        in the middle of ``action_post``, so nothing posts the entry.
+        in the middle of ``action_post``, so nothing posts the entry. That happens with
+        any liquidity account that cannot be reconciled (cash, credit card, transit).
         """
         pending = self.filtered(
             lambda payment: payment.state == "paid"
-            and payment.outstanding_account_id.account_type == "asset_cash"
             and payment.move_id.state == "draft"
         )
         pending.move_id.action_post()

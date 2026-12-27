@@ -109,8 +109,8 @@ class AccountPaymentRegister(models.TransientModel):
                     'lock_dates': self.env['res.company']._format_lock_dates(lock_dates) if lock_dates else False,
                 }] + [s for s in shifts if (s['journal_id'], s['posted']) != (move.journal_id.id, move.date)]
             info['shifts'] = shifts
-            info['key'] = '%s|%s|%s|%s|%s' % (
-                summary['native'], summary['foreign'], summary['date'], ','.join(map(str, posted)),
+            info['key'] = '%s|%s|%s|%s|%s|%s' % (
+                info['amount'], summary['native'], summary['foreign'], summary['date'], ','.join(map(str, posted)),
                 Move._l10n_ve_date_shift_key(shifts))
             needed = has_exchange or date_shifted or bool(shifts)
             return (not needed or info['key'] == confirmed_key), info

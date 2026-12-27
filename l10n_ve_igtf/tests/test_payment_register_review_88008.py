@@ -339,6 +339,20 @@ class TestPaymentRegisterReview88008(IGTFTestCommon):
     def test_11_locked_period_igtf(self):
         self._lock_case(self.bank_journal_usd, with_exception=False)
 
+    def test_11b_amount_changed_after_review_is_shown_again(self):
+        """Confirming accepts what was on screen: a different amount is reviewed again."""
+        invoice = self._posted_invoice(self.d2)
+        self.company.fiscalyear_lock_date = self.d1
+        wizard = self._open_register(invoice, self.bank_usd_no_igtf, 1100.0, self.d1, "open")
+        wizard.with_context(**REVIEW).action_create_payments()
+        self.assertTrue(wizard.l10n_ve_review_needed)
+        with Form(wizard) as form:
+            set_payment_amount(form, 500.0)
+        action = wizard.with_context(**REVIEW, l10n_ve_payment_confirm=True).action_create_payments()
+        self.assertEqual(action.get("res_model"), wizard._name, "Another amount was saved without review")
+        self.assertTrue(wizard.l10n_ve_review_changed)
+        self.assertFalse(self._payments())
+
     # --- pago múltiple desde la lista de facturas --------------------------------------------------
     def _batch(self, group):
         invoices = self._posted_invoice(self.d1) | self._posted_invoice(self.d1)
