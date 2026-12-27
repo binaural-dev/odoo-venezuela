@@ -96,8 +96,7 @@ class AccountPaymentRegister(models.TransientModel):
             for payment in payments.filtered('move_id'):
                 liquidity |= payment._seek_for_lines()[0]
             posted_date = posted[-1] if posted else payment_date
-            has_exchange = not company.currency_id.is_zero(summary['native']) or bool(
-                company.foreign_currency_id and not company.foreign_currency_id.is_zero(summary['foreign']))
+            has_exchange = Move._l10n_ve_exchange_is_recorded(company, summary)
             date_shifted = any(date != payment_date for date in posted)
             info = dict(summary, posted_date=posted_date, has_exchange=has_exchange,
                         amount=company.currency_id.round(abs(sum(liquidity.mapped('balance')))))
@@ -124,24 +123,23 @@ class AccountPaymentRegister(models.TransientModel):
     def _l10n_ve_review_values(self, info):
         """Lo que se muestra al volver a abrir el wizard."""
         company = self.company_id
+        Move = self.env['account.move']
+        shown = info['has_exchange']
         return {
             'l10n_ve_review_needed': True,
             'l10n_ve_review_changed': bool(self.l10n_ve_review_key) and self.l10n_ve_review_key != info['key'],
             'l10n_ve_review_key': info['key'],
             'l10n_ve_review_posted_date': info['posted_date'],
             'l10n_ve_review_amount': info['amount'],
-            'l10n_ve_review_date_message': self.env['account.move']._l10n_ve_date_shift_text(info['shifts']) or False,
-            'l10n_ve_exchange_native': info['native'] if info['has_exchange'] else 0.0,
-            'l10n_ve_exchange_foreign': info['foreign'] if info['has_exchange'] else 0.0,
-            'l10n_ve_exchange_date': info['date'] if info['has_exchange'] else False,
-            'l10n_ve_exchange_journal_id': info['journal_id'] if info['has_exchange'] else False,
-            'l10n_ve_exchange_document': (
-                (_("Debit/credit note") if info['has_note'] else _("Journal entry"))
-                if info['has_exchange'] else False
-            ),
-            'l10n_ve_exchange_message': self.env['account.move']._l10n_ve_exchange_review_message(
-                _("This payment will record an exchange difference: %s."), info, company,
-            ) if info['has_exchange'] else False,
+            'l10n_ve_review_date_message': Move._l10n_ve_date_shift_text(info['shifts']) or False,
+            'l10n_ve_exchange_native': info['native'] if shown else 0.0,
+            'l10n_ve_exchange_foreign': info['foreign'] if shown else 0.0,
+            'l10n_ve_exchange_date': shown and info['date'],
+            'l10n_ve_exchange_journal_id': shown and info['journal_id'],
+            'l10n_ve_exchange_document': shown and self.env[
+                'l10n_ve.exchange.review.mixin']._l10n_ve_exchange_document_label(info),
+            'l10n_ve_exchange_message': shown and Move._l10n_ve_exchange_review_message(
+                _("This payment will record an exchange difference: %s."), info, company),
         }
 
     def _l10n_ve_reopen_action(self):
