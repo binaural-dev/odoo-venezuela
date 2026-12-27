@@ -100,8 +100,8 @@ class TestPaymentRegisterReview88008(IGTFTestCommon):
         return self.env["account.payment"].search([("partner_id", "=", self.partner.id)])
 
     def _create_reviewed(self, wizard, invoice, expect_review=True):
-        """Pulsa «Crear pago»: si hay algo que avisar, el wizard vuelve con el detalle y NADA guardado; se marca la
-        casilla con el `Form` y se pulsa de nuevo. Devuelve lo que dijo el wizard y el pago."""
+        """Pulsa «Crear pago»: si hay algo que avisar, el wizard vuelve con el detalle y NADA guardado; se lee con
+        el `Form` y se pulsa «Confirmar pago». Devuelve lo que dijo el wizard y el pago."""
         predicted_posting = wizard.l10n_ve_posting_date
         max_move = self._max_ids()
         action = wizard.with_context(**REVIEW).action_create_payments()
@@ -121,8 +121,7 @@ class TestPaymentRegisterReview88008(IGTFTestCommon):
                     "amount": form.l10n_ve_review_amount,
                     "date_message": form.l10n_ve_review_date_message,
                 })
-                form.l10n_ve_review_acknowledged = True
-            action = wizard.with_context(**REVIEW).action_create_payments()
+            action = wizard.with_context(**REVIEW, l10n_ve_payment_confirm=True).action_create_payments()
         else:
             self.assertFalse(expect_review, "Había diferencial y el pago se creó sin avisar: %s" % (
                 self._exchange_since(max_move),))
