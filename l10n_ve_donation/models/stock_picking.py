@@ -100,15 +100,6 @@ class StockPicking(models.Model):
             else:
                 picking.is_donation = picking.is_donation
 
-    @api.depends("is_donation", "sale_id")
-    def _compute_button_visibility(self):
-        """A donation delivery without sale order is not invoiced: the
-        'Create Invoice' button would issue a regular fiscal invoice to the
-        beneficiary, with no donation mark and no credit note."""
-        super()._compute_button_visibility()
-        for picking in self.filtered(lambda p: p.is_donation and not p.sale_id):
-            picking.show_create_invoice = False
-
     @api.depends("is_donation")
     def _compute_match_guide_dispatch_domain(self):
         """A donation delivery has its own certificate, which replaces the

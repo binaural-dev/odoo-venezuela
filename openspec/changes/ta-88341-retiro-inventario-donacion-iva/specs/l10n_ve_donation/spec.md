@@ -12,7 +12,7 @@ La compañía DEBE (MUST) tener el ajuste «Cuenta de gasto por IVA de retiros p
 - **THEN** no se guarda y el mensaje explica que el débito fiscal no se registraría
 
 ### Requirement: REQ-DON-046 · Valor de mercado de la entrega de donación
-Cada línea de una entrega de donación sin venta DEBE (MUST) llevar el «Valor de mercado unitario» (`stock.move.donation_market_value`, en la unidad de la línea y la moneda de la compañía), propuesto con el precio de venta del producto. La entrega NO DEBE (MUST NOT) validarse con una línea sin valor de mercado o con un valor menor que el costo unitario. El asiento de la donación y el recibo siguen al costo.
+Cada línea de una entrega de donación sin venta DEBE (MUST) llevar el «Valor de mercado unitario» (`stock.move.donation_market_value`, en la unidad de la línea y la moneda de la compañía), propuesto con el precio de venta del producto al elegirlo y editable: guardar la entrega NO DEBE (MUST) devolverlo al precio de venta. La entrega NO DEBE (MUST NOT) validarse con una línea sin valor de mercado o con un valor menor que el costo unitario. El asiento de la donación y el recibo siguen al costo.
 
 La validación DEBE (MUST) aplicarse a toda entrega de donación, se use o no «Crear factura», y el mensaje DEBE (MUST) indicar los montos en la moneda de la compañía, que la entrega no se valida hasta corregir el valor en la columna «Valor de mercado unitario» de la línea, y que el valor se propone con el precio de venta del producto.
 
@@ -42,6 +42,10 @@ El botón «Crear factura» de una entrega de donación validada y sin venta DEB
 #### Scenario: Sin costo de venta
 - **WHEN** se crea el documento de retiro de un producto almacenable con valoración automática
 - **THEN** no tiene líneas de costo de venta y el saldo del inventario no cambia respecto del asiento de la donación
+
+#### Scenario: Botón en la entrega validada
+- **WHEN** se valida una entrega de donación sin venta
+- **THEN** el botón «Crear factura» aparece en la entrega hasta que se crea el documento de retiro
 
 #### Scenario: Sin usar el botón
 - **WHEN** se valida una entrega y no se usa «Crear factura»

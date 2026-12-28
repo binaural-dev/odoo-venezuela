@@ -136,6 +136,26 @@ class TestDonationWithdrawal(TestDonationCommon):
         self.assertEqual(resume["name"], "Ventas Internas no Gravadas")
         self.assertEqual(resume["values"][0], 900.0)
 
+    def test_market_value_typed_by_the_user_is_kept(self):
+        """The value is proposed, not computed: saving the delivery again does
+        not take it back to the sales price (it blocked the delivery whose
+        sales price is lower than the cost)."""
+        picking = self._create_donation_picking(quantity=1.0, partner=self.partner, reason="x")
+        move = picking.move_ids
+        move.donation_market_value = 12345.0
+        picking.write({"donation_reason": "other", "partner_id": self.partner.id})
+        move.write({"product_uom_qty": 2.0})
+        self.env.flush_all()
+        move.invalidate_recordset()
+        self.assertEqual(move.donation_market_value, 12345.0)
+
+    def test_button_create_invoice_visible_until_the_document_exists(self):
+        picking = self._delivery()
+        self.assertTrue(picking.show_create_invoice)
+        picking.action_create_invoice()
+        picking.invalidate_recordset(["show_create_invoice", "invoice_count"])
+        self.assertFalse(picking.show_create_invoice)
+
     def test_no_automatic_credit_note(self):
         invoice = self._delivery().create_invoice()
         self.assertFalse(self.env["account.move"].search([("reversed_entry_id", "=", invoice.id)]))
