@@ -382,12 +382,14 @@ class TestDonationCreditNoteRegression(StockAccountTestCommon):
         self.assertTrue(self.env["res.company"].create({"name": "New Co"}).donation_auto_credit_note)
 
     def test_setting_active_creates_paid_credit_note(self):
-        """Ticket #90705 (regression): with the setting on the credit note is created."""
+        """Ticket #90705 (regression): with the setting on, the credit note is
+        created and reverses the invoice."""
         self.company.donation_auto_credit_note = True
         invoice = self._create_donation_invoice()
         self._post_donation_invoice(invoice)
         self.assertEqual(len(self._credit_notes_of(invoice)), 1)
-        self.assertEqual(invoice.payment_state, "paid")
+        self.assertEqual(invoice.payment_state, "reversed")
+        self.assertEqual(invoice.amount_residual, 0.0)
 
     def test_setting_off_keeps_only_the_open_invoice(self):
         """Ticket #90705: with the setting off there is no credit note and the

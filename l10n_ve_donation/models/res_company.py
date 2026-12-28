@@ -54,8 +54,8 @@ class ResCompany(models.Model):
         string="Create automatic credit note on donation sale",
         default=True,
         help="When checked, confirming a donation sale invoice creates a posted credit "
-        "note that reverses it (invoice plus paid credit note). When unchecked, only the "
-        "invoice is generated, keeping its receivable open and its tax debit.",
+        "note that reverses it. When unchecked, only the invoice is generated, keeping "
+        "its receivable open and its tax debit.",
     )
 
     @api.constrains("donation_account_id", "donation_expense_account_ids")
