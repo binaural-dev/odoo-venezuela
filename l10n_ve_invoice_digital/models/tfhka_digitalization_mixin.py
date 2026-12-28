@@ -777,7 +777,7 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             )
         message = _(
             "%(user)s confirmed that TFHKA did not issue number %(number)s for this document. "
-            "Retry the digitalization, or reset it to draft to correct it."
+            "Retry the digitalization, correcting its data first if needed."
         ) % {"user": self.env.user.name, "number": number}
         if control_number:
             message += " " + _(

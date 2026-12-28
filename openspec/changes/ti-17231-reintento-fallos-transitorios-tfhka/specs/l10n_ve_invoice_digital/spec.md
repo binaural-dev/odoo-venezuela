@@ -61,12 +61,12 @@ Un documento en `error` o `data_error` con un envío sin confirmar DEBE (MUST) p
 #### Scenario: TFHKA rechaza siempre el número
 
 - **WHEN** el número es fijo (modo con pago), TFHKA ya lo tiene de otro documento y se pulsa «No emitido por TFHKA»
-- **THEN** el documento no se reenvía solo y se puede pasar a borrador para corregirlo
+- **THEN** el documento no se reenvía solo y Odoo ya no impide corregirlo, reintentarlo ni pasarlo a borrador
 
 #### Scenario: El reenvío falla por un dato del documento
 
 - **WHEN** un documento sin confirmar pasa a `data_error` al reenviarse
-- **THEN** los dos botones siguen disponibles, y tras «No emitido por TFHKA» se puede pasar a borrador para corregirlo
+- **THEN** los dos botones siguen disponibles, y tras «No emitido por TFHKA» Odoo ya no impide corregirlo, reintentarlo ni pasarlo a borrador
 
 ### Requirement: Un documento sin confirmar en Odoo no se envía ni detiene la cola
 

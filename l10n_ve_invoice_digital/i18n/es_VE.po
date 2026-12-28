@@ -1925,10 +1925,11 @@ msgstr ""
 #: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
 msgid ""
 "%(user)s confirmed that TFHKA did not issue number %(number)s for this "
-"document. Retry the digitalization, or reset it to draft to correct it."
+"document. Retry the digitalization, correcting its data first if needed."
 msgstr ""
 "%(user)s confirmó que TFHKA no emitió el número %(number)s para este "
-"documento. Reintente la digitalización, o páselo a borrador para corregirlo."
+"documento. Reintente la digitalización; si hace falta, corrija antes sus "
+"datos."
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python

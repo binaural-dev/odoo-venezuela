@@ -427,6 +427,7 @@ class TestTfhkaTransientErrors(TransactionCase):
         """TFHKA asigna a una factura el número que en Odoo tiene otra del
         mismo diario que aún no se ha emitido."""
         first, waiting, other, fake = self._shared_numbering_queue()
+        first_name, waiting_name = first.name, waiting.name
         for invoice in (first, waiting, other):
             invoice._tfhka_enqueue_digitalization()
         with patch(POST, fake):
@@ -438,7 +439,9 @@ class TestTfhkaTransientErrors(TransactionCase):
             self.assertEqual(invoice.sequence_number, number)
             self.assertEqual(invoice.correlative, "00-%s" % number)
         # "first" tomó el nombre que tenía "waiting": se intercambiaron.
-        self.assertIn("Renamed from", " ".join(waiting.message_ids.mapped("body")))
+        self.assertTrue(
+            [body for body in waiting.message_ids.mapped("body") if waiting_name in body and first_name in body]
+        )
 
     def test_shared_numbering_next_invoice_while_others_wait(self):
         first, waiting, other, fake = self._shared_numbering_queue()
