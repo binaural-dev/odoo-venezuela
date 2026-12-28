@@ -517,11 +517,39 @@ class TestOperativeBridge(TransactionCase):
         convert.assert_not_called()
 
     def test_pre_init_hook_converts_saves_and_stops(self):
+        """Second hit of the hook in the same process (REEXEC_GUARD_ENV already set, see
+        test_pre_init_hook_converts_commits_and_reexecutes below): the conversion did not stick,
+        so this falls back to a UserError instead of looping forever.
+
+        Must patch REEXEC_GUARD_ENV itself, not just mock the conversion: without it, this test
+        depends on whatever is already in os.environ for this process (unset in an isolated test
+        run, so it would actually call the real os.execv branch below and replace the whole test
+        process mid-suite, silently skipping every test that was still queued to run after it)."""
         with patch.object(_common, "legacy_modules", return_value={"x_legacy": "17.0.1.0.5"}), \
                 patch.object(_common, "convert") as convert, \
                 patch.object(self.env.cr, "commit") as commit, \
+                patch.dict(os.environ, {hooks.REEXEC_GUARD_ENV: "1"}), \
                 self.assertRaises(UserError) as error:
             hooks.pre_init_hook(self.env)
         convert.assert_called_once_with(self.env.cr)
         commit.assert_called_once()
         self.assertIn("-u all", str(error.exception))
+
+    def test_pre_init_hook_converts_commits_and_reexecutes(self):
+        """First hit of the hook in a process (no REEXEC_GUARD_ENV yet): converts, commits, and
+        re-executes the current process in place instead of raising -- see hooks.py's own
+        docstring for why (Odoo.sh's "Test the upgrade" never lets a second real run happen)."""
+        with patch.object(_common, "legacy_modules", return_value={"x_legacy": "17.0.1.0.5"}), \
+                patch.object(_common, "convert") as convert, \
+                patch.object(self.env.cr, "commit") as commit, \
+                patch.dict(os.environ, {}, clear=False), \
+                patch.object(hooks.os, "execv") as execv:
+            os.environ.pop(hooks.REEXEC_GUARD_ENV, None)
+            hooks.pre_init_hook(self.env)
+            # Must read this while the patch.dict context is still open: it restores os.environ
+            # to its pre-test contents on exit, which would make this pass even if the guard was
+            # never actually set.
+            self.assertEqual(os.environ.get(hooks.REEXEC_GUARD_ENV), "1")
+        convert.assert_called_once_with(self.env.cr)
+        commit.assert_called_once()
+        execv.assert_called_once()

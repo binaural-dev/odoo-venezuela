@@ -66,8 +66,14 @@ msgstr ""
 
 #. module: l10n_ve_pos_igtf
 #: model:ir.model.fields,field_description:l10n_ve_pos_igtf.field_pos_order__igtf_amount
+#: model:ir.model.fields,field_description:l10n_ve_pos_igtf.field_pos_payment__igtf_amount
 msgid "Igtf Amount"
-msgstr "Monto de IGTF"
+msgstr "Monto IGTF"
+
+#. module: l10n_ve_pos_igtf
+#: model:ir.model.fields,field_description:l10n_ve_pos_igtf.field_pos_payment__foreign_igtf_amount
+msgid "Foreign Igtf Amount"
+msgstr "Monto IGTF alterno"
 
 #. module: l10n_ve_pos_igtf
 #: model:ir.model.fields,field_description:l10n_ve_pos_igtf.field_pos_payment__include_igtf

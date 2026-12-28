@@ -30,9 +30,10 @@ class AccountMoveReversal(models.TransientModel):
             # rate date (`invoice_date`) is always the origin's, while the
             # document date (`invoice_date_display`) is the wizard's date,
             # validated in `reverse_moves` to lie between the origin's date
-            # and today.
+            # and today, or the rate date on purchases when the company
+            # enables it (`_l10n_ve_manual_note_document_date`).
             values.update({
-                "invoice_date_display": self.date,
+                "invoice_date_display": move._l10n_ve_manual_note_document_date(self.date),
                 "invoice_date": move.invoice_date or move.invoice_date_display or move.date,
             })
         return values

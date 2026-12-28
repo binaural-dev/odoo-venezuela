@@ -2,6 +2,8 @@ import unittest
 from datetime import timedelta
 from unittest.mock import patch
 
+from lxml import html
+
 from odoo import fields
 from odoo.tests import TransactionCase, tagged
 
@@ -763,3 +765,171 @@ class TestStockQuantityHistoryValuation(TransactionCase):
             })
             data = self._report_data(wizard)
         self.assertEqual(data["company_vat"], "123456789")
+
+    def test_total_qty_is_rounded(self):
+        # Tarea 90922: la plantilla sumaba las cantidades sin redondear y el
+        # PDF mostraba "121859.85999999999". 0,1 + 0,2 reproduce ese ruido.
+        warehouse = self.env["stock.warehouse"].create({
+            "name": "T90922 WH", "code": "T9092",
+        })
+        for name, quantity in (("T90922 A", 0.1), ("T90922 B", 0.2)):
+            self.env["stock.quant"]._update_available_quantity(
+                self._create_avco_product(name), warehouse.lot_stock_id, quantity
+            )
+        wizard = self.env["stock.quantity.history"].create({
+            "warehouse_search_id": warehouse.lot_stock_id.id,
+            "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
+        })
+        data = self._report_data(wizard)
+        self.assertEqual(len(data["product_ids"]), 2)
+        self.assertEqual(data["total_qty"], 0.3)
+
+    def test_excluding_zero_products_keeps_totals(self):
+        product = self._create_avco_product("T90922 Con existencia")
+        self._validate_move(
+            product, self.supplier_location, self.warehouse.lot_stock_id.id, 10, 100, "2026-01-01 10:00:00"
+        )
+        product_zero = self._create_avco_product("T90922 En cero")
+        inventory_datetime = fields.Datetime.now() + timedelta(days=1)
+        data_all, data_without_zero = (
+            self._report_data(self.env["stock.quantity.history"].create({
+                "inventory_datetime": inventory_datetime,
+                "except_products_at_zero": except_zero,
+            }))
+            for except_zero in (False, True)
+        )
+        self.assertIn(product_zero.id, [prod["id"] for prod in data_all["product_ids"]])
+        self.assertNotIn(
+            product_zero.id, [prod["id"] for prod in data_without_zero["product_ids"]]
+        )
+        for total in ("total_qty", "total_cost", "total_cost_foreign"):
+            self.assertEqual(data_all[total], data_without_zero[total])
+
+
+@tagged("post_install", "-at_install", "l10n_ve_stock")
+class TestInventoryValuationReportFormat(TransactionCase):
+    """Tarea 90922: formato de las cifras y alineación del PDF. «Último costo»
+    y «Costo total USD» dependen de módulos de integra-addons, así que las
+    filas se arman a mano para probar las cuatro combinaciones."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        lang = cls.env["res.lang"]._activate_lang("es_VE")
+        lang.write({"decimal_point": ",", "thousands_sep": ".", "grouping": "[3,0]"})
+
+    def _render_table(self, last_cost, foreign_cost, lang="es_VE"):
+        """Celdas del encabezado, de las filas de productos y de la de totales."""
+        data = {
+            "warehouse_id": False,
+            "company_name": "T90922",
+            "company_vat": "J123456789",
+            "to_date": "2026-12-23",
+            "today": "2026-12-23",
+            "rate_label": "948.9664",
+            "last_cost": last_cost,
+            "foreign_cost": foreign_cost,
+            "product_ids": [
+                {
+                    "default_code": "MP-001",
+                    "name": "Harina",
+                    "qty_available": 1476.5,
+                    "unit_cost": 402.28,
+                    "latest_standard_price": 1402.5,
+                    "total_cost": 593961.43,
+                    "total_cost_foreign": 1669.4,
+                },
+                {
+                    "default_code": "MP-002",
+                    "name": "Negativo",
+                    # Entero, como llega del navegador una cantidad sin decimales.
+                    "qty_available": -5,
+                    "unit_cost": 10,
+                    "latest_standard_price": 10,
+                    "total_cost": -50,
+                    "total_cost_foreign": 0,
+                },
+            ],
+            "total_qty": 121859.86,
+            "total_cost": 593911.43,
+            "total_cost_foreign": 2669.4,
+        }
+        content = self.env["ir.actions.report"].with_context(lang=lang)._render_qweb_html(
+            "l10n_ve_stock.report_inventory_valuation_template", [], data=data
+        )[0]
+        table = html.fromstring(content).get_element_by_id("table-report")
+        header = table.xpath("./thead/tr/th")
+        rows = [row.xpath("./td") for row in table.xpath("./tbody/tr[not(@id)]")]
+        total = table.xpath("./tbody/tr[@id='total-tr']/td")
+        return header, rows, total
+
+    def _text(self, cell):
+        """Texto sin los espacios especiales con que Odoo pega signo y símbolo."""
+        return cell.text_content().replace("\ufeff", "").replace("\xa0", " ").strip()
+
+    def _columns(self, last_cost, foreign_cost):
+        columns = ["code", "name", "qty", "unit"]
+        if last_cost:
+            columns.append("last")
+        columns.append("total")
+        if foreign_cost:
+            columns.append("foreign")
+        return {column: index for index, column in enumerate(columns)}
+
+    def test_amounts_use_user_language_separators(self):
+        column = self._columns(True, True)
+        _header, rows, _total = self._render_table(True, True)
+        first, negative = rows
+        self.assertEqual(self._text(first[column["qty"]]), "1.476,50")
+        self.assertIn("402,28", self._text(first[column["unit"]]))
+        self.assertIn("1.402,50", self._text(first[column["last"]]))
+        self.assertIn("593.961,43", self._text(first[column["total"]]))
+        self.assertEqual(self._text(first[column["foreign"]]), "1.669,40")
+        self.assertEqual(self._text(negative[column["qty"]]), "-5,00")
+        self.assertIn("-50,00", self._text(negative[column["total"]]))
+
+    def test_amounts_in_english(self):
+        self.env["res.lang"]._activate_lang("en_US")
+        column = self._columns(True, True)
+        _header, rows, total = self._render_table(True, True, lang="en_US")
+        self.assertIn("593,961.43", self._text(rows[0][column["total"]]))
+        self.assertEqual(self._text(total[column["qty"]]), "121,859.86")
+
+    def test_company_currency_symbol_is_kept(self):
+        currency = self.env.company.currency_id
+        column = self._columns(False, False)
+        for position, expected in (
+            ("after", "593.961,43 T9"),
+            ("before", "T9 593.961,43"),
+        ):
+            with self.subTest(position=position):
+                currency.write({"symbol": "T9", "position": position})
+                _header, rows, _total = self._render_table(False, False)
+                self.assertEqual(self._text(rows[0][column["total"]]), expected)
+
+    def test_totals_under_their_column(self):
+        for last_cost in (True, False):
+            for foreign_cost in (True, False):
+                with self.subTest(last_cost=last_cost, foreign_cost=foreign_cost):
+                    column = self._columns(last_cost, foreign_cost)
+                    header, rows, total = self._render_table(last_cost, foreign_cost)
+                    for cells in [header, total] + rows:
+                        self.assertEqual(len(cells), len(column))
+                    texts = [self._text(cell) for cell in total]
+                    self.assertEqual(texts[column["name"]], "Total:")
+                    self.assertEqual(texts[column["qty"]], "121.859,86")
+                    self.assertIn("593.911,43", texts[column["total"]])
+                    if foreign_cost:
+                        self.assertEqual(texts[column["foreign"]], "2.669,40")
+                    empty = {"code", "unit"} | ({"last"} if last_cost else set())
+                    for name in empty:
+                        self.assertEqual(texts[column[name]], "")
+
+    def test_amount_columns_right_aligned(self):
+        column = self._columns(True, True)
+        header, rows, total = self._render_table(True, True)
+        for name in ("qty", "unit", "last", "total", "foreign"):
+            for cells in [header] + rows:
+                self.assertIn("text-align:right", cells[column[name]].get("style"))
+        for name in ("qty", "total", "foreign"):
+            self.assertIn("text-align:right", total[column[name]].get("style"))

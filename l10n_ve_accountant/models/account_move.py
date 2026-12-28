@@ -580,6 +580,59 @@ class AccountMove(models.Model):
             if move.invoice_date_display and move.is_sale_document(include_receipts=True):
                 move.invoice_date = move.invoice_date_display
 
+    l10n_ve_purchase_date_follows_rate = fields.Boolean(
+        related="company_id.l10n_ve_purchase_date_follows_rate",
+    )
+    l10n_ve_can_edit_purchase_dates = fields.Boolean(
+        string="Can Edit Purchase Dates",
+        compute="_compute_l10n_ve_can_edit_purchase_dates",
+    )
+
+    @api.depends_context("uid")
+    def _compute_l10n_ve_can_edit_purchase_dates(self):
+        allowed = self.env.user.has_group("l10n_ve_accountant.group_edit_purchase_dates")
+        for move in self:
+            move.l10n_ve_can_edit_purchase_dates = allowed
+
+    def _l10n_ve_purchase_date_follows_rate(self):
+        """True when the Invoice Date (`invoice_date_display`) of this
+        purchase document must take its Rate Date (`invoice_date`): the
+        company enables "Purchase Invoice Date Follows the Rate Date"."""
+        self.ensure_one()
+        return bool(
+            self.is_purchase_document(include_receipts=True)
+            and self.company_id.l10n_ve_purchase_date_follows_rate
+        )
+
+    @api.onchange("invoice_date")
+    def _onchange_invoice_date_purchase_follows_rate(self):
+        """Vendor bills: the Invoice Date follows the Rate Date when the
+        company enables it. Only the form is affected: documents created
+        by code (other modules, integrations) keep the dates they send."""
+        for move in self:
+            if move.invoice_date and move._l10n_ve_purchase_date_follows_rate():
+                move.invoice_date_display = move.invoice_date
+
+    def _l10n_ve_manual_note_document_date(self, note_date):
+        """Invoice Date of a credit/debit note created by hand from this
+        document (`self` is the origin). With "Purchase Invoice Date
+        Follows the Rate Date" the note takes its Rate Date, which is
+        always the origin's, as long as the origin itself has both dates
+        equal (a bill posted before enabling it may not, and its note keeps
+        the wizard date so it is not blocked as earlier than the bill).
+
+        Notes created automatically by other modules pass the context
+        `l10n_ve_note_keeps_document_date` and keep the wizard date."""
+        self.ensure_one()
+        if (
+            self.invoice_date
+            and self.invoice_date == self.invoice_date_display
+            and not self.env.context.get("l10n_ve_note_keeps_document_date")
+            and self._l10n_ve_purchase_date_follows_rate()
+        ):
+            return self.invoice_date
+        return note_date
+
     def _l10n_ve_check_note_date(self, note_date):
         """A Credit/Debit Note is the same transaction as its origin, so its
         document date (`invoice_date_display`) must fall between the
@@ -2595,6 +2648,15 @@ class AccountMove(models.Model):
                     continue
                 key = ('_real_portion_distributed', move.id)
                 if self.env.cr.cache.get(key):
+                    continue
+                if move.is_invoice(include_receipts=True) and not any(
+                    line.display_type == 'payment_term' for line in move.line_ids
+                ):
+                    # Nested sync on an invoice still being built (e.g. the
+                    # discount allocation lines are created before the
+                    # payment term line): the whole missing payment term
+                    # would be taken as a residual. Leave it unmarked so the
+                    # sync that completes the entry distributes it.
                     continue
                 self.env.cr.cache[key] = True
                 distributes_keys.append(key)
