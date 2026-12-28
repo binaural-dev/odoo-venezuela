@@ -2,6 +2,7 @@ import logging
 import re
 
 from odoo import _, fields, models
+from odoo.exceptions import UserError
 from odoo.tools import float_compare, float_is_zero, html2plaintext
 
 from ..utils import status_message
@@ -296,15 +297,24 @@ class TfhkaDocumentService(models.AbstractModel):
         """Pone a ``invoice`` el nombre del número que asignó TFHKA.
 
         Con diarios que comparten numeración, ese nombre puede tenerlo otro
-        documento del mismo diario que aún no se ha emitido (p. ej. en cola).
-        Como ese recibirá su número al emitirse, se intercambian los nombres.
+        documento del mismo diario que aún espera por TFHKA. Como ese recibirá
+        su número al emitirse, se intercambian los nombres. A un documento
+        confirmado que no está en la cola (p. ej. anterior a la imprenta
+        digital) no se le cambia el número: se levanta ``UserError``.
         """
         holder = invoice.search([
             ("journal_id", "=", invoice.journal_id.id),
             ("name", "=", name),
             ("id", "!=", invoice.id),
-            ("is_digitalized", "=", False),
-        ], limit=1)
+            ("state", "!=", "cancel"),
+        ], order="state desc", limit=1)
+        if holder.state == "posted" and (
+            holder.is_digitalized or holder.tfhka_digitalization_state not in ("queued", "error", "data_error")
+        ):
+            raise UserError(
+                _("%(name)s is already the number of another confirmed document that is not waiting for TFHKA.")
+                % {"name": name}
+            )
         if not holder:
             invoice.name = name
             invoice.flush_recordset(["name"])

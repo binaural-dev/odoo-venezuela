@@ -1,6 +1,8 @@
 import json
 from unittest.mock import MagicMock, patch
 
+import requests
+
 from odoo import Command
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase, new_test_user, tagged
@@ -27,8 +29,8 @@ HTML_502 = _response(502, "<html><body>502 Bad Gateway</body></html>")
 
 
 class FakeTfhka:
-    """Imprenta simulada. ``emision`` es la cola de respuestas de /Emision;
-    agotada, responde éxito. ``last`` es lo que devuelve /UltimoDocumento y
+    """Imprenta simulada. ``emision`` es la cola de respuestas de /Emision
+    (una excepción se lanza); agotada, responde éxito. ``last`` es lo que devuelve /UltimoDocumento y
     ``docs`` lo que devuelve /EstadoDocumento. Con ``echo=False`` la imprenta
     no dice de qué transacción es un documento."""
 
@@ -67,7 +69,10 @@ class FakeTfhka:
             if self.emision:
                 if self.accepts_before_failing:
                     self.accept(number, identification["transaccionId"])
-                return self.emision.pop(0)
+                answer = self.emision.pop(0)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
             if number in self.docs:
                 return _response(200, {"codigo": "201", "mensaje": "Documento duplicado"})
             self.accept(number, identification["transaccionId"])
@@ -84,10 +89,13 @@ class TestTfhkaTransientErrors(TransactionCase):
         """Factura confirmada de verdad: en un diario digital, action_post()
         puede devolver la alerta previa y dejarla en borrador."""
         invoice = self._create_draft_or_posted(journal=journal)
+        self._confirm_alert(invoice)
+        return invoice
+
+    def _confirm_alert(self, invoice):
         if invoice.state != "posted":
             self.env["move.action.post.alert.wizard"].create({"move_id": invoice.id}).action_confirm()
         self.assertEqual(invoice.state, "posted")
-        return invoice
 
     def setUp(self):
         super().setUp()
@@ -262,7 +270,8 @@ class TestTfhkaTransientErrors(TransactionCase):
 
     def test_500_and_read_timeout_are_retried(self):
         fake = FakeTfhka()
-        for failure in (_response(500, "boom"), _response(520, "boom")):
+        for failure in (_response(500, "boom"), _response(520, "boom"),
+                        requests.exceptions.ReadTimeout("Read timed out")):
             invoice = self._queued_invoice()
             fake.emision = [failure]
             with patch(POST, fake):
@@ -471,3 +480,121 @@ class TestTfhkaTransientErrors(TransactionCase):
         with patch(POST, FakeTfhka([_response(502, {"codigo": None})])):
             self._tick()
         self.assertEqual(invoice.tfhka_digitalization_state, "queued")
+
+    def test_read_timeout_after_accepting_is_not_sent_twice(self):
+        invoice = self._queued_invoice()
+        fake = FakeTfhka([requests.exceptions.ReadTimeout("Read timed out")], accepts_before_failing=True)
+        with patch(POST, fake):
+            self._tick()
+            self.assertEqual(invoice.tfhka_digitalization_state, "queued")
+            self._tick()
+        self.assertEqual(invoice.tfhka_digitalization_state, "success")
+        self.assertEqual(invoice.correlative, "00-101")
+        self.assertEqual(fake.sent, [101])
+
+    def test_authentication_busy_is_retried(self):
+        """El inicio de sesión sigue la misma regla que los demás endpoints:
+        408, 429 y los códigos 99 y 500 son transitorios."""
+        self.company.write({"username_tfhka": "u", "password_tfhka": "p"})
+        for busy in (_response(429, {"mensaje": "Demasiadas peticiones"}), _response(408, {}),
+                     _response(200, {"codigo": 99, "mensaje": "x"}),
+                     _response(500, {"codigo": 500, "mensaje": "x"})):
+            invoice = self._queued_invoice()
+
+            def post(url, json=None, answer=busy, **kwargs):
+                return answer if url.endswith("/Autenticacion") else _response(401, "unauthorized")
+
+            with patch(POST, post):
+                self._tick()
+            self.assertEqual(invoice.tfhka_digitalization_state, "queued", busy.text)
+            self.assertEqual(invoice.tfhka_connection_retry_count, 1)
+            invoice.write({"tfhka_digitalization_state": "none"})
+
+    def test_rejected_credentials_are_not_retried(self):
+        self.company.write({"username_tfhka": "u", "password_tfhka": "p"})
+        invoice = self._queued_invoice()
+
+        def post(url, json=None, **kwargs):
+            if url.endswith("/Autenticacion"):
+                return _response(200, {"codigo": 403, "mensaje": "Credenciales inválidas"})
+            return _response(401, "unauthorized")
+
+        with patch(POST, post):
+            self._tick()
+        self.assertEqual(invoice.tfhka_digitalization_state, "error")
+
+    def test_cancelled_document_is_never_sent(self):
+        invoice = self._queued_invoice()
+        fake = FakeTfhka([_response(200, {"codigo": "203", "mensaje": "x"})])
+        with patch(POST, fake):
+            self._tick()
+            invoice.button_draft()
+            invoice.button_cancel()
+            invoice.action_tfhka_retry_digitalization()
+            self._tick()
+        self.assertEqual(invoice.tfhka_digitalization_state, "data_error")
+        self.assertEqual(fake.sent, [101])
+
+    def test_draft_document_is_sent_only_after_confirming_it_again(self):
+        invoice = self._queued_invoice()
+        fake = FakeTfhka([_response(200, {"codigo": "203", "mensaje": "x"})])
+        with patch(POST, fake):
+            self._tick()
+            invoice.button_draft()
+            invoice.action_tfhka_retry_digitalization()
+            self._tick()
+            self.assertEqual(invoice.tfhka_digitalization_state, "data_error")
+            self.assertEqual(fake.sent, [101])
+            invoice.action_post()
+            self._confirm_alert(invoice)
+            self._tick()
+        self.assertEqual(invoice.tfhka_digitalization_state, "success")
+        self.assertEqual(fake.sent, [101, 101])
+
+    def test_cancelled_unconfirmed_document_is_resolved_without_sending(self):
+        """Al actualizar pueden quedar documentos cancelados con un envío sin
+        respuesta: resolverlos no los pone en cola."""
+        invoice, _waiting, fake = self._blocked_by_guard()
+        invoice.state = "cancel"
+        sent = list(fake.sent)
+        invoice.action_tfhka_confirm_not_issued()
+        self.assertEqual(invoice.tfhka_digitalization_state, "none")
+        self.assertFalse(invoice.tfhka_sent_number)
+        self.assertEqual(fake.sent, sent)
+
+    def test_unconfirmed_document_with_data_error_has_a_way_out(self):
+        """Si el reenvío falla por un dato del documento, sigue sin confirmar:
+        tiene que poder resolverse para volver a borrador y corregirlo."""
+        invoice = self._queued_invoice()
+        fake = FakeTfhka([HTML_502])
+        with patch(POST, fake):
+            self._tick()
+            invoice.partner_id.phone = False
+            self._tick()
+            self.assertEqual(invoice.tfhka_digitalization_state, "data_error")
+            self.assertEqual(invoice.tfhka_sent_number, "101")
+            with self.assertRaises(UserError):
+                invoice.button_draft()
+            invoice.action_tfhka_confirm_not_issued()
+            self._tick()
+        self.assertEqual(invoice.tfhka_digitalization_state, "data_error")
+        invoice.button_draft()
+        self.assertEqual(invoice.state, "draft")
+
+    def test_shared_numbering_never_renames_a_document_out_of_the_queue(self):
+        """Una factura confirmada que no espera por TFHKA (p. ej. anterior a la
+        imprenta digital) conserva su número aunque TFHKA asigne el mismo."""
+        self.journal.sequence_id.number_next_actual = 10
+        previous = self._create_invoice()
+        previous.write({"tfhka_digitalization_state": "none"})
+        name = previous.name
+        invoice = self._queued_invoice()
+        fake = FakeTfhka()
+        fake.last = previous.sequence_number - 1
+        with patch(POST, fake):
+            self._tick()
+        self.assertEqual(previous.name, name)
+        self.assertEqual(invoice.tfhka_digitalization_state, "success")
+        self.assertEqual(invoice.correlative, "00-%s" % previous.sequence_number)
+        self.assertNotEqual(invoice.name, name)
+        self.assertIn(name, " ".join(invoice.message_ids.mapped("body")))

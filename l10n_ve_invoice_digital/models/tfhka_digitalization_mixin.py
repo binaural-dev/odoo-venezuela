@@ -641,7 +641,9 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         the view refreshes the button's visibility, or two sessions
         retrying the same document, can never race the cron into moving
         the same document to 'processing' twice. Silently ignores any
-        record not currently in 'error'/'data_error'.
+        record not currently in 'error'/'data_error', and any draft or
+        cancelled one: sending it would issue a fiscal document that is not
+        confirmed in Odoo.
 
         Deliberately does not go through _tfhka_enqueue_digitalization():
         that resets tfhka_queued_at to now, which would send the document
@@ -650,7 +652,10 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         queue at the same position it halted it, so tfhka_queued_at is
         left untouched (e.g. document #5 of 10 fails and gets retried: it
         must be processed next, not after #6-#10)."""
-        eligible = self.filtered(lambda record: record.tfhka_digitalization_state in ("error", "data_error"))
+        eligible = self.filtered(
+            lambda record: record.tfhka_digitalization_state in ("error", "data_error")
+            and record.state not in ("draft", "cancel")
+        )
         eligible.write({
             "tfhka_digitalization_state": "queued",
             "tfhka_digitalization_error": False,
@@ -711,24 +716,31 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         self.ensure_one()
         if not self.env.user.has_group("account.group_account_manager"):
             raise AccessError(_("Only an accounting administrator can resolve an unconfirmed document."))
-        if self.tfhka_digitalization_state != "error" or not self.tfhka_sent_number:
+        # 'data_error' too: a resend can fail on the document's own data while
+        # the earlier delivery is still unconfirmed.
+        if self.tfhka_digitalization_state not in ("error", "data_error") or not self.tfhka_sent_number:
             raise UserError(_("This document has no unconfirmed delivery to resolve."))
 
     def action_tfhka_confirm_not_issued(self):
         """The user checked TFHKA and the document is not there: stop taking
-        the earlier unanswered attempts into account and queue it again."""
+        the earlier unanswered attempts into account and queue it again. A
+        draft or cancelled document is not sent: it goes back to 'none' and
+        is queued when it is confirmed."""
         self._tfhka_check_can_resolve_unconfirmed()
         number = self.tfhka_sent_number
+        if self.state in ("draft", "cancel"):
+            state = "none"
+            message = _("%(user)s confirmed that TFHKA did not issue number %(number)s.")
+        else:
+            state = "queued"
+            message = _("%(user)s confirmed that TFHKA did not issue number %(number)s. Queued again.")
         self.write({
             "tfhka_sent_number": False,
-            "tfhka_digitalization_state": "queued",
+            "tfhka_digitalization_state": state,
             "tfhka_digitalization_error": False,
             "tfhka_connection_retry_count": 0,
         })
-        self.message_post(
-            body=_("%(user)s confirmed that TFHKA did not issue number %(number)s. Queued again.")
-            % {"user": self.env.user.name, "number": number},
-        )
+        self.message_post(body=message % {"user": self.env.user.name, "number": number})
 
     def action_tfhka_open_issued_wizard(self):
         self._tfhka_check_can_resolve_unconfirmed()

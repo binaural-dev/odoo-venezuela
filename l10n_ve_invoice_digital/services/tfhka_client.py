@@ -92,6 +92,14 @@ def _business_code(response):
     return None
 
 
+def _is_transient_failure(status_code, code):
+    """``True`` si la respuesta significa "vuelve a intentarlo". Manda el
+    ``codigo`` de negocio; sin él, decide el estado HTTP."""
+    if code is not None:
+        return code in TFHKA_TRANSIENT_CODES
+    return status_code >= TFHKA_TRANSIENT_HTTP_STATUS_FROM or status_code in TFHKA_TRANSIENT_HTTP_STATUS
+
+
 class TfhkaApiClient(models.AbstractModel):
     """Cliente HTTP de la API de The Factory HKA.
 
@@ -234,13 +242,7 @@ class TfhkaApiClient(models.AbstractModel):
                 # with no .tfhka_code, so the mixin could never classify them
                 # as 'data_error' even for codes 203/205.
                 tfhka_code = _business_code(response)
-                if tfhka_code in TFHKA_TRANSIENT_CODES or (
-                    tfhka_code is None
-                    and (
-                        response.status_code >= TFHKA_TRANSIENT_HTTP_STATUS_FROM
-                        or response.status_code in TFHKA_TRANSIENT_HTTP_STATUS
-                    )
-                ):
+                if _is_transient_failure(response.status_code, tfhka_code):
                     raise TfhkaConnectionError(
                         _("The Factory HKA is temporarily unavailable (HTTP %(status_code)s).")
                         % {"status_code": response.status_code}
@@ -270,7 +272,7 @@ class TfhkaApiClient(models.AbstractModel):
             _logger.error("Error connecting to the TFHKA API: %s", e)
             self._log_call(company, "/Autenticacion", payload, None, None, str(e), False)
             raise TfhkaAuthConnectionError(_("Error connecting to the TFHKA API: %s", e)) from e
-        if response.status_code >= TFHKA_TRANSIENT_HTTP_STATUS_FROM and _business_code(response) is None:
+        if _is_transient_failure(response.status_code, _business_code(response)):
             self._log_call(company, "/Autenticacion", payload, None, response.status_code, response.text, False)
             raise TfhkaAuthConnectionError(
                 _("The Factory HKA is temporarily unavailable (HTTP %(status_code)s).")

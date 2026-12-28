@@ -99,46 +99,6 @@ método DEBE (MUST) devolver una lista vacía sin ejecutar ninguna búsqueda.
 - **WHEN** un usuario portal/público carga una página
 - **THEN** no se ejecuta ninguna búsqueda de documentos bloqueados y el banner no muestra nada
 
-### Requirement: Reintento de fallos transitorios de The Factory HKA
-
-Un timeout, un fallo de red o un HTTP 500 o superior sin `codigo` de negocio, en la
-autenticación o en cualquier endpoint, DEBE (MUST) tratarse como fallo de conexión: el documento
-vuelve a `queued` y se reintenta hasta `MAX_CONNECTION_RETRIES`. Igual con HTTP 408 y 429 y con
-`codigo` 99 o 500. Cualquier otro `codigo` es un rechazo y NO DEBE (MUST NOT) reintentarse solo.
-Agotados los intentos, el documento queda en `error` y lo reintenta una persona.
-
-#### Scenario: 502 del gateway
-- **WHEN** `/Emision` responde HTTP 502 sin `codigo`
-- **THEN** el documento queda `queued` y el siguiente tick lo procesa de nuevo
-
-### Requirement: Un documento nunca se emite dos veces
-
-Antes de llamar a `/Emision` el sistema DEBE (MUST) guardar de forma durable el número enviado y un
-`transaccionId` propio del documento. Mientras ese envío no tenga respuesta definitiva, el siguiente
-intento DEBE (MUST) consultar `/EstadoDocumento` antes de enviar:
-
-- si el documento es el propio (mismo `transaccionId`), se registra con su número de control sin reenviar;
-- si el log muestra que otro documento emitió ese número, o `/UltimoDocumento` es menor, se envía;
-- si no se puede saber, queda en `error` y un administrador de contabilidad DEBE (MUST) resolverlo con
-  "Emitido por TFHKA" o "No emitido por TFHKA".
-
-Aplica a facturas, notas, retenciones y guías de despacho. Mientras el envío no tenga respuesta, el
-documento NO DEBE (MUST NOT) poder pasarse a borrador ni cancelarse. El número solo se descarta con un
-`codigo` 203 o 205. Al actualizar, los documentos con un envío sin respuesta en el log quedan marcados.
-
-#### Scenario: TFHKA emitió y la respuesta se perdió
-- **WHEN** `/Emision` responde 502 y `/EstadoDocumento` devuelve el `transaccionId` del documento
-- **THEN** el documento queda `success` con ese número de control y no se envía otra vez
-
-#### Scenario: Rechazo por número duplicado
-- **WHEN** `/Emision` responde `codigo` 201 y el documento en TFHKA es el propio
-- **THEN** se registra como emitido
-
-### Requirement: Un documento cancelado no detiene la cola
-
-Un documento cancelado en `error` o `data_error` NO DEBE (MUST NOT) detener su ámbito ni listarse en
-la alerta.
-
 ## MODIFIED Requirements
 
 ### Requirement: Emisión digital de facturas, notas de débito y notas de crédito
@@ -256,23 +216,6 @@ diferencia de secuencia fue aceptada además del mensaje de digitalización.
   documento 123
 - **THEN** no se lanza `TfhkaSequenceMismatchError`, porque la comparación se hace contra `123` (los
   caracteres a partir del séptimo) y no contra el número completo
-
-### Requirement: Registro con diarios que comparten numeración
-
-Al registrar el número que asignó TFHKA, el sistema SHALL dejar el documento con ese número aunque
-otro documento del mismo diario, aún sin emitir, lo tenga como nombre: intercambia los nombres y lo
-anota en el chatter de ese documento. La secuencia no vuelve sobre números ya usados.
-
-#### Scenario: El número asignado lo tiene una factura en espera
-
-- **WHEN** dos diarios comparten secuencia y TFHKA asigna a una factura el número que tiene como
-  nombre otra del mismo diario todavía en cola
-- **THEN** ambas intercambian el nombre y las dos terminan digitalizadas sin números repetidos
-
-#### Scenario: Una factura se recupera tarde
-
-- **WHEN** se registra una factura cuyo número es menor que otros ya usados
-- **THEN** la siguiente factura toma un número posterior al más alto y se puede publicar
 
 ## REMOVED Requirements
 

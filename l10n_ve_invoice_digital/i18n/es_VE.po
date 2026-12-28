@@ -1730,21 +1730,9 @@ msgstr ""
 "control %(control)s. No se reenvió."
 
 #. module: l10n_ve_invoice_digital
-#. odoo-python
-#: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
-msgid ""
-"A previous attempt to send this document got no answer, and The Factory HKA "
-"already reports document number %(last)s (sent: %(attempted)s). Check number"
-" %(attempted)s in The Factory HKA and then use 'Issued by TFHKA' or 'Not "
-"issued by TFHKA' on this document."
-msgstr ""
-"Un intento anterior de enviar este documento quedó sin respuesta y The "
-"Factory HKA ya reporta el número %(last)s (enviado: %(attempted)s). Revise "
-"el número %(attempted)s en The Factory HKA y luego use 'Emitido por TFHKA' o"
-" 'No emitido por TFHKA' en este documento."
-
-#. module: l10n_ve_invoice_digital
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
 msgid ""
 "Did you check in The Factory HKA that this number was not issued? The "
 "document will be sent again."
@@ -1762,11 +1750,15 @@ msgstr "Número de documento"
 #: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.tfhka_issued_wizard_form
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
 msgid "Issued by TFHKA"
 msgstr "Emitido por TFHKA"
 
 #. module: l10n_ve_invoice_digital
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_move_form_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
 msgid "Not issued by TFHKA"
 msgstr "No emitido por TFHKA"
 
@@ -1860,3 +1852,19 @@ msgstr "TFHKA lo emitió con el número %(number)s, pero no se pudo renombrar el
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
 msgid "Renamed from %(old)s to %(new)s: TFHKA assigned %(old)s to another document. This one will take its number when it is issued."
 msgstr "Renombrado de %(old)s a %(new)s: TFHKA asignó %(old)s a otro documento. Este tomará su número cuando se emita."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid ""
+"%(name)s is already the number of another confirmed document that is not "
+"waiting for TFHKA."
+msgstr ""
+"%(name)s ya es el número de otro documento confirmado que no espera por "
+"TFHKA."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "%(user)s confirmed that TFHKA did not issue number %(number)s."
+msgstr "%(user)s confirmó que TFHKA no emitió el número %(number)s."
