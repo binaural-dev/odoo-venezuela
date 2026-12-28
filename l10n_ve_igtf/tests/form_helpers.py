@@ -36,6 +36,11 @@ def assert_surplus_reconciled(test, payment, surplus):
         lambda line: line.account_id == payment.destination_account_id)
     test.assertEqual(len(lines), 2, "Payment and surplus entry, one line each")
     test.assertEqual(lines.mapped("reconciled"), [True, True], "The surplus is left unreconciled")
+    test.assertEqual(lines.mapped("amount_residual"), [0.0, 0.0])
+    test.assertAlmostEqual(sum(surplus.line_ids.mapped("foreign_debit")),
+                           sum(surplus.line_ids.mapped("foreign_credit")), 2, "Unbalanced alternate currency")
+    test.assertTrue(all(line.foreign_debit or line.foreign_credit for line in surplus.line_ids),
+                    "Surplus entry without alternate amounts")
 
 
 def assert_not_offered_as_payment(test, invoice, payment):

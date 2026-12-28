@@ -79,6 +79,8 @@ class AccountPaymentRegister(models.TransientModel):
     )
 
     indexed_default = fields.Boolean(default=lambda self: self.env.company.indexed_default, string="Payment indexed")
+    l10n_ve_indexed_chosen = fields.Boolean(string="Indexation chosen by the user")
+    l10n_ve_indexed_choice = fields.Boolean(string="Indexation chosen")
 
     @api.depends("currency_id", "indexed_default", "payment_date")
     def _compute_rates(self):
@@ -130,11 +132,14 @@ class AccountPaymentRegister(models.TransientModel):
             payment.update(rate_values)
 
     def _get_conversion_date(self):
+        """Date of the rate the wizard converts with: always the payment date, since a payment
+        in a foreign currency is always indexed. Kept as a hook: other modules (e.g.
+        binaural_payment_multi_subsidiary) call or override it."""
         return self.payment_date
 
-    def _l10n_ve_indexation_applies(self):
-        """The indexation choice only applies to a Bs. payment of foreign currency documents:
-        any other payment is indexed."""
+    def _l10n_ve_indexed_choice_applies(self):
+        """The "Payment indexed" box is a real choice only for a Bs. payment of foreign
+        currency documents; any other payment is indexed."""
         self.ensure_one()
         comp_curr = self.company_currency_id
         return bool(
@@ -144,29 +149,34 @@ class AccountPaymentRegister(models.TransientModel):
         )
 
     def _l10n_ve_fixed_invoice_rate(self):
-        """Non-indexed payment: it pays the Bs. of issue and settles the foreign currency at the
-        documents' rate, with no exchange difference in Bs. The payment keeps the alternate
-        rate of its date, so the alternate currency difference is recorded as usual."""
+        """Non-indexed payment: only a Bs. payment of foreign currency documents with the box
+        unchecked; any other payment is indexed. It pays the Bs. of issue and settles the
+        foreign currency at the documents' rate, with no exchange difference in Bs. The payment
+        keeps the alternate rate of its date, so the alternate difference is recorded as usual."""
         self.ensure_one()
-        return not self.indexed_default and self._l10n_ve_indexation_applies()
+        return not self.indexed_default and self._l10n_ve_indexed_choice_applies()
 
     @api.onchange("currency_id", "line_ids")
-    def _onchange_l10n_ve_indexation_applies(self):
-        """Where the choice does not apply the box shows the payment as indexed."""
+    def _onchange_l10n_ve_fixed_invoice_rate(self):
+        """Where the choice applies, the box shows what the user chose (kept in
+        l10n_ve_indexed_choice), or the company's choice if the user has not chosen yet;
+        elsewhere the payment is shown as indexed. So in "To be agreed", switching to a
+        foreign currency journal and back to Bs. keeps the user's choice."""
         for wizard in self:
-            wizard.indexed_default = (
-                wizard.company_id.indexed_default if wizard._l10n_ve_indexation_applies() else True
-            )
+            if not wizard._l10n_ve_indexed_choice_applies():
+                wizard.indexed_default = True
+            elif wizard.l10n_ve_indexed_chosen:
+                wizard.indexed_default = wizard.l10n_ve_indexed_choice
+            else:
+                wizard.indexed_default = wizard.company_id.indexed_default
 
-    def _l10n_ve_residual_in_wizard_currency(self, moves):
-        """Residual of `moves` (one foreign currency) in the wizard currency: the Bs. of issue
-        on a non-indexed payment, else converted at the conversion date."""
-        self.ensure_one()
-        if self._l10n_ve_fixed_invoice_rate():
-            return abs(sum(moves.mapped("amount_residual_signed")))
-        return moves.currency_id[:1]._convert(
-            sum(moves.mapped("amount_residual")), self.currency_id, self.company_id, self._get_conversion_date(),
-        )
+    @api.onchange("indexed_default")
+    def _onchange_l10n_ve_indexed_choice(self):
+        """Keeps the box's value while it is a real choice, to restore it after a currency change."""
+        for wizard in self:
+            if wizard._l10n_ve_indexed_choice_applies():
+                wizard.l10n_ve_indexed_chosen = True
+                wizard.l10n_ve_indexed_choice = wizard.indexed_default
 
     @api.depends("indexed_default")
     def _compute_amount(self):
@@ -243,17 +253,18 @@ class AccountPaymentRegister(models.TransientModel):
         return super().action_create_payments()
 
     def _reconcile_payments(self, to_process, edit_mode=False):
-        # Non-indexed Bs. payment: Odoo's forced rate (`forced_rate_from_register_payment`)
-        # equal to the documents' one, so the Bs. settle the foreign currency at the issue rate.
+        # Non-indexed Bs. payment: Odoo's forced rate (`forced_rate_from_register_payment`) is the
+        # invoice's one, so the Bs. settle the foreign currency at the issue rate. The invoices of
+        # a payment share the rate (account.move.action_force_register_payment), so any of them
+        # gives it. Only foreign currency invoices: in the company currency the rate is always 1.
         # A rate Odoo already forced (payment difference written off to the exchange account,
         # "Mark as fully paid") is kept: it settles the whole document and sends the
         # difference to the exchange difference, as the user chose.
         if len(self) == 1 and self._l10n_ve_fixed_invoice_rate():
             for vals in to_process:
-                if 'rate' in vals:
-                    continue
-                lines = vals['to_reconcile'].filtered(lambda l: l.currency_id != self.company_currency_id)
-                residual = sum(lines.mapped('amount_residual'))
-                if lines and len(lines.currency_id) == 1 and not self.company_currency_id.is_zero(residual):
-                    vals['rate'] = abs(sum(lines.mapped('amount_residual_currency')) / residual)
+                invoice = vals['to_reconcile'].move_id.filtered(
+                    lambda move: move.currency_id != self.company_currency_id
+                )[:1]
+                if 'rate' not in vals and invoice.invoice_currency_rate:
+                    vals['rate'] = invoice.invoice_currency_rate
         return super()._reconcile_payments(to_process, edit_mode=edit_mode)

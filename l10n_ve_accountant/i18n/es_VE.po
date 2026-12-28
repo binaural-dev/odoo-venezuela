@@ -16,6 +16,16 @@ msgstr ""
 "Plural-Forms: \n"
 
 #. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_indexed_choice
+msgid "Indexation chosen"
+msgstr "Indexación elegida"
+
+#. module: l10n_ve_accountant
+#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_indexed_chosen
+msgid "Indexation chosen by the user"
+msgstr "Indexación elegida por el usuario"
+
+#. module: l10n_ve_accountant
 #: model:ir.actions.report,print_report_name:l10n_ve_accountant.action_account_report
 msgid "'Asiento contable %s' % (object.name)"
 msgstr ""
@@ -2271,11 +2281,6 @@ msgid "L10N Ve Review Changed"
 msgstr "La revisión cambió"
 
 #. module: l10n_ve_accountant
-#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_review_acknowledged
-msgid "I have reviewed the posting date and the exchange difference"
-msgstr "Revisé la fecha de publicación y el diferencial cambiario"
-
-#. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_review_posted_date
 msgid "Payment posted on"
 msgstr "El pago se publicará el"
@@ -2696,3 +2701,8 @@ msgstr "En compras, la fecha de factura sigue a la fecha de tasa"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_res_config_settings_l10n_ve_accountant
 msgid "Purchase Rate Date"
 msgstr "Fecha de tasa en compras"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_account_payment_register_form_l10n_ve_review
+msgid "Confirm Payment"
+msgstr "Confirmar pago"

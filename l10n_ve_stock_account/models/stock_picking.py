@@ -564,12 +564,101 @@ class StockPicking(models.Model):
                 picking_id._update_order_sale_invoiced()
             return invoice
 
+    def _get_delivered_qty_by_sale_line(self):
+        """Quantity this picking delivered for each line of its sale order,
+        in the line's UoM (only done moves linked to the line)."""
+        self.ensure_one()
+        qty_by_line = {}
+        for move in self.move_ids.filtered(
+            lambda move: move.state == "done" and move.sale_line_id
+        ):
+            line = move.sale_line_id
+            qty_by_line[line] = qty_by_line.get(line, 0.0) + (
+                move.product_uom._compute_quantity(move.quantity, line.product_uom_id)
+            )
+        return qty_by_line
+
     def _update_order_sale_invoiced(self):
+        """Add what this picking delivered to `qty_invoiced` of its sale order.
+
+        Only the picking's own delivery is added (not the whole order's
+        `qty_delivered`), so an order shipped in several guides does not count
+        the earlier deliveries again on every new guide invoice.
+        """
         for picking in self:
             if picking.sale_id:
                 picking.sale_id.write({"invoice_status": "invoiced"})
-                for line in picking.sale_id.order_line:
-                    line.write({"qty_invoiced": line.qty_invoiced + line.qty_delivered})
+                for line, qty in picking._get_delivered_qty_by_sale_line().items():
+                    line.write({"qty_invoiced": line.qty_invoiced + qty})
+
+    def _get_remaining_valid_invoices(self, cancelled_invoice_id=False):
+        """Customer guide invoices (`from_picking`) still active on this
+        picking, excluding `cancelled_invoice_id`."""
+        self.ensure_one()
+        domain = [
+            ("transfer_ids", "in", self.id),
+            ("state", "!=", "cancel"),
+            ("from_picking", "=", True),
+            ("move_type", "=", "out_invoice"),
+        ]
+        if cancelled_invoice_id:
+            domain.append(("id", "!=", cancelled_invoice_id))
+        return self.env["account.move"].search(domain)
+
+    def _revert_order_sale_invoiced(self, cancelled_invoice_id, cancelled_qty_by_product):
+        """Reverse what `_update_order_sale_invoiced` added for this picking.
+
+        `_update_order_sale_invoiced` bumps `qty_invoiced` by hand (outside the
+        native invoicing flow), so cancelling or deleting the invoice never
+        recomputes it on its own. Only the quantity the cancelled invoice billed
+        (`cancelled_qty_by_product`) is subtracted, capped by what this picking
+        delivered and not still covered by another active invoice of the guide.
+        Other guides of the same order are not touched.
+        """
+        for picking in self:
+            if not picking.sale_id:
+                continue
+            remaining_invoices = picking._get_remaining_valid_invoices(cancelled_invoice_id)
+            cancelled_left = dict(cancelled_qty_by_product)
+            remaining_left = {}
+            for inv_line in remaining_invoices.invoice_line_ids:
+                if inv_line.product_id:
+                    remaining_left[inv_line.product_id.id] = (
+                        remaining_left.get(inv_line.product_id.id, 0.0) + inv_line.quantity
+                    )
+            for line, picking_qty in picking._get_delivered_qty_by_sale_line().items():
+                product_id = line.product_id.id
+                cancelled_qty = cancelled_left.get(product_id, 0.0)
+                if not cancelled_qty:
+                    continue
+                remaining_qty = min(remaining_left.get(product_id, 0.0), picking_qty)
+                remaining_left[product_id] = remaining_left.get(product_id, 0.0) - remaining_qty
+                uncovered_qty = picking_qty - remaining_qty
+                over_invoiced_qty = max(line.qty_invoiced - line.qty_delivered, 0.0)
+                to_subtract = min(cancelled_qty, uncovered_qty + over_invoiced_qty)
+                cancelled_left[product_id] = cancelled_qty - to_subtract
+                if to_subtract:
+                    line.write({
+                        "qty_invoiced": max(line.qty_invoiced - to_subtract, 0.0)
+                    })
+
+    def _reapply_guide_invoicing_state(self):
+        """Restore `state_guide_dispatch` and sale-order `qty_invoiced` when a
+        cancelled invoice linked to these pickings is reset to draft."""
+        for picking in self:
+            picking.write({"state_guide_dispatch": "invoiced"})
+            picking._update_order_sale_invoiced()
+        self.invalidate_recordset(["invoice_ids", "invoice_count"])
+
+    def _revert_guide_dispatch_state(self, cancelled_invoice_id):
+        """Set `state_guide_dispatch` back to a state consistent with the
+        invoices that remain valid after the cancelled or deleted one."""
+        for picking in self:
+            remaining_invoices = picking._get_remaining_valid_invoices(cancelled_invoice_id)
+            picking.state_guide_dispatch = (
+                "invoiced_partial" if remaining_invoices else "to_invoice"
+            )
+        self.invalidate_recordset(["invoice_ids", "invoice_count"])
 
     def _get_invoice_lines_for_invoice(self, from_picking_line=False):
         self.ensure_one()
@@ -990,7 +1079,10 @@ class StockPicking(models.Model):
     def _compute_invoice_count(self):
         for picking_id in self:
             move_ids = self.env["account.move"].search(
-                [("transfer_ids", "in", picking_id.id)]
+                [
+                    ("transfer_ids", "in", picking_id.id),
+                    ("state", "!=", "cancel"),
+                ]
             )
             picking_id.invoice_count = len(move_ids)
 
