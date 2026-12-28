@@ -1,5 +1,5 @@
 from odoo import Command
-from odoo.tests import tagged, Form
+from odoo.tests import freeze_time, tagged, Form
 from odoo.tools import float_compare
 from odoo import fields
 from odoo.exceptions import UserError
@@ -11,6 +11,7 @@ from .common_checks import assert_debit_note_closed
 
 
 @tagged("igtf_note_debit", "-at_install", "post_install")
+@freeze_time("2026-11-09 12:00:00")
 class TestIgtfNoteDebitWizard(IGTFTestCommon):
     """Cobertura de las ramas restantes de `account.payment.register`
     (wizard) y del passthrough de `account.payment` en modo 'inline'."""

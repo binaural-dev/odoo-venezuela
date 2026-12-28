@@ -1,9 +1,10 @@
-from odoo.tests import Form, tagged
+from odoo.tests import freeze_time, Form, tagged
 
 from .test_non_indexed_bs_payment import TestNonIndexedBsPayment
 
 
 @tagged("post_install", "-at_install", "l10n_ve_accountant_cash_payment_posting")
+@freeze_time("2026-11-09 12:00:00")
 class TestCashPaymentPosting(TestNonIndexedBsPayment):
     """A payment from a foreign currency cash journal must post its entry, also
     when the invoice is dated before the payment (ticket 17238)."""

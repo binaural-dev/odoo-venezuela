@@ -1,4 +1,4 @@
-from odoo.tests import tagged, Form
+from odoo.tests import freeze_time, tagged, Form
 from odoo.tools import float_compare
 from odoo import fields
 
@@ -9,6 +9,7 @@ from .common_checks import assert_debit_note_closed
 
 
 @tagged("igtf_note_debit", "-at_install", "post_install")
+@freeze_time("2026-11-09 12:00:00")
 class TestIgtfNoteDebitAdvancePayment(IGTFTestCommon):
     """Cobertura de los flujos de anticipo / desconciliación de
     `account_move.py` bajo el modo 'debit_note':
