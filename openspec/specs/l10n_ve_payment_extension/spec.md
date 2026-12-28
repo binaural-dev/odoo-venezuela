@@ -1277,3 +1277,19 @@ El reporte de análisis de retenciones (`retention.line.report`) DEBE (MUST) inc
 
 - **WHEN** se filtra el reporte por el tipo Timbre Fiscal
 - **THEN** se ven las líneas de las retenciones de timbre con su tasa por mil y su monto retenido
+
+### Requirement: Lectura de actividades económicas para todo usuario interno
+
+La ficha del producto muestra las actividades económicas (`ciu_ids`) a cualquier usuario, por lo que todo usuario interno (`base.group_user`) DEBE (MUST) poder leer `economic.activity`, sin necesitar un grupo de configuración fiscal. Crear, modificar y eliminar actividades económicas DEBE (MUST) seguir reservado a los grupos de configuración fiscal de soporte (sin eliminar) y al administrador contable.
+
+#### Scenario: Ficha de producto sin grupos fiscales
+
+- **GIVEN** un usuario interno de facturación, inventario, ventas o punto de venta sin grupos de configuración fiscal
+- **WHEN** abre la ficha de un producto, con o sin actividad económica asignada
+- **THEN** la ficha abre sin error de acceso
+
+#### Scenario: Edición de una actividad económica sin grupos fiscales
+
+- **GIVEN** un usuario interno sin grupos de configuración fiscal
+- **WHEN** intenta crear, modificar o eliminar una actividad económica
+- **THEN** el sistema lo rechaza con un error de acceso
