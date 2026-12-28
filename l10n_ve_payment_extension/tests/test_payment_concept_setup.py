@@ -1,10 +1,11 @@
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 from odoo import fields, Command
 from odoo.exceptions import UserError, ValidationError
 from datetime import date, timedelta
 from .rate_helper import seed_foreign_rates_between
 from .test_withholding_common_VEF import RetentionTestCommon
 import logging
+import random
 
 _logger = logging.getLogger(__name__)
 
@@ -116,6 +117,72 @@ class TestRetentionIvaWizard(RetentionTestCommon):
         self.assertEqual(len(data), 1)
         self.assertGreater(data[0]["Monto del Iva Retenido"], 0)
         self.assertIn("Monto exento del IVA", data[0])
+
+    def _usd_invoice_with_exempt_line(self, move_type="in_invoice"):
+        journal = self.purchase_journal.copy(
+            {"name": "Compras USD", "code": "CUSD", "currency_id": False}
+        )
+        with Form(self.env["account.move"].with_context(
+            default_move_type=move_type, default_journal_id=journal.id
+        )) as inv_form:
+            inv_form.partner_id = self.partner_pnr_75
+            inv_form.invoice_date = fields.Date.today()
+            inv_form.currency_id = self.currency_usd
+            inv_form.correlative = str(random.randint(10000000000000, 99999999999999))
+        invoice = inv_form.save()
+        # La posición fiscal automática para documentos en $ ("Foreign Trade") no admite los
+        # impuestos de prueba; aquí solo interesa la moneda.
+        invoice.fiscal_position_id = False
+        with Form(invoice) as inv_form_edit:
+            with inv_form_edit.invoice_line_ids.new() as line:
+                line.product_id = self.product_iva
+                line.quantity = 1
+                line.price_unit = 100.0
+            with inv_form_edit.invoice_line_ids.new() as line:
+                line.product_id = self.product
+                line.quantity = 1
+                line.price_unit = 10.0
+        invoice = inv_form_edit.save()
+        invoice.action_post()
+        return invoice
+
+    def test_02b_exempt_amount_in_bs_for_usd_invoice(self):
+        """Compañía en Bs, factura en $: el exento y el total del TXT van en Bs."""
+        invoice = self._usd_invoice_with_exempt_line()
+        taxed = invoice.invoice_line_ids.filtered(lambda l: l.tax_ids.amount)
+        exempt = invoice.invoice_line_ids - taxed
+        base_bs = abs(taxed.balance)
+        exempt_bs = abs(exempt.balance)
+        self.assertGreater(exempt_bs, 10.0)
+        ret = self.env["account.retention"].create({
+            "type_retention": "iva",
+            "type": "in_invoice",
+            "company_id": self.company.id,
+            "partner_id": self.partner_pnr_75.id,
+            "date": fields.Date.today(),
+            "date_accounting": fields.Date.today(),
+            "base_currency_is_vef": True,
+            "state": "emitted",
+            "retention_line_ids": [Command.create({
+                "move_id": invoice.id,
+                "name": "IVA exento en Bs",
+                "invoice_total": base_bs * 1.16 + exempt_bs,
+                "invoice_amount": base_bs,
+                "iva_amount": base_bs * 0.16,
+                "retention_amount": base_bs * 0.16 * 0.75,
+                "foreign_invoice_amount": 100.0,
+                "foreign_iva_amount": 16.0,
+                "foreign_retention_amount": 12.0,
+                "foreign_currency_rate": self.rate,
+                "aliquot": 16.0,
+                "payment_concept_id": self.concept_one.id,
+            })],
+        })
+        data = self.IvaWizard._retention_iva(ret)
+        self.assertAlmostEqual(data[0]["Monto exento del IVA"], exempt_bs, places=2)
+        self.assertAlmostEqual(
+            data[0]["Monto total del documento"], base_bs + base_bs * 0.16 + exempt_bs, places=2
+        )
 
     def test_03_generate_txt_no_dates(self):
         wiz = self.IvaWizard.create({

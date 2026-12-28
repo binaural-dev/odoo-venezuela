@@ -81,12 +81,11 @@ class TxtWizard(models.TransientModel):
                 int(line.retention_id.number) if line.retention_id.number else 0
             )
             line_data["Alícuota"] = line.aliquot
+            exempt_lines = line.move_id.invoice_line_ids.filtered(
+                lambda l: not any(l.tax_ids.mapped("amount"))
+            )
             if not line.retention_id.base_currency_is_vef:
-                exempt_amount = sum(
-                    line.move_id.invoice_line_ids.filtered(lambda l: l.tax_ids.amount == 0).mapped(
-                        "foreign_subtotal"
-                    )
-                )
+                exempt_amount = sum(exempt_lines.mapped("foreign_subtotal"))
 
                 line_data["Monto total del documento"] = (
                     line.foreign_invoice_amount + line.foreign_iva_amount + exempt_amount
@@ -95,11 +94,9 @@ class TxtWizard(models.TransientModel):
                 line_data["Monto del Iva Retenido"] = line.foreign_retention_amount
                 line_data["Monto exento del IVA"] = exempt_amount
             else:
-                exempt_amount = sum(
-                    line.move_id.invoice_line_ids.filtered(lambda l: l.tax_ids.amount == 0).mapped(
-                        "price_subtotal"
-                    )
-                )
+                # En moneda de la compañía (Bs): price_subtotal está en la moneda de la
+                # factura y en una factura en $ dejaba el exento en dólares.
+                exempt_amount = abs(sum(exempt_lines.mapped("balance")))
                 line_data["Monto total del documento"] = (
                     line.invoice_amount + line.iva_amount + exempt_amount
                 )
