@@ -9,6 +9,7 @@ from odoo.exceptions import AccessError, UserError
 from ..services.tfhka_client import (
     TFHKA_ENDPOINTS,
     TFHKA_REJECTED_CODES,
+    TfhkaBusinessError,
     TfhkaConnectionError,
     _is_rate_limit_message,
 )
@@ -197,9 +198,10 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
     def _tfhka_enqueue_digitalization(self):
         """Enqueue: call this instead of generate_document_digital() directly
         from action_post()/button_validate(). Never calls TFHKA -- just a
-        field write, so it can't roll back the caller's transaction."""
+        field write, so it can't roll back the caller's transaction. A
+        cancelled document is skipped: the cron would never take it."""
         for record in self:
-            if record.tfhka_digitalization_state in ("queued", "processing"):
+            if record.tfhka_digitalization_state in ("queued", "processing") or record.state == "cancel":
                 continue
             record.write({
                 "tfhka_digitalization_state": "queued",
@@ -755,25 +757,30 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         always rejects would have no way out.
 
         TFHKA is asked first: if it reports the number under this document's
-        own transaccionId, the user is mistaken and nothing changes."""
+        own transaccionId, or does not answer the question, nothing changes."""
         self._tfhka_check_can_resolve_unconfirmed()
         number = self.tfhka_sent_number
         document_type, series = self._tfhka_document_identity()
-        issued = self.env["tfhka.api.client"].get_document_state(
-            self.company_id, document_type, number, series, origin=self
-        )
+        try:
+            issued = self.env["tfhka.api.client"].get_document_state(
+                self.company_id, document_type, number, series, origin=self
+            )
+        except TfhkaBusinessError as error:
+            raise UserError(
+                _(
+                    "The Factory HKA did not say whether it issued number %(number)s, so nothing "
+                    "changed. Wait a minute and try again.\n%(error)s"
+                )
+                % {"number": number, "error": error}
+            ) from error
         control_number = issued.get("numeroControl")
-        if (
-            control_number
-            and self.tfhka_transaction_id
-            and issued.get("transaccionId") == self.tfhka_transaction_id
-        ):
+        if self.tfhka_transaction_id and issued.get("transaccionId") == self.tfhka_transaction_id:
             raise UserError(
                 _(
                     "The Factory HKA did issue number %(number)s for this document, with control "
                     "number %(control)s. Use 'Issued by TFHKA' to register it."
                 )
-                % {"number": number, "control": control_number}
+                % {"number": number, "control": control_number or "-"}
             )
         message = _(
             "%(user)s confirmed that TFHKA did not issue number %(number)s for this document. "

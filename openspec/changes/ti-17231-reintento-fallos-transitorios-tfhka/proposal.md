@@ -13,15 +13,15 @@ Reintentar sin más no es seguro. En el modo normal el número se calcula como �
 - Un administrador de contabilidad resuelve ese caso con «Emitido por TFHKA» o «No emitido por TFHKA». Mientras tanto el documento no se puede cancelar ni pasar a borrador.
 - Un documento cancelado ya no detiene la cola. Un borrador o un cancelado no se puede reintentar: antes el botón lo emitía.
 - Con diarios que comparten numeración, si TFHKA asigna el número que tiene como nombre otra factura en cola, se intercambian los nombres. Un documento confirmado que no está en la cola conserva su número.
-- El número que aceptó TFHKA se guarda en `tfhka_document_number` (el mismo campo de 20.0). Las notas, las retenciones y el PDF lo usan, porque puede no coincidir con el nombre en Odoo.
+- El número que aceptó TFHKA se guarda en `tfhka_document_number` (el mismo campo de 20.0). Las notas, las retenciones, el PDF y el correo al cliente lo usan, porque puede no coincidir con el nombre en Odoo.
 - Una retención o guía en cola sale de ella al cancelarla. En borrador no se envía.
-- «No emitido por TFHKA» libera el documento sin reenviarlo: la persona lo reintenta, lo corrige o lo cancela.
-- Migración: marca los documentos cuyo último envío quedó sin respuesta según `tfhka.api.log`.
+- «No emitido por TFHKA» libera el documento sin reenviarlo: la persona lo reintenta, lo corrige o lo cancela. Si TFHKA rechaza la consulta de estado, no se libera.
+- Migración: marca los documentos cuyo último envío quedó sin respuesta según `tfhka.api.log`, y cambia el número en la plantilla de correo existente sin tocar lo personalizado.
 
 ## Impact
 
 - **Specs afectadas**: `l10n_ve_invoice_digital` (también describe las guías de `l10n_ve_dispatch_guide_digital`).
 - **Código**: `services/`, `models/`, `wizard/tfhka_issued_wizard.py`, vistas de factura, retención y guía, y migraciones `19.0.1.4.16` y `19.0.1.2.4`. Los dos módulos se actualizan juntos.
 - **Lo que no cambia**: el orden de la cola, el número de intentos, los payloads (salvo `transaccionId`, que antes iba vacío) y las extensiones de `integra-addons`, que solo sobrescriben métodos `_prepare_*`.
-- **Por confirmar en el demo de TFHKA**: que `/EstadoDocumento` devuelve el `transaccionId` enviado, que un número repetido responde `codigo` 201 y que TFHKA respeta el `numeroDocumento` cuando también recibe un `transaccionId`.
+- **Por confirmar en el demo de TFHKA**: que `/EstadoDocumento` devuelve el `transaccionId` enviado, que un documento inexistente responde `codigo` 203, que un número repetido responde 201 y que TFHKA respeta el `numeroDocumento` cuando también recibe un `transaccionId`.
 - **Fuera de alcance**: qué hacer después de agotar los intentos y el porte a 20.0.

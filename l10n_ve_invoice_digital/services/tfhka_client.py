@@ -38,6 +38,9 @@ TFHKA_REJECTED_CODES = ("203", "205")
 # Rechazo de /Emision porque ese número ya está registrado.
 TFHKA_DUPLICATE_DOCUMENT_CODE = "201"
 
+# Respuesta de /EstadoDocumento cuando el documento no existe.
+TFHKA_NOT_FOUND_CODES = ("203",)
+
 # Marcador del mensaje de negocio de TFHKA para "no repitas esta consulta
 # tan seguido" (ej. ConsultaNumeraciones llamado dos veces en <30s). Usado
 # por tfhka.digitalization.mixin para decidir si vale la pena un único
@@ -290,8 +293,9 @@ class TfhkaApiClient(models.AbstractModel):
 
     def get_document_state(self, company, document_type, document_number, series="", origin=None):
         """POST /EstadoDocumento. Devuelve el nodo ``estado`` del documento
-        (``numeroControl``, ``transaccionId``, ...) o ``{}`` si TFHKA no
-        responde con uno. Los fallos de transporte se propagan."""
+        (``numeroControl``, ``transaccionId``, ...) o ``{}`` si no existe.
+        Cualquier otro rechazo (p. ej. consulta repetida antes de tiempo) se
+        propaga: no dice si el documento existe."""
         payload = {
             "serie": series,
             "tipoDocumento": document_type,
@@ -300,7 +304,9 @@ class TfhkaApiClient(models.AbstractModel):
         }
         try:
             response = self._request(company, "estado_documento", payload, origin=origin)
-        except TfhkaBusinessError:
+        except TfhkaBusinessError as error:
+            if error.tfhka_code not in TFHKA_NOT_FOUND_CODES:
+                raise
             return {}
         return response.get("estado") or {}
 

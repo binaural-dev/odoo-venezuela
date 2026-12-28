@@ -1914,6 +1914,18 @@ msgstr "Número en TFHKA"
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
 msgid ""
+"The Factory HKA did not say whether it issued number %(number)s, so nothing "
+"changed. Wait a minute and try again.\n"
+"%(error)s"
+msgstr ""
+"The Factory HKA no dijo si emitió el número %(number)s, así que no se cambió "
+"nada. Espere un minuto y vuelva a intentarlo.\n"
+"%(error)s"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid ""
 "The Factory HKA did issue number %(number)s for this document, with control "
 "number %(control)s. Use 'Issued by TFHKA' to register it."
 msgstr ""

@@ -35,8 +35,8 @@ HTML_502 = _response(502, "<html><body>502 Bad Gateway</body></html>")
 class FakeTfhka:
     """Imprenta simulada. ``emision`` es la cola de respuestas de /Emision
     (una excepción se lanza); agotada, responde éxito. ``last`` es lo que devuelve /UltimoDocumento y
-    ``docs`` lo que devuelve /EstadoDocumento. Con ``echo=False`` la imprenta
-    no dice de qué transacción es un documento."""
+    ``docs`` lo que devuelve /EstadoDocumento (``state_answer`` lo reemplaza).
+    Con ``echo=False`` la imprenta no dice de qué transacción es un documento."""
 
     def __init__(self, emision=(), accepts_before_failing=False, echo=True):
         self.emision = list(emision)
@@ -45,6 +45,7 @@ class FakeTfhka:
         self.last = 100
         self.sent = []
         self.docs = {}
+        self.state_answer = None
         self.last_queries = 0
 
     def accept(self, number, transaction_id):
@@ -62,6 +63,8 @@ class FakeTfhka:
             self.last_queries += 1
             return _response(200, {"codigo": "200", "numeroDocumento": self.last})
         if url.endswith("/EstadoDocumento"):
+            if self.state_answer:
+                return self.state_answer
             state = self.docs.get(int(json["numeroDocumento"]))
             if not state:
                 return _response(200, {"codigo": "203", "mensaje": "No existe"})
@@ -753,6 +756,41 @@ class TestTfhkaTransientErrors(TransactionCase):
             invoice.action_tfhka_confirm_not_issued()
         self.assertEqual(invoice.tfhka_digitalization_state, "error")
         self.assertEqual(invoice.tfhka_sent_number, "101")
+
+    def test_not_issued_needs_an_answer_from_tfhka(self):
+        """Un rechazo de la consulta (p. ej. por repetirla antes de tiempo) no
+        dice que el documento no exista: no se puede liberar."""
+        invoice, _waiting, fake = self._blocked_by_guard()
+        fake.state_answer = _response(200, {"codigo": "400", "mensaje": "Consulta realizada previamente"})
+        with patch(POST, fake), self.assertRaisesRegex(UserError, "realizada previamente"):
+            invoice.action_tfhka_confirm_not_issued()
+        self.assertEqual(invoice.tfhka_sent_number, "101")
+
+    def test_not_issued_is_refused_while_tfhka_assigns_the_control_number(self):
+        invoice, _waiting, fake = self._blocked_by_guard()
+        fake.docs[101] = {"transaccionId": invoice.tfhka_transaction_id}
+        with patch(POST, fake), self.assertRaises(UserError):
+            invoice.action_tfhka_confirm_not_issued()
+        self.assertEqual(invoice.tfhka_sent_number, "101")
+
+    def test_retry_does_not_depend_on_the_state_query(self):
+        """Si TFHKA rechaza la consulta de estado, decide /UltimoDocumento: el
+        502 que no se emitió se reenvía solo, con el mismo número."""
+        invoice = self._queued_invoice()
+        fake = FakeTfhka([HTML_502])
+        fake.state_answer = _response(200, {"codigo": "400", "mensaje": "Consulta realizada previamente"})
+        with patch(POST, fake):
+            self._tick()
+            self._tick()
+        self.assertEqual(invoice.tfhka_digitalization_state, "success")
+        self.assertEqual(fake.sent, [101, 101])
+
+    def test_mail_shows_the_number_issued_by_tfhka(self):
+        invoice = self._create_invoice()
+        invoice.tfhka_document_number = "98765"
+        template = self.env.ref("l10n_ve_invoice_digital.mail_template_tfhka_digitalization_notification")
+        for field in ("subject", "body_html"):
+            self.assertIn("98765", template._render_field(field, invoice.ids)[invoice.id])
 
     def test_number_that_is_always_rejected_has_a_way_out(self):
         """En modo con pago el número es fijo: si TFHKA ya lo tiene de otro

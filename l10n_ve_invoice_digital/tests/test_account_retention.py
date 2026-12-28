@@ -410,6 +410,14 @@ class TestAccumulatedRate(ForeignRateTransactionCase):
             self._tick()
         self.assertEqual(fake.sent, [])
 
+    def test_cancelled_retention_is_not_queued_again(self):
+        """«Review Sequence Mismatch» la dejaba en cola para siempre."""
+        retention, _fake = self._retention_waiting_a_retry()
+        retention.action_cancel()
+        retention.tfhka_digitalization_state = "data_error"
+        self.env["account.retention.alert.wizard"].create({"move_id": retention.id}).action_confirm()
+        self.assertEqual(retention.tfhka_digitalization_state, "data_error")
+
     def test_recalculated_retention_is_sent_once_it_is_emitted_again(self):
         """Recalcular la pasa a borrador y la vuelve a emitir: en borrador no
         se envía, y después no se pierde de la cola."""

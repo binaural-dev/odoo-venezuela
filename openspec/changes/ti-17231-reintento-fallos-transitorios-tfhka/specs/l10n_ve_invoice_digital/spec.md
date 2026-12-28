@@ -46,7 +46,7 @@ El número solo se descarta con un `codigo` 203 o 205. Aplica a facturas, notas,
 
 ### Requirement: Resolución manual de un envío sin confirmar
 
-Un documento en `error` o `data_error` con un envío sin confirmar DEBE (MUST) poder resolverse con «Emitido por TFHKA» (pide el número de control y lo registra sin enviarlo) o «No emitido por TFHKA» (olvida ese envío y deja el documento en su estado, para reintentarlo, corregirlo o cancelarlo). «Emitido» exige un número de control y un documento confirmado en Odoo. «No emitido» DEBE (MUST) consultar antes `/EstadoDocumento` y rechazarse si TFHKA tiene el documento con el mismo `transaccionId`; si tiene ese número sin poder saber de quién es, DEBE (MUST) mostrar su número de control. Solo DEBE (MUST) poder hacerlo un administrador de contabilidad, y queda anotado en el chatter. Hasta entonces el documento NO DEBE (MUST NOT) poder pasarse a borrador ni cancelarse.
+Un documento en `error` o `data_error` con un envío sin confirmar DEBE (MUST) poder resolverse con «Emitido por TFHKA» (pide el número de control y lo registra sin enviarlo) o «No emitido por TFHKA» (olvida ese envío y deja el documento en su estado, para reintentarlo, corregirlo o cancelarlo). «Emitido» exige un número de control y un documento confirmado en Odoo. «No emitido» DEBE (MUST) consultar antes `/EstadoDocumento` y rechazarse si TFHKA tiene el documento con el mismo `transaccionId` o si rechaza la consulta con un `codigo` distinto del de documento inexistente (203), porque no aclara si lo emitió; si tiene ese número sin poder saber de quién es, DEBE (MUST) mostrar su número de control. Solo DEBE (MUST) poder hacerlo un administrador de contabilidad, y queda anotado en el chatter. Hasta entonces el documento NO DEBE (MUST NOT) poder pasarse a borrador ni cancelarse.
 
 #### Scenario: Sin permiso
 
@@ -57,6 +57,11 @@ Un documento en `error` o `data_error` con un envío sin confirmar DEBE (MUST) p
 
 - **WHEN** se pulsa «No emitido por TFHKA» y `/EstadoDocumento` devuelve el `transaccionId` del documento
 - **THEN** se muestra su número de control y el documento no se envía
+
+#### Scenario: TFHKA no aclara si lo emitió
+
+- **WHEN** se pulsa «No emitido por TFHKA» y `/EstadoDocumento` rechaza la consulta, por ejemplo por repetirla antes de tiempo
+- **THEN** se muestra la respuesta de TFHKA y el documento sigue sin confirmar
 
 #### Scenario: TFHKA rechaza siempre el número
 
@@ -70,7 +75,7 @@ Un documento en `error` o `data_error` con un envío sin confirmar DEBE (MUST) p
 
 ### Requirement: Un documento sin confirmar en Odoo no se envía ni detiene la cola
 
-Un documento cancelado en `error` o `data_error` NO DEBE (MUST NOT) detener su ámbito ni listarse en la alerta. Reintentar un documento en borrador o cancelado NO DEBE (MUST NOT) encolarlo, y el cron NO DEBE (MUST NOT) tomar un documento en cola que esté en borrador o cancelado. Una retención o guía en cola que se cancela DEBE (MUST) salir de la cola. Una retención en cola que vuelve a borrador conserva su lugar, para enviarse al emitirla de nuevo. Mientras se está enviando no se puede cancelar ni pasar a borrador.
+Un documento cancelado en `error` o `data_error` NO DEBE (MUST NOT) detener su ámbito ni listarse en la alerta. Reintentar un documento en borrador o cancelado NO DEBE (MUST NOT) encolarlo, y el cron NO DEBE (MUST NOT) tomar un documento en cola que esté en borrador o cancelado. Una retención o guía en cola que se cancela DEBE (MUST) salir de la cola, y un documento cancelado NO DEBE (MUST NOT) volver a encolarse por ninguna acción. Una retención en cola que vuelve a borrador conserva su lugar, para enviarse al emitirla de nuevo. Mientras se está enviando no se puede cancelar ni pasar a borrador.
 
 #### Scenario: Factura rechazada y cancelada
 
@@ -81,6 +86,11 @@ Un documento cancelado en `error` o `data_error` NO DEBE (MUST NOT) detener su �
 
 - **WHEN** una retención espera un reintento, sin envío pendiente de confirmar, y se cancela
 - **THEN** queda en `none` y no se emite
+
+#### Scenario: Revisión de secuencia de una retención cancelada
+
+- **WHEN** se confirma la revisión de secuencia de una retención cancelada
+- **THEN** no entra en la cola
 
 #### Scenario: Retención en cola recalculada
 
@@ -94,7 +104,7 @@ Un documento cancelado en `error` o `data_error` NO DEBE (MUST NOT) detener su �
 
 ### Requirement: Registro con diarios que comparten numeración
 
-Al registrar el número que asignó TFHKA, si otro documento del mismo diario en cola tiene ese número como nombre, el sistema DEBE (MUST) intercambiar los nombres y anotarlo en el chatter de ese documento. Un documento confirmado que no está en la cola NO DEBE (MUST NOT) cambiar de número: si el índice único de la base no admite repetirlo, la emitida conserva el suyo y el chatter indica que no se pudo renombrar. El número que aceptó TFHKA se guarda siempre en `tfhka_document_number`, y es el que usan la descarga del PDF y el número de la factura afectada en notas y retenciones. La secuencia no vuelve sobre números ya usados.
+Al registrar el número que asignó TFHKA, si otro documento del mismo diario en cola tiene ese número como nombre, el sistema DEBE (MUST) intercambiar los nombres y anotarlo en el chatter de ese documento. Un documento confirmado que no está en la cola NO DEBE (MUST NOT) cambiar de número: si el índice único de la base no admite repetirlo, la emitida conserva el suyo y el chatter indica que no se pudo renombrar. El número que aceptó TFHKA se guarda siempre en `tfhka_document_number`, y es el que usan la descarga del PDF, el correo al cliente y el número de la factura afectada en notas y retenciones. La secuencia no vuelve sobre números ya usados.
 
 #### Scenario: El número asignado lo tiene una factura en espera
 

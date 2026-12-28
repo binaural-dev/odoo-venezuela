@@ -22,7 +22,7 @@
                         confirm="Did you check in The Factory HKA that this number was not issued? After this, the document can be sent again or corrected."
                         groups="account.group_account_manager"/>
                     <button name="action_tfhka_review_sequence_mismatch" string="Review Sequence Mismatch" type="object"
-                            invisible="type in ('out_invoice', 'out_refund', 'out_debit') or tfhka_digitalization_state != 'data_error'"/>
+                            invisible="type in ('out_invoice', 'out_refund', 'out_debit') or tfhka_digitalization_state != 'data_error' or state in ('draft', 'cancel')"/>
                     <field name="annulled_tfhka" invisible="1"/>
                 </xpath>
                 <xpath expr="//button[@name='action_cancel']" position="attributes">

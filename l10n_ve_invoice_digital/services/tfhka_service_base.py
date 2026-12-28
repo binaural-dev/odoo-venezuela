@@ -108,7 +108,10 @@ class TfhkaServiceBase(models.AbstractModel):
             return False, None
         client = self.env["tfhka.api.client"]
         company = record.company_id
-        state = client.get_document_state(company, document_type, number, series, origin=record)
+        try:
+            state = client.get_document_state(company, document_type, number, series, origin=record)
+        except TfhkaBusinessError:
+            state = {}  # no lo aclaró: decide /UltimoDocumento, más abajo
         control_number = state.get("numeroControl")
 
         if (
