@@ -1,4 +1,5 @@
 from odoo import Command, _, fields, models
+from odoo.exceptions import UserError
 
 
 class PosPaymentMethod(models.Model):
@@ -39,6 +40,14 @@ class PosPaymentMethod(models.Model):
         carries the IGTF with the sign of its payments, so it reverses."""
         self.ensure_one()
         company = session.company_id
+        if not company.customer_account_igtf_id:
+            raise UserError(
+                _(
+                    "The company %(company)s has no IGTF account for customers. Set it in the "
+                    "accounting settings and validate the order again.",
+                    company=company.display_name,
+                )
+            )
         metadata = entry["metadata"]
         payments = metadata["payments"]
         order = payments.pos_order_id[:1]
