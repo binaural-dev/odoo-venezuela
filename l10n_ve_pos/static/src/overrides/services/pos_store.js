@@ -70,6 +70,24 @@ patch(PosStore.prototype, {
   },
 
   /**
+   * Lines of a tracked product without its serial/lot numbers. The core only
+   * asks to go on without them. The refunds are left out: the order they come
+   * from may have been sold without them.
+   */
+  _getMissingLotLines(order) {
+    const pickingType = this.pickingType;
+    if (!pickingType?.use_create_lots && !pickingType?.use_existing_lots) {
+      return [];
+    }
+    return order.lines.filter(
+      (line) =>
+        ["lot", "serial"].includes(line.getProduct()?.tracking) &&
+        !line.refunded_orderline_id &&
+        !line.hasValidProductLot()
+    );
+  },
+
+  /**
    * Verificaciones antes de cobrar. Muestra el aviso y devuelve false si la
    * orden no se puede cobrar.
    */
@@ -90,6 +108,17 @@ patch(PosStore.prototype, {
         body: _t(
           "Los siguientes productos tienen cantidad en 0:\n\n%s\n\nElimínalos o colócales la cantidad correcta para continuar con el pago.",
           productNames
+        ),
+      });
+      return false;
+    }
+    const missingLotLines = this._getMissingLotLines(order);
+    if (missingLotLines.length) {
+      this.dialog.add(AlertDialog, {
+        title: _t("Missing serial/lot numbers"),
+        body: _t(
+          "Set the serial/lot number of these products to continue with the payment:\n\n%s",
+          missingLotLines.map((line) => `• ${line.getFullProductName()}`).join("\n")
         ),
       });
       return false;
