@@ -39,6 +39,7 @@ class AccountTax(models.Model):
         res = super()._get_tax_totals_summary(base_lines, currency, company, cash_rounding)
 
         invoice = self.env["account.move"]
+        order = False
 
         for base_line in base_lines:
             type_model = base_line["record"]._name
@@ -47,6 +48,8 @@ class AccountTax(models.Model):
             if base_line["record"]._name == "sale.order.line":
                 order = base_line["record"].order_id
 
+        if not invoice:
+            return self._igtf_add_order_summary(res, order, currency, company)
 
         apply_igtf = False
         igtf_show = False
@@ -205,6 +208,64 @@ class AccountTax(models.Model):
                 self.env, res["igtf_free_form"]["foreign_amount_total_igtf_free"], currency_obj=foreign_currency
             )
 
-        
 
+
+        return res
+
+    @api.model
+    def _igtf_add_order_summary(self, res, order, currency, company):
+        """Add the 'igtf' values of a document that is not an invoice.
+
+        Only sale orders get a suggested IGTF, when the company enables
+        "Show in Sale Order" (show_igtf_suggested_sale_order): the percentage
+        applied to the order total, in the order currency (total_amount_currency)
+        and in the company currency (total_amount). Any other document (purchase
+        orders, an order of a company without the setting) keeps the keys the
+        widgets read, with the IGTF rows hidden.
+
+        :param dict res: tax totals summary computed by super().
+        :param recordset order: sale.order of the base lines, or False.
+        :param recordset currency: document currency (res.currency).
+        :param recordset company: company of the document (res.company).
+        :return: dict: `res` with the 'igtf' key and the totals with IGTF.
+        """
+        company = order.company_id if order else company
+        company_currency = company.currency_id
+        percentage = company.igtf_percentage or 0.0
+        show = bool(order) and company.show_igtf_suggested_sale_order
+
+        base_amount = res.get("total_amount_currency", 0.0) if show else 0.0
+        foreign_base_amount = res.get("total_amount", 0.0) if show else 0.0
+        igtf_amount = currency.round(base_amount * percentage / 100)
+        foreign_igtf_amount = company_currency.round(foreign_base_amount * percentage / 100)
+
+        res["igtf"] = {
+            "apply_igtf": False,
+            "igtf_show": show,
+            "name": f"{percentage} %",
+            "igtf_base_amount": base_amount,
+            "formatted_igtf_base_amount": formatLang(
+                self.env, base_amount, currency_obj=currency
+            ),
+            "foreign_igtf_base_amount": foreign_base_amount,
+            "formatted_foreign_igtf_base_amount": formatLang(
+                self.env, foreign_base_amount, currency_obj=company_currency
+            ),
+            "igtf_amount": igtf_amount,
+            "formatted_igtf_amount": formatLang(
+                self.env, igtf_amount, currency_obj=currency
+            ),
+            "foreign_igtf_amount": foreign_igtf_amount,
+            "formatted_foreign_igtf_amount": formatLang(
+                self.env, foreign_igtf_amount, currency_obj=company_currency
+            ),
+        }
+        res["amount_total_igtf"] = base_amount + igtf_amount
+        res["formatted_amount_total_igtf"] = formatLang(
+            self.env, res["amount_total_igtf"], currency_obj=currency
+        )
+        res["foreign_amount_total_igtf"] = foreign_base_amount + foreign_igtf_amount
+        res["formatted_foreign_amount_total_igtf"] = formatLang(
+            self.env, res["foreign_amount_total_igtf"], currency_obj=company_currency
+        )
         return res
