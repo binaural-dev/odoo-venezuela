@@ -9,10 +9,9 @@
             <xpath expr="//h1/field[1]" position="before">
                 <group>
                     <field name="is_company" invisible="1"/>
-                    <field name="country_code" invisible="1"/>
                     <field name="allowed_prefix_vat" invisible="1"/>
-                    <field name="prefix_vat" nolabel="1" required="country_code == 'VE'" invisible="country_code != 'VE'" widget="filterable_selection" options="{'whitelist_fname': 'allowed_prefix_vat'}"/>
-                    <field name="vat" required="country_code == 'VE'" nolabel="1" placeholder="CI/RIF: 12345678"/>
+                    <field name="prefix_vat" nolabel="1" required="1" widget="filterable_selection" options="{'whitelist_fname': 'allowed_prefix_vat'}"/>
+                    <field name="vat" required="1" nolabel="1" placeholder="CI/RIF: 12345678"/>
                 </group>
             </xpath>
             <xpath expr="//field[@name='street']" position="attributes">

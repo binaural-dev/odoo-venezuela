@@ -8,7 +8,7 @@
             <field name="arch" type="xml">
                 <xpath expr="//field[@name='category_id']" position="after">
                     <field name="is_foreign_partner" invisible="1"/>
-                    <field name="taxpayer_type" required="not is_foreign_partner" invisible="is_foreign_partner"/>
+                    <field name="taxpayer_type" required="not is_foreign_partner"/>
                 </xpath>
             </field>
         </record>

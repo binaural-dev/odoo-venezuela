@@ -157,36 +157,6 @@ class ResPartner(models.Model):
                     )
                 )
 
-    @api.constrains("prefix_vat", "vat")
-    def _check_vat_format_by_prefix(self):
-        """Ticket 17100: the letter of the RIF/CI lives only in ``prefix_vat``.
-        The number holds digits only, whatever the way it was written (form,
-        import, API). The passport prefix (P) also accepts letters.
-
-        Only for contacts of Venezuela: the identification of a foreign contact
-        is the native one of Odoo and is not judged here."""
-        venezuela = self.env.ref("base.ve", raise_if_not_found=False)
-        for partner in self.filtered(
-            lambda p: p.vat and p.prefix_vat and venezuela and p.country_id == venezuela
-        ):
-            pattern = "^[A-Za-z0-9]+$" if partner.prefix_vat == "P" else "^[0-9]+$"
-            if not re.match(pattern, partner.vat):
-                if partner.prefix_vat == "P":
-                    message = _(
-                        "The passport number of %(name)s only accepts letters and "
-                        "digits, without spaces, dots or hyphens.",
-                        name=partner.display_name,
-                    )
-                else:
-                    message = _(
-                        "The number of %(name)s only accepts digits, without "
-                        "letters, dots, hyphens or spaces. The letter goes only "
-                        "in the prefix (%(prefix)s).",
-                        name=partner.display_name,
-                        prefix=partner.prefix_vat,
-                    )
-                raise ValidationError(message)
-
     @api.constrains("name")
     def _check_name_immutable(self):
         if not self.env.company.validate_partner_name_immutable:
@@ -349,21 +319,7 @@ class ResPartner(models.Model):
                     record.check_duplicate_email(vals.get("email"))
         return res
 
-    @api.model
-    def _run_vat_checks(self, country, vat, partner_name="", validation="error"):
-        """Stable contract between versions (base_vat in v19, base in v20): the
-        native validation of the VAT is for the contacts that are not
-        Venezuelan. The legal data of Venezuela (RIF, CI, passport) is ours
-        and is checked by ``_check_vat_format_by_prefix``: the native
-        ``check_vat_ve`` asks for a letter plus 9 digits and would block the
-        Venezuelans, whose ``vat`` holds only digits."""
-        if country and country == self.env.ref("base.ve", raise_if_not_found=False):
-            return vat, False
-        return super()._run_vat_checks(
-            country, vat, partner_name=partner_name, validation=validation
-        )
-
-    def _check_vat_ve_digits(self):
+    def _check_vat(self):
         pattern = "^[0-9]*$"
         for record in self:
             if record.vat:
@@ -379,14 +335,8 @@ class ResPartner(models.Model):
             prefix_vat (string): prefix of the vat number (V)
             vat (string): vat number of the person, this number is unique in Venezuela
         """
-        venezuela = self.env.ref("base.ve", raise_if_not_found=False)
-        if (
-            self.vat
-            and not self.name
-            and self.prefix_vat in ["V", "E"]
-            and self.country_id == venezuela
-        ):
-            self._check_vat_ve_digits()
+        if self.vat and not self.name and self.prefix_vat in ["V", "E"]:
+            self._check_vat()
             name, flag = binaural_cne_query.get_default_name_by_vat(self, self.prefix_vat, self.vat)
             if not flag:
                 return

@@ -90,19 +90,14 @@ class TestResPartner(TransactionCase):
             self.partner.write({"email": "owner@example.com"})
 
     def test_check_vat_invalid_characters(self):
-        # The ORM constraint (ticket 17100) blocks writing letters, so the
-        # invalid value is set in SQL to test the helper by itself.
-        self.env.cr.execute(
-            "UPDATE res_partner SET vat = %s WHERE id = %s", ("12A34", self.partner.id)
-        )
-        self.partner.invalidate_recordset(["vat"])
+        self.partner.vat = "12A34"
         with self.assertRaises(MissingError):
-            self.partner._check_vat_ve_digits()
+            self.partner._check_vat()
 
     def test_check_vat_valid(self):
         self.partner.vat = "123456"
         # Should not raise
-        self.partner._check_vat_ve_digits()
+        self.partner._check_vat()
 
     def _create_partner_transaction(self, partner):
         """Create at least one related transaction for the partner when possible.
@@ -311,100 +306,3 @@ class TestResPartner(TransactionCase):
             self.assertEqual(person.allowed_prefix_vat, ["V", "E", "P", "H"])
             self.assertIn("H", company._get_forbidden_prefix_vat())
             self.assertNotIn("H", person._get_forbidden_prefix_vat())
-
-    def test_vat_number_only_accepts_digits_for_non_passport_prefixes(self):
-        """Ticket 17100: letters, dots, hyphens and spaces are blocked."""
-        Partner = self.env["res.partner"]
-        for prefix, is_company, vat in (
-            ("J", True, "J8756432112"),
-            ("J", True, "8756-432112"),
-            ("G", True, "G20000003"),
-            ("C", True, "C123457"),
-            ("V", False, "12.345.678"),
-            ("E", False, "E1234568"),
-            ("J", True, "875 6432"),
-        ):
-            with self.subTest(prefix=prefix, vat=vat):
-                with self.assertRaises(ValidationError):
-                    Partner.create(
-                        {"name": f"Bad {prefix}{vat}", "is_company": is_company,
-                         "prefix_vat": prefix, "vat": vat}
-                    )
-
-    def test_vat_number_with_digits_only_is_saved(self):
-        partner = self.env["res.partner"].create(
-            {"name": "Good J", "is_company": True, "prefix_vat": "J", "vat": "875643211"}
-        )
-        self.assertEqual(partner.vat, "875643211")
-
-    def test_write_letters_in_vat_number_is_blocked(self):
-        partner = self.env["res.partner"].create(
-            {"name": "Write J", "is_company": True, "prefix_vat": "J", "vat": "875643213"}
-        )
-        with self.assertRaises(ValidationError):
-            partner.write({"vat": "J875643213"})
-
-    def test_passport_accepts_letters_and_digits_only(self):
-        Partner = self.env["res.partner"]
-        partner = Partner.create(
-            {"name": "Pass", "is_company": False, "prefix_vat": "P", "vat": "AB123458"}
-        )
-        self.assertEqual(partner.vat, "AB123458")
-        with self.assertRaises(ValidationError):
-            partner.write({"vat": "AB-123458"})
-
-    def test_foreign_contact_keeps_the_native_identification(self):
-        """The format of a foreign contact is the native one of Odoo, with
-        letters and no prefix rule of ours."""
-        Partner = self.env["res.partner"]
-        for prefix, is_company, vat, country in (
-            ("J", True, "BE0477472701", "base.be"),
-            ("V", False, "FR23334175221", "base.fr"),
-        ):
-            with self.subTest(prefix=prefix, vat=vat):
-                partner = Partner.create(
-                    {"name": f"Foreign {vat}", "is_company": is_company,
-                     "prefix_vat": prefix, "vat": vat,
-                     "country_id": self.env.ref(country).id}
-                )
-                self.assertEqual(partner.vat, vat)
-
-    def test_contact_without_country_is_not_judged_as_venezuelan(self):
-        partner = self.env["res.partner"].create(
-            {"name": "No country", "is_company": True, "prefix_vat": "J",
-             "vat": "900-123", "country_id": False}
-        )
-        self.assertEqual(partner.vat, "900-123")
-
-    def test_venezuelan_contact_is_still_validated_after_changing_country_back(self):
-        partner = self.env["res.partner"].create(
-            {"name": "Was foreign", "is_company": True, "prefix_vat": "J",
-             "vat": "BE0477472701", "country_id": self.env.ref("base.be").id}
-        )
-        with self.assertRaises(ValidationError):
-            partner.write({"country_id": self.env.ref("base.ve").id, "vat": "900-124"})
-
-    def test_venezuelan_id_of_digits_is_saved_with_base_vat(self):
-        """base_vat must not judge the CI/RIF of a Venezuelan."""
-        partner = self.env["res.partner"].create(
-            {"name": "CI 8 digits", "prefix_vat": "V", "vat": "12345678",
-             "country_id": self.env.ref("base.ve").id}
-        )
-        self.assertEqual(partner.vat, "12345678")
-        partner.write({"vat": "87654321"})
-        self.assertEqual(partner.vat, "87654321")
-
-    def test_foreign_valid_native_vat_is_saved(self):
-        partner = self.env["res.partner"].create(
-            {"name": "Belgian", "is_company": True, "prefix_vat": "J",
-             "vat": "BE0477472701", "country_id": self.env.ref("base.be").id}
-        )
-        self.assertEqual(partner.vat, "BE0477472701")
-
-    def test_foreign_invalid_native_vat_is_rejected_with_the_native_message(self):
-        with self.assertRaises(ValidationError) as error:
-            self.env["res.partner"].create(
-                {"name": "Bad Belgian", "is_company": True, "prefix_vat": "J",
-                 "vat": "BE123", "country_id": self.env.ref("base.be").id}
-            )
-        self.assertIn("VAT", str(error.exception))
