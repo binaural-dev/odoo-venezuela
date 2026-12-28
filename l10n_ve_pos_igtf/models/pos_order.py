@@ -1,3 +1,5 @@
+from math import copysign
+
 from odoo import api, models, fields, _
 from odoo.exceptions import UserError
 from odoo.tools import float_is_zero, float_round
@@ -30,6 +32,37 @@ class PosOrder(models.Model):
         """
         self.ensure_one()
         return self.currency_id.round(self.amount_total + self.igtf_amount)
+
+    @api.model
+    def _process_order(self, order, existing_order):
+        """Settle an order that was already on the server against its total with
+        the IGTF.
+
+        When a synchronized order is paid, core compares what was paid with the
+        total of the lines on the server and, if they differ, leaves the order
+        in draft because another device changed its lines. The IGTF is paid but
+        is in no line, so every order that was already a draft on the server
+        stayed open once paid with IGTF. ``_get_order_tax_totals`` adds the IGTF
+        to that total; lines changed on another device still differ.
+        """
+        if existing_order:
+            existing_order = existing_order.with_context(l10n_ve_pos_igtf_settlement=True)
+        return super()._process_order(order, existing_order)
+
+    def _get_order_tax_totals(self):
+        """With the IGTF only for the comparison of ``_process_order``, the one
+        that asks for the archived records too (``active_test=False``): the
+        prices of the order and its receipt never include it."""
+        totals = super()._get_order_tax_totals()
+        context = self.env.context
+        if (
+            context.get("l10n_ve_pos_igtf_settlement")
+            and context.get("active_test") is False
+            and not self.currency_id.is_zero(self.igtf_amount)
+        ):
+            total = totals["total_amount_currency"]
+            totals["total_amount_currency"] = total + copysign(self.igtf_amount, total)
+        return totals
 
     def action_pos_order_paid(self):
         self.ensure_one()
