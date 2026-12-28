@@ -16,5 +16,5 @@
 - [x] 3.1 Suite completa de los dos módulos con `origin/19.0` integrada: 446 pruebas, 0 fallos; cobertura 91 % y 95 %
 - [x] 3.2 Pre-commit con la configuración de GitHub
 - [ ] 3.3 Demo de TFHKA: `transaccionId` devuelto, `codigo` 201 y número respetado
-- [ ] 3.4 Botones nuevos en pantalla: factura, retención IVA e ISLR, y guía de despacho
+- [x] 3.4 Botones nuevos en pantalla: factura, retención IVA e ISLR, y guía de despacho
 - [ ] 3.5 Visto bueno del responsable de la vertical al intercambio de nombres
