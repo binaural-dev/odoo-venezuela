@@ -7,7 +7,7 @@
     "author": "binaural-dev",
     "website": "https://binauraldev.com/",
     "category": "Technical",
-    "version": "20.0.1.0.6",
+    "version": "20.0.1.0.8",
     "depends": ["base", "web"],
     "auto_install": False,
     "data": [
