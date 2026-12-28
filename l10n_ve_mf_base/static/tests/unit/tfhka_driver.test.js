@@ -509,6 +509,76 @@ describe("TFHKA - TfhkaDriver (con MockSerialConnection)", () => {
         expect(Boolean(asciiHistory.some((cmd) => cmd.includes("<STX>199<ETX>")))).toBe(true); // Cierre con 199 (obligatorio con IGTF)
     });
 
+    // Pagos y cierre que recibe la impresora `serialMachine` en el orden enviado.
+    async function foreignPaymentCommands(serialMachine, order, method = "printInvoice", buildS1 = buildS1LongPayload) {
+        const driver = await connectedDriver();
+        driver.connection.setS1Payload(
+            buildS1({ lastInvoiceNumber: 900, lastNCNumber: 70, lastDebitNoteNumber: 20, serialMachine })
+        );
+        const result = await driver[method]({
+            ...lostAckOrder([
+                { payment_method_code: "20", amount: 60.0 },
+                { payment_method_code: "01", amount: 40.0 },
+                { payment_method_code: "22", amount: 30.0 },
+            ]),
+            invoice_affected: { number: "00000455", serial_machine: serialMachine, date: "28/12/2026" },
+            ...order,
+        });
+        // El S1 corto no trae el número de la nota de débito.
+        expect(result.success).toBe(method !== "printDebitNote" || buildS1 === buildS1LongPayload);
+        expect(driver._printerSerial).toBe("");
+        return sentCommands(driver).filter((cmd) => /^[12]\d\d/.test(cmd));
+    }
+
+    const ALL_PARTIAL = ["220000000006000", "201000000004000", "222000000003000", "199"];
+    const DIRECT_CLOSE = ["201000000004000", "220000000006000", "122", "199"];
+
+    // Una prueba por documento: cada impresión espera los tiempos reales del driver.
+    for (const method of ["printInvoice", "printCreditNote", "printDebitNote"]) {
+        test(`Tally 1140 (Z6C) ${method}: el último pago en divisas cierra como 1XX, con los pagos en Bs primero`, async () => {
+            const order = { close_with_direct_payment: true };
+            expect(await foreignPaymentCommands("Z6C3000455", order, method)).toEqual(DIRECT_CLOSE);
+        });
+    }
+
+    test("Tally 1140 (Z6C) printDebitNote con el S1 corto: también cierra como 1XX", async () => {
+        const order = { close_with_direct_payment: true };
+        expect(
+            await foreignPaymentCommands("Z6C3000455", order, "printDebitNote", buildS1Payload)
+        ).toEqual(DIRECT_CLOSE);
+    });
+
+    test("Tally 1140 (Z6C): un solo pago en divisas va como 1XX y 199", async () => {
+        const order = {
+            close_with_direct_payment: true,
+            payment_lines: [{ payment_method_code: "20", amount: 60.0 }],
+        };
+        expect(await foreignPaymentCommands("Z6C3000455", order)).toEqual(["120", "199"]);
+    });
+
+    test("Tally 1140 (Z6C) sin la opción (PdV, kiosco): todo como 2XX", async () => {
+        expect(await foreignPaymentCommands("Z6C3000455", {})).toEqual(ALL_PARTIAL);
+    });
+
+    for (const serial of ["Z7C7046254", "Z1F0022949", "Z6A0000001", "Z6B0000001", ""]) {
+        test(`Otro modelo (serial «${serial}») no cambia aunque la orden traiga la opción`, async () => {
+            const order = { close_with_direct_payment: true };
+            expect(await foreignPaymentCommands(serial, order)).toEqual(ALL_PARTIAL);
+        });
+    }
+
+    for (const close_with_direct_payment of [false, true]) {
+        test(`Tally 1140 (Z6C) sin divisas, opción ${close_with_direct_payment}: cierra en Bs como siempre`, async () => {
+            const payment_lines = [
+                { payment_method_code: "01", amount: 40.0 },
+                { payment_method_code: "13", amount: 60.0 },
+            ];
+            expect(
+                await foreignPaymentCommands("Z6C3000455", { payment_lines, close_with_direct_payment })
+            ).toEqual(["201000000004000", "113", "199"]);
+        });
+    }
+
     test("Sin divisa: comportamiento normal se mantiene (cierre con 1XX, no 199 de pago)", async () => {
         const driver = new TfhkaDriver();
         driver.connection = new MockSerialConnection();
