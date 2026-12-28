@@ -123,7 +123,7 @@
                 <p>______________________________________________________________________________</p>
             </t>
             <p t-if="withdrawal_reference">
-                <span class="fw-bold">Inventory withdrawal document: </span>
+                <span class="fw-bold">Inventory withdrawal document:</span> 
                 <span t-out="withdrawal_reference" />
             </p>
 
