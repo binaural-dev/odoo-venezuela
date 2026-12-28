@@ -2317,11 +2317,6 @@ msgid "L10N Ve Review Changed"
 msgstr "La revisión cambió"
 
 #. module: l10n_ve_accountant
-#: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_review_acknowledged
-msgid "I have reviewed the posting date and the exchange difference"
-msgstr "Revisé la fecha de publicación y el diferencial cambiario"
-
-#. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_payment_register__l10n_ve_review_posted_date
 msgid "Payment posted on"
 msgstr "El pago se publicará el"
@@ -3255,3 +3250,8 @@ msgstr "Verificación"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
 msgid "Verify"
 msgstr "Verificar"
+
+#. module: l10n_ve_accountant
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_account_payment_register_form_l10n_ve_review
+msgid "Confirm Payment"
+msgstr "Confirmar pago"

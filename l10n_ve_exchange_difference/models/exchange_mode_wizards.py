@@ -195,7 +195,7 @@ class AccountPaymentRegister(models.TransientModel):
             return super().action_create_payments()
         if self.l10n_ve_review_needed and self.l10n_ve_exchange_mode != self.l10n_ve_exchange_mode_shown:
             # Otra opción que la mostrada: se ensaya otra vez y se muestra.
-            self.write({'l10n_ve_review_key': False, 'l10n_ve_review_acknowledged': False})
+            self.write({'l10n_ve_review_key': False})
         wizard = self.with_context(**{MODE_CONTEXT_KEY: self.l10n_ve_exchange_mode})
         return self._l10n_ve_exchange_apply(
             self._l10n_ve_exchange_note_correlative_to_assign(),

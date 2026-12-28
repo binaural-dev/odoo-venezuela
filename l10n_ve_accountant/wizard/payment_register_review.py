@@ -12,7 +12,8 @@ Al pulsar «Crear pago» (el botón pasa `l10n_ve_payment_review` en el contexto
 el pago se crea DE VERDAD dentro de un savepoint. Si no hubo diferencial ni
 cambio de fecha, se conserva tal cual: el caso normal cuesta lo mismo que antes.
 Si lo hubo, se deshace todo y el wizard se vuelve a abrir con el monto exacto,
-el diario y las fechas, y pide confirmarlo. Al confirmar se crea otra vez y
+el diario y las fechas, y pide confirmarlo. Al pulsar «Confirmar pago» (pasa además
+`l10n_ve_payment_confirm`) se crea otra vez y
 solo se conserva si el resultado es idéntico al mostrado; si cambió (otra tasa,
 otro usuario concilió algo) se vuelve a mostrar, sin guardar nada.
 
@@ -21,6 +22,8 @@ Las llamadas sin ese contexto (código, pruebas, importaciones) no cambian.
 from odoo import _, api, fields, models
 
 REVIEW_CONTEXT_KEY = 'l10n_ve_payment_review'
+# Set by the "Confirm Payment" button: the user accepts the review on screen.
+CONFIRM_CONTEXT_KEY = 'l10n_ve_payment_confirm'
 
 
 class AccountPaymentRegister(models.TransientModel):
@@ -39,7 +42,6 @@ class AccountPaymentRegister(models.TransientModel):
     l10n_ve_review_needed = fields.Boolean(readonly=True)
     l10n_ve_review_key = fields.Char(readonly=True)
     l10n_ve_review_changed = fields.Boolean(readonly=True)
-    l10n_ve_review_acknowledged = fields.Boolean(string="I have reviewed the posting date and the exchange difference")
     l10n_ve_review_posted_date = fields.Date(string="Payment posted on", readonly=True)
     l10n_ve_review_amount = fields.Monetary(
         string="Posted amount", currency_field='company_currency_id', readonly=True,
@@ -76,7 +78,7 @@ class AccountPaymentRegister(models.TransientModel):
         company = self.company_id
         invoices = self.line_ids.move_id
         payment_date = self.payment_date
-        acknowledged_key = self.l10n_ve_review_acknowledged and self.l10n_ve_review_key
+        confirmed_key = self.env.context.get(CONFIRM_CONTEXT_KEY) and self.l10n_ve_review_key
         snapshot = Move._l10n_ve_exchange_snapshot()
 
         def run():
@@ -106,11 +108,11 @@ class AccountPaymentRegister(models.TransientModel):
                     'lock_dates': self.env['res.company']._format_lock_dates(lock_dates) if lock_dates else False,
                 }] + [s for s in shifts if (s['journal_id'], s['posted']) != (move.journal_id.id, move.date)]
             info['shifts'] = shifts
-            info['key'] = '%s|%s|%s|%s|%s' % (
-                summary['native'], summary['foreign'], summary['date'], ','.join(map(str, posted)),
+            info['key'] = '%s|%s|%s|%s|%s|%s' % (
+                info['amount'], summary['native'], summary['foreign'], summary['date'], ','.join(map(str, posted)),
                 Move._l10n_ve_date_shift_key(shifts))
             needed = has_exchange or date_shifted or bool(shifts)
-            return (not needed or info['key'] == acknowledged_key), info
+            return (not needed or info['key'] == confirmed_key), info
 
         kept, action, info = Move._l10n_ve_exchange_attempt(run, review, documents=invoices)
         if kept:
@@ -127,7 +129,6 @@ class AccountPaymentRegister(models.TransientModel):
             'l10n_ve_review_needed': True,
             'l10n_ve_review_changed': bool(self.l10n_ve_review_key) and self.l10n_ve_review_key != info['key'],
             'l10n_ve_review_key': info['key'],
-            'l10n_ve_review_acknowledged': False,
             'l10n_ve_review_posted_date': info['posted_date'],
             'l10n_ve_review_amount': info['amount'],
             'l10n_ve_review_date_message': Move._l10n_ve_date_shift_text(info['shifts']) or False,
@@ -150,5 +151,5 @@ class AccountPaymentRegister(models.TransientModel):
             'view_mode': 'form',
             'views': [(False, 'form')],
             'target': 'new',
-            'context': dict(self.env.context),
+            'context': {k: v for k, v in self.env.context.items() if k != CONFIRM_CONTEXT_KEY},
         }

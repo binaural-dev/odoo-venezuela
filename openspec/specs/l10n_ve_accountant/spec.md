@@ -1343,7 +1343,7 @@ Los cruces iniciados desde el wizard de pago, el pago múltiple, «Agregar» en 
 #### Scenario: Cruce con diferencial
 
 - **WHEN** el cruce crea un diferencial
-- **THEN** no se guarda nada y se muestra el monto; con la casilla marcada se aplica y el asiento creado es el mostrado
+- **THEN** no se guarda nada y se muestra el monto; al confirmar se aplica y el asiento creado es el mostrado
 
 #### Scenario: Cambió desde que se mostró
 
@@ -1405,12 +1405,12 @@ Las revisiones del pago (wizard de la factura y pago múltiple), de «Agregar»,
 
 ### Requirement: Ubicación de la revisión en el wizard de pago
 
-En el wizard de pago los avisos (período bloqueado, diferencial y fechas movidas) DEBEN (MUST) ir arriba, y la sección «Revisar antes de crear el pago» DEBE (MUST) ir debajo de los campos nativos, justo antes de los botones. La casilla de confirmación («Revisé la fecha de publicación y el diferencial cambiario») DEBE (MUST) quedar en la misma línea que su texto, fuera de la grilla del grupo; lo mismo en la revisión de «Agregar» y de la conciliación bancaria y en el wizard de anticipos. La sección va dentro de un `div`, no como `<group>` suelto bajo `<form>`, para no correr los xpath posicionales de otros módulos (`//form/group/group[1]` de `l10n_ve_igtf`).
+En el wizard de pago los avisos (período bloqueado, diferencial y fechas movidas) DEBEN (MUST) ir arriba, y la sección «Revisar antes de crear el pago» DEBE (MUST) ir debajo de los campos nativos, justo antes de los botones. En el wizard de pago no hay casilla: con la revisión en pantalla el botón pasa a ser «Confirmar pago», y confirma solo el resultado mostrado (monto, diferencial y fechas); si cambia, se muestra de nuevo. En la revisión de «Agregar» y de la conciliación bancaria y en el wizard de anticipos la casilla de confirmación DEBE (MUST) quedar en la misma línea que su texto, fuera de la grilla del grupo. La sección va dentro de un `div`, no como `<group>` suelto bajo `<form>`, para no correr los xpath posicionales de otros módulos (`//form/group/group[1]` de `l10n_ve_igtf`).
 
 #### Scenario: Pago con revisión
 
 - **WHEN** al pulsar «Crear pago» el wizard vuelve con la revisión
-- **THEN** los avisos están arriba, los campos nativos en medio y la revisión con la casilla al final, antes de «Crear pago»
+- **THEN** los avisos están arriba, los campos nativos en medio y la revisión al final, antes de «Confirmar pago»
 
 ### Requirement: Traducciones es_VE de los textos del cambio
 
