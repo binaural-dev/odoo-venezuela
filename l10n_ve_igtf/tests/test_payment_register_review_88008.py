@@ -100,8 +100,8 @@ class TestPaymentRegisterReview88008(IGTFTestCommon):
         return self.env["account.payment"].search([("partner_id", "=", self.partner.id)])
 
     def _create_reviewed(self, wizard, invoice, expect_review=True):
-        """Pulsa «Crear pago»: si hay algo que avisar, el wizard vuelve con el detalle y NADA guardado; se marca la
-        casilla con el `Form` y se pulsa de nuevo. Devuelve lo que dijo el wizard y el pago."""
+        """Pulsa «Crear pago»: si hay algo que avisar, el wizard vuelve con el detalle y NADA guardado; se lee con
+        el `Form` y se pulsa «Confirmar pago». Devuelve lo que dijo el wizard y el pago."""
         predicted_posting = wizard.l10n_ve_posting_date
         max_move = self._max_ids()
         action = wizard.with_context(**REVIEW).action_create_payments()
@@ -121,8 +121,7 @@ class TestPaymentRegisterReview88008(IGTFTestCommon):
                     "amount": form.l10n_ve_review_amount,
                     "date_message": form.l10n_ve_review_date_message,
                 })
-                form.l10n_ve_review_acknowledged = True
-            action = wizard.with_context(**REVIEW).action_create_payments()
+            action = wizard.with_context(**REVIEW, l10n_ve_payment_confirm=True).action_create_payments()
         else:
             self.assertFalse(expect_review, "Había diferencial y el pago se creó sin avisar: %s" % (
                 self._exchange_since(max_move),))
@@ -339,6 +338,20 @@ class TestPaymentRegisterReview88008(IGTFTestCommon):
 
     def test_11_locked_period_igtf(self):
         self._lock_case(self.bank_journal_usd, with_exception=False)
+
+    def test_11b_amount_changed_after_review_is_shown_again(self):
+        """Confirming accepts what was on screen: a different amount is reviewed again."""
+        invoice = self._posted_invoice(self.d2)
+        self.company.fiscalyear_lock_date = self.d1
+        wizard = self._open_register(invoice, self.bank_usd_no_igtf, 1100.0, self.d1, "open")
+        wizard.with_context(**REVIEW).action_create_payments()
+        self.assertTrue(wizard.l10n_ve_review_needed)
+        with Form(wizard) as form:
+            set_payment_amount(form, 500.0)
+        action = wizard.with_context(**REVIEW, l10n_ve_payment_confirm=True).action_create_payments()
+        self.assertEqual(action.get("res_model"), wizard._name, "Another amount was saved without review")
+        self.assertTrue(wizard.l10n_ve_review_changed)
+        self.assertFalse(self._payments())
 
     # --- pago múltiple desde la lista de facturas --------------------------------------------------
     def _batch(self, group):

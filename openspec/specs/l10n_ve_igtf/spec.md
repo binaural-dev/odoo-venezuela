@@ -404,7 +404,7 @@ Adicionalmente, un pago que liquida el TOTAL de una factura en una moneda distin
 
 ### Requirement: Asiento de remanente por pago en divisa con excedente
 
-Tras crear pagos con IGTF desde el wizard (`_create_payments`), cuando el monto del pago supera lo adeudado más el IGTF y el manejo de la diferencia no es `reconcile`, el sistema DEBE (MUST) crear y publicar un asiento "RESTANTE DE PAGO EN DIVISA (nombre del pago)" en el diario de cruces (`advance_payment_igtf_journal_id` de la compañía activa) marcado con `is_advance_move` y `origin_payment_advanced_payment_id`, cuyo importe es el residual de la línea por cobrar/pagar del pago (no la diferencia calculada) y que traslada ese residual a la cuenta de anticipo del partner, y registrarlo en `advanced_move_ids`. El asiento no se crea cuando ese residual es cero, y la conciliación con el pago solo se ejecuta si tanto el asiento como el pago tienen líneas de tipo `asset_receivable` (cliente) o `liability_payable` (proveedor) marcadas además como cuenta de anticipo.
+Tras crear pagos con IGTF desde el wizard (`_create_payments`), cuando el monto del pago supera lo adeudado más el IGTF y el manejo de la diferencia no es `reconcile`, el sistema DEBE (MUST) crear y publicar un asiento "RESTANTE DE PAGO EN DIVISA (nombre del pago)" en el diario de cruces (`advance_payment_igtf_journal_id` de la compañía activa) marcado con `is_advance_move` y `origin_payment_advanced_payment_id`, cuyo importe es el residual de la línea por cobrar/pagar del pago (no la diferencia calculada) y que traslada ese residual a la cuenta de anticipo del partner, registrarlo en `advanced_move_ids` y conciliarlo con esa línea del pago, igual para clientes y proveedores. El signo del asiento sale de la línea abierta del pago. El asiento no se crea cuando ese residual es cero. Cuando algo más debe cobrarse todavía del asiento del pago (`_l10n_ve_defers_payment_surplus`), el asiento de remanente se crea después, solo por lo que quede.
 
 #### Scenario: Pago mayor a la deuda
 
@@ -608,7 +608,7 @@ aplicar un anticipo.
 
 El widget de créditos pendientes SHALL ofrecer, para un pago en divisa (USD, EUR...) sobre una factura en la moneda de
 la compañía (Bs) cuya fecha sea igual o posterior a la de la factura, el saldo en Bs del propio apunte
-(`abs(amount_residual)`), con la tasa contable del pago (`abs(amount_residual) / abs(amount_residual_currency)`), y el
+(`abs(amount_residual)`), con la tasa contable del pago (la original, `abs(balance) / abs(amount_currency)`, si se aplica solo una parte; la del residual si se consume entero), y el
 cruce SHALL aplicar exactamente ese monto. La divisa no se reconvierte a la tasa del día. Un pago anterior a la
 factura conserva la valoración a la tasa de la factura (la fecha mayor).
 
@@ -621,3 +621,21 @@ factura conserva la valoración a la tasa de la factura (la fecha mayor).
 #### Scenario: Pago en USD anterior a la factura en Bs
 
 - **THEN** No cambia: el widget lo valora a la tasa de la factura (la fecha mayor); si el pago vale más que la factura, el residual queda en el pago.
+
+### Requirement: El widget ofrece el saldo en Bs cuando la diferencia con la divisa es solo redondeo
+
+Sobre una factura en la moneda de la compañía, para un crédito en divisa anterior a la factura, el widget de créditos
+pendientes SHALL mostrar el saldo en Bs del apunte, sin cambiar la tasa del cruce, cuando difiere del saldo en divisa a la tasa
+de la factura en no más de media unidad mínima de la divisa x tasa: el core aplica en ese caso el saldo en Bs. Si el
+crédito cubre la factura entera en su propia divisa, SHALL conservar el monto reconvertido (el core cierra la factura
+y lleva los céntimos al diferencial).
+
+#### Scenario: Crédito usado en parte, misma tasa en ambas fechas
+
+- **GIVEN** un crédito de 133,17 USD a 949,2226 ya usado en 3.410,94 Bs (saldo 122.997,03 Bs / 129,58 USD)
+- **WHEN** se aplica a una factura de 197.557,71 Bs con la misma tasa
+- **THEN** el widget muestra y aplica 122.997,03 (no 123.000,26) sin diferencial de cambio.
+
+#### Scenario: Tasas distintas
+
+- **THEN** No cambia: se ofrece la divisa a la tasa de la factura y la brecha va al diferencial.
