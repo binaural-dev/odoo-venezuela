@@ -57,7 +57,8 @@ class StockPicking(models.Model):
 
     @api.depends(
         "is_donation", "state", "picking_type_id.warehouse_id.is_donation_warehouse",
-        "company_id.donation_account_id", "company_id.donation_income_account_ids",
+        "company_id.donation_account_id", "company_id.donation_expense_account_ids",
+        "company_id.donation_income_account_ids",
     )
     def _compute_donation_config_warning(self):
         for picking in self:

@@ -693,3 +693,58 @@ El Certificado de Donación de una recepción valorada con el valor declarado DE
 - **Dado** una entrega de donación
 - **Cuando** se imprime su Recibo
 - **Entonces** muestra «Costo unitario», igual que antes
+
+### Requirement: REQ-DON-045 · Operaciones de donación al marcar el almacén
+Al marcar un almacén como «Almacén de donación» (al crearlo o al editarlo) el sistema DEBE (MUST) crear dos ubicaciones de tipo `inventory` bajo la ubicación vista del almacén («Donaciones entregadas» y «Donaciones recibidas») y dos tipos de operación con `is_donation_picking_type`: «Entrega de Donaciones» (EDON, salida de la existencia hacia «Donaciones entregadas») y «Donaciones Recibidas» (RDON, entrada desde «Donaciones recibidas» hacia la existencia). El botón «Crear operaciones de donación» DEBE (MUST) completar lo que falte de un almacén ya marcado, reutilizando y reactivando lo existente, sin duplicar. Actualizar el módulo NO DEBE (MUST NOT) crear nada. Los tipos de operación y las ubicaciones creados NO llevan sucursal propia: la sucursal de los movimientos y de sus asientos sale del almacén de las ubicaciones del movimiento.
+
+#### Scenario: Almacén nuevo marcado
+- **Dado** un almacén nuevo con «Almacén de donación» marcado
+- **Cuando** se guarda
+- **Entonces** existen EDON y RDON con sus secuencias `<ALMACÉN>/EDON/` y `<ALMACÉN>/RDON/` y las dos ubicaciones de pérdida de inventario
+
+#### Scenario: Botón sobre un almacén ya completo
+- **Dado** un almacén marcado con sus tipos y ubicaciones
+- **Cuando** se pulsa «Crear operaciones de donación»
+- **Entonces** no se crea ni se duplica nada
+
+### Requirement: REQ-DON-046 · Desmarcar el almacén de donación
+El sistema DEBE (MUST) impedir desmarcar un almacén cuyos tipos de operación de donación tengan traslados que no estén hechos ni cancelados, sin importar las reglas de acceso del usuario. Al desmarcarlo sin pendientes DEBE (MUST) archivar los tipos de operación y SOLO las ubicaciones de donación que no tengan movimientos: una ubicación con movimientos queda activa, porque el cierre periódico de inventario del core busca las ubicaciones sin incluir las archivadas y las donaciones ya hechas quedarían fuera del cierre. Al volver a marcarlo DEBE (MUST) reactivar lo archivado sin duplicarlo.
+
+#### Scenario: Traslado pendiente
+- **Dado** un traslado de donación en borrador
+- **Cuando** se desmarca el almacén
+- **Entonces** se rechaza y todo sigue activo
+
+#### Scenario: Ubicación con movimientos
+- **Dado** una entrega de donación hecha
+- **Cuando** se desmarca el almacén
+- **Entonces** los tipos se archivan, «Donaciones entregadas» sigue activa y «Donaciones recibidas», sin movimientos, se archiva
+
+### Requirement: REQ-DON-047 · Ubicaciones que sí son de donación
+Un tipo de operación de donación existente SOLO DEBE (MUST) conservar como ubicación de donación una de tipo `inventory` que esté bajo la ubicación vista de su almacén. Si apunta a otra (Partners/Vendors, «Inventory adjustment», compartidas por toda la compañía), el botón DEBE (MUST) darle la ubicación propia del almacén y NO DEBE (MUST NOT) reutilizar la otra ni asignarle una cuenta de donación.
+
+#### Scenario: Recepción con origen Vendors
+- **Dado** un almacén marcado cuyo tipo RDON tiene como origen Partners/Vendors
+- **Cuando** se pulsa «Crear operaciones de donación»
+- **Entonces** el origen pasa a «Donaciones recibidas» del almacén y Vendors conserva su cuenta
+
+### Requirement: REQ-DON-048 · Cuenta de las ubicaciones y aviso de configuración pendiente
+Al crear una ubicación se copia la cuenta de la compañía del almacén: la cuenta de gasto de donaciones para la entrega y, para la recepción, la cuenta de donaciones recibidas solo cuando la compañía tiene exactamente una (con varias, la ubicación queda vacía y se avisa). El botón DEBE (MUST) completar una cuenta vacía y NO DEBE (MUST NOT) sobrescribir una que ya tenga valor; un cambio de cuenta en la compañía no se propaga a ubicaciones existentes, porque en valoración periódica cambiaría la cuenta de movimientos aún no cerrados. El almacén y las donaciones en borrador DEBEN (MUST) mostrar un aviso con botón a Ajustes cuando falte alguna cuenta de la compañía, cuando una ubicación no tenga cuenta, cuando la entrega apunte a una cuenta que no sea de gasto de donaciones o la recepción a una que no sea de donaciones recibidas, o cuando una ubicación no sea de donación. La regla de la cuenta de recibidas es nueva en este cambio y está pendiente de confirmación del responsable de la vertical contable.
+
+#### Scenario: Cuenta vacía
+- **Dado** una ubicación creada sin cuenta porque la compañía aún no la tenía
+- **Cuando** se configura la compañía y se pulsa el botón
+- **Entonces** la ubicación recibe la cuenta de la compañía
+
+#### Scenario: Cuenta que ya no es la de la compañía
+- **Dado** una ubicación de entrega con la cuenta A y una compañía que cambió su gasto a B
+- **Cuando** se abre el almacén
+- **Entonces** el aviso indica que la cuenta no es de gasto de donaciones y el botón no la cambia
+
+### Requirement: REQ-DON-049 · Compañías hijas y valoración periódica
+Las cuentas de donación usadas son las de la compañía del almacén, sin heredar las de la compañía matriz: un almacén de una compañía hija sin cuentas propias crea ubicaciones vacías y muestra el aviso. En valoración periódica la validación de una entrega de donación NO exige cuenta en la ubicación (REQ-DON-004); el aviso de configuración solo informa.
+
+#### Scenario: Compañía hija sin cuentas
+- **Dado** una compañía hija sin cuenta de gasto de donaciones
+- **Cuando** se marca su almacén como de donación
+- **Entonces** las ubicaciones se crean sin cuenta y el aviso pide la cuenta de gasto de la compañía
