@@ -1855,3 +1855,21 @@ msgid ""
 "Set the Donation Withdrawal VAT Expense Account in Settings > Dispatch Guide Settings to create the withdrawal document of a taxed product."
 msgstr ""
 "Configure la cuenta de gasto por IVA de retiros por donación en Ajustes > Ajustes de guía de despacho para crear el documento de retiro de un producto gravado."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+msgid "a donation location of the operation type %s (use the Create Donation Operations button)"
+msgstr "una ubicación de donación en el tipo de operación %s (use el botón «Crear operaciones de donación»)"
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+msgid "the account of the location %s, which is not a donation expense account"
+msgstr "la cuenta de la ubicación %s, que no es una cuenta de gasto de donaciones"
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+msgid "the account of the location %s, which is not one of the Received Donations Accounts"
+msgstr "la cuenta de la ubicación %s, que no es una de las Cuentas de donaciones recibidas"
