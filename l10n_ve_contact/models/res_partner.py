@@ -161,8 +161,14 @@ class ResPartner(models.Model):
     def _check_vat_format_by_prefix(self):
         """Ticket 17100: the letter of the RIF/CI lives only in ``prefix_vat``.
         The number holds digits only, whatever the way it was written (form,
-        import, API). The passport prefix (P) also accepts letters."""
-        for partner in self.filtered(lambda p: p.vat and p.prefix_vat):
+        import, API). The passport prefix (P) also accepts letters.
+
+        Only for contacts of Venezuela: the identification of a foreign contact
+        is the native one of Odoo and is not judged here."""
+        venezuela = self.env.ref("base.ve", raise_if_not_found=False)
+        for partner in self.filtered(
+            lambda p: p.vat and p.prefix_vat and venezuela and p.country_id == venezuela
+        ):
             pattern = "^[A-Za-z0-9]+$" if partner.prefix_vat == "P" else "^[0-9]+$"
             if not re.match(pattern, partner.vat):
                 if partner.prefix_vat == "P":
