@@ -49,6 +49,13 @@ export class TfhkaDriver {
     // TFHKA van de 116 a 140 según la misma tabla.
     static MAX_PRODUCT_DESC_LEN = 127;
 
+    // Serials of the models that close a foreign currency payment with a
+    // direct payment ("1XX") when the order asks for it. Z6C: Dascom Tally
+    // 1140, left with the document open by a "199" that the partial payments
+    // did not cover to the cent (ticket 15610). Every other model keeps the
+    // all-"2XX" sequence.
+    static DIRECT_CLOSE_SERIAL_PREFIXES = ["Z6C"];
+
     // Campo de S1 con el número del último documento de cada tipo.
     static DOCUMENT_NUMBER_FIELDS = {
         invoice: "lastInvoiceNumber",
@@ -73,6 +80,8 @@ export class TfhkaDriver {
         this._connecting = null;
         // Pagos y cierre del documento en curso (ver `_printWithOutcome`).
         this._documentTrack = null;
+        // Serial of the printer of the document in progress, "" if unknown.
+        this._printerSerial = "";
     }
 
     _isWaitingState(sts1) {
@@ -1258,6 +1267,37 @@ export class TfhkaDriver {
     }
 
     /**
+     * Payments of a document with foreign currency, in the order they are
+     * sent, and which one closes it as a direct payment ("1XX", the printer
+     * collects whatever is left, IGTF included). Only for the models of
+     * `DIRECT_CLOSE_SERIAL_PREFIXES` and when the order allows it
+     * (`close_with_direct_payment`): national payments first and the last
+     * foreign one closes, since it carries the IGTF of all of them. Otherwise
+     * the payments go untouched and nothing closes but the "199".
+     *
+     * @param {Object} orderData
+     * @returns {{payments: Array, closing: Object|null}}
+     */
+    _foreignPaymentSequence(orderData) {
+        const payments = (orderData.payment_lines || []).filter(
+            (payment) => Math.abs(Number(payment.amount || 0)) > 0
+        );
+        const closesDirectly =
+            Boolean(orderData.close_with_direct_payment) &&
+            TfhkaDriver.DIRECT_CLOSE_SERIAL_PREFIXES.some((prefix) =>
+                this._printerSerial.startsWith(prefix)
+            );
+        const foreign = payments.filter((payment) =>
+            this._isDivisaPaymentMethod(payment.payment_method_code)
+        );
+        if (!closesDirectly || !foreign.length) {
+            return { payments, closing: null };
+        }
+        const national = payments.filter((payment) => !foreign.includes(payment));
+        return { payments: [...national, ...foreign], closing: foreign[foreign.length - 1] };
+    }
+
+    /**
      * @param {string[]} commands - Commands of the document, appended in place
      * @param {Object} orderData
      * @param {Object} config
@@ -1307,12 +1347,14 @@ export class TfhkaDriver {
         // cálculo de IGTF de la impresora sea fiel a cómo se recibieron los
         // pagos realmente.
         if (hasDivisa) {
-            for (const payment of payments) {
+            const sequence = this._foreignPaymentSequence(orderData);
+            for (const payment of sequence.payments) {
                 const amount = Math.abs(Number(payment.amount || 0));
-                if (amount <= 0) {
+                const methodCode = String(payment.payment_method_code || "01").padStart(2, '0');
+                if (payment === sequence.closing) {
+                    commands.push(`1${methodCode}`);
                     continue;
                 }
-                const methodCode = String(payment.payment_method_code || "01").padStart(2, '0');
                 const amountStr = this._formatAmount(
                     amount,
                     config.max_payment_amount_int,
@@ -1327,7 +1369,8 @@ export class TfhkaDriver {
                 commands.push(paymentCmd);
             }
             console.log("TfhkaDriver::PaymentCommands - total comandos 2XX:", (commands || []).filter(c => c.startsWith("2")).length);
-            // NO se envía "1XX": el "199" final cierra el documento con IGTF.
+            // Salvo `sequence.closing`, NO se envía "1XX": el "199" final
+            // cierra el documento con IGTF.
             return;
         }
 
@@ -1732,6 +1775,7 @@ export class TfhkaDriver {
      *     reintenta como "no_response").
      */
     async _printWithOutcome(docType, print, decorate = (response) => response) {
+        this._printerSerial = "";
         const snapshot = this.isConnected ? await this._readDocumentSnapshot(docType) : null;
         this._documentTrack = { paymentSent: false, closeAcked: false };
         try {
@@ -1751,6 +1795,7 @@ export class TfhkaDriver {
             return this._outcomeResponse(outcome, verification, result, decorate);
         } finally {
             this._documentTrack = null;
+            this._printerSerial = "";
         }
     }
 
@@ -1810,6 +1855,8 @@ export class TfhkaDriver {
         if (!s1.success) {
             return null;
         }
+        // Kept even without a snapshot: the short S1 has no debit note counter.
+        this._printerSerial = s1.data.registeredMachineNumber || "";
         const number = s1.data[TfhkaDriver.DOCUMENT_NUMBER_FIELDS[docType]];
         if (!Number.isInteger(number)) {
             return null;
