@@ -103,17 +103,16 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
                 "tax_ids": [Command.set([self.tax_iva16.id])],
             })],
         })
-        inv.action_post()
+        self._post(inv)
         return inv
 
-    def _create_posted_invoice(self, journal=None):
+    def _post(self, inv):
         """In a digital journal action_post() may return the alert wizard and
-        leave the invoice in draft; a draft is never retried."""
-        inv = self._create_invoice(journal=journal)
+        leave the invoice in draft; the queue never takes a draft."""
+        inv.action_post()
         if inv.state != "posted":
             self.env["move.action.post.alert.wizard"].create({"move_id": inv.id}).action_confirm()
         self.assertEqual(inv.state, "posted")
-        return inv
 
     # ------------------------------------------------------------------
     # _tfhka_enqueue_digitalization
@@ -444,7 +443,7 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
         # the cron's next tick is what actually resumes the rest of the
         # queue (see the method's docstring: digitalization is only ever
         # triggered by the cron step, never inline by a button/request).
-        errored = self._create_posted_invoice()
+        errored = self._create_invoice()
         errored._tfhka_enqueue_digitalization()
         errored.write({"tfhka_digitalization_state": "error", "tfhka_digitalization_error": "boom"})
         queued = self._create_invoice()
@@ -460,7 +459,7 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
         self.assertEqual(queued.tfhka_digitalization_state, "success", "A successful retry must resume the rest of the queue on the cron's next tick.")
 
     def test_retry_action_resumes_the_rest_of_the_queue_from_data_error(self):
-        data_errored = self._create_posted_invoice()
+        data_errored = self._create_invoice()
         data_errored._tfhka_enqueue_digitalization()
         data_errored.write({"tfhka_digitalization_state": "data_error", "tfhka_digitalization_error": "bad field"})
         queued = self._create_invoice()
@@ -476,7 +475,7 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
         self.assertEqual(queued.tfhka_digitalization_state, "success")
 
     def test_retry_action_does_not_resume_queue_when_retry_itself_fails(self):
-        errored = self._create_posted_invoice()
+        errored = self._create_invoice()
         errored._tfhka_enqueue_digitalization()
         errored.write({"tfhka_digitalization_state": "error", "tfhka_digitalization_error": "boom"})
         queued = self._create_invoice()

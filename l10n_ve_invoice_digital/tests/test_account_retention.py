@@ -8,6 +8,7 @@ import logging
 from odoo.addons.l10n_ve_invoice.tests.common import ForeignRateTransactionCase
 
 from .common import make_compute_rate_tolerant, seed_today_vef_rate
+from .test_tfhka_transient_errors import HTML_502, POST, FakeTfhka
 
 _logger = logging.getLogger(__name__)
 
@@ -357,6 +358,64 @@ class TestAccumulatedRate(ForeignRateTransactionCase):
         self.assertEqual(retention.control_number_tfhka, "00-00000007")
         self.assertEqual(retention.document_number_tfhka, "7")
         self.assertFalse(retention.tfhka_sent_number)
+
+    def _queued_retention(self):
+        invoice = self._create_invoice()
+        invoice.action_post()
+        retention = self._create_retention("iva", invoice)
+        retention.with_context(l10n_ve_invoice_digital_auto_retention=True).action_post()
+        self.assertEqual(retention.tfhka_digitalization_state, "queued")
+        fake = FakeTfhka()
+        fake.last = int(retention.number) - 1
+        return retention, fake
+
+    def _tick(self):
+        self.env["account.retention"]._tfhka_cron_process_queue()
+
+    def test_lost_answer_of_a_retention_is_not_sent_twice(self):
+        retention, fake = self._queued_retention()
+        number = int(retention.number)
+        fake.emision = [HTML_502]
+        fake.accepts_before_failing = True
+        with patch(POST, fake):
+            self._tick()
+            self.assertEqual(retention.tfhka_digitalization_state, "queued", retention.tfhka_digitalization_error)
+            with self.assertRaises(UserError):
+                retention.action_cancel()
+            self._tick()
+        self.assertEqual(retention.tfhka_digitalization_state, "success", retention.tfhka_digitalization_error)
+        self.assertEqual(retention.control_number_tfhka, "00-%s" % number)
+        self.assertEqual(fake.sent, [number])
+
+    def test_queued_retention_leaves_the_queue_when_cancelled_or_drafted(self):
+        """Un 502 antes de enviar la deja en cola: si se cancela o vuelve a
+        borrador, el cron no puede emitirla."""
+        for method in ("action_cancel", "action_draft"):
+            retention, fake = self._queued_retention()
+
+            def down(url, **kwargs):
+                return HTML_502
+
+            with patch(POST, down):
+                self._tick()
+            self.assertEqual(retention.tfhka_digitalization_state, "queued", method)
+            self.assertFalse(retention.tfhka_sent_number)
+            # El mismo contexto con que la llama la factura de proveedor al
+            # volver a borrador.
+            getattr(retention.with_context(bypass_retention_lock=True), method)()
+            self.assertEqual(retention.tfhka_digitalization_state, "none", method)
+            # Aunque algo la dejara en cola, el cron no la toma.
+            retention.tfhka_digitalization_state = "queued"
+            with patch(POST, fake):
+                self._tick()
+            self.assertEqual(fake.sent, [], method)
+            retention.tfhka_digitalization_state = "none"
+
+    def test_retention_being_sent_cannot_be_cancelled(self):
+        retention, _fake = self._queued_retention()
+        retention.tfhka_digitalization_state = "processing"
+        with self.assertRaises(UserError):
+            retention.action_cancel()
 
     # def _create_subsidiary(self, name="Sucursal prueba"):
     #     analytic_plan = self.env['account.analytic.plan'].create({

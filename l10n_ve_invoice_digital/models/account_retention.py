@@ -31,7 +31,7 @@ class AccountRetention(models.Model):
         # self-contained regardless of when it actually runs (the queue
         # defers it to a later cron, well after any caller-supplied context
         # would have been lost).
-        document_type = "05" if self.type_retention == "iva" else "06"
+        document_type, _series = self._tfhka_document_identity()
         context = {"document_type": document_type}
         if self.tfhka_auto_accept_sequence_mismatch:
             context["account_retention_alert"] = True
@@ -40,6 +40,9 @@ class AccountRetention(models.Model):
         return self.env["tfhka.retention.service"].send_retention(
             self.with_context(**context)
         )
+
+    def _tfhka_document_identity(self):
+        return "05" if self.type_retention == "iva" else "06", ""
 
     def action_tfhka_review_sequence_mismatch(self):
         """Manual button shown when tfhka_digitalization_state == 'data_error'.
@@ -72,11 +75,11 @@ class AccountRetention(models.Model):
         }
 
     def action_draft(self):
-        self._tfhka_check_no_unconfirmed_emission()
+        self._tfhka_leave_queue()
         return super().action_draft()
 
     def action_cancel(self):
-        self._tfhka_check_no_unconfirmed_emission()
+        self._tfhka_leave_queue()
         return super().action_cancel()
 
     def _tfhka_register_issued(self, control_number, document_number):

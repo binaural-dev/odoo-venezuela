@@ -1855,16 +1855,82 @@ msgstr "Renombrado de %(old)s a %(new)s: TFHKA asignó %(old)s a otro documento.
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "%(user)s confirmed that TFHKA did not issue number %(number)s."
+msgstr "%(user)s confirmó que TFHKA no emitió el número %(number)s."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
-msgid ""
-"%(name)s is already the number of another confirmed document that is not "
-"waiting for TFHKA."
-msgstr ""
-"%(name)s ya es el número de otro documento confirmado que no espera por "
-"TFHKA."
+msgid "%(name)s is already the number of another confirmed document."
+msgstr "%(name)s ya es el número de otro documento confirmado."
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
-msgid "%(user)s confirmed that TFHKA did not issue number %(number)s."
-msgstr "%(user)s confirmó que TFHKA no emitió el número %(number)s."
+msgid ""
+"%(names)s is being sent to TFHKA. Wait for the digitalization to finish."
+msgstr ""
+"%(names)s se está enviando a TFHKA. Espere a que termine la digitalización."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid "Confirm the document before registering it as issued by TFHKA."
+msgstr "Confirme el documento antes de registrarlo como emitido por TFHKA."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/wizard/tfhka_issued_wizard.py:0
+msgid "Enter the control number that The Factory HKA assigned."
+msgstr "Indique el número de control que asignó The Factory HKA."
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_document_number
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__tfhka_document_number
+msgid ""
+"Number The Factory accepted for this document, stored whenever it is "
+"digitalized. It is usually the journal sequence number; it differs when the "
+"document could not be renamed to that number."
+msgstr ""
+"Número que The Factory aceptó para este documento; se guarda siempre que se "
+"digitaliza. Suele ser el número de la secuencia del diario; difiere cuando "
+"el documento no se pudo renombrar a ese número."
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_sent_number
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__tfhka_sent_number
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_retention__tfhka_sent_number
+msgid ""
+"Number sent to TFHKA and not yet answered for good. While set, the document "
+"is checked in TFHKA before being sent again."
+msgstr ""
+"Número enviado a TFHKA que aún no tiene respuesta definitiva. Mientras "
+"exista, el documento se consulta en TFHKA antes de volver a enviarlo."
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_transaction_id
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__tfhka_transaction_id
+#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_retention__tfhka_transaction_id
+msgid ""
+"Sent to TFHKA as transaccionId, so that Odoo can tell whether a document "
+"found there is this one."
+msgstr ""
+"Se envía a TFHKA como transaccionId, para que Odoo sepa si un documento "
+"encontrado allí es este."
+
+#. module: l10n_ve_invoice_digital
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_document_number
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_move__tfhka_document_number
+msgid "TFHKA Document Number"
+msgstr "Número en TFHKA"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid ""
+"The Factory HKA did issue number %(number)s for this document, with control "
+"number %(control)s. Use 'Issued by TFHKA' to register it."
+msgstr ""
+"The Factory HKA sí emitió el número %(number)s para este documento, con "
+"número de control %(control)s. Use «Emitido por TFHKA» para registrarlo."

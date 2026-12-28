@@ -13,12 +13,14 @@ Reintentar sin más no es seguro. En el modo normal el número se calcula como �
 - Un administrador de contabilidad resuelve ese caso con «Emitido por TFHKA» o «No emitido por TFHKA». Mientras tanto el documento no se puede cancelar ni pasar a borrador.
 - Un documento cancelado ya no detiene la cola. Un borrador o un cancelado no se puede reintentar: antes el botón lo emitía.
 - Con diarios que comparten numeración, si TFHKA asigna el número que tiene como nombre otra factura en cola, se intercambian los nombres. Un documento confirmado que no está en la cola conserva su número.
+- El número que aceptó TFHKA se guarda en `tfhka_document_number` (el mismo campo de 20.0). Las notas, las retenciones y el PDF lo usan, porque puede no coincidir con el nombre en Odoo.
+- Una retención o guía en cola sale de ella al cancelarla o volver a borrador.
 - Migración: marca los documentos cuyo último envío quedó sin respuesta según `tfhka.api.log`.
 
 ## Impact
 
 - **Specs afectadas**: `l10n_ve_invoice_digital` (también describe las guías de `l10n_ve_dispatch_guide_digital`).
-- **Código**: `services/`, `models/`, `wizard/tfhka_issued_wizard.py`, vistas de factura, retención y guía, y migraciones `19.0.1.4.15` y `19.0.1.2.3`. Los dos módulos se actualizan juntos.
+- **Código**: `services/`, `models/`, `wizard/tfhka_issued_wizard.py`, vistas de factura, retención y guía, y migraciones `19.0.1.4.16` y `19.0.1.2.4`. Los dos módulos se actualizan juntos.
 - **Lo que no cambia**: el orden de la cola, el número de intentos, los payloads (salvo `transaccionId`, que antes iba vacío) y las extensiones de `integra-addons`, que solo sobrescriben métodos `_prepare_*`.
 - **Por confirmar en el demo de TFHKA**: que `/EstadoDocumento` devuelve el `transaccionId` enviado, que un número repetido responde `codigo` 201 y que TFHKA respeta el `numeroDocumento` cuando también recibe un `transaccionId`.
 - **Fuera de alcance**: qué hacer después de agotar los intentos y el porte a 20.0.

@@ -1,11 +1,15 @@
 import json
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import requests
 
 from odoo import Command
 from odoo.exceptions import AccessError, UserError
+from odoo.modules.migration import load_script
 from odoo.tests import TransactionCase, new_test_user, tagged
+from odoo.tools import mute_logger
+from odoo.tools.sql import add_index, drop_index
 
 from odoo.addons.l10n_ve_invoice_digital.models.tfhka_digitalization_mixin import MAX_CONNECTION_RETRIES
 
@@ -83,19 +87,8 @@ class FakeTfhka:
 @tagged("post_install", "-at_install", "tfhka_transient")
 class TestTfhkaTransientErrors(TransactionCase):
 
-    _create_draft_or_posted = mixin_tests.TestTfhkaDigitalizationMixin._create_invoice
-
-    def _create_invoice(self, journal=None):
-        """Factura confirmada de verdad: en un diario digital, action_post()
-        puede devolver la alerta previa y dejarla en borrador."""
-        invoice = self._create_draft_or_posted(journal=journal)
-        self._confirm_alert(invoice)
-        return invoice
-
-    def _confirm_alert(self, invoice):
-        if invoice.state != "posted":
-            self.env["move.action.post.alert.wizard"].create({"move_id": invoice.id}).action_confirm()
-        self.assertEqual(invoice.state, "posted")
+    _create_invoice = mixin_tests.TestTfhkaDigitalizationMixin._create_invoice
+    _post = mixin_tests.TestTfhkaDigitalizationMixin._post
 
     def setUp(self):
         super().setUp()
@@ -312,7 +305,10 @@ class TestTfhkaTransientErrors(TransactionCase):
         return invoice, waiting, fake
 
     def test_f_not_issued_sends_it_again(self):
+        """La 101 que tiene TFHKA es de otro sistema: solo puede saberlo una
+        persona, y al confirmarlo se envía con el siguiente número."""
         invoice, waiting, fake = self._blocked_by_guard()
+        fake.docs[101]["transaccionId"] = "de-otro-sistema"
         with patch(POST, fake):
             invoice.action_tfhka_confirm_not_issued()
             self.assertEqual(invoice.tfhka_digitalization_state, "queued")
@@ -357,12 +353,13 @@ class TestTfhkaTransientErrors(TransactionCase):
         self.assertEqual(waiting.tfhka_digitalization_state, "success")
 
     def test_unconfirmed_document_cannot_be_edited_or_cancelled(self):
-        invoice, _waiting, _fake = self._blocked_by_guard()
+        invoice, _waiting, fake = self._blocked_by_guard()
         with self.assertRaises(UserError):
             invoice.button_draft()
         with self.assertRaises(UserError):
             invoice.button_cancel()
-        invoice.action_tfhka_confirm_not_issued()
+        with patch(POST, fake):
+            invoice.action_tfhka_confirm_not_issued()
         self.assertFalse(invoice.tfhka_sent_number)
 
     def test_resend_queries_last_document_only_once(self):
@@ -545,8 +542,7 @@ class TestTfhkaTransientErrors(TransactionCase):
             self._tick()
             self.assertEqual(invoice.tfhka_digitalization_state, "data_error")
             self.assertEqual(fake.sent, [101])
-            invoice.action_post()
-            self._confirm_alert(invoice)
+            self._post(invoice)
             self._tick()
         self.assertEqual(invoice.tfhka_digitalization_state, "success")
         self.assertEqual(fake.sent, [101, 101])
@@ -557,7 +553,8 @@ class TestTfhkaTransientErrors(TransactionCase):
         invoice, _waiting, fake = self._blocked_by_guard()
         invoice.state = "cancel"
         sent = list(fake.sent)
-        invoice.action_tfhka_confirm_not_issued()
+        with patch(POST, fake):
+            invoice.action_tfhka_confirm_not_issued()
         self.assertEqual(invoice.tfhka_digitalization_state, "none")
         self.assertFalse(invoice.tfhka_sent_number)
         self.assertEqual(fake.sent, sent)
@@ -581,9 +578,20 @@ class TestTfhkaTransientErrors(TransactionCase):
         invoice.button_draft()
         self.assertEqual(invoice.state, "draft")
 
+    def _unique_name_index(self, *columns):
+        """Según la versión de l10n_ve_accountant, el índice único de la base
+        incluye o no al cliente: el renombrado debe servir con los dos."""
+        drop_index(self.env.cr, "account_move_unique_name", "account_move")
+        add_index(
+            self.env.cr, "account_move_unique_name", "account_move",
+            "(%s) WHERE (state = 'posted' AND name != '/')" % ", ".join(columns), unique=True, comment="",
+        )
+
+    @mute_logger("odoo.sql_db")
     def test_shared_numbering_never_renames_a_document_out_of_the_queue(self):
         """Una factura confirmada que no espera por TFHKA (p. ej. anterior a la
         imprenta digital) conserva su número aunque TFHKA asigne el mismo."""
+        self._unique_name_index("name", "journal_id")
         self.journal.sequence_id.number_next_actual = 10
         previous = self._create_invoice()
         previous.write({"tfhka_digitalization_state": "none"})
@@ -598,3 +606,171 @@ class TestTfhkaTransientErrors(TransactionCase):
         self.assertEqual(invoice.correlative, "00-%s" % previous.sequence_number)
         self.assertNotEqual(invoice.name, name)
         self.assertIn(name, " ".join(invoice.message_ids.mapped("body")))
+        # Quedó con otro nombre: la nota de crédito y el PDF usan el número
+        # que tiene en TFHKA, no el de Odoo.
+        number = str(previous.sequence_number)
+        self.assertEqual(invoice.tfhka_document_number, number)
+        self.assertNotEqual(str(invoice.sequence_number), number)
+        refund = self._credit_note(invoice)
+        service = self.env["tfhka.document.service"]
+        identification = service._prepare_identification(
+            refund, "02", "1", "", service._get_currency_context(refund)
+        )
+        self.assertEqual(identification["numeroFacturaAfectada"], number)
+
+    def test_shared_name_with_another_customer(self):
+        """Si el índice admite el mismo número en dos clientes, la emitida se
+        renombra y la factura anterior no se toca."""
+        self._unique_name_index("name", "partner_id", "company_id", "journal_id")
+        self.journal.sequence_id.number_next_actual = 10
+        previous = self._create_invoice()
+        previous.write({"tfhka_digitalization_state": "none"})
+        name = previous.name
+        self.partner = self.partner.copy({"name": "Otro cliente", "vat": "J87654321"})
+        invoice = self._queued_invoice()
+        fake = FakeTfhka()
+        fake.last = previous.sequence_number - 1
+        with patch(POST, fake):
+            self._tick()
+        self.assertEqual((previous.name, invoice.name), (name, name))
+        self.assertEqual(invoice.tfhka_document_number, str(previous.sequence_number))
+
+    # ------------------------------------------------------------------
+    # Revisión: caminos que faltaban
+    # ------------------------------------------------------------------
+
+    def _credit_note(self, invoice):
+        refund = invoice._reverse_moves([{"invoice_date": invoice.invoice_date, "ref": "Devolución"}])
+        self._post(refund)
+        return refund
+
+    def _assert_lost_answer_is_not_sent_twice(self, document, last=100):
+        """TFHKA acepta y la respuesta se pierde: un solo envío y registrada."""
+        fake = FakeTfhka([HTML_502], accepts_before_failing=True)
+        fake.last = last
+        with patch(POST, fake):
+            self._tick()
+            self.assertEqual(document.tfhka_digitalization_state, "queued", document.tfhka_digitalization_error)
+            self._tick()
+        self.assertEqual(document.tfhka_digitalization_state, "success", document.tfhka_digitalization_error)
+        self.assertEqual(len(fake.sent), 1)
+        self.assertEqual(document.correlative, "00-%s" % fake.sent[0])
+        self.assertEqual(document.tfhka_document_number, str(fake.sent[0]))
+        return fake
+
+    def test_lost_answer_with_payment_mode(self):
+        self.company.digitalization_with_payment_tfhka = True
+        invoice = self._create_invoice()
+        invoice._tfhka_enqueue_digitalization()
+        fake = self._assert_lost_answer_is_not_sent_twice(invoice)
+        self.assertEqual(fake.sent, [invoice.sequence_number])
+
+    def test_lost_answer_of_a_batch_invoice(self):
+        invoice = self._queued_invoice()
+        invoice.tfhka_batch_document_number = 205
+        fake = self._assert_lost_answer_is_not_sent_twice(invoice)
+        self.assertEqual(fake.sent, [205])
+
+    def test_lost_answer_of_a_credit_note(self):
+        invoice = self._queued_invoice()
+        with patch(POST, FakeTfhka()):
+            self._tick()
+        refund = self._credit_note(invoice)
+        refund._tfhka_enqueue_digitalization()
+        # Otro número: la imprenta simulada deriva de él el número de control,
+        # que no se puede repetir entre la factura y su nota.
+        self._assert_lost_answer_is_not_sent_twice(refund, last=300)
+
+    def test_number_is_committed_before_sending(self):
+        """El número y la transacción se guardan antes de llamar a /Emision:
+        si el proceso muere ahí, el siguiente intento consulta primero."""
+        invoice = self._queued_invoice()
+        fake = FakeTfhka()
+        committed = []
+        before_sending = []
+
+        def commit(record):
+            committed.append((record.tfhka_sent_number, record.tfhka_transaction_id))
+
+        def post(url, json=None, **kwargs):
+            if url.endswith("/Emision"):
+                identification = json["documentoElectronico"]["encabezado"]["identificacionDocumento"]
+                before_sending.append(
+                    (identification["numeroDocumento"], identification["transaccionId"]) == committed[-1]
+                )
+            return fake(url, json=json, **kwargs)
+
+        with patch(POST, post), patch.object(self.env.registry["account.move"], "_tfhka_commit", commit):
+            self._tick()
+        self.assertEqual(before_sending, [True])
+
+    def test_an_older_document_with_that_number_proves_nothing(self):
+        """El log puede tener ese número de otro documento emitido antes, p. ej.
+        en el ambiente de pruebas: no significa que lo tomara después."""
+        invoice = self._queued_invoice()
+        self.env["tfhka.api.log"].create({
+            "endpoint": "/Emision",
+            "company_id": self.company.id,
+            "success": True,
+            "res_model": "account.move",
+            "res_id": 0,
+            "request_payload": json.dumps({"documentoElectronico": {"encabezado": {"identificacionDocumento": {
+                "numeroDocumento": "101", "tipoDocumento": "01", "serie": ""}}}}),
+        })
+        fake = FakeTfhka([HTML_502], accepts_before_failing=True, echo=False)
+        with patch(POST, fake):
+            self._tick()
+            self._tick()
+        self.assertEqual(invoice.tfhka_digitalization_state, "error")
+        self.assertEqual(invoice.tfhka_sent_number, "101")
+        self.assertEqual(fake.sent, [101])
+
+    def test_unknown_last_number_resends_the_same_number(self):
+        """/UltimoDocumento sin número tras un envío sin respuesta: se repite
+        el mismo, que TFHKA rechaza si ya lo tiene. Nunca uno distinto."""
+        invoice = self._queued_invoice()
+        fake = FakeTfhka([HTML_502])
+        with patch(POST, fake):
+            self._tick()
+            self.assertNotEqual(invoice.sequence_number, 101)
+            fake.last = 0
+            self._tick()
+        self.assertEqual(invoice.tfhka_digitalization_state, "success")
+        self.assertEqual(fake.sent, [101, 101])
+
+    def test_not_issued_is_refused_when_tfhka_has_the_document(self):
+        invoice, _waiting, fake = self._blocked_by_guard()
+        fake.docs[101]["transaccionId"] = invoice.tfhka_transaction_id
+        with patch(POST, fake), self.assertRaisesRegex(UserError, "00-101"):
+            invoice.action_tfhka_confirm_not_issued()
+        self.assertEqual(invoice.tfhka_digitalization_state, "error")
+        self.assertEqual(invoice.tfhka_sent_number, "101")
+
+    def test_issued_needs_a_control_number_and_a_confirmed_document(self):
+        invoice, _waiting, _fake = self._blocked_by_guard()
+        wizard = self.env["tfhka.issued.wizard"].create({
+            "res_model": "account.move", "res_id": invoice.id, "control_number": "   ",
+        })
+        with self.assertRaises(UserError):
+            wizard.action_confirm()
+        wizard.control_number = "00-00000101"
+        # Un borrador así solo puede venir de antes de actualizar.
+        invoice.state = "draft"
+        with self.assertRaises(UserError):
+            invoice.action_tfhka_open_issued_wizard()
+        with self.assertRaises(UserError):
+            wizard.action_confirm()
+        self.assertFalse(invoice.is_digitalized)
+
+    def test_upgrade_script_marks_every_unanswered_state(self):
+        invoice = self._queued_invoice()
+        with patch(POST, FakeTfhka([HTML_502], accepts_before_failing=True)):
+            self._tick()
+        script = Path(__file__).parents[1] / "migrations" / "19.0.1.4.16" / "post-migrate.py"
+        migration = load_script(str(script), "tfhka_post_migrate")
+        for state in ("queued", "error", "data_error"):
+            invoice.write({"tfhka_sent_number": False, "tfhka_digitalization_state": state})
+            invoice.flush_recordset()
+            migration.migrate(self.env.cr, "19.0.1.4.14")
+            invoice.invalidate_recordset()
+            self.assertEqual(invoice.tfhka_sent_number, "101", state)

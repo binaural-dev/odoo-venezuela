@@ -328,6 +328,14 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             ("state", "!=", "cancel"),
         ]
 
+    def _tfhka_queued_domain(self):
+        """Documents waiting their turn. A draft or cancelled one is never
+        sent, however it got here (see ``_tfhka_leave_queue``)."""
+        return [
+            ("tfhka_digitalization_state", "=", "queued"),
+            ("state", "not in", ("draft", "cancel")),
+        ]
+
     def _tfhka_queue_scope_domains(self, states):
         """Partitions this model's queue into independent scopes (see
         ``_tfhka_queue_scope_field``).
@@ -513,7 +521,7 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             if self.search_count(self._tfhka_blocking_domain() + domain_extra):
                 continue
             queued = self.search(
-                [("tfhka_digitalization_state", "=", "queued")] + domain_extra,
+                self._tfhka_queued_domain() + domain_extra,
                 order="tfhka_queued_at asc, id asc",
                 limit=QUEUE_BATCH_SIZE,
             )
@@ -580,7 +588,7 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                     halted.add(key)
                     continue
                 queue = model.search(
-                    [("tfhka_digitalization_state", "=", "queued")] + domain_extra,
+                    model._tfhka_queued_domain() + domain_extra,
                     order="tfhka_queued_at asc, id asc",
                     limit=QUEUE_BATCH_SIZE,
                 )
@@ -676,11 +684,27 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 % {"names": ", ".join(pending.mapped("display_name"))}
             )
 
+    def _tfhka_leave_queue(self):
+        """Call before resetting to draft or cancelling: the document stops
+        waiting for TFHKA, or raises if it may already be there."""
+        self._tfhka_check_no_unconfirmed_emission()
+        sending = self.filtered(lambda r: r.tfhka_digitalization_state == "processing")
+        if sending:
+            raise UserError(
+                _("%(names)s is being sent to TFHKA. Wait for the digitalization to finish.")
+                % {"names": ", ".join(sending.mapped("display_name"))}
+            )
+        self.filtered(lambda r: r.tfhka_digitalization_state == "queued").write({
+            "tfhka_digitalization_state": "none",
+            "tfhka_digitalization_error": False,
+            "tfhka_connection_retry_count": 0,
+        })
+
     def _tfhka_backfill_sent_number(self):
         """Upgrade: documents whose last emission got no definitive answer
         before this module tracked it, so they are checked before resending."""
         records = self.search([
-            ("tfhka_digitalization_state", "in", ("queued", "processing", "error")),
+            ("tfhka_digitalization_state", "in", ("queued", "processing", "error", "data_error")),
             ("tfhka_sent_number", "=", False),
             ("is_digitalized", "=", False),
         ])
@@ -725,9 +749,28 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         """The user checked TFHKA and the document is not there: stop taking
         the earlier unanswered attempts into account and queue it again. A
         draft or cancelled document is not sent: it goes back to 'none' and
-        is queued when it is confirmed."""
+        is queued when it is confirmed.
+
+        TFHKA is asked first: if it reports the number under this document's
+        own transaccionId, the user is mistaken and nothing is sent."""
         self._tfhka_check_can_resolve_unconfirmed()
         number = self.tfhka_sent_number
+        document_type, series = self._tfhka_document_identity()
+        issued = self.env["tfhka.api.client"].get_document_state(
+            self.company_id, document_type, number, series, origin=self
+        )
+        if (
+            issued.get("numeroControl")
+            and self.tfhka_transaction_id
+            and issued.get("transaccionId") == self.tfhka_transaction_id
+        ):
+            raise UserError(
+                _(
+                    "The Factory HKA did issue number %(number)s for this document, with control "
+                    "number %(control)s. Use 'Issued by TFHKA' to register it."
+                )
+                % {"number": number, "control": issued["numeroControl"]}
+            )
         if self.state in ("draft", "cancel"):
             state = "none"
             message = _("%(user)s confirmed that TFHKA did not issue number %(number)s.")
@@ -742,8 +785,20 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         })
         self.message_post(body=message % {"user": self.env.user.name, "number": number})
 
-    def action_tfhka_open_issued_wizard(self):
+    def _tfhka_check_can_register_issued(self):
         self._tfhka_check_can_resolve_unconfirmed()
+        if self.state == "draft":
+            raise UserError(_("Confirm the document before registering it as issued by TFHKA."))
+
+    def _tfhka_document_identity(self):
+        """``(document type, series)`` this document has in TFHKA. Implemented
+        by every queued model."""
+        raise NotImplementedError(
+            "%s must implement _tfhka_document_identity()" % self._name
+        )
+
+    def action_tfhka_open_issued_wizard(self):
+        self._tfhka_check_can_register_issued()
         return {
             "type": "ir.actions.act_window",
             "name": _("Issued by TFHKA"),

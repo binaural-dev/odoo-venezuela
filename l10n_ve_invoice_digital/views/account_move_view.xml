@@ -41,6 +41,7 @@
                        decoration-warning="tfhka_digitalization_state == 'queued'"
                        decoration-muted="tfhka_digitalization_state == 'not_applicable'"
                        decoration-primary="tfhka_digitalization_state == 'none'"/>
+                <field name="tfhka_document_number" invisible="not tfhka_document_number"/>
                 <field name="tfhka_digitalization_error" string="Digitalization Error"
                        invisible="tfhka_digitalization_state not in ('error', 'data_error')"
                        readonly="True"

@@ -5,6 +5,8 @@ from odoo.exceptions import UserError
 from odoo.tests import Form, TransactionCase, tagged
 from unittest.mock import MagicMock, patch
 
+from odoo.addons.l10n_ve_invoice_digital.tests.test_tfhka_transient_errors import HTML_502, POST, FakeTfhka
+
 _logger = logging.getLogger(__name__)
 
 
@@ -960,3 +962,22 @@ class TestStockPickingApiCalls(TransactionCase):
         self.assertEqual(picking.tfhka_digitalization_state, "success")
         self.assertEqual(picking.control_number_tfhka, "00-00000002")
         self.assertTrue(picking.guide_number)
+
+    def test_guide_confirmed_as_not_issued_is_sent_again(self):
+        self.registry_enter_test_mode()
+        self.env["ir.sequence"].search(
+            [("code", "=", "guide.number"), ("company_id", "=", self.company.id)]
+        ).write({"number_next_actual": 2})
+        fake = FakeTfhka([HTML_502] * 5)
+        fake.last = 1
+        picking = self.create_picking()
+        self.validate_picking(picking)
+        with patch(POST, fake):
+            for _attempt in range(5):
+                self.env["stock.picking"]._tfhka_cron_process_queue()
+            self.assertEqual(picking.tfhka_digitalization_state, "error")
+            self.assertEqual(picking.tfhka_sent_number, "2")
+            picking.action_tfhka_confirm_not_issued()
+            self.env["stock.picking"]._tfhka_cron_process_queue()
+        self.assertEqual(picking.tfhka_digitalization_state, "success", picking.tfhka_digitalization_error)
+        self.assertEqual(fake.sent, [2] * 6)

@@ -146,27 +146,33 @@ class TfhkaServiceBase(models.AbstractModel):
 
     def _is_number_taken_by_another(self, record, document_type, series, number):
         """``True`` si el log muestra que otro documento emitió ese número (la
-        numeración es por tipo y serie, no por diario)."""
+        numeración es por tipo y serie, no por diario) *después* de que este
+        lo envió. Uno anterior no prueba nada: puede ser del ambiente de
+        pruebas de TFHKA, si la base se usó allí antes de salir a producción.
+        """
         logs = self.env["tfhka.api.log"].sudo().search(
             [
                 ("company_id", "=", record.company_id.id),
                 ("endpoint", "=", TFHKA_ENDPOINTS["emision"]),
-                ("success", "=", True),
                 ("request_payload", "ilike", '"numeroDocumento": "%s"' % number),
-            ]
+            ],
+            order="id",
         )
+        sent_by_record = False
         for log in logs:
-            if (log.res_model, log.res_id) == (record._name, record.id) or not log.request_payload:
-                continue
-            other = (
+            document = (
                 json.loads(log.request_payload)
                 .get("documentoElectronico", {})
                 .get("encabezado", {})
                 .get("identificacionDocumento", {})
             )
-            if (other.get("numeroDocumento"), other.get("tipoDocumento"), other.get("serie") or "") == (
+            if (document.get("numeroDocumento"), document.get("tipoDocumento"), document.get("serie") or "") != (
                 str(number), document_type, series,
             ):
+                continue
+            if (log.res_model, log.res_id) == (record._name, record.id):
+                sent_by_record = True
+            elif sent_by_record and log.success:
                 return True
         return False
 

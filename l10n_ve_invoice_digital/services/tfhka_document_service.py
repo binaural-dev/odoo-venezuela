@@ -1,6 +1,8 @@
 import logging
 import re
 
+from psycopg2.errors import UniqueViolation
+
 from odoo import _, fields, models
 from odoo.exceptions import UserError
 from odoo.tools import float_compare, float_is_zero, html2plaintext
@@ -125,8 +127,11 @@ class TfhkaDocumentService(models.AbstractModel):
             # last == 0 significa que la imprenta no devolvió un número (serie
             # sin documentos previos o 203+validaciones) -- no asumir que el
             # siguiente es el 1, sino respetar el correlativo que Odoo ya le
-            # asignó a esta factura.
-            document_number = last + 1 if last else (invoice.sequence_number or 1)
+            # asignó a esta factura. Si ya se envió sin respuesta, se repite ese
+            # mismo número: TFHKA rechaza un duplicado, no un número nuevo.
+            document_number = last + 1 if last else (
+                invoice.tfhka_sent_number or invoice.sequence_number or 1
+            )
 
         document_number = str(document_number)
 
@@ -183,6 +188,7 @@ class TfhkaDocumentService(models.AbstractModel):
         # Atómico: o queda registrado completo o no queda nada.
         with invoice.env.cr.savepoint():
             invoice.is_digitalized = True
+            invoice.tfhka_document_number = str(document_number) if document_number else False
             invoice.message_post(
                 body=status_message(_("Document successfully digitized"), "success"),
                 message_type='comment',
@@ -278,7 +284,7 @@ class TfhkaDocumentService(models.AbstractModel):
         try:
             document_type = self._get_document_type(invoice)
             series = self._get_series(invoice)
-            document_number = str(invoice.sequence_number)
+            document_number = invoice._get_tfhka_document_number()
             response = self.env["tfhka.api.client"].download_document(
                 invoice.company_id, document_type, document_number, series=series, origin=invoice,
             )
@@ -300,30 +306,33 @@ class TfhkaDocumentService(models.AbstractModel):
         documento del mismo diario que aún espera por TFHKA. Como ese recibirá
         su número al emitirse, se intercambian los nombres. A un documento
         confirmado que no está en la cola (p. ej. anterior a la imprenta
-        digital) no se le cambia el número: se levanta ``UserError``.
+        digital) nunca se le cambia el número. Si el índice único de la base
+        no admite repetirlo (según la versión de ``l10n_ve_accountant`` puede
+        admitirlo entre clientes distintos), se levanta ``UserError`` y el
+        número emitido queda solo en ``tfhka_document_number``.
         """
         holder = invoice.search([
             ("journal_id", "=", invoice.journal_id.id),
             ("name", "=", name),
             ("id", "!=", invoice.id),
             ("state", "!=", "cancel"),
-        ], order="state desc", limit=1)
-        if holder.state == "posted" and (
-            holder.is_digitalized or holder.tfhka_digitalization_state not in ("queued", "error", "data_error")
-        ):
-            raise UserError(
-                _("%(name)s is already the number of another confirmed document that is not waiting for TFHKA.")
-                % {"name": name}
-            )
-        if not holder:
+        ]).filtered(
+            lambda move: move.state == "draft"
+            or (not move.is_digitalized and move.tfhka_digitalization_state in ("queued", "error", "data_error"))
+        ).sorted(lambda move: (move.state != "posted", move.partner_id != invoice.partner_id))[:1]
+        previous = invoice.name
+        if holder:
+            holder.name = "%s-%s" % (name, holder.id)
+            holder.flush_recordset(["name"])
+        try:
             invoice.name = name
             invoice.flush_recordset(["name"])
+        except UniqueViolation as error:
+            raise UserError(
+                _("%(name)s is already the number of another confirmed document.") % {"name": name}
+            ) from error
+        if not holder:
             return
-        previous = invoice.name
-        holder.name = "%s-%s" % (name, holder.id)
-        holder.flush_recordset(["name"])
-        invoice.name = name
-        invoice.flush_recordset(["name"])
         holder.name = previous
         holder.flush_recordset(["name"])
         holder.message_post(
@@ -665,7 +674,7 @@ class TfhkaDocumentService(models.AbstractModel):
             affected_invoice_series = ""
 
             if record.debit_origin_id:
-                affected_invoice_number = str(record.debit_origin_id.sequence_number)
+                affected_invoice_number = record.debit_origin_id._get_tfhka_document_number()
 
                 affected_invoice_date = record.debit_origin_id.invoice_date.strftime("%d/%m/%Y") if record.debit_origin_id.invoice_date else ""
 
@@ -680,7 +689,7 @@ class TfhkaDocumentService(models.AbstractModel):
                     affected_invoice_comment = record.ref.split(',', 1)[1].strip()
 
             if record.reversed_entry_id:
-                affected_invoice_number = str(record.reversed_entry_id.sequence_number)
+                affected_invoice_number = record.reversed_entry_id._get_tfhka_document_number()
 
                 affected_invoice_date = record.reversed_entry_id.invoice_date.strftime("%d/%m/%Y") if record.reversed_entry_id.invoice_date else ""
 

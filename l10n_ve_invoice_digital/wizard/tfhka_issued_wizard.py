@@ -20,8 +20,10 @@ class TfhkaIssuedWizard(models.TransientModel):
         if self.res_model not in RESOLVABLE_MODELS:
             raise UserError(_("This document cannot be resolved from here."))
         record = self.env[self.res_model].browse(self.res_id)
-        record._tfhka_check_can_resolve_unconfirmed()
+        record._tfhka_check_can_register_issued()
         control_number = self.control_number.strip()
+        if not control_number:
+            raise UserError(_("Enter the control number that The Factory HKA assigned."))
         record._tfhka_register_issued(control_number, record.tfhka_sent_number)
         record.write({
             "tfhka_digitalization_state": "success",
