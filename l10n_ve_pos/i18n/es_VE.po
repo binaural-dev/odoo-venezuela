@@ -1037,19 +1037,6 @@ msgstr "La tarifa que siempre se mostrará al usuario."
 #. odoo-python
 #: code:addons/l10n_ve_pos/models/pos_config.py:0
 #: code:addons/odoo-venezuela/l10n_ve_pos/models/pos_config.py:0
-msgid ""
-"The session cannot be opened: the cross move of these payment methods needs accounts that are not set:\n"
-"%(accounts)s\n"
-"Set them in Accounting > Configuration > Journals."
-msgstr ""
-"No se puede abrir la sesión: el asiento de cruce de estos métodos de pago necesita cuentas que no están configuradas:\n"
-"%(accounts)s\n"
-"Configúrelas en Contabilidad > Configuración > Diarios."
-
-#. module: l10n_ve_pos
-#. odoo-python
-#: code:addons/l10n_ve_pos/models/pos_config.py:0
-#: code:addons/odoo-venezuela/l10n_ve_pos/models/pos_config.py:0
 msgid "The session must have a foreign currency or active"
 msgstr "La sesión debe tener una moneda extranjera o estar activa"
 
@@ -1182,3 +1169,15 @@ msgstr "cuenta de pagos salientes"
 #: model:ir.model,name:l10n_ve_pos.model_report_l10n_ve_pos_payment_report_pos
 msgid "report.l10n_ve_pos.payment_report_pos"
 msgstr ""
+
+#. module: l10n_ve_pos
+#. odoo-python
+#: code:addons/l10n_ve_pos/models/pos_session.py:0
+msgid "%(journal)s: default account"
+msgstr "%(journal)s: cuenta por defecto"
+
+#. module: l10n_ve_pos
+#. odoo-python
+#: code:addons/l10n_ve_pos/models/pos_config.py:0
+msgid "The session cannot be opened: the journals of these payment methods and currencies need accounts that are not set:\n%(accounts)s\nSet them in Accounting > Configuration > Journals."
+msgstr "No se puede abrir la sesión: a los diarios de estos métodos de pago y monedas les faltan cuentas por configurar:\n%(accounts)s\nConfigúrelas en Contabilidad > Configuración > Diarios."
