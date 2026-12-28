@@ -153,22 +153,10 @@ msgid "Created on"
 msgstr ""
 
 #. module: l10n_ve_account_mf
-#: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_tax__fiscal_code
-msgid "Código Fiscal (MF)"
-msgstr ""
-
-#. module: l10n_ve_account_mf
 #: model:ir.model.fields,help:l10n_ve_account_mf.field_account_journal__payment_method
 msgid ""
 "Código del método de pago para la máquina fiscal TFHKA (01-24). 01-19 = "
 "moneda nacional, 20-24 = divisas (IGTF)."
-msgstr ""
-
-#. module: l10n_ve_account_mf
-#: model:ir.model.fields,help:l10n_ve_account_mf.field_account_tax__fiscal_code
-msgid ""
-"Código para la máquina fiscal TFHKA: 0=Exento, 1=IVA General, 2=IVA "
-"Reducido, 3=IVA Adicional"
 msgstr ""
 
 #. module: l10n_ve_account_mf
@@ -379,7 +367,7 @@ msgstr ""
 #: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.account_move_form
 #: model_terms:ir.ui.view,arch_db:l10n_ve_account_mf.res_config_settings_view_form_inherit_l10n_ve_account_mf
 msgid "Fiscal Machine"
-msgstr ""
+msgstr "Máquina Fiscal"
 
 #. module: l10n_ve_account_mf
 #: model:ir.model,name:l10n_ve_account_mf.model_l10n_ve_mf_reports_wizard
@@ -390,7 +378,7 @@ msgstr ""
 #: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_bank_statement_line__mf_serial
 #: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move__mf_serial
 msgid "Fiscal machine serial"
-msgstr ""
+msgstr "Serial de la máquina fiscal"
 
 #. module: l10n_ve_account_mf
 #. odoo-javascript
@@ -779,7 +767,7 @@ msgstr ""
 #: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_bank_statement_line__mf_reportz
 #: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move__mf_reportz
 msgid "Report number Z"
-msgstr ""
+msgstr "Número de reporte Z"
 
 #. module: l10n_ve_account_mf
 #: model:ir.model.fields.selection,name:l10n_ve_account_mf.selection__l10n_ve_mf_reports_wizard__reprint_doc_type__report_x
@@ -871,7 +859,7 @@ msgstr ""
 #: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_bank_statement_line__mf_invoice_number
 #: model:ir.model.fields,field_description:l10n_ve_account_mf.field_account_move__mf_invoice_number
 msgid "Sequence number"
-msgstr ""
+msgstr "Número de secuencia"
 
 #. module: l10n_ve_account_mf
 #. odoo-javascript

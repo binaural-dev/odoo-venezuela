@@ -3,11 +3,13 @@
     "summary": "Driver base Web Serial API para impresoras fiscales The Factory HKA (TFHKA).",
     "license": "LGPL-3",
     "category": "Accounting",
-    "version": "19.0.1.2.0",
+    "version": "19.0.1.3.0",
     "author": "Binaural",
     "website": "https://binauraldev.com",
-    "depends": ["web"],
-    "data": [],
+    "depends": ["web", "account"],
+    "data": [
+        "views/account_tax.xml",
+    ],
     "assets": {
         "web.assets_backend": [
             "l10n_ve_mf_base/static/src/core/*.js",

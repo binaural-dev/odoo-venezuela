@@ -6,7 +6,7 @@
         <field name="inherit_id" ref="account.view_tax_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='name']" position="after">
-                <field name="fiscal_code" string="Código Fiscal (Máquina Fiscal)"/>
+                <field name="fiscal_code"/>
             </xpath>
         </field>
     </record>
