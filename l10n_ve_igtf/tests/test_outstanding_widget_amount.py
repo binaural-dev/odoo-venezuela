@@ -1,5 +1,7 @@
 from odoo import Command
-from odoo.tests import tagged
+from odoo.tests import freeze_time, tagged
+
+from odoo.addons.l10n_ve_accountant.tests.common_rates import set_rate
 
 from .common_currency import CurrencyFixtureCommon
 
@@ -87,6 +89,88 @@ class TestOutstandingWidgetAmount(CurrencyFixtureCommon):
         line = self._usd_credit_booked_at(4000.0, 100.0, "2026-01-01")
         shown, _applied = self._shown_and_applied(invoice, line)
         self.assertAlmostEqual(shown, 100.0 * 36.0, places=2)
+
+    def _partially_used_credit(self, currency, amount, credit_rate, invoice_rate, move_type="out_invoice"):
+        """Crédito en divisa del 01-07, ya usado en 3.410,94 Bs en una factura del 01-08 (ticket 16464)."""
+        set_rate(self.env, currency, "2026-07-01", self.company, credit_rate)
+        set_rate(self.env, currency, "2026-08-01", self.company, invoice_rate)
+        if currency != self.usd:  # same alternate-currency rate on both dates: no alternate difference
+            for date in ("2026-07-01", "2026-08-01"):
+                set_rate(self.env, self.usd, date, self.company, 36.0)
+        payment_type = "inbound" if move_type == "out_invoice" else "outbound"
+        line = self._outstanding_line(self.bank[currency.name], amount, currency, "2026-07-01", payment_type)
+        first = self._invoice("2026-08-01", 3410.94, self.vef, move_type=move_type)
+        first.js_assign_outstanding_line(line.id)
+        return line
+
+    def _exchange_entries(self, invoice):
+        partials = invoice.line_ids.matched_debit_ids | invoice.line_ids.matched_credit_ids
+        return partials.exchange_move_id
+
+    def _assert_credit_consumed(self, currency, line):
+        self.assertTrue(self.vef.is_zero(line.amount_residual))
+        self.assertTrue(currency.is_zero(line.amount_residual_currency))
+
+    @freeze_time("2026-08-01 15:00:00")
+    def test_older_partially_used_credit_same_rate_shows_booked_bs(self):
+        """Misma tasa en ambas fechas: el saldo en divisa redondeado x tasa difiere en céntimos del saldo en
+        Bs, y el core aplica el saldo en Bs. El widget debe mostrar ese mismo monto."""
+        cases = (
+            (self.usd, 133.17, 949.2226, "out_invoice"),
+            (self.eur, 133.17, 1085.3741, "out_invoice"),
+            (self.usd, 133.17, 949.2226, "in_invoice"),
+        )
+        for currency, amount, rate, move_type in cases:
+            with self.subTest(currency=currency.name, move_type=move_type), self.env.cr.savepoint():
+                line = self._partially_used_credit(currency, amount, rate, rate, move_type)
+                booked = abs(line.amount_residual)
+                invoice = self._invoice("2026-08-01", 197557.71, self.vef, move_type=move_type)
+                shown, applied = self._shown_and_applied(invoice, line)
+                self.assertAlmostEqual(shown, booked, places=2)
+                self.assertAlmostEqual(applied, booked, places=2)
+                self._assert_credit_consumed(currency, line)
+                self.assertFalse(self._exchange_entries(invoice))
+
+    @freeze_time("2026-08-01 15:00:00")
+    def test_older_partially_used_credit_on_a_smaller_invoice_adds_no_difference(self):
+        """Factura menor que el crédito: solo cambia el monto mostrado; el cruce conserva la tasa de la factura,
+        así que no aparece diferencial por la brecha de redondeo."""
+        line = self._partially_used_credit(self.usd, 133.17, 949.2226, 949.2226)
+        booked, booked_usd = abs(line.amount_residual), abs(line.amount_residual_currency)
+        invoice = self._invoice("2026-08-01", 24598.78)
+        shown, applied = self._shown_and_applied(invoice, line)
+        self.assertAlmostEqual(shown, booked, places=2)
+        self.assertAlmostEqual(applied, 24598.78, places=2)
+        # el redondeo de la moneda alterna puede dejar 0,01 sin Bs, con o sin este ajuste
+        self.assertFalse(self._exchange_entries(invoice).line_ids.filtered("balance"))
+        self.assertAlmostEqual(abs(line.amount_residual), booked - 24598.78, places=2)
+        self.assertAlmostEqual(abs(line.amount_residual_currency), booked_usd - self.usd.round(24598.78 / 949.2226),
+                               places=2)
+
+    @freeze_time("2026-08-01 15:00:00")
+    def test_older_partially_used_credit_covering_the_invoice_in_its_currency(self):
+        """Factura entre el saldo en Bs (122.997,03) y la divisa reconvertida (123.000,26): en la divisa del
+        crédito la cubre entera, así que el core la cierra y lleva los céntimos al diferencial. Se sigue
+        ofreciendo el monto reconvertido, que es el que cubre lo que se aplica."""
+        line = self._partially_used_credit(self.usd, 133.17, 949.2226, 949.2226)
+        invoice = self._invoice("2026-08-01", 123000.0)
+        shown, applied = self._shown_and_applied(invoice, line)
+        self.assertGreaterEqual(shown, applied)
+        self.assertAlmostEqual(applied, 123000.0, places=2)
+        self.assertTrue(self.vef.is_zero(invoice.amount_residual))
+        self._assert_credit_consumed(self.usd, line)
+
+    @freeze_time("2026-08-01 15:00:00")
+    def test_older_partially_used_credit_other_rate_keeps_the_invoice_rate(self):
+        """Con tasas distintas la brecha no es redondeo: se ofrece la divisa a la tasa de la factura."""
+        line = self._partially_used_credit(self.usd, 133.17, 900.0, 949.2226)
+        expected = self.vef.round(abs(line.amount_residual_currency) * 949.2226)
+        invoice = self._invoice("2026-08-01", 197557.71)
+        shown, applied = self._shown_and_applied(invoice, line)
+        self.assertAlmostEqual(shown, expected, places=2)
+        self.assertAlmostEqual(applied, expected, places=2)
+        self._assert_credit_consumed(self.usd, line)
+        self.assertTrue(self._exchange_entries(invoice))
 
     def test_usd_payment_exceeding_vef_invoice_leaves_payment_balance(self):
         """El pago (USD) vale más de lo que cubre la factura en VEF: se aplica
