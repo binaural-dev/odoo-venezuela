@@ -140,8 +140,7 @@ class TestExchangeMode89944(ExchangeNoteCommon):
                     review.l10n_ve_exchange_mode = mode
                 if correlative and not review._get_modifier("l10n_ve_exchange_note_correlative", "invisible"):
                     review.l10n_ve_exchange_note_correlative = correlative
-                review.l10n_ve_review_acknowledged = True
-            result = wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+            result = wizard.with_context(l10n_ve_payment_review=True, l10n_ve_payment_confirm=True).action_create_payments()
         self.fail("La revisión del pago no terminó.")
 
     def _pay(self, moves, payment_date, mode=None, amount=None, group_payment=None, correlative=None):
@@ -677,8 +676,7 @@ class TestExchangeMode89944(ExchangeNoteCommon):
 
         with Form(wizard) as review:
             review.l10n_ve_exchange_mode = "entry"
-            review.l10n_ve_review_acknowledged = True
-        result = wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+        result = wizard.with_context(l10n_ve_payment_review=True, l10n_ve_payment_confirm=True).action_create_payments()
         self.assertEqual(result["res_model"], wizard._name, "Otra opción: se vuelve a mostrar.")
         self.assertFalse(wizard.l10n_ve_review_changed)
         self.assertEqual(wizard.l10n_ve_exchange_mode_shown, "entry")
@@ -686,9 +684,7 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         self.assertAlmostEqual(abs(wizard.l10n_ve_exchange_native), 400.0, places=2)
         self.assertFalse(self._exchange_entries(invoice) or self._notes(invoice))
 
-        with Form(wizard) as review:
-            review.l10n_ve_review_acknowledged = True
-        wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+        wizard.with_context(l10n_ve_payment_review=True, l10n_ve_payment_confirm=True).action_create_payments()
         self.env.invalidate_all()
         self._assert_entry(invoice)
         self._assert_closed(invoice)
@@ -875,8 +871,7 @@ class TestExchangeMode89944(ExchangeNoteCommon):
             for mode in ("entry", "note"):
                 with Form(wizard) as review:
                     review.l10n_ve_exchange_mode = mode
-                    review.l10n_ve_review_acknowledged = True
-                wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+                wizard.with_context(l10n_ve_payment_review=True, l10n_ve_payment_confirm=True).action_create_payments()
         self._create_payments_reviewed(wizard, "note")
         self.env.invalidate_all()
         note = self._notes(invoice)
@@ -1007,8 +1002,7 @@ class TestExchangeMode89944(ExchangeNoteCommon):
             self.assertTrue(review.l10n_ve_exchange_foreign)
             self.assertEqual(review.l10n_ve_exchange_document, "Journal entry")
             self.assertTrue(review._get_modifier("l10n_ve_exchange_mode", "invisible"))
-            review.l10n_ve_review_acknowledged = True
-        wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+        wizard.with_context(l10n_ve_payment_review=True, l10n_ve_payment_confirm=True).action_create_payments()
 
         self.env.invalidate_all()
         self.assertIn(invoice.payment_state, ("paid", "in_payment"))
@@ -1039,7 +1033,6 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         with Form(wizard) as review:
             self.assertTrue(review.l10n_ve_exchange_native)
             self.assertFalse(review._get_modifier("l10n_ve_exchange_mode", "invisible"))
-            review.l10n_ve_review_acknowledged = True
-        wizard.with_context(l10n_ve_payment_review=True).action_create_payments()
+        wizard.with_context(l10n_ve_payment_review=True, l10n_ve_payment_confirm=True).action_create_payments()
         self.env.invalidate_all()
         self.assertTrue(self._notes(invoice))

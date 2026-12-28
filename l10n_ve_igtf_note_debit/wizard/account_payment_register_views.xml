@@ -66,7 +66,6 @@
 
             </xpath>
             <xpath expr="//field[@name='missing_account_partners']" position="after">
-                <field name="is_igtf" readonly="1" invisible="1" />
                 <div role="alert" class="alert alert-warning" invisible="igtf_note_debit_mode != 'debit_note' or not is_igtf">
                     <span class="fw-bold">This payment will generate an Automatic Debit Note for the IGTF amount perceived in the transaction</span>
                 </div>

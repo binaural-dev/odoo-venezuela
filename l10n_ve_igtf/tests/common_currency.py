@@ -156,7 +156,11 @@ class CurrencyFixtureCommon(TransactionCase):
                 form.currency_id = currency
             if move_type == "in_invoice":
                 type(self)._bill_counter += 1
-                form.name = f"PROV-WGT-{self._bill_counter:04d}"
+                # en una factura en la moneda de la compañía el número no es editable
+                try:
+                    form.name = f"PROV-WGT-{self._bill_counter:04d}"
+                except AssertionError:
+                    pass
                 # con más módulos instalados el formulario exige el número de control del proveedor
                 try:
                     form.correlative = f"12345698741256{self._bill_counter}"

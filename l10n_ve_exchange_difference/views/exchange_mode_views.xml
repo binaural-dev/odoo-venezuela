@@ -18,7 +18,7 @@
                        placeholder="Optional: it can be assigned later"
                        invisible="not l10n_ve_exchange_message or not l10n_ve_exchange_native or l10n_ve_exchange_mode != 'note' or not l10n_ve_exchange_correlative_allowed"/>
             </xpath>
-            <xpath expr="//field[@name='l10n_ve_review_acknowledged']/.." position="before">
+            <xpath expr="//div[@name='l10n_ve_review_block']" position="inside">
                 <div class="text-muted small mb-2"
                      invisible="not l10n_ve_exchange_message or l10n_ve_exchange_mode == l10n_ve_exchange_mode_shown">
                     The exchange difference will be recalculated with the selected option and shown again before saving.
