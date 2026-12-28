@@ -24,7 +24,7 @@
                     groups="account.group_account_manager"/>
                 <button name="action_tfhka_confirm_not_issued" string="Not issued by TFHKA" type="object"
                     invisible="tfhka_digitalization_state not in ('error', 'data_error') or not tfhka_sent_number"
-                    confirm="Did you check in The Factory HKA that this number was not issued? The document will be sent again."
+                    confirm="Did you check in The Factory HKA that this number was not issued? After this, the document can be sent again or corrected."
                     groups="account.group_account_manager"/>
             </xpath>
             <xpath expr="//group[@id='header_right_group']/label[1]" position="before">

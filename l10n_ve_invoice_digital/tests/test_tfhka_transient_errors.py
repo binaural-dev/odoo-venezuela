@@ -306,12 +306,17 @@ class TestTfhkaTransientErrors(TransactionCase):
 
     def test_f_not_issued_sends_it_again(self):
         """La 101 que tiene TFHKA es de otro sistema: solo puede saberlo una
-        persona, y al confirmarlo se envía con el siguiente número."""
+        persona. Al confirmarlo se le muestra ese número de control, y al
+        reintentar se envía con el siguiente número."""
         invoice, waiting, fake = self._blocked_by_guard()
         fake.docs[101]["transaccionId"] = "de-otro-sistema"
         with patch(POST, fake):
             invoice.action_tfhka_confirm_not_issued()
-            self.assertEqual(invoice.tfhka_digitalization_state, "queued")
+            self.assertIn("00-101", invoice.tfhka_digitalization_error)
+            self._tick()
+            self.assertEqual(invoice.tfhka_digitalization_state, "error")
+            self.assertEqual(fake.sent, [101])
+            invoice.action_tfhka_retry_digitalization()
             self._tick()
         self.assertEqual(invoice.tfhka_digitalization_state, "success")
         self.assertEqual(waiting.tfhka_digitalization_state, "success")
@@ -555,7 +560,8 @@ class TestTfhkaTransientErrors(TransactionCase):
         sent = list(fake.sent)
         with patch(POST, fake):
             invoice.action_tfhka_confirm_not_issued()
-        self.assertEqual(invoice.tfhka_digitalization_state, "none")
+            invoice.action_tfhka_retry_digitalization()
+        self.assertEqual(invoice.tfhka_digitalization_state, "error")
         self.assertFalse(invoice.tfhka_sent_number)
         self.assertEqual(fake.sent, sent)
 
@@ -573,7 +579,6 @@ class TestTfhkaTransientErrors(TransactionCase):
             with self.assertRaises(UserError):
                 invoice.button_draft()
             invoice.action_tfhka_confirm_not_issued()
-            self._tick()
         self.assertEqual(invoice.tfhka_digitalization_state, "data_error")
         invoice.button_draft()
         self.assertEqual(invoice.state, "draft")
@@ -745,6 +750,44 @@ class TestTfhkaTransientErrors(TransactionCase):
             invoice.action_tfhka_confirm_not_issued()
         self.assertEqual(invoice.tfhka_digitalization_state, "error")
         self.assertEqual(invoice.tfhka_sent_number, "101")
+
+    def test_number_that_is_always_rejected_has_a_way_out(self):
+        """En modo con pago el número es fijo: si TFHKA ya lo tiene de otro
+        documento, reintentar no sirve y hay que poder corregir la factura."""
+        self.company.digitalization_with_payment_tfhka = True
+        invoice = self._create_invoice()
+        invoice._tfhka_enqueue_digitalization()
+        fake = FakeTfhka(echo=False)
+        fake.accept(invoice.sequence_number, "de-otro-documento")
+        with patch(POST, fake):
+            self._tick()
+            self.assertEqual(invoice.tfhka_digitalization_state, "error")
+            with self.assertRaises(UserError):
+                invoice.button_draft()
+            invoice.action_tfhka_confirm_not_issued()
+            self._tick()
+        self.assertEqual(len(fake.sent), 1)
+        invoice.button_draft()
+        self.assertEqual(invoice.state, "draft")
+
+    def test_accounting_administrator_can_resolve_with_an_expired_token(self):
+        """Renovar el token escribe en la compañía, que un administrador de
+        contabilidad no puede modificar."""
+        invoice, _waiting, fake = self._blocked_by_guard()
+        self.company.write({"username_tfhka": "u", "password_tfhka": "p"})
+        user = new_test_user(self.env, login="tfhka_manager", groups="account.group_account_manager")
+
+        def post(url, json=None, headers=None, **kwargs):
+            if url.endswith("/Autenticacion"):
+                return _response(200, {"codigo": 200, "token": "new_token"})
+            if self.company.token_auth_tfhka != "new_token":
+                return _response(401, "unauthorized")
+            return fake(url, json=json, **kwargs)
+
+        with patch(POST, post):
+            invoice.with_user(user).action_tfhka_confirm_not_issued()
+        self.assertFalse(invoice.tfhka_sent_number)
+        self.assertEqual(self.company.token_auth_tfhka, "new_token")
 
     def test_issued_needs_a_control_number_and_a_confirmed_document(self):
         invoice, _waiting, _fake = self._blocked_by_guard()

@@ -387,29 +387,42 @@ class TestAccumulatedRate(ForeignRateTransactionCase):
         self.assertEqual(retention.control_number_tfhka, "00-%s" % number)
         self.assertEqual(fake.sent, [number])
 
-    def test_queued_retention_leaves_the_queue_when_cancelled_or_drafted(self):
-        """Un 502 antes de enviar la deja en cola: si se cancela o vuelve a
-        borrador, el cron no puede emitirla."""
-        for method in ("action_cancel", "action_draft"):
-            retention, fake = self._queued_retention()
+    def _retention_waiting_a_retry(self):
+        """Un 502 antes de enviar: vuelve a la cola sin número enviado."""
+        retention, fake = self._queued_retention()
 
-            def down(url, **kwargs):
-                return HTML_502
+        def down(url, **kwargs):
+            return HTML_502
 
-            with patch(POST, down):
-                self._tick()
-            self.assertEqual(retention.tfhka_digitalization_state, "queued", method)
-            self.assertFalse(retention.tfhka_sent_number)
-            # El mismo contexto con que la llama la factura de proveedor al
-            # volver a borrador.
-            getattr(retention.with_context(bypass_retention_lock=True), method)()
-            self.assertEqual(retention.tfhka_digitalization_state, "none", method)
-            # Aunque algo la dejara en cola, el cron no la toma.
-            retention.tfhka_digitalization_state = "queued"
-            with patch(POST, fake):
-                self._tick()
-            self.assertEqual(fake.sent, [], method)
-            retention.tfhka_digitalization_state = "none"
+        with patch(POST, down):
+            self._tick()
+        self.assertEqual(retention.tfhka_digitalization_state, "queued")
+        self.assertFalse(retention.tfhka_sent_number)
+        return retention, fake
+
+    def test_cancelled_retention_leaves_the_queue(self):
+        retention, fake = self._retention_waiting_a_retry()
+        retention.action_cancel()
+        self.assertEqual(retention.tfhka_digitalization_state, "none")
+        # Aunque algo la dejara en cola, el cron no la toma.
+        retention.tfhka_digitalization_state = "queued"
+        with patch(POST, fake):
+            self._tick()
+        self.assertEqual(fake.sent, [])
+
+    def test_recalculated_retention_is_sent_once_it_is_emitted_again(self):
+        """Recalcular la pasa a borrador y la vuelve a emitir: en borrador no
+        se envía, y después no se pierde de la cola."""
+        retention, fake = self._retention_waiting_a_retry()
+        retention.with_context(bypass_retention_lock=True).action_draft()
+        with patch(POST, fake):
+            self._tick()
+            self.assertEqual(fake.sent, [])
+            retention.with_context(bypass_retention_lock=True).action_post()
+            fake.last = int(retention.number) - 1
+            self._tick()
+        self.assertEqual(retention.tfhka_digitalization_state, "success", retention.tfhka_digitalization_error)
+        self.assertEqual(fake.sent, [int(retention.number)])
 
     def test_retention_being_sent_cannot_be_cancelled(self):
         retention, _fake = self._queued_retention()

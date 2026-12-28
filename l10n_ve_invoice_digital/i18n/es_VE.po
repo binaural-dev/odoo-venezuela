@@ -1712,15 +1712,6 @@ msgstr ""
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
-#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
-msgid ""
-"%(user)s confirmed that TFHKA did not issue number %(number)s. Queued again."
-msgstr ""
-"%(user)s confirmó que TFHKA no emitió el número %(number)s. Vuelve a la "
-"cola."
-
-#. module: l10n_ve_invoice_digital
-#. odoo-python
 #: code:addons/l10n_ve_invoice_digital/wizard/tfhka_issued_wizard.py:0
 msgid ""
 "%(user)s registered this document as issued by TFHKA with control number "
@@ -1734,11 +1725,11 @@ msgstr ""
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
 msgid ""
-"Did you check in The Factory HKA that this number was not issued? The "
-"document will be sent again."
+"Did you check in The Factory HKA that this number was not issued? After "
+"this, the document can be sent again or corrected."
 msgstr ""
-"¿Verificó en The Factory HKA que este número no se emitió? El documento se "
-"enviará de nuevo."
+"¿Verificó en The Factory HKA que este número no se emitió? Después el "
+"documento se podrá enviar de nuevo o corregir."
 
 #. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_issued_wizard__document_number
@@ -1855,12 +1846,6 @@ msgstr "Renombrado de %(old)s a %(new)s: TFHKA asignó %(old)s a otro documento.
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
-#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
-msgid "%(user)s confirmed that TFHKA did not issue number %(number)s."
-msgstr "%(user)s confirmó que TFHKA no emitió el número %(number)s."
-
-#. module: l10n_ve_invoice_digital
-#. odoo-python
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
 msgid "%(name)s is already the number of another confirmed document."
 msgstr "%(name)s ya es el número de otro documento confirmado."
@@ -1934,3 +1919,23 @@ msgid ""
 msgstr ""
 "The Factory HKA sí emitió el número %(number)s para este documento, con "
 "número de control %(control)s. Use «Emitido por TFHKA» para registrarlo."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid ""
+"%(user)s confirmed that TFHKA did not issue number %(number)s for this "
+"document. Retry the digitalization, or reset it to draft to correct it."
+msgstr ""
+"%(user)s confirmó que TFHKA no emitió el número %(number)s para este "
+"documento. Reintente la digitalización, o páselo a borrador para corregirlo."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid ""
+"TFHKA has that number with control number %(control)s: before retrying, make "
+"sure it belongs to another document."
+msgstr ""
+"TFHKA tiene ese número con el número de control %(control)s: antes de "
+"reintentar, asegúrese de que es de otro documento."

@@ -46,7 +46,7 @@ El número solo se descarta con un `codigo` 203 o 205. Aplica a facturas, notas,
 
 ### Requirement: Resolución manual de un envío sin confirmar
 
-Un documento en `error` o `data_error` con un envío sin confirmar DEBE (MUST) poder resolverse con «Emitido por TFHKA» (pide el número de control y lo registra sin enviarlo) o «No emitido por TFHKA» (lo devuelve a la cola). «Emitido» exige un número de control y un documento confirmado en Odoo. «No emitido» DEBE (MUST) consultar antes `/EstadoDocumento` y rechazarse si TFHKA tiene el documento con el mismo `transaccionId`. Solo DEBE (MUST) poder hacerlo un administrador de contabilidad, y queda anotado en el chatter. Hasta entonces el documento NO DEBE (MUST NOT) poder pasarse a borrador ni cancelarse.
+Un documento en `error` o `data_error` con un envío sin confirmar DEBE (MUST) poder resolverse con «Emitido por TFHKA» (pide el número de control y lo registra sin enviarlo) o «No emitido por TFHKA» (olvida ese envío y deja el documento en su estado, para reintentarlo, corregirlo o cancelarlo). «Emitido» exige un número de control y un documento confirmado en Odoo. «No emitido» DEBE (MUST) consultar antes `/EstadoDocumento` y rechazarse si TFHKA tiene el documento con el mismo `transaccionId`; si tiene ese número sin poder saber de quién es, DEBE (MUST) mostrar su número de control. Solo DEBE (MUST) poder hacerlo un administrador de contabilidad, y queda anotado en el chatter. Hasta entonces el documento NO DEBE (MUST NOT) poder pasarse a borrador ni cancelarse.
 
 #### Scenario: Sin permiso
 
@@ -58,6 +58,11 @@ Un documento en `error` o `data_error` con un envío sin confirmar DEBE (MUST) p
 - **WHEN** se pulsa «No emitido por TFHKA» y `/EstadoDocumento` devuelve el `transaccionId` del documento
 - **THEN** se muestra su número de control y el documento no se envía
 
+#### Scenario: TFHKA rechaza siempre el número
+
+- **WHEN** el número es fijo (modo con pago), TFHKA ya lo tiene de otro documento y se pulsa «No emitido por TFHKA»
+- **THEN** el documento no se reenvía solo y se puede pasar a borrador para corregirlo
+
 #### Scenario: El reenvío falla por un dato del documento
 
 - **WHEN** un documento sin confirmar pasa a `data_error` al reenviarse
@@ -65,7 +70,7 @@ Un documento en `error` o `data_error` con un envío sin confirmar DEBE (MUST) p
 
 ### Requirement: Un documento sin confirmar en Odoo no se envía ni detiene la cola
 
-Un documento cancelado en `error` o `data_error` NO DEBE (MUST NOT) detener su ámbito ni listarse en la alerta. Reintentar un documento en borrador o cancelado NO DEBE (MUST NOT) encolarlo, y el cron NO DEBE (MUST NOT) tomar un documento en cola que esté en borrador o cancelado. Una retención o guía en cola que se cancela o vuelve a borrador DEBE (MUST) salir de la cola; mientras se está enviando no se puede cancelar.
+Un documento cancelado en `error` o `data_error` NO DEBE (MUST NOT) detener su ámbito ni listarse en la alerta. Reintentar un documento en borrador o cancelado NO DEBE (MUST NOT) encolarlo, y el cron NO DEBE (MUST NOT) tomar un documento en cola que esté en borrador o cancelado. Una retención o guía en cola que se cancela DEBE (MUST) salir de la cola. Una retención en cola que vuelve a borrador conserva su lugar, para enviarse al emitirla de nuevo. Mientras se está enviando no se puede cancelar ni pasar a borrador.
 
 #### Scenario: Factura rechazada y cancelada
 
@@ -76,6 +81,11 @@ Un documento cancelado en `error` o `data_error` NO DEBE (MUST NOT) detener su �
 
 - **WHEN** una retención espera un reintento, sin envío pendiente de confirmar, y se cancela
 - **THEN** queda en `none` y no se emite
+
+#### Scenario: Retención en cola recalculada
+
+- **WHEN** se recalculan las retenciones de una factura cuya retención espera un reintento
+- **THEN** no se envía mientras está en borrador y se envía al emitirse de nuevo
 
 #### Scenario: Factura rechazada y devuelta a borrador
 
@@ -105,7 +115,7 @@ Al registrar el número que asignó TFHKA, si otro documento del mismo diario en
 
 ### Requirement: Renovación automática del token expirado
 
-Cuando una llamada a la API TFHKA (método `call_tfhka_api`, duplicado en factura, retención y guía) recibe HTTP 401, el sistema DEBE (MUST) regenerar el token con `generate_token_tfhka` y reintentar la misma llamada de forma recursiva sin límite de intentos; cualquier otro error HTTP o de conexión DEBE (MUST) abortar la operación con un `UserError`; si es un fallo transitorio, con un `TfhkaConnectionError`, que la cola reintenta (ver "Reintento de fallos transitorios de The Factory HKA"). En las respuestas HTTP 200 el éxito se determina por `codigo == "200"` **como cadena** (a diferencia de `generate_token_tfhka`, que compara `codigo` con el entero `200`), y el par `codigo == "203"` con `validaciones` se interpreta como "sin documentos previos" devolviendo 0 únicamente para el endpoint `ultimo_documento`; cualquier otro `codigo` DEBE (MUST) abortar con el mensaje y las validaciones de la API. Antes de cualquier llamada, la URL y el token de la compañía deben estar configurados (`get_base_url` / `get_token`).
+Cuando una llamada a la API TFHKA (método `call_tfhka_api`, duplicado en factura, retención y guía) recibe HTTP 401, el sistema DEBE (MUST) regenerar el token con `generate_token_tfhka` y reintentar la misma llamada una sola vez; cualquier otro error HTTP o de conexión DEBE (MUST) abortar la operación con un `UserError`; si es un fallo transitorio, con un `TfhkaConnectionError`, que la cola reintenta (ver "Reintento de fallos transitorios de The Factory HKA"). En las respuestas HTTP 200 el éxito se determina por `codigo == "200"` **como cadena** (a diferencia de `generate_token_tfhka`, que compara `codigo` con el entero `200`), y el par `codigo == "203"` con `validaciones` se interpreta como "sin documentos previos" devolviendo 0 únicamente para el endpoint `ultimo_documento`; cualquier otro `codigo` DEBE (MUST) abortar con el mensaje y las validaciones de la API. Antes de cualquier llamada, la URL y el token de la compañía deben estar configurados (`get_base_url` / `get_token`).
 
 #### Scenario: Token expirado
 

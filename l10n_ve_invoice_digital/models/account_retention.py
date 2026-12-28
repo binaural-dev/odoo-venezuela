@@ -75,7 +75,9 @@ class AccountRetention(models.Model):
         }
 
     def action_draft(self):
-        self._tfhka_leave_queue()
+        # Sigue en cola: el cron no toma borradores, y así no se pierde al
+        # recalcular retenciones, que la pasa a borrador y la vuelve a emitir.
+        self._tfhka_check_no_unconfirmed_emission()
         return super().action_draft()
 
     def action_cancel(self):

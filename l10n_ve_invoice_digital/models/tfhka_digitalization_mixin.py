@@ -671,8 +671,15 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         })
 
     def _tfhka_check_no_unconfirmed_emission(self):
-        """A document whose delivery is unconfirmed may already exist in TFHKA
-        with its current amounts: it cannot be edited nor cancelled."""
+        """A document being sent, or whose delivery is unconfirmed, may already
+        exist in TFHKA with its current amounts: it cannot be edited nor
+        cancelled."""
+        sending = self.filtered(lambda r: r.tfhka_digitalization_state == "processing")
+        if sending:
+            raise UserError(
+                _("%(names)s is being sent to TFHKA. Wait for the digitalization to finish.")
+                % {"names": ", ".join(sending.mapped("display_name"))}
+            )
         pending = self.filtered(lambda r: r.tfhka_sent_number and not r.is_digitalized)
         if pending:
             raise UserError(
@@ -685,15 +692,9 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             )
 
     def _tfhka_leave_queue(self):
-        """Call before resetting to draft or cancelling: the document stops
-        waiting for TFHKA, or raises if it may already be there."""
+        """Call before cancelling: the document stops waiting for TFHKA, or
+        raises if it may already be there."""
         self._tfhka_check_no_unconfirmed_emission()
-        sending = self.filtered(lambda r: r.tfhka_digitalization_state == "processing")
-        if sending:
-            raise UserError(
-                _("%(names)s is being sent to TFHKA. Wait for the digitalization to finish.")
-                % {"names": ", ".join(sending.mapped("display_name"))}
-            )
         self.filtered(lambda r: r.tfhka_digitalization_state == "queued").write({
             "tfhka_digitalization_state": "none",
             "tfhka_digitalization_error": False,
@@ -747,20 +748,23 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
 
     def action_tfhka_confirm_not_issued(self):
         """The user checked TFHKA and the document is not there: stop taking
-        the earlier unanswered attempts into account and queue it again. A
-        draft or cancelled document is not sent: it goes back to 'none' and
-        is queued when it is confirmed.
+        the earlier unanswered attempts into account.
+
+        The document is released, not queued: the user then retries, corrects
+        or cancels it. Queued, it would be locked again, and one that TFHKA
+        always rejects would have no way out.
 
         TFHKA is asked first: if it reports the number under this document's
-        own transaccionId, the user is mistaken and nothing is sent."""
+        own transaccionId, the user is mistaken and nothing changes."""
         self._tfhka_check_can_resolve_unconfirmed()
         number = self.tfhka_sent_number
         document_type, series = self._tfhka_document_identity()
         issued = self.env["tfhka.api.client"].get_document_state(
             self.company_id, document_type, number, series, origin=self
         )
+        control_number = issued.get("numeroControl")
         if (
-            issued.get("numeroControl")
+            control_number
             and self.tfhka_transaction_id
             and issued.get("transaccionId") == self.tfhka_transaction_id
         ):
@@ -769,21 +773,23 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                     "The Factory HKA did issue number %(number)s for this document, with control "
                     "number %(control)s. Use 'Issued by TFHKA' to register it."
                 )
-                % {"number": number, "control": issued["numeroControl"]}
+                % {"number": number, "control": control_number}
             )
-        if self.state in ("draft", "cancel"):
-            state = "none"
-            message = _("%(user)s confirmed that TFHKA did not issue number %(number)s.")
-        else:
-            state = "queued"
-            message = _("%(user)s confirmed that TFHKA did not issue number %(number)s. Queued again.")
+        message = _(
+            "%(user)s confirmed that TFHKA did not issue number %(number)s for this document. "
+            "Retry the digitalization, or reset it to draft to correct it."
+        ) % {"user": self.env.user.name, "number": number}
+        if control_number:
+            message += " " + _(
+                "TFHKA has that number with control number %(control)s: before retrying, make "
+                "sure it belongs to another document."
+            ) % {"control": control_number}
         self.write({
             "tfhka_sent_number": False,
-            "tfhka_digitalization_state": state,
-            "tfhka_digitalization_error": False,
+            "tfhka_digitalization_error": message,
             "tfhka_connection_retry_count": 0,
         })
-        self.message_post(body=message % {"user": self.env.user.name, "number": number})
+        self.message_post(body=message)
 
     def _tfhka_check_can_register_issued(self):
         self._tfhka_check_can_resolve_unconfirmed()

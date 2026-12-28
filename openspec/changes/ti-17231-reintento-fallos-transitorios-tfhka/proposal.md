@@ -14,7 +14,8 @@ Reintentar sin más no es seguro. En el modo normal el número se calcula como �
 - Un documento cancelado ya no detiene la cola. Un borrador o un cancelado no se puede reintentar: antes el botón lo emitía.
 - Con diarios que comparten numeración, si TFHKA asigna el número que tiene como nombre otra factura en cola, se intercambian los nombres. Un documento confirmado que no está en la cola conserva su número.
 - El número que aceptó TFHKA se guarda en `tfhka_document_number` (el mismo campo de 20.0). Las notas, las retenciones y el PDF lo usan, porque puede no coincidir con el nombre en Odoo.
-- Una retención o guía en cola sale de ella al cancelarla o volver a borrador.
+- Una retención o guía en cola sale de ella al cancelarla. En borrador no se envía.
+- «No emitido por TFHKA» libera el documento sin reenviarlo: la persona lo reintenta, lo corrige o lo cancela.
 - Migración: marca los documentos cuyo último envío quedó sin respuesta según `tfhka.api.log`.
 
 ## Impact

@@ -978,6 +978,7 @@ class TestStockPickingApiCalls(TransactionCase):
             self.assertEqual(picking.tfhka_digitalization_state, "error")
             self.assertEqual(picking.tfhka_sent_number, "2")
             picking.action_tfhka_confirm_not_issued()
+            picking.action_tfhka_retry_digitalization()
             self.env["stock.picking"]._tfhka_cron_process_queue()
         self.assertEqual(picking.tfhka_digitalization_state, "success", picking.tfhka_digitalization_error)
         self.assertEqual(fake.sent, [2] * 6)
