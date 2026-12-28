@@ -381,10 +381,11 @@ class AccountMove(models.Model):
 
 
     def action_debit_note_button(self):
-        action = ""
-        for picking in self:
-            action = picking.env.ref('account_debit_note.action_view_account_move_debit').read()[0]
-        return action
+        # _for_xml_id reads the action as superuser: billing users have no
+        # access to ir.actions.act_window (only Administration / Settings).
+        return self.env["ir.actions.act_window"]._for_xml_id(
+            "account_debit_note.action_view_account_move_debit"
+        )
     
     def write(self, vals):
         lines_before = {
