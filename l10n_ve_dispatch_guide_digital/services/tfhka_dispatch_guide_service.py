@@ -125,6 +125,13 @@ class TfhkaDispatchGuideService(models.AbstractModel):
             picking.control_number_tfhka = response.get("resultado").get("numeroControl")
             picking.is_digitalized = True
             picking._set_guide_number()
+            sent_number = picking.tfhka_sent_number
+            issued_number = self._get_issued_number(picking, response, sent_number)
+            if picking.guide_number and issued_number != sent_number:
+                sequence = self.env["ir.sequence"].sudo().search(
+                    [("code", "=", "guide.number"), ("company_id", "=", picking.company_id.id)]
+                )
+                picking.guide_number = sequence.get_next_char(int(issued_number))
             emission_date = fields.Datetime.now().strftime("%d/%m/%Y")
             picking.message_post(
                 body=_("Document successfully digitized on %(date)s") % {"date": emission_date},

@@ -1817,6 +1817,16 @@ msgstr "Un intento anterior de enviar el número %(number)s no tuvo respuesta y 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
+msgid ""
+"The Factory HKA issued this document with number %(issued)s, not with number "
+"%(sent)s, which Odoo sent."
+msgstr ""
+"The Factory HKA emitió este documento con el número %(issued)s, no con el "
+"%(sent)s, que envió Odoo."
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
 msgid "The Factory HKA had already issued number %(number)s for this document. It was registered without sending it again."
 msgstr "The Factory HKA ya había emitido el número %(number)s para este documento. Se registró sin volver a enviarlo."
 

@@ -963,6 +963,25 @@ class TestStockPickingApiCalls(TransactionCase):
         self.assertEqual(picking.control_number_tfhka, "00-00000002")
         self.assertTrue(picking.guide_number)
 
+    def test_guide_takes_the_number_assigned_by_tfhka(self):
+        """Si TFHKA asigna su propio número, la guía impresa debe llevar ese."""
+        self.registry_enter_test_mode()
+        sequence = self.env["ir.sequence"].search(
+            [("code", "=", "guide.number"), ("company_id", "=", self.company.id)]
+        )
+        sequence.write({"number_next_actual": 2})
+        fake = FakeTfhka()
+        fake.last = 1
+        fake.assigned = 98765
+        picking = self.create_picking()
+        self.validate_picking(picking)
+        with patch(POST, fake):
+            self.env["stock.picking"]._tfhka_cron_process_queue()
+        self.assertEqual(picking.tfhka_digitalization_state, "success", picking.tfhka_digitalization_error)
+        self.assertEqual(fake.sent, [2])
+        self.assertEqual(picking.guide_number, sequence.get_next_char(98765))
+        self.assertTrue([body for body in picking.message_ids.mapped("body") if "98765" in body])
+
     def test_guide_confirmed_as_not_issued_is_sent_again(self):
         self.registry_enter_test_mode()
         self.env["ir.sequence"].search(

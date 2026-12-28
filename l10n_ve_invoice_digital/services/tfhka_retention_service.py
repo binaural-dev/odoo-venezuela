@@ -144,6 +144,7 @@ class TfhkaRetentionService(models.AbstractModel):
     def _register_success(self, retention, response, document_number, validation_sequence=False):
         # Atómico: o queda registrado completo o no queda nada.
         with retention.env.cr.savepoint():
+            document_number = self._get_issued_number(retention, response, document_number)
             retention.is_digitalized = True
             retention.control_number_tfhka = response.get("resultado").get("numeroControl")
             retention.document_number_tfhka = str(document_number)

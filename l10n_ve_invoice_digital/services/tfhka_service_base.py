@@ -147,6 +147,29 @@ class TfhkaServiceBase(models.AbstractModel):
             )
         return False, last
 
+    def _get_issued_number(self, record, response, sent_number):
+        """Número con el que TFHKA emitió ``record``: el de la respuesta, no el
+        enviado. Al recibir un ``transaccionId`` TFHKA puede asignar el suyo, y
+        guardar el enviado dejaría en Odoo el número de otro documento fiscal.
+        Si difieren se avisa en el chatter. Sin número en la respuesta vale el
+        enviado."""
+        issued = str((response.get("resultado") or {}).get("numeroDocumento") or "").strip()
+        sent = str(sent_number or "")
+        # Como enteros: TFHKA puede devolverlo con ceros a la izquierda.
+        if not issued.isdigit() or (sent.isdigit() and int(issued) == int(sent)):
+            return sent_number
+        issued = str(int(issued))
+        if sent:
+            record.message_post(
+                body=_(
+                    "The Factory HKA issued this document with number %(issued)s, not with "
+                    "number %(sent)s, which Odoo sent."
+                )
+                % {"issued": issued, "sent": sent},
+                message_type="comment",
+            )
+        return issued
+
     def _is_number_taken_by_another(self, record, document_type, series, number):
         """``True`` si el log muestra que otro documento emitió ese número (la
         numeración es por tipo y serie, no por diario) *después* de que este

@@ -102,6 +102,25 @@ Un documento cancelado en `error` o `data_error` NO DEBE (MUST NOT) detener su �
 - **WHEN** se pasa a borrador una factura en `data_error` y se vuelve a confirmar
 - **THEN** solo entra a la cola al confirmarla
 
+### Requirement: Número asignado por The Factory HKA
+
+Odoo envía un `transaccionId`, y con él TFHKA puede asignar un número distinto del enviado. Si la respuesta de `/Emision` trae otro `numeroDocumento`, el sistema DEBE (MUST) registrar ese número y no el enviado, y anotar los dos en el chatter. Aplica a facturas y notas (`tfhka_document_number`), retenciones (`document_number_tfhka`) y guías (`guide_number`), también al recuperar un envío desde `tfhka.api.log`. Si la respuesta no trae número, vale el enviado.
+
+#### Scenario: TFHKA asigna otro número en modo con pago
+
+- **WHEN** Odoo envía el número de la factura y TFHKA la emite con otro
+- **THEN** la factura conserva su nombre, `tfhka_document_number` guarda el emitido y el chatter informa los dos
+
+#### Scenario: TFHKA asigna otro número a una retención o guía
+
+- **WHEN** TFHKA emite una retención o una guía con un número distinto del enviado
+- **THEN** el documento guarda el número emitido y el chatter informa los dos
+
+#### Scenario: El mismo número con ceros a la izquierda
+
+- **WHEN** TFHKA devuelve el número enviado con ceros a la izquierda
+- **THEN** no se trata como otro número
+
 ### Requirement: Registro con diarios que comparten numeración
 
 Al registrar el número que asignó TFHKA, si otro documento del mismo diario en cola tiene ese número como nombre, el sistema DEBE (MUST) intercambiar los nombres y anotarlo en el chatter de ese documento. Un documento confirmado que no está en la cola NO DEBE (MUST NOT) cambiar de número: si el índice único de la base no admite repetirlo, la emitida conserva el suyo y el chatter indica que no se pudo renombrar. El número que aceptó TFHKA se guarda siempre en `tfhka_document_number`, y es el que usan la descarga del PDF, el correo al cliente y el número de la factura afectada en notas y retenciones. La secuencia no vuelve sobre números ya usados.

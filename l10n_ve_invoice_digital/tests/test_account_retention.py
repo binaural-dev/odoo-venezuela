@@ -387,6 +387,18 @@ class TestAccumulatedRate(ForeignRateTransactionCase):
         self.assertEqual(retention.control_number_tfhka, "00-%s" % number)
         self.assertEqual(fake.sent, [number])
 
+    def test_number_assigned_by_tfhka_is_registered(self):
+        """Si TFHKA asigna su propio número, es el que hay que guardar: con él
+        se anula después la retención."""
+        retention, fake = self._queued_retention()
+        fake.assigned = int(retention.number) + 5
+        with patch(POST, fake):
+            self._tick()
+        self.assertEqual(retention.tfhka_digitalization_state, "success", retention.tfhka_digitalization_error)
+        self.assertEqual(fake.sent, [int(retention.number)])
+        self.assertEqual(retention.document_number_tfhka, str(fake.assigned))
+        self.assertTrue([body for body in retention.message_ids.mapped("body") if str(fake.assigned) in body])
+
     def _retention_waiting_a_retry(self):
         """Un 502 antes de enviar: vuelve a la cola sin número enviado."""
         retention, fake = self._queued_retention()

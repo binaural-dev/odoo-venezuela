@@ -36,7 +36,8 @@ class FakeTfhka:
     """Imprenta simulada. ``emision`` es la cola de respuestas de /Emision
     (una excepción se lanza); agotada, responde éxito. ``last`` es lo que devuelve /UltimoDocumento y
     ``docs`` lo que devuelve /EstadoDocumento (``state_answer`` lo reemplaza).
-    Con ``echo=False`` la imprenta no dice de qué transacción es un documento."""
+    Con ``echo=False`` la imprenta no dice de qué transacción es un documento.
+    ``assigned`` es el número con que emite, si no es el recibido."""
 
     def __init__(self, emision=(), accepts_before_failing=False, echo=True):
         self.emision = list(emision)
@@ -46,6 +47,7 @@ class FakeTfhka:
         self.sent = []
         self.docs = {}
         self.state_answer = None
+        self.assigned = None
         self.last_queries = 0
 
     def accept(self, number, transaction_id):
@@ -82,8 +84,11 @@ class FakeTfhka:
                 return answer
             if number in self.docs:
                 return _response(200, {"codigo": "201", "mensaje": "Documento duplicado"})
-            self.accept(number, identification["transaccionId"])
-            return _response(200, {"codigo": "200", "resultado": {"numeroControl": "00-%s" % number}})
+            issued = self.assigned or number
+            self.accept(int(issued), identification["transaccionId"])
+            return _response(200, {"codigo": "200", "resultado": {
+                "numeroControl": "00-%s" % int(issued), "numeroDocumento": str(issued),
+            }})
         return _response(200, {"codigo": "200"})
 
 
@@ -784,6 +789,68 @@ class TestTfhkaTransientErrors(TransactionCase):
             self._tick()
         self.assertEqual(invoice.tfhka_digitalization_state, "success")
         self.assertEqual(fake.sent, [101, 101])
+
+    def _notices_of(self, record, number):
+        return [body for body in record.message_ids.mapped("body") if number in body]
+
+    def test_number_assigned_by_tfhka_is_registered_with_payment_mode(self):
+        """Con un ``transaccionId`` TFHKA puede asignar su propio número. En
+        modo con pago la factura conserva el suyo, pero el PDF y las notas
+        deben usar el emitido."""
+        self.company.digitalization_with_payment_tfhka = True
+        invoice = self._queued_invoice()
+        name = invoice.name
+        fake = FakeTfhka()
+        fake.assigned = 98765
+        with patch(POST, fake):
+            self._tick()
+        self.assertEqual(invoice.tfhka_digitalization_state, "success", invoice.tfhka_digitalization_error)
+        self.assertEqual(fake.sent, [invoice.sequence_number])
+        self.assertEqual(invoice.name, name)
+        self.assertEqual(invoice._get_tfhka_document_number(), "98765")
+        self.assertTrue(self._notices_of(invoice, "98765"))
+
+    def test_number_assigned_by_tfhka_renames_in_normal_mode(self):
+        invoice = self._queued_invoice()
+        fake = FakeTfhka()
+        fake.assigned = 98765
+        with patch(POST, fake):
+            self._tick()
+        self.assertEqual(fake.sent, [101])
+        self.assertEqual(invoice.tfhka_document_number, "98765")
+        self.assertEqual(invoice.sequence_number, 98765)
+
+    def test_same_number_with_leading_zeros_is_not_another_number(self):
+        invoice = self._queued_invoice()
+        fake = FakeTfhka()
+        fake.assigned = "00000101"
+        with patch(POST, fake):
+            self._tick()
+        self.assertEqual(invoice.tfhka_document_number, "101")
+        self.assertFalse(self._notices_of(invoice, "00000101"))
+        self.assertEqual(invoice.sequence_number, 101)
+
+    def test_number_assigned_by_tfhka_is_recovered_from_the_log(self):
+        """El proceso murió después de guardar la respuesta: se registra desde
+        el log, también con el número emitido."""
+        self.company.digitalization_with_payment_tfhka = True
+        invoice = self._queued_invoice()
+        log = self.env["tfhka.api.log"].create({
+            "company_id": self.company.id,
+            "endpoint": "/Emision",
+            "res_model": invoice._name,
+            "res_id": invoice.id,
+            "success": True,
+            "request_payload": json.dumps({"documentoElectronico": {"encabezado": {
+                "identificacionDocumento": {"numeroDocumento": str(invoice.sequence_number)},
+            }}}),
+            "response_payload": json.dumps({"codigo": "200", "resultado": {
+                "numeroControl": "00-98765", "numeroDocumento": "98765",
+            }}),
+        })
+        invoice._tfhka_reconcile_success_from_log(log)
+        self.assertEqual(invoice.tfhka_document_number, "98765")
+        self.assertEqual(invoice.correlative, "00-98765")
 
     def test_mail_shows_the_number_issued_by_tfhka(self):
         invoice = self._create_invoice()

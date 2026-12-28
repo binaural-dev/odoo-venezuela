@@ -187,6 +187,7 @@ class TfhkaDocumentService(models.AbstractModel):
     def _register_success(self, invoice, response, document_number):
         # Atómico: o queda registrado completo o no queda nada.
         with invoice.env.cr.savepoint():
+            document_number = self._get_issued_number(invoice, response, document_number)
             invoice.is_digitalized = True
             invoice.tfhka_document_number = str(document_number) if document_number else False
             invoice.message_post(
