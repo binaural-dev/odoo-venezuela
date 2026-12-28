@@ -207,7 +207,10 @@ class PosConfig(models.Model):
         method with both cross journals set for one of its foreign currencies
         will need the accounts listed by
         ``pos.session._get_cross_move_missing_accounts`` (on opening, with the
-        foreign cash drawer's opening difference, and on closing). Without them
+        foreign cash drawer's opening difference, and on closing). The cash of
+        a currency with its own cash journal does not cross, but it needs the
+        accounts of that journal
+        (``pos.session._get_foreign_cash_journal_missing_accounts``). Without them
         the cross move used to be built with a NULL ``account_id`` and the
         opening crashed on ``account_move_line_check_accountable_required_fields``.
         """
@@ -219,16 +222,19 @@ class PosConfig(models.Model):
             f"- {method.name} ({setting.currency_id.name}) → {account}"
             for method in self.payment_method_ids
             for setting in method.currency_setting_ids
-            if session._is_cross_move_eligible(method, setting.currency_id)
-            for account in session._get_cross_move_missing_accounts(
-                method, setting.currency_id
+            for account in (
+                session._get_cross_move_missing_accounts(method, setting.currency_id)
+                if session._is_cross_move_eligible(method, setting.currency_id)
+                else session._get_foreign_cash_journal_missing_accounts(
+                    method, setting.currency_id
+                )
             )
         ]
         if missing:
             raise ValidationError(
                 _(
-                    "The session cannot be opened: the cross move of these "
-                    "payment methods needs accounts that are not set:\n%(accounts)s\n"
+                    "The session cannot be opened: the journals of these payment "
+                    "methods and currencies need accounts that are not set:\n%(accounts)s\n"
                     "Set them in Accounting > Configuration > Journals.",
                     accounts="\n".join(missing),
                 )
