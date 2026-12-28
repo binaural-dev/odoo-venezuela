@@ -172,6 +172,47 @@ class TestOutstandingWidgetAmount(CurrencyFixtureCommon):
         self._assert_credit_consumed(self.usd, line)
         self.assertTrue(self._exchange_entries(invoice))
 
+    def _partially_used_later_credit(self, credit_rate, invoice_rate, first_date="2026-08-01"):
+        """Crédito de 133,17 USD del 01-08, ya usado en 3.410,94 Bs."""
+        set_rate(self.env, self.usd, "2026-07-01", self.company, invoice_rate)
+        set_rate(self.env, self.usd, "2026-08-01", self.company, credit_rate)
+        line = self._outstanding_line(self.bank["USD"], 133.17, self.usd, "2026-08-01")
+        self._invoice(first_date, 3410.94).js_assign_outstanding_line(line.id)
+        return line
+
+    @freeze_time("2026-08-01 15:00:00")
+    def test_later_partially_used_credit_keeps_its_own_rate(self):
+        """Misma tasa en el pago y la factura (mismo día o posterior): el crédito ya usado se cruza con la tasa
+        original del pago, no con la de su residual redondeado, así no aparece diferencial."""
+        for invoice_date in ("2026-08-01", "2026-07-01"):
+            for amount in (24598.78, 49202.31, 73796.34, 94707.71, 98399.87):
+                with self.subTest(invoice_date=invoice_date, amount=amount), self.env.cr.savepoint():
+                    line = self._partially_used_later_credit(949.2226, 949.2226)
+                    booked, booked_usd = abs(line.amount_residual), abs(line.amount_residual_currency)
+                    invoice = self._invoice(invoice_date, amount)
+                    shown, applied = self._shown_and_applied(invoice, line)
+                    self.assertAlmostEqual(shown, booked, places=2)
+                    self.assertAlmostEqual(applied, amount, places=2)
+                    self.assertFalse(self._exchange_entries(invoice).line_ids.filtered("balance"))
+                    self.assertAlmostEqual(abs(line.amount_residual), booked - amount, places=2)
+                    self.assertAlmostEqual(abs(line.amount_residual_currency),
+                                           booked_usd - self.usd.round(amount / 949.2226), places=2)
+
+    @freeze_time("2026-08-01 15:00:00")
+    def test_later_partially_used_credit_other_rate(self):
+        """Pago posterior con tasa distinta: se consume a la tasa del pago, parcial y totalmente, sin diferencial."""
+        for amount in (24598.78, 73796.34, 197557.71):
+            with self.subTest(amount=amount), self.env.cr.savepoint():
+                line = self._partially_used_later_credit(960.0, 949.2226, "2026-07-01")
+                booked, booked_usd = abs(line.amount_residual), abs(line.amount_residual_currency)
+                invoice = self._invoice("2026-07-01", amount)
+                shown, applied = self._shown_and_applied(invoice, line)
+                self.assertAlmostEqual(shown, booked, places=2)
+                self.assertAlmostEqual(applied, min(amount, booked), places=2)
+                self.assertFalse(self._exchange_entries(invoice).line_ids.filtered("balance"))
+                used_usd = min(booked_usd, self.usd.round(amount / 960.0))
+                self.assertAlmostEqual(abs(line.amount_residual_currency), booked_usd - used_usd, places=2)
+
     def test_usd_payment_exceeding_vef_invoice_leaves_payment_balance(self):
         """El pago (USD) vale más de lo que cubre la factura en VEF: se aplica
         solo lo de la factura y el resto del pago queda disponible."""
