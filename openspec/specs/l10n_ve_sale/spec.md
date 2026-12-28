@@ -180,6 +180,15 @@ Cada línea (`sale.order.line`) DEBE (MUST) calcular `foreign_price`: si la mone
 - **WHEN** una orden en VES con IVA incluido se factura
 - **THEN** `foreign_untaxed_total` y `foreign_total_billed` de la orden coinciden con la base y el total alternos de la factura (`test_09`)
 
+### Requirement: Cambiar la lista de precios no modifica la orden guardada
+
+El `onchange` de `pricelist_id` DEBE (MUST) recalcular los precios sobre el formulario en edición y no escribir en la orden guardada ni publicar mensajes antes de guardar.
+
+#### Scenario: Cambio de lista de precios sin guardar
+
+- **WHEN** se cambia la lista de precios de una orden guardada y no se guarda
+- **THEN** la orden en base de datos conserva sus precios (`test_12`)
+
 ### Requirement: Recalculo de precio unitario al cambiar la moneda de la orden
 
 El cómputo de `price_unit` de la línea DEBE (MUST) dispararse también al cambiar `order_id.currency_id`, preservando sin recalcular las líneas con precio fijado manualmente (`technical_price_unit` distinto de `price_unit`, salvo contexto `force_price_recomputation`), las líneas con cantidad ya facturada (`qty_invoiced > 0`) y las líneas de gasto con política de costo.

@@ -533,9 +533,32 @@ Las líneas de `sale.order.line` y `purchase.order.line` cuyos impuestos sean to
 - **WHEN** se calculan sus montos y luego se factura
 - **THEN** la orden muestra base 0,36, IVA 0,05 y total 0,41, lo mismo que su factura (el núcleo daba 0,35 + 0,06) (`test_10` de `l10n_ve_sale`)
 
+### Requirement: La orden y su factura calculan los montos con la misma regla
+
+Las líneas de documento (orden de venta, orden de compra y factura) DEBEN (MUST) calcular los montos en moneda de la compañía desde la base redondeada en la moneda del documento convertida con la tasa de la factura, y el impuesto sobre esa base convertida (`account.tax._apply_tax_on_company_base`). El resumen en moneda alterna de una orden y de una factura sin guardar DEBE (MUST) coincidir con el de la factura publicada.
+
+#### Scenario: Orden facturada
+
+- **WHEN** una orden en VEF, USD o EUR se factura, con IVA incluido o excluido y redondeo por línea o global
+- **THEN** la base, el IVA y el total en moneda de la compañía y alterna de la orden coinciden con los de su factura (`test_11` y `test_14` de `l10n_ve_sale`)
+
+#### Scenario: Factura sin guardar
+
+- **WHEN** se edita una factura en el formulario sin guardarla
+- **THEN** `tax_totals` muestra los mismos montos alternos que tendrá al guardarse (`test_13`)
+
+### Requirement: Impuesto alterno que redondea a cero
+
+En una factura en la moneda alterna, el apunte de impuesto DEBE (MUST) llevar en moneda alterna su propio `amount_currency`. En las demás monedas, con redondeo por línea, cuando el cálculo alterno de un apunte de impuesto da cero, se toma la conversión del impuesto en moneda de la compañía; `tax_totals` DEBE (MUST) mostrar el mismo valor.
+
+#### Scenario: Factura en USD con impuesto de céntimos
+
+- **WHEN** el IVA de una factura en USD redondea a 0,00 USD y su equivalente en VEF no es cero
+- **THEN** el apunte de impuesto registra 0,00 en moneda alterna (`test_14`)
+
 ### Requirement: base_amount por grupo de impuesto coincide con el balance real
 
-Cuando una factura (`account.move`, `out_invoice`/`in_invoice`/`out_refund`/`in_refund`) tiene dos o más grupos de impuesto (`account.tax.group`) distintos, `_fix_base_amount_for_multi_currency` DEBE (MUST) reportar en `tax_totals` un `base_amount` (moneda de la compañía) por cada `tax_group` que coincida, al céntimo, con la suma real del `balance` de las líneas de producto (`account.move.line`, `display_type='product'`) que pagan ese impuesto -- directamente o, para un impuesto tipo 'group', a través de sus `children_tax_ids`.
+Cuando una factura (`account.move`, `out_invoice`/`in_invoice`/`out_refund`/`in_refund`) tiene dos o más grupos de impuesto (`account.tax.group`) distintos, el sistema DEBE (MUST) reportar en `tax_totals` un `base_amount` (moneda de la compañía) por cada `tax_group` que coincida, al céntimo, con la suma real del `balance` de las líneas de producto (`account.move.line`, `display_type='product'`) que pagan ese impuesto -- directamente o, para un impuesto tipo 'group', a través de sus `children_tax_ids`.
 
 Esto aplica a TODOS los grupos por igual, incluido el último: ningún grupo se calcula como "el remanente" del resto (`subtotal['base_amount']` menos la suma de los demás grupos). Esa resta, usada en una versión anterior de este fix, arrastra a un grupo cualquier balance que no pertenezca a NINGÚN grupo (una línea sin impuesto, posible con `unique_tax` desactivado) y descuenta dos veces el balance de una línea que sí pertenece a DOS grupos distintos (impuesto legítimo: la misma base paga dos impuestos, cada grupo debe reportarla completa, no repartida). Como respaldo defensivo, si no se pueden identificar las líneas propias de un grupo puntual (`tg_lines` vacío, setup de impuestos exótico), el sistema recurre al reparto proporcional del diferencial agregado solo para ese grupo.
 
