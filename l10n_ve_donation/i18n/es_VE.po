@@ -1767,3 +1767,21 @@ msgstr "Crear operaciones de donación"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_donation.stock_picking_form_view_donation
 msgid "Go to Settings"
 msgstr "Ir a Ajustes"
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+msgid "a donation location of the operation type %s (use the Create Donation Operations button)"
+msgstr "una ubicación de donación en el tipo de operación %s (use el botón «Crear operaciones de donación»)"
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+msgid "the account of the location %s, which is not a donation expense account"
+msgstr "la cuenta de la ubicación %s, que no es una cuenta de gasto de donaciones"
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+msgid "the account of the location %s, which is not one of the Received Donations Accounts"
+msgstr "la cuenta de la ubicación %s, que no es una de las Cuentas de donaciones recibidas"

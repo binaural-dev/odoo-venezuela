@@ -45,31 +45,75 @@ class StockWarehouse(models.Model):
     # ------------------------------------------------------------------
     # Pending configuration notice
     # ------------------------------------------------------------------
+    def _is_donation_location(self, location):
+        """The location can be the donation location of this warehouse: an
+        Inventory Loss location under the view location of the warehouse. The
+        locations of other places (Partners/Vendors, Inventory adjustment...)
+        are shared with the rest of the company and must never carry a
+        donation account."""
+        self.ensure_one()
+        return bool(
+            location
+            and location.usage == "inventory"
+            and location.parent_path
+            and self.view_location_id.parent_path
+            and location.parent_path.startswith(self.view_location_id.parent_path)
+        )
+
     def _get_donation_missing_configuration(self):
         """Return the list of configuration items of the donation warehouse
-        that are still missing: accounts of the company (In-Kind Donation
-        Expense Account, Received Donations Accounts) and the account of each
-        donation location (the destination of the donation delivery and the
-        origin of the donation reception)."""
+        that are still pending: the accounts of the company (In-Kind Donation
+        Expense Account, Received Donations Accounts) and, for the donation
+        location of each operation type (the destination of the delivery and
+        the origin of the reception), that it is a donation location of the
+        warehouse and that its account is set and is a coherent one: an expense
+        account for the delivery, one of the received donations accounts for
+        the reception. It is not a stored field: it is evaluated when it is
+        read, so it follows the accounts of the locations without depending on
+        them."""
         self.ensure_one()
         missing = []
         company = self.company_id
         if not company.donation_account_id:
             missing.append(_("the In-Kind Donation Expense Account of the company"))
-        if not company.donation_income_account_ids:
+        income_accounts = company.donation_income_account_ids
+        if not income_accounts:
             missing.append(_("the Received Donations Accounts of the company"))
-        picking_types = self._get_donation_picking_types()
-        locations = (
-            picking_types.filtered(lambda t: t.code == "outgoing").default_location_dest_id
-            | picking_types.filtered(lambda t: t.code == "incoming").default_location_src_id
-        )
-        for location in locations.filtered(lambda l: not l.valuation_account_id):
-            missing.append(_("the account of the location %s", location.display_name))
+        expense_accounts = company.donation_expense_account_ids
+        for picking_type in self._get_donation_picking_types():
+            outgoing = picking_type.code == "outgoing"
+            location = (
+                picking_type.default_location_dest_id if outgoing
+                else picking_type.default_location_src_id
+            )
+            if not self._is_donation_location(location):
+                missing.append(_(
+                    "a donation location of the operation type %s (use the Create Donation "
+                    "Operations button)", picking_type.display_name,
+                ))
+                continue
+            account = location.valuation_account_id
+            if not account:
+                missing.append(_("the account of the location %s", location.display_name))
+            elif outgoing and (
+                account in income_accounts
+                or (expense_accounts and account not in expense_accounts)
+            ):
+                missing.append(_(
+                    "the account of the location %s, which is not a donation expense account",
+                    location.display_name,
+                ))
+            elif not outgoing and income_accounts and account not in income_accounts:
+                missing.append(_(
+                    "the account of the location %s, which is not one of the Received "
+                    "Donations Accounts", location.display_name,
+                ))
         return missing
 
     @api.depends(
         "is_donation_warehouse",
         "company_id.donation_account_id",
+        "company_id.donation_expense_account_ids",
         "company_id.donation_income_account_ids",
     )
     def _compute_donation_config_warning(self):
@@ -106,7 +150,7 @@ class StockWarehouse(models.Model):
 
     def _get_donation_location_vals(self, name, valuation_account):
         self.ensure_one()
-        vals = {
+        return {
             "name": name,
             "usage": "inventory",
             "location_id": self.view_location_id.id,
@@ -115,15 +159,6 @@ class StockWarehouse(models.Model):
             # initial-account suggestion of stock.location.
             "valuation_account_id": valuation_account.id if valuation_account else False,
         }
-        return self._copy_donation_subsidiary(vals, "stock.location")
-
-    def _copy_donation_subsidiary(self, vals, model_name):
-        """With the subsidiary modules installed, what is created takes the
-        subsidiary of the warehouse."""
-        self.ensure_one()
-        if "subsidiary_id" in self._fields and "subsidiary_id" in self.env[model_name]._fields:
-            vals["subsidiary_id"] = self.subsidiary_id.id
-        return vals
 
     def _get_donation_received_account(self):
         """The received donations account, only when the company has one."""
@@ -154,6 +189,12 @@ class StockWarehouse(models.Model):
                     "default_location_dest_id" if code == "outgoing" else "default_location_src_id"
                 )
                 location = picking_type[location_field] if picking_type else Location
+                if location and not warehouse._is_donation_location(location):
+                    # Not a donation location (e.g. Partners/Vendors or
+                    # Inventory adjustment, shared with the whole company):
+                    # it is replaced by the own one, never reused nor given
+                    # a donation account.
+                    location = Location
                 if not location:
                     location = Location.search([
                         ("usage", "=", "inventory"),
@@ -166,10 +207,16 @@ class StockWarehouse(models.Model):
                     )
                 elif not location.active:
                     location.active = True
+                if account and not location.valuation_account_id:
+                    # Completes an empty account, never overwrites one: a
+                    # change of the account of the company is not propagated
+                    # to a location that already has one (it would change
+                    # the account of movements not yet closed).
+                    location.valuation_account_id = account
                 if picking_type:
                     if not picking_type.active:
                         picking_type.active = True
-                    if not picking_type[location_field]:
+                    if picking_type[location_field] != location:
                         picking_type[location_field] = location
                     continue
                 vals = {
@@ -190,7 +237,7 @@ class StockWarehouse(models.Model):
                         default_location_src_id=location.id,
                         default_location_dest_id=warehouse.lot_stock_id.id,
                     )
-                PickingType.create(warehouse._copy_donation_subsidiary(vals, "stock.picking.type"))
+                PickingType.create(vals)
 
     def action_create_donation_operations(self):
         """Complete the operation types and locations of an already marked
@@ -202,20 +249,35 @@ class StockWarehouse(models.Model):
         return True
 
     def _archive_donation_operations(self):
+        """Archive the operation types of the warehouse and the donation
+        locations that have no movements. A location with movements stays
+        active: the periodic inventory closing of the core searches the
+        locations without archived ones, so archiving it would leave the
+        donations already made, and not yet closed, out of the closing (their
+        value would go to the inventory variation)."""
+        Move = self.env["stock.move"].sudo()
         for warehouse in self:
             picking_types = warehouse._get_donation_picking_types()
             locations = (
                 picking_types.filtered(lambda t: t.code == "outgoing").default_location_dest_id
                 | picking_types.filtered(lambda t: t.code == "incoming").default_location_src_id
-            ).filtered(lambda l: l.usage == "inventory" and l.get_warehouse() == warehouse)
+            ).filtered(warehouse._is_donation_location)
+            moves = Move.search([
+                "|",
+                ("location_id", "in", locations.ids),
+                ("location_dest_id", "in", locations.ids),
+            ])
+            used = moves.location_id | moves.location_dest_id
             picking_types.active = False
-            locations.active = False
+            (locations - used).active = False
 
     def _check_no_pending_donation_pickings(self):
         picking_types = self.env["stock.picking.type"]
         for warehouse in self:
             picking_types |= warehouse._get_donation_picking_types()
-        pending = self.env["stock.picking"].search_count([
+        # sudo: the count must include the transfers of every branch, whatever
+        # the record rules of the user that unmarks the warehouse.
+        pending = self.env["stock.picking"].sudo().search_count([
             ("picking_type_id", "in", picking_types.ids),
             ("state", "not in", ("done", "cancel")),
         ])
