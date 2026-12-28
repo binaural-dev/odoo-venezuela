@@ -18,10 +18,26 @@ registry.category("web_tour.tours").add("l10n_ve_pos_debit_note_tour", {
         { trigger: ".ticket-screen .order-row:contains(ND-ORIGEN)", run: "click" },
         { trigger: ".l10n_ve_debit_note_button" },
         { trigger: ".l10n_ve_debit_note_button", run: "click" },
-        { trigger: ".modal input[placeholder=Concepto]", run: "edit Gasto de envio" },
-        { trigger: ".modal input[inputmode=decimal]", run: "edit 10" },
+        { trigger: ".modal input[placeholder=Concepto]", run: "edit Gasto equivocado" },
+        { trigger: ".modal input[inputmode=decimal]", run: "edit 9900" },
         { trigger: ".modal-footer button:contains(Confirmar)", run: "click" },
+        { trigger: ".product-screen .orderline:contains(Gasto equivocado)" },
+        { trigger: ".l10n_ve_edit_debit_concept", run: "click" },
+        { trigger: ".modal:contains(Editar concepto) input[placeholder=Concepto]:value(Gasto equivocado)" },
+        {
+            // El separador decimal depende del idioma del usuario.
+            trigger: ".modal input[inputmode=decimal]",
+            run: ({ anchor }) => {
+                if (!/^99[.,]00$/.test(anchor?.value)) {
+                    throw new Error(`Monto sin formato: ${anchor?.value}`);
+                }
+            },
+        },
+        { trigger: ".modal input[placeholder=Concepto]", run: "edit Gasto de envio" },
+        { trigger: ".modal input[inputmode=decimal]", run: "edit 1000" },
+        { trigger: ".modal-footer button:contains(Guardar)", run: "click" },
         { trigger: ".product-screen .orderline:contains(Gasto de envio)" },
+        { trigger: ".product-screen:not(:has(.orderline:contains(Gasto equivocado)))" },
         { trigger: ".product-screen:contains(36.5)" },
         { trigger: ".product-screen .pay-order-button", run: "click" },
         { trigger: ".payment-screen .paymentmethod:contains(C Combined Cash)", run: "click" },

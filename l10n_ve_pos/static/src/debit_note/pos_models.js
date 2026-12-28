@@ -9,6 +9,15 @@ import { patch } from "@web/core/utils/patch";
 // Toda conversión caja <-> alterna de una nota de débito (líneas, totales y
 // pagos) usa la tasa de la factura afectada en vez de la del día.
 patch(PosOrder.prototype, {
+    // Solo mientras no se cobre: después la línea ya está en la factura.
+    get debitConceptLine() {
+        const concept = this.config.debit_note_product_id;
+        if (!this.debit_origin_order_id || this.finalized || !concept) {
+            return null;
+        }
+        return this.lines.find((line) => line.product_id?.id === concept.id) || null;
+    },
+
     // Se bloquea aquí: si el servidor la rechazara, la orden quedaría trabada en la cola.
     canBeValidated() {
         if (
