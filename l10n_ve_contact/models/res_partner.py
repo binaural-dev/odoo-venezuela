@@ -349,7 +349,21 @@ class ResPartner(models.Model):
                     record.check_duplicate_email(vals.get("email"))
         return res
 
-    def _check_vat(self):
+    @api.model
+    def _run_vat_checks(self, country, vat, partner_name="", validation="error"):
+        """Stable contract between versions (base_vat in v19, base in v20): the
+        native validation of the VAT is for the contacts that are not
+        Venezuelan. The legal data of Venezuela (RIF, CI, passport) is ours
+        and is checked by ``_check_vat_format_by_prefix``: the native
+        ``check_vat_ve`` asks for a letter plus 9 digits and would block the
+        Venezuelans, whose ``vat`` holds only digits."""
+        if country and country == self.env.ref("base.ve", raise_if_not_found=False):
+            return vat, False
+        return super()._run_vat_checks(
+            country, vat, partner_name=partner_name, validation=validation
+        )
+
+    def _check_vat_ve_digits(self):
         pattern = "^[0-9]*$"
         for record in self:
             if record.vat:
@@ -365,8 +379,14 @@ class ResPartner(models.Model):
             prefix_vat (string): prefix of the vat number (V)
             vat (string): vat number of the person, this number is unique in Venezuela
         """
-        if self.vat and not self.name and self.prefix_vat in ["V", "E"]:
-            self._check_vat()
+        venezuela = self.env.ref("base.ve", raise_if_not_found=False)
+        if (
+            self.vat
+            and not self.name
+            and self.prefix_vat in ["V", "E"]
+            and self.country_id == venezuela
+        ):
+            self._check_vat_ve_digits()
             name, flag = binaural_cne_query.get_default_name_by_vat(self, self.prefix_vat, self.vat)
             if not flag:
                 return
