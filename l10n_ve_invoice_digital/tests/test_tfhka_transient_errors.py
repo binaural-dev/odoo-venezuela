@@ -399,6 +399,64 @@ class TestTfhkaTransientErrors(TransactionCase):
             self.env["tfhka.document.service"]._register_success(invoice, {}, "999")
         self.assertFalse(invoice.is_digitalized)
 
+    def _shared_numbering_queue(self):
+        """Dos diarios con la misma numeración: dos facturas en el segundo
+        diario y una posterior en el primero, que la cola procesa antes."""
+        self.journal2.sequence_id = self.journal.sequence_id
+        self.journal.sequence_id.number_next_actual = 10
+        first = self._create_invoice(journal=self.journal2)
+        waiting = self._create_invoice(journal=self.journal2)
+        other = self._create_invoice()
+        self.assertEqual(waiting.sequence_number, first.sequence_number + 1)
+        fake = FakeTfhka()
+        fake.last = first.sequence_number - 1
+        return first, waiting, other, fake
+
+    def test_shared_numbering_does_not_stick_on_a_taken_name(self):
+        """TFHKA asigna a una factura el número que en Odoo tiene otra del
+        mismo diario que aún no se ha emitido."""
+        first, waiting, other, fake = self._shared_numbering_queue()
+        for invoice in (first, waiting, other):
+            invoice._tfhka_enqueue_digitalization()
+        with patch(POST, fake):
+            self._tick()
+            self._tick()
+        documents = first | waiting | other
+        self.assertEqual(documents.mapped("tfhka_digitalization_state"), ["success"] * 3)
+        for invoice, number in ((other, 10), (first, 11), (waiting, 12)):
+            self.assertEqual(invoice.sequence_number, number)
+            self.assertEqual(invoice.correlative, "00-%s" % number)
+        # "first" tomó el nombre que tenía "waiting": se intercambiaron.
+        self.assertIn("Renamed from", " ".join(waiting.message_ids.mapped("body")))
+
+    def test_shared_numbering_next_invoice_while_others_wait(self):
+        first, waiting, other, fake = self._shared_numbering_queue()
+        other._tfhka_enqueue_digitalization()
+        with patch(POST, fake):
+            self._tick()
+        self.assertEqual(other.tfhka_digitalization_state, "success")
+        later = self._create_invoice(journal=self.journal2)
+        self.assertEqual(later.state, "posted")
+        self.assertNotIn(later.name, (first.name, waiting.name))
+
+    def test_late_recovery_does_not_move_the_sequence_back(self):
+        """Una factura emitida sin respuesta se recupera cuando otro diario ya
+        usó números más altos: la secuencia no puede volver atrás."""
+        first, waiting, other, fake = self._shared_numbering_queue()
+        fake.emision = [_response(502, "<html>502</html>")]
+        fake.accepts_before_failing = True
+        for invoice in (first, waiting, other):
+            invoice._tfhka_enqueue_digitalization()
+        with patch(POST, fake):
+            self._tick()
+            self._tick()
+        documents = first | waiting | other
+        self.assertEqual(documents.mapped("tfhka_digitalization_state"), ["success"] * 3)
+        self.assertEqual(sorted(documents.mapped("sequence_number")), [10, 11, 12])
+        later = self._create_invoice(journal=self.journal2)
+        self.assertEqual(later.state, "posted")
+        self.assertEqual(later.sequence_number, 13)
+
     def test_j_answered_rejection_and_null_code(self):
         rejected = self._queued_invoice()
         fake = FakeTfhka([_response(502, {"codigo": "203", "mensaje": "x"})])

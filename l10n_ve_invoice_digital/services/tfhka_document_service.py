@@ -198,12 +198,20 @@ class TfhkaDocumentService(models.AbstractModel):
                 and str(invoice.sequence_number) != str(document_number)
             ):
                 try:
-                    number = int(document_number)
-                    field = self._get_sequence_field(invoice)
-                    invoice.journal_id.sudo().write({field: number + 1})
-                    invoice.name = self._get_document_name(invoice, number)
+                    # Savepoint propio: si falla, la transacción sigue usable y el
+                    # documento, ya emitido, queda registrado.
+                    with invoice.env.cr.savepoint():
+                        number = int(document_number)
+                        self._rename_to_factory_number(invoice, self._get_document_name(invoice, number))
+                        self._sync_journal_sequence(invoice, number)
                 except Exception as error:
                     _logger.error("No se pudo sincronizar la secuencia del diario TFHKA: %s", error)
+                    invoice.message_post(
+                        body=_(
+                            "Issued by TFHKA with number %(number)s, but the document could not be "
+                            "renamed in Odoo: %(error)s"
+                        ) % {"number": document_number, "error": error},
+                    )
 
         self._send_digitalization_email(invoice)
 
@@ -283,6 +291,48 @@ class TfhkaDocumentService(models.AbstractModel):
                 invoice._name, invoice.id, error,
             )
             return None
+
+    def _rename_to_factory_number(self, invoice, name):
+        """Pone a ``invoice`` el nombre del número que asignó TFHKA.
+
+        Con diarios que comparten numeración, ese nombre puede tenerlo otro
+        documento del mismo diario que aún no se ha emitido (p. ej. en cola).
+        Como ese recibirá su número al emitirse, se intercambian los nombres.
+        """
+        holder = invoice.search([
+            ("journal_id", "=", invoice.journal_id.id),
+            ("name", "=", name),
+            ("id", "!=", invoice.id),
+            ("is_digitalized", "=", False),
+        ], limit=1)
+        if not holder:
+            invoice.name = name
+            invoice.flush_recordset(["name"])
+            return
+        previous = invoice.name
+        holder.name = "%s-%s" % (name, holder.id)
+        holder.flush_recordset(["name"])
+        invoice.name = name
+        invoice.flush_recordset(["name"])
+        holder.name = previous
+        holder.flush_recordset(["name"])
+        holder.message_post(
+            body=_(
+                "Renamed from %(old)s to %(new)s: TFHKA assigned %(old)s to another document. "
+                "This one will take its number when it is issued."
+            ) % {"old": name, "new": previous},
+        )
+
+    def _sync_journal_sequence(self, invoice, number):
+        """Deja la secuencia en el número que sigue al de TFHKA, sin volver
+        sobre números que ya usa algún documento: una factura recuperada tarde
+        puede tener un número menor que otras ya registradas."""
+        highest = invoice.search([
+            ("journal_id", "in", invoice._tfhka_sibling_sequence_journals().ids),
+            ("sequence_prefix", "=", invoice.sequence_prefix),
+        ], order="sequence_number desc", limit=1)
+        field = self._get_sequence_field(invoice)
+        invoice.journal_id.sudo().write({field: max(number, highest.sequence_number) + 1})
 
     def _get_sequence_field(self, invoice):
         if invoice.move_type == "out_refund":

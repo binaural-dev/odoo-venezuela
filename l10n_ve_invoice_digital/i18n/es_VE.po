@@ -1846,3 +1846,15 @@ msgstr "Número enviado a TFHKA"
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__tfhka_transaction_id
 msgid "TFHKA Transaction ID"
 msgstr "ID de transacción TFHKA"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid "Issued by TFHKA with number %(number)s, but the document could not be renamed in Odoo: %(error)s"
+msgstr "TFHKA lo emitió con el número %(number)s, pero no se pudo renombrar el documento en Odoo: %(error)s"
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
+msgid "Renamed from %(old)s to %(new)s: TFHKA assigned %(old)s to another document. This one will take its number when it is issued."
+msgstr "Renombrado de %(old)s a %(new)s: TFHKA asignó %(old)s a otro documento. Este tomará su número cuando se emita."

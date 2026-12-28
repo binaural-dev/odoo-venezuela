@@ -257,6 +257,23 @@ diferencia de secuencia fue aceptada además del mensaje de digitalización.
 - **THEN** no se lanza `TfhkaSequenceMismatchError`, porque la comparación se hace contra `123` (los
   caracteres a partir del séptimo) y no contra el número completo
 
+### Requirement: Registro con diarios que comparten numeración
+
+Al registrar el número que asignó TFHKA, el sistema SHALL dejar el documento con ese número aunque
+otro documento del mismo diario, aún sin emitir, lo tenga como nombre: intercambia los nombres y lo
+anota en el chatter de ese documento. La secuencia no vuelve sobre números ya usados.
+
+#### Scenario: El número asignado lo tiene una factura en espera
+
+- **WHEN** dos diarios comparten secuencia y TFHKA asigna a una factura el número que tiene como
+  nombre otra del mismo diario todavía en cola
+- **THEN** ambas intercambian el nombre y las dos terminan digitalizadas sin números repetidos
+
+#### Scenario: Una factura se recupera tarde
+
+- **WHEN** se registra una factura cuyo número es menor que otros ya usados
+- **THEN** la siguiente factura toma un número posterior al más alto y se puede publicar
+
 ## REMOVED Requirements
 
 ### Requirement: Bloqueo de publicación con documentos sin digitalizar del mismo diario
