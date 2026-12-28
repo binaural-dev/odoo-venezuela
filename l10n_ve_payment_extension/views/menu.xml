@@ -121,6 +121,22 @@
         />
 
         <menuitem
+            name="Stamp Tax 1x1000 Retention"
+            id="menu_retention_stamp_client"
+            sequence="101"
+            parent="account.menu_finance_receivables"
+            action="action_retention_stamp_client"
+        />
+
+        <menuitem
+            name="Social Responsibility Retention"
+            id="menu_retention_social_resp_client"
+            sequence="102"
+            parent="account.menu_finance_receivables"
+            action="action_retention_social_resp_client"
+        />
+
+        <menuitem
             name="Municipal Retention"
             id="menu_retention_municipal_supplier"
             sequence="100"

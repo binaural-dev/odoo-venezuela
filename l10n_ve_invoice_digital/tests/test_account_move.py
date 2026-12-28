@@ -7,13 +7,14 @@ from unittest.mock import patch, MagicMock
 from datetime import datetime, timedelta
 import logging
 import requests
+from odoo.addons.l10n_ve_invoice.tests.common import ForeignRateTransactionCase
 
 from .common import seed_daily_rates
 
 _logger = logging.getLogger(__name__)
 
 @tagged("post_install", "-at_install", "l10n_ve_invoice_digital", "invoice_digital") 
-class TestAccountMoveApiCalls(TransactionCase):
+class TestAccountMoveApiCalls(ForeignRateTransactionCase):
 
     def setUp(self):
         super().setUp()
@@ -191,6 +192,7 @@ class TestAccountMoveApiCalls(TransactionCase):
             'name': 'Cliente Prueba',
             'vat': 'J12345678',
             'prefix_vat': 'J',
+            'is_company': True,
             'country_id': self.env.ref('base.ve').id,
             'phone': '04141234567',
             'email': 'cliente@prueba.com',
@@ -1185,6 +1187,7 @@ class TestAccountMoveApiCalls(TransactionCase):
             'name': 'Sin Email',
             'vat': 'G12345679',
             'prefix_vat': 'G',
+            'is_company': True,
             'country_id': self.env.ref('base.ve').id,
             'phone': '04141234567',
             'street': 'Calle',
@@ -3155,6 +3158,84 @@ class TestAccountMoveApiCalls(TransactionCase):
         self.assertEqual(result[0]["baseImponibleImp"], "100.0")
         self.assertEqual(result[0]["valorTotalImp"], "16.0")
 
+    def _create_sale_tax(self, group_name, rate):
+        tax_group = self.env['account.tax.group'].create({
+            'name': group_name,
+            'company_id': self.company.id,
+            'country_id': self.env.ref('base.ve').id,
+        })
+        return self.env['account.tax'].create({
+            'name': f"{group_name} venta",
+            'tax_group_id': tax_group.id,
+            'country_id': self.env.ref('base.ve').id,
+            'company_id': self.company.id,
+            'amount': rate,
+            'amount_type': 'percent',
+            'type_tax_use': 'sale',
+        })
+
+    def test_176d_tax_groups_mapped_by_rate_not_by_name(self):
+        # Tarea 90429: con el plan venezolano en inglés los grupos se llaman
+        # «VAT 0%» y «VAT 8%», y el envío fallaba con «The tax group VAT 0%
+        # has no TFHKA equivalent configured». El código y la alícuota salen
+        # de la alícuota de los impuestos del grupo, no de su nombre.
+        vat0 = self._create_sale_tax("VAT 0%", 0)
+        vat8 = self._create_sale_tax("VAT 8%", 8)
+        inv = self._create_invoice(
+            products=[
+                {"product_id": self.product.id, "price_unit": 100, "tax_ids": [vat8.id]},
+                {"product_id": self.product.id, "price_unit": 40, "tax_ids": [vat0.id]},
+            ],
+            do_post=False,
+        )
+        service = self.env['tfhka.document.service']
+        ctx = service._get_currency_context(inv)
+
+        result = service._prepare_tax_subtotals(inv, inv.currency_id, ctx)
+        by_code = {item["codigoTotalImp"]: item for item in result}
+        self.assertEqual(set(by_code), {"E", "R"})
+        self.assertEqual(by_code["R"]["alicuotaImp"], "8.0")
+        self.assertEqual(by_code["R"]["baseImponibleImp"], "100.0")
+        self.assertEqual(by_code["R"]["valorTotalImp"], "8.0")
+        self.assertEqual(by_code["E"]["alicuotaImp"], "0.0")
+        self.assertEqual(by_code["E"]["baseImponibleImp"], "40.0")
+
+        # El grupo al 0 % cuenta como exento en los totales aunque no se
+        # llame «Exento» ni «IVA 0%».
+        amounts = service._build_amounts(inv, inv.currency_id, ctx)
+        self.assertEqual(amounts["montoExentoTotal"], "40.0")
+        self.assertEqual(amounts["montoGravadoTotal"], "100.0")
+
+    def test_176e_tax_group_rate_from_taxes_wins_over_name(self):
+        # Un grupo renombrado por el cliente se resuelve por sus impuestos;
+        # el nombre solo cuenta cuando el grupo no trae sus impuestos.
+        service = self.env['tfhka.document.service']
+        renamed = {"group_name": "Impuesto general", "involved_tax_ids": self.tax_iva16.ids}
+        self.assertEqual(service._get_tax_group_tfhka_code(renamed), "G")
+        self.assertFalse(service._is_exempt_tax_group(renamed))
+
+        misleading = {"group_name": "Exento", "involved_tax_ids": self.tax_iva16.ids}
+        self.assertEqual(service._get_tax_group_tfhka_code(misleading), "G")
+
+        without_taxes = {"group_name": "IVA 0%"}
+        self.assertEqual(service._get_tax_group_tfhka_code(without_taxes), "E")
+        self.assertTrue(service._is_exempt_tax_group(without_taxes))
+
+    def test_176f_tax_group_with_mixed_rates_falls_back_to_name(self):
+        # Dos alícuotas en un mismo grupo no dan una alícuota única: se usa el
+        # nombre como respaldo y, si tampoco se reconoce, el envío se detiene.
+        vat8 = self._create_sale_tax("VAT 8%", 8)
+        service = self.env['tfhka.document.service']
+        mixed_ids = (self.tax_iva16 | vat8).ids
+
+        self.assertEqual(
+            service._get_tax_group_tfhka_code({"group_name": "IVA 16%", "involved_tax_ids": mixed_ids}),
+            "G",
+        )
+        self.assertIsNone(
+            service._get_tax_group_tfhka_code({"group_name": "Mixto", "involved_tax_ids": mixed_ids})
+        )
+
     def test_177_prepare_detail_lines_unsupported_tax_rate_raises(self):
         tax_group = self.env['account.tax.group'].create({'name': 'IVA Rara'})
         weird_tax = self.env['account.tax'].create({
@@ -3385,6 +3466,108 @@ class TestAccountMoveApiCalls(TransactionCase):
         methods = self.env['tfhka.document.service']._prepare_payments(invoice)
         self.assertEqual(methods, [])
 
+    def test_182f_prepare_payments_advance_cross_uses_original_payment_journal(self):
+        # Tarea 90427 (HT-07): el anticipo aplicado con «Agregar» se concilia
+        # a través de un asiento de cruce del diario de anticipos, sin
+        # account.payment y sin código de forma de pago. La forma de pago es
+        # la del diario por donde entró el anticipo (Banesco, 02), y el monto
+        # es lo aplicado a esta factura, no el anticipo completo.
+        banesco = self.env['payment.method.tfhka'].search([('code', '=', '02')], limit=1)
+        self.assertTrue(banesco, "la forma de pago 02 viene en los datos del módulo")
+        self.bank_journal_usd.payment_method_code = banesco
+        self.assertFalse(self.cross_journal.payment_method_code)
+        advance = self._create_payment(amount=100)
+
+        cross = self._create_manual_entry(amount=60.0, journal=self.cross_journal)
+        cross.write({
+            'origin_payment_advanced_payment_id': advance.id,
+            'is_advance_move': True,
+        })
+        invoice = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}]
+        )
+        invoice.invoice_payments_widget = {"content": [{
+            "account_payment_id": False,
+            "move_id": cross.id,
+            "amount": 60.0,
+            "currency_id": self.currency_usd.id,
+        }]}
+
+        methods = self.env['tfhka.document.service']._prepare_payments(invoice)
+        self.assertEqual(len(methods), 1)
+        self.assertEqual(methods[0]["forma"], "02")
+        self.assertEqual(methods[0]["descripcion"], banesco.description)
+        self.assertEqual(methods[0]["monto"], "60.0")
+
+    def test_182h_prepare_payments_reconciled_advance_cross(self):
+        # Igual que 182f, pero con la conciliación real: el widget de pagos lo
+        # arma Odoo desde el parcial entre la CxC de la factura y la del cruce.
+        banesco = self.env['payment.method.tfhka'].search([('code', '=', '02')], limit=1)
+        self.assertTrue(banesco, "la forma de pago 02 viene en los datos del módulo")
+        self.bank_journal_usd.payment_method_code = banesco
+        advance = self._create_payment(amount=100)
+        invoice = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}],
+            currency_id=self.company.currency_id.id,
+            post_context={"move_action_post_alert": True},
+        )
+        self.assertEqual(invoice.state, "posted")
+        invoice_line = invoice.line_ids.filtered(lambda l: l.account_type == "asset_receivable")
+        # Cruce como el de l10n_ve_igtf: CxC del cliente contra la cuenta del
+        # anticipo, en el diario de anticipos y ligado al pago de anticipo.
+        cross = self.env['account.move'].create({
+            'move_type': 'entry',
+            'journal_id': self.cross_journal.id,
+            'ref': 'CRUCE DE ANTICIPO',
+            'is_advance_move': True,
+            'origin_payment_advanced_payment_id': advance.id,
+            'line_ids': [
+                Command.create({
+                    'account_id': invoice_line.account_id.id,
+                    'partner_id': invoice.partner_id.id,
+                    'debit': 0.0,
+                    'credit': 50.0,
+                }),
+                Command.create({
+                    'account_id': self.acc_income.id,
+                    'partner_id': invoice.partner_id.id,
+                    'debit': 50.0,
+                    'credit': 0.0,
+                }),
+            ],
+        })
+        cross.action_post()
+        cross_line = cross.line_ids.filtered(lambda l: l.account_id == invoice_line.account_id)
+        (invoice_line + cross_line).reconcile()
+        invoice.invalidate_recordset()
+
+        content = (invoice.invoice_payments_widget or {}).get("content", [])
+        self.assertEqual(len(content), 1)
+        self.assertFalse(content[0].get("account_payment_id"))
+
+        methods = self.env['tfhka.document.service']._prepare_payments(invoice)
+        self.assertEqual(len(methods), 1)
+        self.assertEqual(methods[0]["forma"], "02")
+        self.assertEqual(methods[0]["monto"], "50.0")
+
+    def test_182g_prepare_payments_manual_entry_keeps_its_journal(self):
+        # Un asiento manual que no viene de un anticipo sigue tomando la
+        # forma de pago de su propio diario: sin código, la forma queda
+        # vacía y la validación de formasPago lo detiene como antes.
+        entry = self._create_manual_entry(amount=50.0, journal=self.cross_journal)
+        invoice = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}]
+        )
+        invoice.invoice_payments_widget = {"content": [{
+            "account_payment_id": False,
+            "move_id": entry.id,
+            "amount": 50.0,
+            "currency_id": self.currency_usd.id,
+        }]}
+        methods = self.env['tfhka.document.service']._prepare_payments(invoice)
+        self.assertEqual(len(methods), 1)
+        self.assertEqual(methods[0]["forma"], "")
+
     def test_182e_build_payment_info_from_move_foreign_currency(self):
         self._force_company_currency(self.company, self.currency_vef)
         self.currency_vef.code_tfhka = "VES"
@@ -3602,6 +3785,7 @@ class TestAccountMoveSequenceValidation(TransactionCase):
             "name": "Cliente Test",
             "vat": "J12345678",
             "prefix_vat": "J",
+            "is_company": True,
             "country_id": self.env.ref("base.ve").id,
             "phone": "04141234567",
             "email": "test@test.com",
@@ -3784,6 +3968,7 @@ class TestAccountMovePaymentModeRequired(TransactionCase):
             "name": "Cliente Test",
             "vat": "J12345678",
             "prefix_vat": "J",
+            "is_company": True,
             "country_id": self.env.ref("base.ve").id,
             "phone": "04141234567",
             "email": "test@test.com",

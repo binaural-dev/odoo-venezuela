@@ -37,6 +37,7 @@ class TestPosPaymentMethodCurrencyAccess(TransactionCase):
         cls.pos_user = new_test_user(
             cls.env,
             login="pmc_pos_user",
+            email="pmc_pos_user@example.com",
             groups="point_of_sale.group_pos_user",
             company_id=cls.company.id,
             company_ids=[Command.set(cls.company.ids)],
@@ -44,6 +45,7 @@ class TestPosPaymentMethodCurrencyAccess(TransactionCase):
         cls.pos_manager = new_test_user(
             cls.env,
             login="pmc_pos_manager",
+            email="pmc_pos_manager@example.com",
             groups="point_of_sale.group_pos_manager",
             company_id=cls.company.id,
             company_ids=[Command.set(cls.company.ids)],
@@ -58,6 +60,7 @@ class TestPosPaymentMethodCurrencyAccess(TransactionCase):
         cls.other_user = new_test_user(
             cls.env,
             login="pmc_other_company",
+            email="pmc_other_company@example.com",
             groups="point_of_sale.group_pos_user",
             company_id=cls.other_company.id,
             company_ids=[Command.set(cls.other_company.ids)],

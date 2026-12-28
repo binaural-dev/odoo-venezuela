@@ -22,12 +22,15 @@
     # always loaded
     "data": [
         "data/res_group.xml",
+        "data/ir_config_parameter_data.xml",
         "views/pos_payment_method.xml",
         "views/pos_order.xml",
         "views/res_config_settings.xml",
         "views/pos_payment_views.xml",
+        "views/pos_session_views.xml",
         "views/res_partner_views.xml",
         "views/report_saledetails.xml",
+        "views/pos_order_report_views.xml",
         "security/res_group.xml",
         "wizard/payment_report.xml",
         "report/payment_report.xml",

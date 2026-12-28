@@ -517,12 +517,6 @@ msgid "Free Form"
 msgstr "Imprimir Factura"
 
 #. module: l10n_ve_stock_account
-#: model:ir.model.fields,field_description:l10n_ve_stock_account.field_account_bank_statement_line__free_form_copy_number
-#: model:ir.model.fields,field_description:l10n_ve_stock_account.field_account_move__free_form_copy_number
-msgid "Free Form Copy Number"
-msgstr "Nro. de copia de formulario libre"
-
-#. module: l10n_ve_stock_account
 #: model:ir.model.fields,field_description:l10n_ve_stock_account.field_account_bank_statement_line__from_picking
 #: model:ir.model.fields,field_description:l10n_ve_stock_account.field_account_move__from_picking
 #: model:ir.model.fields,field_description:l10n_ve_stock_account.field_account_move_line__from_picking_line
@@ -880,6 +874,15 @@ msgid "Order Is Consignment"
 msgstr "La orden es consignación"
 
 #. module: l10n_ve_stock_account
+#: model_terms:ir.ui.view,arch_db:l10n_ve_stock_account.l10n_ve_stock_inherit_l10n_ve_stock_account
+msgid ""
+"Outgoing dispatch guides need driver, driver ID number and vehicle plate to "
+"be validated."
+msgstr ""
+"Las guías de despacho de salida requieren conductor, cédula del conductor y "
+"placa del vehículo para poder validarse."
+
+#. module: l10n_ve_stock_account
 #: model:ir.model.fields.selection,name:l10n_ve_stock_account.selection__stock_picking__type_of_return__partial
 msgid "Partial"
 msgstr "Parcial"
@@ -1203,6 +1206,18 @@ msgstr ""
 #: code:addons/l10n_ve_stock_account/models/stock_warehouse.py:0
 msgid "There can only be one consignation warehouse."
 msgstr "Solo puede haber un almacén de consignación."
+
+#. module: l10n_ve_stock_account
+#. odoo-python
+#: code:addons/l10n_ve_stock_account/models/account_move.py:0
+msgid ""
+"The invoice %(invoice)s cannot be reset to draft because the dispatch guide "
+"%(guide)s already has another active invoice. Cancel that invoice first or "
+"keep invoicing from the dispatch guide."
+msgstr ""
+"La factura %(invoice)s no se puede pasar a borrador porque la guía de "
+"despacho %(guide)s ya tiene otra factura activa. Cancele esa factura primero "
+"o siga facturando desde la guía de despacho."
 
 #. module: l10n_ve_stock_account
 #. odoo-python

@@ -11,26 +11,14 @@ from uuid import uuid4
 from odoo import Command
 from odoo.tests import tagged
 
-from odoo.addons.l10n_ve_pos.tests.test_pos_session_accounting_common import (
-    TestPosSessionAccountingBase,
-)
-
-RATE = 36.5
+from odoo.addons.l10n_ve_pos_igtf.tests.test_pos_igtf_refund import RATE, TestPosIgtfRefundCommon
 
 
 @tagged("post_install", "-at_install", "l10n_ve_pos_igtf")
-class TestPosIgtfDraftOrder(TestPosSessionAccountingBase):
+class TestPosIgtfDraftOrder(TestPosIgtfRefundCommon):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.company.customer_account_igtf_id = cls.env["account.account"].create(
-            {
-                "name": "C IGTF payable",
-                "code": "210000D",
-                "account_type": "liability_current",
-                "company_ids": [Command.set(cls.company.ids)],
-            }
-        )
         cls._create_rate_of_day(1.0)
         cls.product.type = "service"
         cls.session = cls.env["pos.session"].create(

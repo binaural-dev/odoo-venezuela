@@ -101,6 +101,7 @@ class TestPosIgtfRefundShare(TestPosSessionAccountingBase):
                 "igtf_amount": IGTF,
                 "bi_igtf": BASE,
                 "foreign_igtf_amount": FOREIGN_IGTF,
+                "company_igtf_amount": 0.0,
             },
         )
 

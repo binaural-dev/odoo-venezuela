@@ -1,4 +1,5 @@
 import importlib.util
+import unittest
 
 from odoo.tests import TransactionCase, tagged
 from odoo.tools import file_path
@@ -21,6 +22,13 @@ class TestFiscalCode(TransactionCase):
         journal = cls.env["account.journal"].create(
             {"name": "Cash fiscal code", "code": "CFC", "type": "cash"}
         )
+        cls.Setting = cls.env["pos.payment.method.currency"]
+        cls.has_igtf_field = "apply_igtf" in cls.Setting._fields
+        if not cls.has_igtf_field:
+            raise unittest.SkipTest(
+                "A foreign currency fiscal code (20-24) needs apply_igtf: "
+                "requires l10n_ve_pos_igtf."
+            )
         cls.cash = cls.env["pos.payment.method"].create(
             {
                 "name": "Efectivo",
@@ -30,12 +38,12 @@ class TestFiscalCode(TransactionCase):
                 "currency_ids": [(6, 0, (cls.vef | cls.usd | cls.eur).ids)],
             }
         )
-        cls.Setting = cls.env["pos.payment.method.currency"]
         cls.Setting.create(
             {
                 "payment_method_id": cls.cash.id,
                 "currency_id": cls.usd.id,
                 "code_fiscal_printer": "20",
+                "apply_igtf": True,
             }
         )
         cls.Setting.create(
@@ -82,9 +90,14 @@ class TestFiscalCode(TransactionCase):
                 "name": "Efectivo EUR old",
                 "journal_id": journal.id,
                 "type": "cash",
-                "code_fiscal_printer": "21",
+                "code_fiscal_printer": "01",
             }
         )
+        cr.execute(
+            "UPDATE pos_payment_method SET code_fiscal_printer = '21' WHERE id = %s",
+            (old.id,),
+        )
+        old.invalidate_recordset(["code_fiscal_printer"])
         cr.execute(
             """
             CREATE TABLE IF NOT EXISTS l10n_ve_pos_method_merge (

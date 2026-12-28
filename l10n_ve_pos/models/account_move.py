@@ -26,6 +26,19 @@ class AccountMove(models.Model):
                 )
         return super().button_draft()
 
+    def _post(self, soft=True):
+        """Keep in ``l10n_ve_pos_payments_data`` the closing entry of a session
+        that core has just posted, for ``pos.payment.method._create_payment_line``
+        to stamp its alternate amounts before core reconciles it."""
+        posted = super()._post(soft)
+        data = self.env.context.get("l10n_ve_pos_payments_data")
+        if data is not None and data.get("session_closing") and not data.get("move"):
+            data["move"] = posted.filtered(
+                lambda move: move.move_type in ("out_invoice", "out_refund")
+            )[:1]
+        return posted
+
+
 class AccountMoveLine(models.Model):
     _inherit = "account.move.line"
 

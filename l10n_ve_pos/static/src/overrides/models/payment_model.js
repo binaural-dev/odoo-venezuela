@@ -232,9 +232,12 @@ patch(PosPayment.prototype, {
         const fc = this.currency;
         const hasComp = Boolean(fc && typeof fc.comp === "function");
 
-        // "Covers the due" means |requested| >= |due|. Works for both
-        // positive (sales) and negative (refunds) amounts, and for mixed
-        // signs (comparison is on magnitudes).
+        // "Covers the due" means same sign and |requested| >= |due|. Works for
+        // both positive (sales) and negative (refunds) amounts. With the order
+        // already overpaid the due is the change to give back, negative on a
+        // sale: a positive amount is a new payment, not that change, and goes
+        // through the strict conversion below.
+        const sameSign = signedRequested * foreignDueBefore > 0;
         const absRequested = requested < 0 ? -requested : requested;
         const absDue = foreignDueBefore < 0 ? -foreignDueBefore : foreignDueBefore;
 
@@ -242,10 +245,10 @@ patch(PosPayment.prototype, {
         // precision before comparing, so the half-rounding tolerance is
         // built in. isZero() also treats sub-rounding residual due (fx
         // noise) as "nothing due". Manual fallback for unresolved currency.
-        const coversDue = hasComp
+        const coversDue = sameSign && (hasComp
             ? !fc.isZero(foreignDueBefore) && fc.comp(absRequested, absDue) !== LT
             : foreignDueBefore !== 0
-                && absRequested + (Number(fc?.rounding) || 0.01) / 2 >= absDue;
+                && absRequested + (Number(fc?.rounding) || 0.01) / 2 >= absDue);
 
         if (coversDue) {
             // Typed exactly the due shown: the local amount is the local due,
@@ -255,7 +258,9 @@ patch(PosPayment.prototype, {
             // excess over the ROUNDED due shifted the line by up to half a
             // step of the payment currency (task 87709). isPositive()
             // discards float noise below the currency precision. Amounts are
-            // magnitudes that take the sign of the due (negative on a refund).
+            // magnitudes that take the sign of the due (negative on a refund, or
+            // when it is the change of an overpaid sale).
+            const dueSign = foreignDueBefore < 0 ? -1 : 1;
             const overpaymentForeign = absRequested - absDue;
             const hasOverpay = hasComp
                 ? fc.isPositive(overpaymentForeign)
@@ -264,7 +269,7 @@ patch(PosPayment.prototype, {
             const absTenderLocal = hasOverpay
                 ? this._paymentCurrencyToLocal(absRequested)
                 : absLocalDue;
-            this.amount = absTenderLocal > absLocalDue ? sign * absTenderLocal : localDueBefore;
+            this.amount = absTenderLocal > absLocalDue ? dueSign * absTenderLocal : localDueBefore;
             this._stampForeignAmount(signedRequested);
             return;
         }
