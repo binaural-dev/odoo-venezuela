@@ -13,11 +13,12 @@ patch(ProductListPage.prototype, {
         super.setup();
         // Only used when the catalog is hidden (scan / search only mode).
         this.searchState = proxy({ query: "" });
-        // In scan/search-only mode a barcode scan should keep the customer on
-        // this screen (the order builds up in the in-place summary) instead of
-        // jumping to the cart. The router honours this flag; see
+        // In kiosk mode a barcode scan keeps the customer on this screen, with
+        // or without the catalog, instead of jumping to the cart: the next
+        // product is scanned right away. The router honours this flag; see
         // overrides/self_order_router_service.js.
-        this.router.suppressScanCartNav = this.hideCatalog;
+        this.router.suppressScanCartNav =
+            this.selfOrder.config.self_ordering_mode === "kiosk";
         this.selfOrder.kioskOnProductSelected = () => {
             if (this.hideCatalog) {
                 this.searchState.query = "";
@@ -164,6 +165,7 @@ patch(ProductListPage.prototype, {
         if (this.hideCatalog) {
             return this.payDirectly();
         }
+        this.router._allowScanCartNav = true;
         return super.review();
     },
 
