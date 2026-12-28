@@ -174,6 +174,15 @@ Al cancelar (`button_cancel`) o eliminar (`unlink`) una factura de cliente cread
 - **WHEN** se cancela una factura vinculada a la guía sin `from_picking`, o una nota de crédito que heredó el vínculo
 - **THEN** la guía y el `qty_invoiced` de la orden no cambian
 
+### Requirement: Conteo de facturas sin acceso a contabilidad
+
+`invoice_count` y los campos `show_create_*` que dependen de él se leen siempre en el formulario del traslado, por lo que `invoice_count` DEBE (MUST) calcularse con privilegios del sistema (`compute_sudo`) y NO DEBE (MUST NOT) exigir acceso a `account.move` a quien abre el traslado. Esto NO DEBE (MUST NOT) dar acceso a las facturas mismas.
+
+#### Scenario: Usuario solo de Inventario abre un traslado
+
+- **WHEN** un usuario con Inventario / Usuario y sin acceso a `account.move` abre el formulario de un traslado
+- **THEN** el formulario carga sin error de acceso e `invoice_count` cuenta las facturas no canceladas del traslado
+
 ### Requirement: Pasar a borrador una factura cancelada de la guía
 
 Al pasar a borrador (`button_draft`) una factura cancelada creada desde la guía, el sistema DEBE (MUST) volver a marcar la guía como `invoiced` y sumar de nuevo su entrega al `qty_invoiced` de la orden. Si la guía ya tiene otra factura de cliente activa creada desde ella, o si se pasan a borrador a la vez varias facturas canceladas de la misma guía, el sistema DEBE (MUST) bloquear la operación con un error, para que no queden dos facturas activas sobre la misma guía.
