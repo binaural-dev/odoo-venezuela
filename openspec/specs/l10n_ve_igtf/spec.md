@@ -608,7 +608,7 @@ aplicar un anticipo.
 
 El widget de créditos pendientes SHALL ofrecer, para un pago en divisa (USD, EUR...) sobre una factura en la moneda de
 la compañía (Bs) cuya fecha sea igual o posterior a la de la factura, el saldo en Bs del propio apunte
-(`abs(amount_residual)`), con la tasa contable del pago (`abs(amount_residual) / abs(amount_residual_currency)`), y el
+(`abs(amount_residual)`), con la tasa contable del pago (la original, `abs(balance) / abs(amount_currency)`, si se aplica solo una parte; la del residual si se consume entero), y el
 cruce SHALL aplicar exactamente ese monto. La divisa no se reconvierte a la tasa del día. Un pago anterior a la
 factura conserva la valoración a la tasa de la factura (la fecha mayor).
 
@@ -621,3 +621,21 @@ factura conserva la valoración a la tasa de la factura (la fecha mayor).
 #### Scenario: Pago en USD anterior a la factura en Bs
 
 - **THEN** No cambia: el widget lo valora a la tasa de la factura (la fecha mayor); si el pago vale más que la factura, el residual queda en el pago.
+
+### Requirement: El widget ofrece el saldo en Bs cuando la diferencia con la divisa es solo redondeo
+
+Sobre una factura en la moneda de la compañía, para un crédito en divisa anterior a la factura, el widget de créditos
+pendientes SHALL mostrar el saldo en Bs del apunte, sin cambiar la tasa del cruce, cuando difiere del saldo en divisa a la tasa
+de la factura en no más de media unidad mínima de la divisa x tasa: el core aplica en ese caso el saldo en Bs. Si el
+crédito cubre la factura entera en su propia divisa, SHALL conservar el monto reconvertido (el core cierra la factura
+y lleva los céntimos al diferencial).
+
+#### Scenario: Crédito usado en parte, misma tasa en ambas fechas
+
+- **GIVEN** un crédito de 133,17 USD a 949,2226 ya usado en 3.410,94 Bs (saldo 122.997,03 Bs / 129,58 USD)
+- **WHEN** se aplica a una factura de 197.557,71 Bs con la misma tasa
+- **THEN** el widget muestra y aplica 122.997,03 (no 123.000,26) sin diferencial de cambio.
+
+#### Scenario: Tasas distintas
+
+- **THEN** No cambia: se ofrece la divisa a la tasa de la factura y la brecha va al diferencial.
