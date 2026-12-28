@@ -85,6 +85,7 @@ msgstr "Error de autenticación: %(message)s"
 #. module: l10n_ve_invoice_digital
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.account_retention_alert_wizard
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.tfhka_annul_wizard_form
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.tfhka_issued_wizard_form
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -245,6 +246,7 @@ msgstr ""
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_retention__control_number_tfhka
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_islr_form_l10n_ve_payment_extension_inherit
 #: model_terms:ir.ui.view,arch_db:l10n_ve_invoice_digital.view_retention_iva_form_l10n_ve_payment_extension_inherit
+#: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_tfhka_issued_wizard__control_number
 msgid "Control Number"
 msgstr "Número de control"
 
