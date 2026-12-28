@@ -608,7 +608,7 @@ aplicar un anticipo.
 
 El widget de créditos pendientes SHALL ofrecer, para un pago en divisa (USD, EUR...) sobre una factura en la moneda de
 la compañía (Bs) cuya fecha sea igual o posterior a la de la factura, el saldo en Bs del propio apunte
-(`abs(amount_residual)`), con la tasa contable original del pago (`abs(balance) / abs(amount_currency)`, no la del residual), y el
+(`abs(amount_residual)`), con la tasa contable del pago (la original, `abs(balance) / abs(amount_currency)`, si se aplica solo una parte; la del residual si se consume entero), y el
 cruce SHALL aplicar exactamente ese monto. La divisa no se reconvierte a la tasa del día. Un pago anterior a la
 factura conserva la valoración a la tasa de la factura (la fecha mayor).
 

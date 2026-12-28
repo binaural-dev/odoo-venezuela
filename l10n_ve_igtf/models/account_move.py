@@ -304,11 +304,14 @@ class AccountMove(models.Model):
                             # el apunte ya fija cuántos Bs vale; la divisa no se devalúa. Se ofrece ese saldo en Bs
                             # (no la divisa reconvertida a la tasa del día, que difiere por el redondeo a centavos)
                             # con la tasa contable del propio pago, para que el cruce aplique exactamente lo mostrado.
-                            # La tasa sale de los valores originales del apunte: la de su residual arrastra el redondeo
-                            # de usos anteriores y generaría un diferencial inexistente (ticket 16464).
                             amount = abs(line.amount_residual)
                             date_to_convert = line.date
-                            accounting_rate = abs(line.balance) / abs(line.amount_currency)
+                            # Tasa original si el crédito se usa en parte; la de su residual si se consume entero,
+                            # para que cierre contra su propio saldo aun después de usarse en cuotas.
+                            original = abs(line.balance) / abs(line.amount_currency)
+                            partial = line.currency_id.compare_amounts(
+                                move.amount_residual / original, abs(line.amount_residual_currency)) < 0
+                            accounting_rate = original if partial else abs(line.amount_residual) / abs(line.amount_residual_currency)
 
                         else:
 

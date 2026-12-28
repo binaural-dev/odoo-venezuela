@@ -213,6 +213,49 @@ class TestOutstandingWidgetAmount(CurrencyFixtureCommon):
                 used_usd = min(booked_usd, self.usd.round(amount / 960.0))
                 self.assertAlmostEqual(abs(line.amount_residual_currency), booked_usd - used_usd, places=2)
 
+    def _installments_term(self, percents):
+        return self.env["account.payment.term"].create({
+            "name": "Cuotas Prueba Widget",
+            "line_ids": [
+                Command.create({"value": "percent", "value_amount": pct, "delay_type": "days_after",
+                                "nb_days": 30 * i})
+                for i, pct in enumerate(percents)
+            ],
+        })
+
+    def _exchange_on_credit_account(self, invoice, line):
+        lines = self._exchange_entries(invoice).line_ids.filtered(lambda l: l.account_id == line.account_id)
+        return sum(lines.mapped("balance"))
+
+    @freeze_time("2026-08-01 15:00:00")
+    def test_later_used_credit_partially_applied_to_installments(self):
+        """Factura con cuotas menor que el crédito ya usado: se cruza con la tasa original, sin diferencial."""
+        for percents in ((50.0, 50.0), (33.33, 33.33, 33.34)):
+            for amount in (24551.50, 24598.78, 49202.31, 73796.34):
+                with self.subTest(installments=len(percents), amount=amount), self.env.cr.savepoint():
+                    line = self._partially_used_later_credit(949.2226, 949.2226)
+                    booked = abs(line.amount_residual)
+                    invoice = self._invoice("2026-08-01", amount, term=self._installments_term(percents))
+                    _shown, applied = self._shown_and_applied(invoice, line)
+                    self.assertAlmostEqual(applied, amount, places=2)
+                    self.assertAlmostEqual(self._exchange_on_credit_account(invoice, line), 0.0, places=2)
+                    self.assertAlmostEqual(abs(line.amount_residual), booked - amount, places=2)
+
+    @freeze_time("2026-08-01 15:00:00")
+    def test_used_credit_consumed_whole_by_installments(self):
+        """El crédito usado en cuotas acumula el redondeo de cada una: al consumirse entero se cruza con la
+        tasa de su residual. Con 3 cuotas quedan 3,65 Bs del redondeo por cuota."""
+        for percents, difference in (((50.0, 50.0), 0.0), ((33.33, 33.33, 33.34), 3.65)):
+            with self.subTest(installments=len(percents)), self.env.cr.savepoint():
+                line = self._partially_used_later_credit(949.2226, 949.2226)
+                first = self._invoice("2026-08-01", 24551.50, term=self._installments_term(percents))
+                first.js_assign_outstanding_line(line.id)
+                invoice = self._invoice("2026-08-01", 197557.71, term=self._installments_term(percents))
+                self._shown_and_applied(invoice, line)
+                self.assertAlmostEqual(
+                    abs(self._exchange_on_credit_account(invoice, line)), difference, places=2)
+                self._assert_credit_consumed(self.usd, line)
+
     def test_usd_payment_exceeding_vef_invoice_leaves_payment_balance(self):
         """El pago (USD) vale más de lo que cubre la factura en VEF: se aplica
         solo lo de la factura y el resto del pago queda disponible."""
