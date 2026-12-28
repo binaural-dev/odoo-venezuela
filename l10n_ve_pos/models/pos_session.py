@@ -439,6 +439,29 @@ class PosSession(models.Model):
             if not journal.suspense_account_id
         ]
 
+    def _get_foreign_cash_journal_missing_accounts(self, payment_method, currency):
+        """The accounts that are not set in the cash journal where this session
+        books the cash taken in ``currency`` (empty without such a journal). The
+        default one receives the cash and the suspense one is the counterpart of
+        its cash in/out."""
+        journal = self._get_foreign_cash_journal(payment_method, currency)
+        if not journal:
+            return []
+        return [
+            description
+            for account, description in (
+                (
+                    journal.default_account_id,
+                    _("%(journal)s: default account", journal=journal.display_name),
+                ),
+                (
+                    journal.suspense_account_id,
+                    _("%(journal)s: suspense account", journal=journal.display_name),
+                ),
+            )
+            if not account
+        ]
+
     def _get_cross_transitory_account(self, payment_method, use_suspense=False):
         """Return the account the cross move drains.
 
