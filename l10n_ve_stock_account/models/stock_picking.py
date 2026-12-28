@@ -57,18 +57,10 @@ HEAVY_RECOMPUTE_PLAN = [
     ("stock.move.line", ["qty_invoiced", "date_done", "guide_number"]),
 ]
 
-# (table, column, pg_type) for every column this module's heavy computes could touch: this
-# module's own store=True fields (the original HEAVY_RECOMPUTE_PLAN columns), plus every OTHER
-# plain (non-compute) field this module adds to a model it only `_inherit`s -- stock.warehouse,
-# stock.location, sale.order, res.company, res.partner, account.move, account.move.line. The
-# second group exists because Odoo's own ORM prefetch, not just the specific field a compute
-# reads, is what crashes: fetching ANY one field of a record prefetches every simple stored
-# field of that record's model in the same query (models.py _fetch_field/_fetch_query), so a
-# compute that reads e.g. order.warehouse_id.is_consignation_warehouse pulls in every other new
-# column stock.warehouse has too, not just that one. Found by auditing every field definition
-# in this module's models/*.py for compute=False and related=False (plain, store=True by
-# default): stock.picking's own plain fields are excluded on purpose, since super()._auto_init()
-# below creates those correctly on its own, same-model, no cross-model ordering risk.
+# (table, column, pg_type) for this module's own heavy store=True fields (HEAVY_RECOMPUTE_PLAN).
+# No default/backfill needed here: _l10n_ve_stock_account_protect_heavy_fields recomputes every
+# one of these right after creation (the one-time catch-up), so a transient NULL never survives
+# long enough to be read by anything.
 #
 # Why here and not only in migrations/.../pre-10-create_missing_columns.py: Odoo's own
 # load_module_graph only runs a module's 'pre' migration scripts `if not new_install`
@@ -91,23 +83,30 @@ MISSING_COLUMNS = [
     ("stock_move_line", "qty_invoiced", "numeric"),
     ("stock_move_line", "date_done", "timestamp"),
     ("stock_move_line", "guide_number", "varchar"),
-    ("stock_warehouse", "is_consignation_warehouse", "bool"),
-    ("sale_order", "document", "varchar"),
-    ("stock_location", "partner_id", "integer"),
-    ("account_move", "from_picking", "bool"),
-    ("account_move_line", "from_picking_line", "bool"),
-    ("res_company", "customer_journal_id", "integer"),
-    ("res_company", "vendor_journal_id", "integer"),
-    ("res_company", "internal_consigned_journal_id", "integer"),
-    ("res_company", "invoice_cron_type", "varchar"),
-    ("res_company", "invoice_cron_time", "numeric"),
-    ("res_company", "indexed_dispatch_guide", "bool"),
-    ("res_company", "hide_weight_field_dispatch_guide", "bool"),
-    ("res_company", "internal_transfer_reason_id", "integer"),
-    ("res_company", "group_dispatch_note_print", "bool"),
-    ("res_company", "transport_data_source", "varchar"),
-    ("res_company", "transport_data_required", "bool"),
-    ("res_partner", "default_document", "varchar"),
+]
+
+# (table, column, pg_type, sql_default) for plain (non-compute) fields on OTHER models that the
+# heavy computes above read directly: sale.order.is_consignation and stock.picking's own
+# allowed_reason_ids both read stock_warehouse.is_consignation_warehouse; stock.picking's
+# match_guide_dispatch_domain and is_dispatch_guide both read sale_order.document via
+# picking.sale_id. Odoo's own ORM prefetch, not just the one field a compute reads, is what
+# crashes here: fetching ANY field of a record prefetches every simple stored column of that
+# record's model in the same query (models.py _fetch_field/_fetch_query) -- if that model's own
+# _auto_init has not created its columns yet (model init order is not guaranteed across an
+# `_inherit`ed model graphed together in the same module), Postgres raises UndefinedColumn one
+# level above where MISSING_COLUMNS alone protects.
+#
+# Unlike MISSING_COLUMNS, these are NOT recomputed afterward -- nothing ever fills them in -- so
+# unlike a plain `ADD COLUMN IF NOT EXISTS`, each one also gets its field's own default applied
+# and backfilled on existing rows the same way the ORM would on a genuinely new column. Every
+# OTHER plain field this module adds to a foreign model (journal ids on res.company,
+# invoice_cron_type/time, transport_data_source, res.partner.default_document, etc.) is
+# deliberately left out: none of them is read by a HEAVY_RECOMPUTE_PLAN compute, so there is no
+# ordering risk, and letting each one's own model `_auto_init` create it, as usual, is what keeps
+# its ORM-applied default and backfill intact.
+DEPENDENCY_COLUMNS = [
+    ("stock_warehouse", "is_consignation_warehouse", "bool", "false"),
+    ("sale_order", "document", "varchar", "'invoice'"),
 ]
 
 
@@ -352,8 +351,14 @@ class StockPicking(models.Model):
         return result
 
     def _l10n_ve_stock_account_create_missing_columns(self):
-        """Create MISSING_COLUMNS by raw SQL, empty, before super()._auto_init() can see any
-        of them missing and queue a whole-table recompute/read for it.
+        """Create MISSING_COLUMNS and DEPENDENCY_COLUMNS by raw SQL, before super()._auto_init()
+        can see any of them missing and queue a whole-table recompute/read for it.
+
+        MISSING_COLUMNS are created empty: nothing to backfill, since
+        _l10n_ve_stock_account_protect_heavy_fields recomputes every one of them right after.
+        DEPENDENCY_COLUMNS also get their field's own default applied and backfilled on existing
+        rows -- see the comment on DEPENDENCY_COLUMNS above for why those two need it and
+        MISSING_COLUMNS does not.
 
         Runs once per process (module load, not per database): the same per-pool guard as
         _l10n_ve_stock_account_protect_heavy_fields, for the same reason -- _auto_init runs once
@@ -364,6 +369,16 @@ class StockPicking(models.Model):
         for table, column, pg_type in MISSING_COLUMNS:
             self._cr.execute(
                 f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "{column}" {pg_type}'
+            )
+        for table, column, pg_type, sql_default in DEPENDENCY_COLUMNS:
+            self._cr.execute(
+                f'ALTER TABLE "{table}" ADD COLUMN IF NOT EXISTS "{column}" {pg_type}'
+            )
+            self._cr.execute(
+                f'ALTER TABLE "{table}" ALTER COLUMN "{column}" SET DEFAULT {sql_default}'
+            )
+            self._cr.execute(
+                f'UPDATE "{table}" SET "{column}" = {sql_default} WHERE "{column}" IS NULL'
             )
         # Many2many relation tables: same missing-on-fresh-install risk as the columns above,
         # but for the m2m fields this module's heavy computes read directly instead of a plain

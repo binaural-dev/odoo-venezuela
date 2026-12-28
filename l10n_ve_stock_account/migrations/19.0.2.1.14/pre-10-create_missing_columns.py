@@ -20,12 +20,14 @@ DEPENDENCY_COLUMNS below is a second, narrower case: plain (non-compute) fields 
     adds on OTHER models (sale.order, stock.warehouse), read by some of the computes above
     (sale.order.is_consignation and stock.picking.allowed_reason_ids both read
     stock_warehouse.is_consignation_warehouse; stock.picking.match_guide_dispatch_domain and
-    is_dispatch_guide both read sale_order.document via picking.sale_id/picking.document).
-    These are cheap to create (no whole-table Python recompute, just a default fill), but if
+    is_dispatch_guide both read sale_order.document via picking.sale_id/picking.document). If
     their OWN model's _auto_init has not run yet when stock.picking's forced cr.commit() above
     cascades into evaluating them, Postgres raises UndefinedColumn — crashing registry init one
     level above where COLUMNS alone protects. Pre-creating them here sidesteps the model
     initialization order entirely, the same way COLUMNS does for stock.picking's own fields.
+    Unlike COLUMNS, nothing recomputes these afterward, so each also gets its field's own
+    default applied and backfilled on existing rows -- otherwise every row would keep a NULL
+    this raw ADD COLUMN leaves behind, with the ORM never getting a chance to fill it in.
 
 How to revert: drop the columns/relation table this script created, if
     _l10n_ve_stock_account_protect_heavy_fields has not run yet; once it has, there is nothing
@@ -54,10 +56,12 @@ COLUMNS = [
     ("stock_move_line", "guide_number", "varchar"),
 ]
 
-# (table, column, pg_type) for plain fields on OTHER models that the computes above read.
+# (table, column, pg_type, sql_default) for plain fields on OTHER models that the computes
+# above read. sql_default is applied as the column's own SQL DEFAULT and backfilled on every
+# row still NULL, matching what the ORM would have done had it created the column itself.
 DEPENDENCY_COLUMNS = [
-    ("stock_warehouse", "is_consignation_warehouse", "bool"),
-    ("sale_order", "document", "varchar"),
+    ("stock_warehouse", "is_consignation_warehouse", "bool", "false"),
+    ("sale_order", "document", "varchar", "'invoice'"),
 ]
 
 # allowed_reason_ids on stock.picking: (relation table, column1, column2)
@@ -67,9 +71,15 @@ M2M_COLUMN2 = "transfer_reason_id"
 
 
 def migrate(cr, version):
-    for table, column, pg_type in COLUMNS + DEPENDENCY_COLUMNS:
+    for table, column, pg_type in COLUMNS:
         if not util.column_exists(cr, table, column):
             util.create_column(cr, table, column, pg_type)
+
+    for table, column, pg_type, sql_default in DEPENDENCY_COLUMNS:
+        if not util.column_exists(cr, table, column):
+            util.create_column(cr, table, column, pg_type)
+            cr.execute(f'ALTER TABLE "{table}" ALTER COLUMN "{column}" SET DEFAULT {sql_default}')
+            cr.execute(f'UPDATE "{table}" SET "{column}" = {sql_default} WHERE "{column}" IS NULL')
 
     if not util.table_exists(cr, M2M_RELATION):
         cr.execute(

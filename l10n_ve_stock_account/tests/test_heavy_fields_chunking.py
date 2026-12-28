@@ -2,7 +2,10 @@ from contextlib import ExitStack
 from unittest.mock import patch
 
 from odoo.addons.l10n_ve_base.models import base as chunked
-from odoo.addons.l10n_ve_stock_account.models.stock_picking import HEAVY_RECOMPUTE_DONE_FLAG
+from odoo.addons.l10n_ve_stock_account.models.stock_picking import (
+    DEPENDENCY_COLUMNS,
+    HEAVY_RECOMPUTE_DONE_FLAG,
+)
 from odoo.orm import fields as orm_fields
 from odoo.tests import tagged
 
@@ -126,6 +129,35 @@ class TestHeavyFieldsChunking(StockAccountTestCommon):
             # second, same-process call must do: nothing left to recompute, nothing to log.
             with self.assertLogs("odoo.addons.l10n_ve_stock_account.models.stock_picking", level="INFO"):
                 self.Picking._l10n_ve_stock_account_protect_heavy_fields()
+
+    def test_dependency_columns_backfill_default_when_recreated(self):
+        """Unlike MISSING_COLUMNS, nothing recomputes DEPENDENCY_COLUMNS afterward, so recreating
+        one must also backfill its field's own default on every existing row -- a plain `ADD
+        COLUMN IF NOT EXISTS` alone would otherwise leave every pre-existing sale order/warehouse
+        with a NULL document/is_consignation_warehouse forever, since the ORM only applies a
+        field's default when it creates the column itself (task 90061 review)."""
+        sale_order = self.env["sale.order"].create({
+            "partner_id": self.env["res.partner"].create({"name": "Dependency Columns Partner"}).id,
+            "company_id": self.company.id,
+        })
+        self.env.flush_all()
+        row_id_by_table = {
+            "stock_warehouse": self.warehouse.id,
+            "sale_order": sale_order.id,
+        }
+        for table, column, pg_type, sql_default in DEPENDENCY_COLUMNS:
+            self.env.cr.execute(f'ALTER TABLE "{table}" DROP COLUMN "{column}"')
+        self.env.registry.__dict__.pop("_l10n_ve_stock_account_missing_columns_created", None)
+
+        self.Picking._l10n_ve_stock_account_create_missing_columns()
+
+        for table, column, pg_type, sql_default in DEPENDENCY_COLUMNS:
+            self.env.cr.execute(
+                f'SELECT "{column}" FROM "{table}" WHERE id = %s', (row_id_by_table[table],)
+            )
+            self.assertIsNotNone(
+                self.env.cr.fetchone()[0], f"{table}.{column} was not backfilled"
+            )
 
     def test_done_flag_skips_the_catch_up_but_still_protects(self):
         """Once the ICP flag is set, a later call (another module touching stock.picking in the
