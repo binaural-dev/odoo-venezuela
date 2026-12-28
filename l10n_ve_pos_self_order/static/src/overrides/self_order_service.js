@@ -26,7 +26,39 @@ export function isShownInCatalog(config, productTemplate) {
     );
 }
 
+/** Time in which a second read of the same barcode is the same product. */
+export const REPEATED_SCAN_MS = 500;
+
+/**
+ * Whether a scan repeats the previous one: a reader held over a product reads it
+ * twice in a row. Every read renews the window, so a reader that keeps reading
+ * the same product registers it once.
+ */
+export function isRepeatedScan(lastScan, barcode, now) {
+    const isRepeated = lastScan.barcode === barcode && now - lastScan.time < REPEATED_SCAN_MS;
+    lastScan.barcode = barcode;
+    lastScan.time = now;
+    return isRepeated;
+}
+
 patch(SelfOrder.prototype, {
+    /**
+     * The listener is added before the one of the core, so the core never gets a
+     * repeated scan. Only in the kiosk, the only mode with a reader.
+     */
+    async setup(env, services) {
+        const lastScan = { barcode: null, time: 0 };
+        services.barcode.bus.addEventListener("barcode_scanned", (ev) => {
+            if (
+                this.config?.self_ordering_mode === "kiosk" &&
+                isRepeatedScan(lastScan, ev.detail.barcode, Date.now())
+            ) {
+                ev.stopImmediatePropagation();
+            }
+        });
+        return await super.setup(...arguments);
+    },
+
     // La categoría sintética "Sin categoría" sale de productByCategIds; las
     // categorías reales, de PosCategory.associatedProducts
     // (overrides/pos_category.js).

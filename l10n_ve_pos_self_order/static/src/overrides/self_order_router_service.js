@@ -18,9 +18,9 @@ patch(SelfOrderRouter.prototype, {
      * self_order_service adds the product and calls navigate("cart"); we
      * intercept that automatic cart navigation:
      *
-     *   1. "scan / search only" (hide-catalog): swallow it so the customer
-     *      stays on the scan screen (the order builds up in the in-place
-     *      summary).
+     *   1. On the product list: swallow it so the customer stays on the scan
+     *      screen (the order builds up in the in-place summary or in the total
+     *      of the Checkout button).
      *   2. Otherwise: a scan on the initial screen jumps straight to the cart,
      *      bypassing the cédula/RIF identification gate that lives only in
      *      LandingPage.start(). If the current order still has no customer, send
