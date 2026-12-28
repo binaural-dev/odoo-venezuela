@@ -187,3 +187,9 @@ msgid ""
 msgstr ""
 "Tienes la configuracion de IGTF encendida, configura primero la cuenta "
 "contable y el porcentaje"
+
+#. module: l10n_ve_pos_igtf
+#. odoo-python
+#: code:addons/l10n_ve_pos_igtf/models/pos_payment_method.py:0
+msgid "The company %(company)s has no IGTF account for customers. Set it in the accounting settings and validate the order again."
+msgstr "La compañía %(company)s no tiene cuenta de IGTF de clientes. Configúrela en los ajustes de contabilidad y vuelva a validar la orden."

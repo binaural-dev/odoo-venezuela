@@ -14,6 +14,7 @@ payment and ``foreign_rate`` its inverse, with ``manually_set_rate``.
 """
 
 from odoo import Command
+from odoo.exceptions import UserError
 from odoo.tests import tagged
 
 from odoo.addons.l10n_ve_pos.tests.test_pos_session_accounting_common import (
@@ -115,6 +116,14 @@ class TestPosIgtfPaymentMoveRate(TestPosSessionAccountingBase):
         ) - term_lines
         igtf_move = order.payment_ids.account_move_id
         return invoice, term_lines, counterparts.move_id | igtf_move, igtf_move
+
+    def test_missing_igtf_account_is_named(self):
+        """The account may be cleared with the session open (task 90229)."""
+        order = self._order()
+        self._pay(order, self.combined_bank_method, BASE + IGTF, igtf=IGTF)
+        self.company.customer_account_igtf_id = False
+        with self.assertRaisesRegex(UserError, "has no IGTF account"):
+            self._invoice(order)
 
     def test_payment_move_rate_convention(self):
         order = self._order()
