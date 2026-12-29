@@ -1871,6 +1871,12 @@ msgstr "una ubicación de donación para el tipo de operación %(type)s (la ubic
 #. module: l10n_ve_donation
 #. odoo-python
 #: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+msgid "The company %s has no Inventory adjustment location, where the donation locations are created."
+msgstr "La compañía %s no tiene una ubicación de Ajuste de inventario, donde se crean las ubicaciones de donación."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
 msgid "empty"
 msgstr "vacía"
 
