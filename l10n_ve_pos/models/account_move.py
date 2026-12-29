@@ -123,7 +123,7 @@ class AccountMove(models.Model):
         """Deja en el log, por compañía, los cruces de
         ``_l10n_ve_pos_legacy_draft_crosses`` y si la compañía publica ya sus
         cruces nuevos (``pos_post_cross_moves``). Lo llama la migración
-        19.0.1.33.0."""
+        19.0.1.38.0."""
         found = self._l10n_ve_pos_legacy_draft_crosses()
         for company, moves in found.items():
             _logger.warning(

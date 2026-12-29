@@ -1,0 +1,27 @@
+// Botones del pedido seleccionado (Detalles, Imprimir recibo, Reembolso total
+// y los que agregan otros módulos). El core los pone en una sola fila: con más
+// de dos o tres el texto se parte, la fila crece en alto y el último botón se
+// sale del panel. Aquí van de dos en dos, con letra más pequeña y sin ícono;
+// si el total es impar, el último ocupa la fila completa.
+.ticket-screen .pads .control-buttons {
+    flex-wrap: wrap;
+
+    > .control-button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.25rem;
+        flex-basis: 40%;
+        min-width: 0;
+        min-height: 40px;
+        padding: 0.25rem 0.5rem;
+        font-size: 0.875rem;
+        // lh-lg de Bootstrap lleva !important
+        line-height: 1.2 !important;
+
+        // El ícono solo se ve mientras gira (indicador de carga).
+        > .fa:not(.fa-spin) {
+            display: none;
+        }
+    }
+}

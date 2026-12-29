@@ -1188,6 +1188,7 @@ class TestMultiCurrencyRounding(TransactionCase):
         """Simulates the JS pencil flow and checks every derived field
         (USD and VES) agrees. Maximum tolerance on purpose: this tests
         propagation, not the tolerance gate (see test_56/57/58)."""
+        self._grant_fiscal_support_to_test_user()
         self.company.tax_calculation_rounding_method = 'round_per_line'
         self.company.tax_totals_edit_tolerance = 1.0
         self._set_usd_rate(803.34)
@@ -1239,6 +1240,14 @@ class TestMultiCurrencyRounding(TransactionCase):
             ),
         )
 
+    def _grant_fiscal_support_to_test_user(self):
+        """The pencil-edit is gated by `group_fiscal_config_support`, which
+        is no longer assigned to anyone on install: grant it explicitly to
+        the user these tests write with."""
+        self.env.user.write({'group_ids': [Command.link(
+            self.env.ref('l10n_ve_accountant.group_fiscal_config_support').id,
+        )]})
+
     def _edit_tax_totals_by(self, inv, delta):
         """Mutates `tax_totals` the same way the pencil-edit's JS does and
         writes it back -- returns the tax line so callers can assert."""
@@ -1256,6 +1265,7 @@ class TestMultiCurrencyRounding(TransactionCase):
         """The default tolerance (0.03) allows a small correction -- e.g. a
         field reading 40.54 can be nudged to 40.57 or 40.51, matching what
         the fiscal machine actually printed."""
+        self._grant_fiscal_support_to_test_user()
         self._set_usd_rate(803.34)
         inv = self._create_invoice(self.currency_usd, None, [
             (1, 100.0, [self.tax_16]),
@@ -1274,6 +1284,7 @@ class TestMultiCurrencyRounding(TransactionCase):
     def test_57_tax_totals_edit_beyond_company_tolerance_blocked(self):
         """A correction bigger than the company's tolerance must be
         rejected outright -- not clamped, not silently ignored."""
+        self._grant_fiscal_support_to_test_user()
         self._set_usd_rate(803.34)
         inv = self._create_invoice(self.currency_usd, None, [
             (1, 100.0, [self.tax_16]),
@@ -1374,6 +1385,7 @@ class TestMultiCurrencyRounding(TransactionCase):
         """Regression for TI-15432 bug 2: a pencil-edit on `tax_totals`
         must resync `foreign_balance` on the tax line and the
         payment_term line that plugs it, not leave them frozen."""
+        self._grant_fiscal_support_to_test_user()
         self._set_usd_rate(803.34)
         inv = self._create_invoice(self.currency_usd, None, [
             (1, 100.0, [self.tax_16]),
@@ -1444,6 +1456,7 @@ class TestMultiCurrencyRounding(TransactionCase):
         """Regression for TI-15432 bug 3: a manual `tax_totals` edit
         that gets applied must log exactly one chatter message with
         the user, tax group, and old -> new amount."""
+        self._grant_fiscal_support_to_test_user()
         self._set_usd_rate(803.34)
         inv = self._create_invoice(self.currency_usd, None, [
             (1, 100.0, [self.tax_16]),

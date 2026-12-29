@@ -31,15 +31,6 @@ class TestResConfigSettingsView(TransactionCase):
         self.assertEqual(owners.get("amount_to_zero"), "company_id")
         self.assertEqual({n: o for n, o in owners.items() if o != "company_id"}, {})
 
-    def test_config_block_hidden_without_settings(self):
-        """El selector de caja no se muestra si ningún ajuste depende de él."""
-        block = "//block[@name='l10n_ve_pos_config_block']"
-        base = etree.fromstring(self.env.ref("l10n_ve_pos.res_config_settings_l10n_ve_pos").arch)
-        self.assertTrue(base.xpath(block))
-        owners = self._owners("l10n_ve_pos_config_block")
-        owners.pop("pos_search_cne", None)
-        self.assertEqual(bool(self.arch.xpath(block)), bool(owners))
-
     def test_config_block_only_has_settings_of_the_selected_pos(self):
         owners = self._owners("l10n_ve_pos_config_block")
         # Oculto: solo es el punto de anclaje de otros módulos.

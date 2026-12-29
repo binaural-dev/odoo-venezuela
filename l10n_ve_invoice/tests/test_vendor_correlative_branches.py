@@ -5,10 +5,11 @@ from odoo.tests import Form, TransactionCase, tagged
 
 @tagged("post_install", "-at_install", "l10n_ve_invoice")
 class TestVendorCorrelativeBranches(TransactionCase):
-    """The vendor control number rule with native Odoo branches (child
-    companies): it applies inside each branch and across the branches of the
-    same main company, because the vendor numbers its invoices regardless of
-    the branch that receives them."""
+    """The vendor duplicate rule with native Odoo branches (child companies)
+    and multi-company: it applies inside each branch and across the branches
+    of the same main company, because the vendor numbers its documents
+    regardless of the branch that receives them. An independent company (its
+    own main company, another fiscal identity) is not compared."""
 
     @classmethod
     def setUpClass(cls):
@@ -18,7 +19,12 @@ class TestVendorCorrelativeBranches(TransactionCase):
         cls.parent.foreign_currency_id = cls.env.ref("base.USD")
         cls.branch_a = cls._create_branch("Sucursal A", "BRA")
         cls.branch_b = cls._create_branch("Sucursal B", "BRB")
-        cls.env.user.company_ids |= cls.branch_a | cls.branch_b
+        cls.other_company = cls.env["res.company"].create(
+            {"name": "Compañía independiente",
+             "currency_id": cls.env.ref("base.VEF").id,
+             "foreign_currency_id": cls.env.ref("base.USD").id}
+        )
+        cls.env.user.company_ids |= cls.branch_a | cls.branch_b | cls.other_company
         Account = cls.env["account.account"]
         cls.expense = Account.create(
             {"name": "Gasto sucursales", "code": "992003", "account_type": "expense",
@@ -29,24 +35,39 @@ class TestVendorCorrelativeBranches(TransactionCase):
              "account_type": "liability_payable", "reconcile": True,
              "company_ids": [(6, 0, [cls.parent.id])]}
         )
-        cls.vendor = cls.env["res.partner"].create({"name": "Proveedor sucursales"})
+        cls.other_expense = Account.create(
+            {"name": "Gasto independiente", "code": "993003", "account_type": "expense",
+             "company_ids": [(6, 0, [cls.other_company.id])]}
+        )
+        other_payable = Account.create(
+            {"name": "Por pagar independiente", "code": "993004",
+             "account_type": "liability_payable", "reconcile": True,
+             "company_ids": [(6, 0, [cls.other_company.id])]}
+        )
+        # A vendor shared by every company, as in a real multi-company setup.
+        cls.vendor = cls.env["res.partner"].create(
+            {"name": "Proveedor sucursales", "company_id": False}
+        )
         for company in (cls.parent, cls.branch_a, cls.branch_b):
             cls.vendor.with_company(company).property_account_payable_id = cls.payable
-        # Rates only exist on the main company; branches use the parent's.
+        cls.vendor.with_company(cls.other_company).property_account_payable_id = other_payable
+        # Rates exist on each main company; branches use the parent's.
         usd = cls.env.ref("base.USD")
         Rate = cls.env["res.currency.rate"]
-        if not Rate.search_count(
-            [("name", "=", fields.Date.today()), ("currency_id", "=", usd.id),
-             ("company_id", "=", cls.parent.id)]
-        ):
-            Rate.create(
-                {"name": fields.Date.today(), "currency_id": usd.id,
-                 "inverse_company_rate": 500.0, "company_id": cls.parent.id}
-            )
+        for main in (cls.parent, cls.other_company):
+            if not Rate.search_count(
+                [("name", "=", fields.Date.today()), ("currency_id", "=", usd.id),
+                 ("company_id", "=", main.id)]
+            ):
+                Rate.create(
+                    {"name": fields.Date.today(), "currency_id": usd.id,
+                     "inverse_company_rate": 500.0, "company_id": main.id}
+                )
         cls.tax = {}
         cls.product = {}
         cls.journal = {}
-        for company in (cls.branch_a, cls.branch_b):
+        for company in (cls.branch_a, cls.branch_b, cls.other_company):
+            expense = cls.other_expense if company == cls.other_company else cls.expense
             tax_group = cls.env["account.tax.group"].create(
                 {"name": f"IVA {company.name}", "company_id": company.id}
             )
@@ -55,15 +76,23 @@ class TestVendorCorrelativeBranches(TransactionCase):
                  "type_tax_use": "purchase", "company_id": company.id,
                  "tax_group_id": tax_group.id}
             )
+            # Branches take the sales tax from the main company's fiscal
+            # configuration; the independent company has none.
+            sale_tax = cls.env["account.tax"].create(
+                {"name": f"IVA venta {company.name}", "amount": 16,
+                 "amount_type": "percent", "type_tax_use": "sale",
+                 "company_id": company.id, "tax_group_id": tax_group.id}
+            )
             cls.product[company.id] = cls.env["product.product"].with_company(company).create(
                 {"name": f"Servicio {company.name}", "type": "service", "company_id": company.id,
-                 "property_account_expense_id": cls.expense.id,
-                 "supplier_taxes_id": [(6, 0, [cls.tax[company.id].id])]}
+                 "property_account_expense_id": expense.id,
+                 "supplier_taxes_id": [(6, 0, [cls.tax[company.id].id])],
+                 "taxes_id": [(6, 0, [sale_tax.id])]}
             )
             cls.journal[company.id] = cls.env["account.journal"].create(
                 {"name": f"Compras {company.name}", "type": "purchase",
                  "code": f"P{company.id}", "company_id": company.id,
-                 "default_account_id": cls.expense.id}
+                 "default_account_id": expense.id}
             )
 
     @classmethod
@@ -96,10 +125,27 @@ class TestVendorCorrelativeBranches(TransactionCase):
             self.env.flush_all()
         return move
 
-    def test_same_control_with_another_bill_number_inside_a_branch(self):
-        self._bill(self.branch_a, "0001", "00001", post=True)
-        second = self._bill(self.branch_a, "0002", "00001", post=True)
-        self.assertEqual(second.state, "posted")
+    def test_same_control_with_another_bill_number_inside_a_branch_is_blocked(self):
+        """Ticket 17012: the control number identifies the vendor document,
+        whatever its invoice number."""
+        first = self._bill(self.branch_a, "0001", "00001", post=True)
+        with self.assertRaises(ValidationError) as caught:
+            self._bill(self.branch_a, "0002", "00001", post=True)
+        self.assertIn(first.name, str(caught.exception))
+
+    def test_same_control_with_another_bill_number_in_another_branch_is_blocked(self):
+        first = self._bill(self.branch_a, "0001", "00001", post=True)
+        with self.assertRaises(ValidationError) as caught:
+            self._bill(self.branch_b, "0002", "00001", post=True)
+        self.assertIn(first.name, str(caught.exception))
+
+    def test_fiscal_machine_bill_loaded_in_two_branches_is_blocked(self):
+        """Without control number the vendor invoice number identifies the
+        document, also across the branches of the same main company."""
+        first = self._bill(self.branch_a, "0001", False, post=True)
+        with self.assertRaises(ValidationError) as caught:
+            self._bill(self.branch_b, "0001", False, post=True)
+        self.assertIn(first.name, str(caught.exception))
 
     def test_exact_duplicate_inside_a_branch_is_blocked(self):
         first = self._bill(self.branch_a, "0001", "00001", post=True)
@@ -135,10 +181,10 @@ class TestVendorCorrelativeBranches(TransactionCase):
         with self.assertRaises(ValidationError):
             (first | second).action_post()
 
-    def test_other_bill_number_or_other_vendor_in_another_branch_is_allowed(self):
+    def test_other_control_or_other_vendor_in_another_branch_is_allowed(self):
         self._bill(self.branch_a, "0001", "00001", post=True)
-        other_number = self._bill(self.branch_b, "0002", "00001", post=True)
-        self.assertEqual(other_number.state, "posted")
+        other_control = self._bill(self.branch_b, "0002", "00002", post=True)
+        self.assertEqual(other_control.state, "posted")
         other_vendor = self.env["res.partner"].create({"name": "Otro proveedor"})
         for company in (self.parent, self.branch_a, self.branch_b):
             other_vendor.with_company(company).property_account_payable_id = self.payable
@@ -159,12 +205,9 @@ class TestVendorCorrelativeBranches(TransactionCase):
         other.action_post()
         self.assertEqual(other.state, "posted")
 
-    def test_user_restricted_to_one_branch_still_detects_the_duplicate(self):
+    def _assert_restricted_user_detects(self, first, second):
         """A user that only sees its own branch cannot read the bills of the
         others, so the search must not depend on the user's access."""
-        first = self._bill(self.branch_a, "0001", "00001")
-        second = self._bill(self.branch_b, "0001", "00001")
-        first.action_post()
         user = self.env["res.users"].create(
             {"name": "Contador sucursal B", "login": "contador_sucursal_b",
              "company_id": self.branch_b.id, "company_ids": [(6, 0, [self.branch_b.id])],
@@ -181,3 +224,35 @@ class TestVendorCorrelativeBranches(TransactionCase):
             allowed_company_ids=[self.branch_b.id]
         )._get_repeated_vendor_bill()
         self.assertEqual(repeated.id, first.id)
+
+    def test_user_restricted_to_one_branch_still_detects_the_duplicate(self):
+        first = self._bill(self.branch_a, "0001", "00001")
+        second = self._bill(self.branch_b, "0002", "00001")
+        first.action_post()
+        self._assert_restricted_user_detects(first, second)
+
+    def test_user_restricted_to_one_branch_detects_the_fiscal_machine_duplicate(self):
+        first = self._bill(self.branch_a, "0001", False)
+        second = self._bill(self.branch_b, "0001", False)
+        first.action_post()
+        self._assert_restricted_user_detects(first, second)
+
+    # Multi-company: an independent company is another fiscal identity
+    def test_independent_company_with_the_same_control_is_allowed(self):
+        self._bill(self.branch_a, "0001", "00001", post=True)
+        other = self._bill(self.other_company, "0002", "00001", post=True)
+        self.assertEqual(other.state, "posted")
+
+    def test_independent_company_with_the_same_fiscal_machine_bill_is_allowed(self):
+        self._bill(self.branch_a, "0001", False, post=True)
+        other = self._bill(self.other_company, "0001", False, post=True)
+        self.assertEqual(other.state, "posted")
+
+    def test_independent_company_drafts_confirmed_together_are_allowed(self):
+        """The batch check also groups by main company."""
+        first = self._bill(self.branch_a, "0001", "00001")
+        second = self._bill(self.other_company, "0001", "00001")
+        (first | second).with_context(
+            allowed_company_ids=[self.branch_a.id, self.other_company.id]
+        ).action_post()
+        self.assertEqual((first.state, second.state), ("posted", "posted"))

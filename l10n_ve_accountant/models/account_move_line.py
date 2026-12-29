@@ -268,12 +268,29 @@ class AccountMoveLine(models.Model):
         if balance and currency_lines_count == 1:
             return -balance
 
-        return self.company_id.currency_id._convert(
+        foreign_currency = self.company_id.foreign_currency_id
+        if not foreign_currency:
+            # Company without an alternate currency: `_convert` falls back to the company
+            # currency, as before; there is no alternate rounding to balance.
+            return self.company_id.currency_id._convert(
+                self.debit - self.credit,
+                foreign_currency,
+                self.company_id,
+                self._get_foreign_rate_date(),
+            )
+        exact = self.company_id.currency_id._convert(
             self.debit - self.credit,
-            self.company_id.foreign_currency_id,
+            foreign_currency,
             self.company_id,
             self._get_foreign_rate_date(),
+            round=False,
         )
+        converted = self.env.context.get("foreign_rate_converted_lines")
+        if converted is not None:
+            # `_balance_foreign_rounding` needs the unrounded value of every line that is
+            # priced at the rate, to hand out the rounding remainder of the entry.
+            converted.setdefault(self.move_id.id, []).append((self, exact))
+        return foreign_currency.round(exact)
 
     def _get_foreign_value(self):
         """Return the foreign value (signed) for this line, or None."""
@@ -359,14 +376,111 @@ class AccountMoveLine(models.Model):
         # currency (ticket #16410).
         "move_id.line_ids.amount_currency",
         "move_id.line_ids.currency_id",
+        # the rounding remainder of the entry is shared among its lines priced at the rate
+        # (`_balance_foreign_rounding`): when one of them changes, all of them are recomputed.
+        # Also when a line enters or leaves that group (manual adjustment, skip flag): removing
+        # the adjustment of one line recomputed that line alone, it took its own rounding back
+        # and the entry was a cent off again.
+        "move_id.line_ids.debit",
+        "move_id.line_ids.credit",
+        "move_id.line_ids.foreign_debit_adjustment",
+        "move_id.line_ids.foreign_credit_adjustment",
+        "move_id.line_ids.not_foreign_recalculate",
+        # which lines may absorb the remainder depends on their account
+        # (`_can_absorb_foreign_rounding`).
+        "move_id.line_ids.account_id",
     )
     def _compute_foreign_debit_credit(self):
-        for line in self.with_context(foreign_sibling_cache={}):
+        converted = {}
+        for line in self.with_context(foreign_sibling_cache={}, foreign_rate_converted_lines=converted):
             if line._skip_foreign_compute():
                 continue
             value = line._get_foreign_value()
             if value is not None:
                 line._set_foreign(value)
+        self._balance_foreign_rounding(converted)
+
+    def _can_absorb_foreign_rounding(self):
+        """Whether this line may take the rounding remainder of its entry.
+
+        The lines that are matched against something else keep their own conversion: bank and
+        cash, receivable and payable, advance accounts, the accounts of the journal (default,
+        suspense, outstanding receipts/payments) and the outstanding and destination accounts of
+        the payment. Their alternate amount is matched against the invoice or the bank statement,
+        and a cent moved there comes back as an exchange difference entry. The remainder goes to
+        the other lines (write-off, exchange difference, expense, income, taxes).
+
+        It goes by the role of the account and not by its `reconcile` flag: the Venezuelan chart
+        of accounts (`l10n_ve`) marks almost every account as reconcilable, the exchange
+        difference ones included, and with the flag no line of a payment with a write-off could
+        take the cent (ticket #16986).
+        """
+        self.ensure_one()
+        account = self.account_id
+        if not account or account.account_type in ("asset_cash", "asset_receivable", "liability_payable"):
+            return False
+        # `is_advance_account` comes from l10n_ve_igtf, which may not be installed
+        if "is_advance_account" in account._fields and account.is_advance_account:
+            return False
+        journal = self.move_id.journal_id
+        matched_accounts = (
+            journal.default_account_id
+            | journal.suspense_account_id
+            | (journal.inbound_payment_method_line_ids | journal.outbound_payment_method_line_ids).payment_account_id
+        )
+        payment = self.move_id.origin_payment_id
+        if payment:
+            matched_accounts |= payment.outstanding_account_id | payment.destination_account_id
+        return account not in matched_accounts
+
+    @api.model
+    def _balance_foreign_rounding(self, converted):
+        """Make the lines priced at the rate of an entry add up to the rounding of their exact total.
+
+        On entries that are not invoices (payments, journal entries) each line converts its
+        company-currency amount to the alternate currency and rounds it on its own, so the sum of
+        the rounded lines can differ from the rounded sum by a few currency units: the entry
+        balances in the company currency and not in the alternate one (ticket #16410, group D).
+
+        `converted` maps move id -> [(line, exact value)] of the lines this computation priced at
+        the rate. The difference between the sum of their rounded values and the rounding of their
+        exact total is handed out one currency unit at a time among the lines that may absorb it
+        (`_can_absorb_foreign_rounding`: never bank, cash, receivable, payable or the accounts the
+        journal or the payment match against), starting with the
+        ones whose rounding lost the most (largest remainder). Without such a line the entry is
+        left as it was.
+
+        It only looks at those lines: nothing is read from the other lines of the entry (fixed
+        amounts, lines already in the alternate currency, entries of the exchange journal), so it
+        does not depend on their state, nothing is guessed about whether a difference against
+        them is rounding or a real rate difference, and the result is the same however the lines
+        are batched or recomputed. It works with the rounding of any alternate currency.
+        """
+        for items in converted.values():
+            currency = items[0][0].company_id.foreign_currency_id
+            if not currency:
+                continue
+            unit = currency.rounding
+            rounded = [currency.round(exact) for _line, exact in items]
+            steps = round((currency.round(sum(exact for _line, exact in items)) - sum(rounded)) / unit)
+            if not steps:
+                continue
+            candidates = [i for i, (line, _exact) in enumerate(items) if line._can_absorb_foreign_rounding()]
+            if not candidates:
+                continue
+            # remainder of each line, in units: positive = its rounding went down
+            order = sorted(
+                candidates,
+                key=lambda i: ((items[i][1] - rounded[i]) / unit, abs(items[i][1]), items[i][0].id),
+                reverse=steps > 0,
+            )
+            moved = dict.fromkeys(order, 0)
+            for step in range(abs(steps)):
+                moved[order[step % len(order)]] += 1 if steps > 0 else -1
+            for index, units in moved.items():
+                if units:
+                    line, _exact = items[index]
+                    line._set_foreign(currency.round(rounded[index] + units * unit))
 
     @api.depends("foreign_credit", "foreign_debit")
     def _compute_foreign_balance(self):
@@ -592,6 +706,10 @@ class AccountMoveLine(models.Model):
                 continue
             if move.env.cr.cache.get(('_real_portion_distributed', move.id)):
                 continue
+            # The move's own `_sync_dynamic_lines` is running: it distributes
+            # at the end, with the entry complete.
+            if move.id in move.env.cr.cache.get('_dynamic_lines_in_progress', ()):
+                continue
 
             cc = move.company_currency_id
             product_lines = lines.filtered(
@@ -754,21 +872,19 @@ class AccountMoveLine(models.Model):
         else:
             rate_source, counterpart = credit_line, debit_line
 
-        if line_commands:
-            # Core already decided a company-currency fix is needed --
-            # reuse ITS OWN computed amount per pair, never re-derived.
-            # Ver openspec: design-notes.md § _prepare_reconciliation_single_partial
+        # A rate source already in the alternate currency has exact exposure: its native slice carries no alternate
+        # amount (see `_alt_exchange_diff_currency`) and only the NET of both lines is real. Any other case injects
+        # its slice into core's native entry, as always.
+        # Ver openspec: design-notes.md § _prepare_reconciliation_single_partial
+        excluded = not rate_source._alt_exchange_diff_currency(rate_source)
+        if line_commands and not excluded:
             self._inject_foreign_exchange_amounts(exchange_values, rate_source, debit_line, credit_line)
             return res
-
         # Empty `line_commands` genuinely means nothing needed fixing in
         # company currency at all (core zeroes residuals before any other
         # module diverts the document) -- safe to diff residuals directly.
-        # Ver openspec: design-notes.md § _prepare_reconciliation_single_partial
-        settled = self._get_settled_company_amount(
-            debit_line, debit_values.get('amount_residual'), initial_debit_residual,
-        )
-        if not settled:
+        if not line_commands and not self._get_settled_company_amount(
+                debit_line, debit_values.get('amount_residual'), initial_debit_residual):
             return res
 
         # No sign re-orientation needed: the result is symmetric in
@@ -783,6 +899,10 @@ class AccountMoveLine(models.Model):
         if not alt_diff:
             return res
 
+        if line_commands:
+            # Core's native entry exists: the net goes ON it (one asiento, both currencies).
+            self._set_alt_on_exchange_pair(exchange_values, line_commands[0][2], line_commands[1][2], alt_diff)
+            return res
         self._queue_standalone_foreign_exchange_difference(rate_source, counterpart, alt_diff, exchange_date)
         return res
 
@@ -854,10 +974,15 @@ class AccountMoveLine(models.Model):
         foreign_currency = self.company_id.foreign_currency_id
         return foreign_currency.round(original_foreign * (residual / original))
 
-    def _alt_exchange_diff_currency(self, rate_source):
+    def _alt_exchange_diff_currency(self, rate_source=None):
         """The company's alternate currency, or `False` if the toggle is
-        off, none is configured, or `rate_source` is itself denominated
-        directly in it (its exposure is already fixed -- nothing to revalue).
+        off or none is configured. With `rate_source` (the slice injected
+        into core's native entry) also `False` when it is itself
+        denominated in that currency: its exposure is already exact, so
+        the native VEF difference must not carry an alternate amount. The
+        net of both lines (`_compute_alt_exchange_diff_from_settlement`)
+        has no such exclusion: it is zero by itself when both sides are
+        exact, and the remainder is real.
         Ver openspec: design-notes.md § Exclusión: factura en moneda alterna
         """
         company = self.company_id
@@ -866,7 +991,7 @@ class AccountMoveLine(models.Model):
         foreign_currency = company.foreign_currency_id
         if not foreign_currency or foreign_currency == company.currency_id:
             return False
-        if rate_source.currency_id == foreign_currency:
+        if rate_source is not None and rate_source.currency_id == foreign_currency:
             return False
         return foreign_currency
 
@@ -881,7 +1006,7 @@ class AccountMoveLine(models.Model):
         Ver openspec: design-notes.md § compute_alt_exchange_diff_from_settlement
         """
         self.ensure_one()
-        foreign_currency = self._alt_exchange_diff_currency(rate_source)
+        foreign_currency = self._alt_exchange_diff_currency()
         if not foreign_currency:
             return 0.0
         consumed_self = (
@@ -943,15 +1068,21 @@ class AccountMoveLine(models.Model):
                 base_amount = -closing_vals.get('amount_currency', 0.0)
             owning_line = self._resolve_closing_line(closing_vals, debit_line, credit_line) or rate_source
             alt_diff = owning_line._compute_alt_exchange_diff_from_slice(base_amount, rate_source)
-            if alt_diff:
-                closing_vals['foreign_debit'] = abs(alt_diff) if alt_diff < 0.0 else 0.0
-                closing_vals['foreign_credit'] = abs(alt_diff) if alt_diff > 0.0 else 0.0
-                closing_vals['not_foreign_recalculate'] = True
-                gain_vals['foreign_debit'] = abs(alt_diff) if alt_diff > 0.0 else 0.0
-                gain_vals['foreign_credit'] = abs(alt_diff) if alt_diff < 0.0 else 0.0
-                gain_vals['not_foreign_recalculate'] = True
-                exchange_values['move_values']['l10n_ve_exchange_foreign_diff_entry'] = True
+            self._set_alt_on_exchange_pair(exchange_values, closing_vals, gain_vals, alt_diff)
             i += 2
+
+    @api.model
+    def _set_alt_on_exchange_pair(self, exchange_values, closing_vals, gain_vals, alt_diff):
+        """Writes the signed alternate amount `alt_diff` on a closing/gain pair of core's native entry."""
+        if not alt_diff:
+            return
+        closing_vals['foreign_debit'] = abs(alt_diff) if alt_diff < 0.0 else 0.0
+        closing_vals['foreign_credit'] = abs(alt_diff) if alt_diff > 0.0 else 0.0
+        closing_vals['not_foreign_recalculate'] = True
+        gain_vals['foreign_debit'] = abs(alt_diff) if alt_diff > 0.0 else 0.0
+        gain_vals['foreign_credit'] = abs(alt_diff) if alt_diff < 0.0 else 0.0
+        gain_vals['not_foreign_recalculate'] = True
+        exchange_values['move_values']['l10n_ve_exchange_foreign_diff_entry'] = True
 
     def _queue_standalone_foreign_exchange_difference(self, line, counterpart, amount_foreign, exchange_date):
         """Queues a standalone, alternate-only exchange difference entry
@@ -1132,14 +1263,20 @@ class AccountMoveLine(models.Model):
             existing_ids |= set(chain.ids)
             related_moves |= origin_moves | chain.move_id
 
-        # Matched on either linked move; only the "closing" line (same
-        # account type as the receivable/payable settled) belongs here.
+        # Matched on either linked move; only the "closing" line (the one on
+        # the settled account: receivable/payable or the advance account of a
+        # crossed advance, never the gain/loss counterpart) belongs here.
         # Ver openspec: design-notes.md § open_reconcile_view (Reconciled Items)
+        companies = related_moves.company_id
+        exchange_accounts = (
+            companies.income_currency_exchange_account_id
+            | companies.expense_currency_exchange_account_id
+        )
         extra_lines = self.env['account.move.line'].search([
             '|',
             ('move_id.l10n_ve_exchange_foreign_source_move_id', 'in', related_moves.ids),
             ('move_id.l10n_ve_exchange_foreign_payment_move_id', 'in', related_moves.ids),
-            ('account_id.account_type', 'in', ('asset_receivable', 'liability_payable')),
+            ('account_id', 'not in', exchange_accounts.ids),
             ('parent_state', '=', 'posted'),
             # A reversed entry stays `posted` by design -- exclude it, the
             # settlement it was tracking is gone.

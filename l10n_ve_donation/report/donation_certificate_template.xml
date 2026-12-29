@@ -156,6 +156,7 @@
                         <t t-set="amounts" t-value="goods['amounts']" />
                         <t t-set="donation_line_data" t-value="goods['lines']" />
                         <t t-set="donation_grand_total" t-value="goods['total']" />
+                        <t t-set="donation_declared_columns" t-value="goods['declared']" />
                         <t t-set="donation_cost_currency" t-value="o.company_id.currency_id" />
                         <t t-call="l10n_ve_donation.donation_certificate_body" />
                     </div>

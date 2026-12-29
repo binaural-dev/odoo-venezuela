@@ -192,6 +192,20 @@
                                 </div>
                             </div>
                         </div>
+                        <setting id="l10n_ve_pos_debit_note_setting" string="Usar notas de débito en esta caja"
+                            help="Permite emitir notas de débito sobre las órdenes facturadas de este punto de venta.">
+                            <field name="pos_use_debit_note" />
+                            <div class="content-group" invisible="not pos_use_debit_note">
+                                <div class="row mt8">
+                                    <label for="pos_debit_note_journal_id" class="col-lg-4" />
+                                    <field name="pos_debit_note_journal_id" required="pos_use_debit_note" />
+                                </div>
+                                <div class="row">
+                                    <label for="pos_debit_note_product_id" class="col-lg-4" />
+                                    <field name="pos_debit_note_product_id" />
+                                </div>
+                            </div>
+                        </setting>
                     </block>
                 </xpath>
             </field>
@@ -206,6 +220,12 @@
                 </xpath>
                 <xpath expr="//block[@id='pos_connected_devices_section'][1]/setting[3]" position="attributes">
                     <attribute name="invisible">1</attribute>
+                </xpath>
+                <xpath expr="//block[@id='pos_payment_section']" position="inside">
+                    <setting id="pos_require_zero_change_setting"
+                        help="Only enable the Validate button when the order has zero remaining due and zero pending change (after recording how change is given).">
+                        <field name="pos_require_zero_change" />
+                    </setting>
                 </xpath>
             </field>
         </record>

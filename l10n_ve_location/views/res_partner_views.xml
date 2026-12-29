@@ -8,81 +8,113 @@
 				<xpath expr="//form/sheet/group[1]/group[1]/div[@class='o_address_format']" position="attributes">
 					<attribute name="invisible">1</attribute>
 				</xpath>
+				<!-- Order agreed on 2026-11-24, from general to particular: Municipality and City
+				     are filtered by State. Other modules anchor on the div name and on the field
+				     names inside it (binaural_operative_contact, binaural_clinics, binaural_mobile),
+				     so both stay. -->
 				<xpath expr="//form/sheet/group[1]/group[1]/div[@class='o_address_format']" position="after">
 					<div class='' name='l10n_ve_address_format'>
-						<field name="street" placeholder='Calle'/>
-						<field name="street2" placeholder='Calle 2'/>
+						<field name="street" placeholder="Neighborhood / Sector"/>
+						<field name="street2" placeholder="Street"/>
 						<div class="o_row">
-							<field name="country_id" placeholder="País" class="o_col"/>
-							<field name="zip" placeholder="C.P" class="o_col"/>
-						</div>
-						<div class="o_row">
-							<field name="state_id" placeholder="Estado" options="{'no_open': True, 'no_quick_create': True}"/>
-							<field name="city_id" placeholder="Ciudad" domain="[('state_id', '=', state_id)]" required='1' options="{'no_quick_create': True}"/>	
-						</div>
-						<field name="city" invisible='1'/>
-						<div class="o_row">
-							<field 
-								name="municipality" 
-								class="o_address_state" 
+							<field name="state_id" placeholder="State" options="{'no_open': True, 'no_quick_create': True}"/>
+							<field
+								name="municipality"
+								class="o_address_state"
 								placeholder="Municipality"
 								domain="[('state_id', '=', state_id)]"
 								required="1"
 							/>
-							<field 
-								name="parish_id" 
+						</div>
+						<div class="o_row">
+							<field
+								name="parish_id"
 								class="o_address_state"
-								placeholder="Parroquia"
+								placeholder="Parish"
 								required="1"
 							/>
+							<field name="city_id" placeholder="City" domain="[('state_id', '=', state_id)]" required='1' options="{'no_quick_create': True}"/>
+						</div>
+						<field name="city" invisible='1'/>
+						<div class="o_row">
+							<field
+								name="zone_id"
+								class="o_address_state"
+								placeholder="Zone"
+							/>
+							<field name="zip" placeholder="ZIP" class="o_col"/>
+							<field name="country_id" placeholder="Country" class="o_col"/>
 						</div>
 					</div>
 				</xpath>
 
-				<xpath expr="//form/sheet/group[1]/group[1]/div[@name='l10n_ve_address_format']//field[@name='parish_id']" position="after">
-					<field
-						name="zone_id"
-						class="o_address_state"
-						placeholder="Zona"
-					/>
-				</xpath>
-
+				<!-- Contact addresses: same order. The native fields are moved inside their own
+				     div_address (not duplicated) because other modules set attributes on them by
+				     name; the empty w-100 divs break the rows. -->
 				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='city']" position="replace">
-					<field name="city_id" placeholder="Ciudad" domain="[('state_id', '=', state_id)]" options="{'no_quick_create': True}"/>
+					<field name="city_id" placeholder="City" domain="[('state_id', '=', state_id)]" options="{'no_quick_create': True}"/>
 					<field name="city" invisible="1" />
 				</xpath>
 				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='street2']" position="after">
-					<field 
-						name="municipality" 
-						class="o_address_state" 
+					<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='state_id']" position="move"/>
+				</xpath>
+				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='state_id']" position="after">
+					<field
+						name="municipality"
+						class="o_address_state"
 						placeholder="Municipality"
 						domain="[('state_id', '=', state_id)]"
 						required="type not in ['contact']"
 					/>
-					<field 
-						name="parish_id" 
-						class="o_address_state"
+					<div class="w-100"/>
+					<field
+						name="parish_id"
+						class="o_address_city"
 						placeholder="Parish"
 						required="type not in ['contact']"
 					/>
 				</xpath>
-				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='country_id']" position="attributes">
-						<attribute name="required">type not in ['contact']</attribute>
+				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='parish_id']" position="after">
+					<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='city_id']" position="move"/>
+				</xpath>
+				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='city_id']" position="after">
+					<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='city']" position="move"/>
+				</xpath>
+				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='city']" position="after">
+					<div class="w-100"/>
+					<field name="zone_id" class="o_address_city" placeholder="Zone"/>
+				</xpath>
+				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='zone_id']" position="after">
+					<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='zip']" position="move"/>
+				</xpath>
+				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='zip']" position="after">
+					<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='country_id']" position="move"/>
 				</xpath>
 				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='street']" position="attributes">
+						<attribute name="placeholder">Neighborhood / Sector</attribute>
 						<attribute name="required">type not in ['contact']</attribute>
 				</xpath>
-				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='zip']" position="attributes">
-						<attribute name="required">type not in ['contact']</attribute>
+				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='street2']" position="attributes">
+						<attribute name="placeholder">Street</attribute>
 				</xpath>
 				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='state_id']" position="attributes">
+						<attribute name="class">o_address_city</attribute>
 						<attribute name="required">type not in ['contact']</attribute>
 				</xpath>
 				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='city_id']" position="attributes">
+						<attribute name="class">o_address_state</attribute>
+						<attribute name="required">type not in ['contact']</attribute>
+				</xpath>
+				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='zip']" position="attributes">
+						<attribute name="class">o_address_state</attribute>
+						<attribute name="required">type not in ['contact']</attribute>
+				</xpath>
+				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='country_id']" position="attributes">
+						<attribute name="class">o_address_zip</attribute>
 						<attribute name="required">type not in ['contact']</attribute>
 				</xpath>
 			</field>
-			
+
 		</record>
 	</data>
 </odoo>

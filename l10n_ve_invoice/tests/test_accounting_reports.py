@@ -426,6 +426,23 @@ class TestAccountingReports(TransactionCase):
         wizard = self._create_wizard("purchase", date_from=today, date_to=today)
         domain = wizard._get_domain()
         self.assertIn(("move_type", "in", ["in_invoice", "in_refund", "in_debit"]), domain)
+        self.assertNotIn(("correlative", "not in", ["/", False]), domain)
+
+    def test_purchase_book_includes_fiscal_machine_bill_without_control(self):
+        """Fiscal machine vendor bills have no control number (Providencia
+        SNAT/2011/00071): they are in the purchase book with the control
+        number column blank. Sales without control number stay out."""
+        bill = self._create_posted_move(
+            "in_invoice", self.journal_purchase, [self.tax_purchase_16.id],
+            correlative=False,
+        )
+        wizard = self._create_wizard("purchase")
+        self.assertIn(bill, wizard.search_moves())
+        line = wizard._fields_purchase_book_line(
+            bill, wizard._determinate_amount_taxeds(bill)
+        )
+        self.assertEqual(line["correlative"], "")
+        self.assertIn(bill.id, [row["_id"] for row in wizard.parse_purchase_book_data()])
 
     def test_domain_hides_international_all_config_true(self):
         self.company.not_show_general_aliquot_purchase_international = True

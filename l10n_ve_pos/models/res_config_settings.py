@@ -40,13 +40,6 @@ class ResConfigSettings(models.TransientModel):
     allow_product_creation_in_pos = fields.Boolean(
         related="company_id.pos_allow_product_creation", readonly=False
     )
-
-    @api.model
-    def _get_view(self, view_id=None, view_type="form", **options):
-        """El bloque de la caja seleccionada solo se muestra si algún módulo le
-        agrega un ajuste: los de este módulo son todos de la compañía."""
-        arch, view = super()._get_view(view_id, view_type, **options)
-        for block in arch.xpath("//block[@name='l10n_ve_pos_config_block']"):
-            if not set(block.xpath(".//field/@name")) - {"pos_config_id", "pos_search_cne"}:
-                block.getparent().remove(block)
-        return arch, view
+    pos_require_zero_change = fields.Boolean(
+        related="pos_config_id.require_zero_change", readonly=False
+    )

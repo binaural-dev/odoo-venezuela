@@ -232,7 +232,7 @@ class WizardAccountingReportsBinauralInvoice(models.TransientModel):
             "debit_note_number": move.name if self._determinate_type_for_move(move) == "ND" else "",
             "transaction_type": self._determinate_transaction_type(move),
             "number_invoice_affected": move.debit_origin_id.name if move._is_debit_note() else move.reversed_entry_id.name or "--",
-            "correlative": move.correlative if not move.declaration_unique_of_customs else "-",
+            "correlative": (move.correlative or "") if not move.declaration_unique_of_customs else "-",
             "reduced_aliquot": 0.08,
             "extend_aliquot": 0.31,
             "general_aliquot": 0.16,
@@ -833,8 +833,14 @@ class WizardAccountingReportsBinauralInvoice(models.TransientModel):
         search_domain += [
             ("state", "in", ("posted", "cancel")),
             ("move_type", "in", move_type),
-            ("correlative", "not in", ['/',False])
         ]
+        if not is_purchase:
+            # Sales without control number are the fiscal machine ones, which
+            # the sales book reports apart (l10n_ve_account_mf). Vendor bills
+            # issued by a fiscal machine have no control number either
+            # (Providencia SNAT/2011/00071) and must be in the purchase book,
+            # with the control number column left blank.
+            search_domain += [("correlative", "not in", ['/', False])]
         return search_domain
 
     def generate_report(self):

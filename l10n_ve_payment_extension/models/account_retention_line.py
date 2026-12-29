@@ -2,6 +2,9 @@ from odoo import models, fields, api, _
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_compare, float_is_zero
 import logging
+
+from ..utils.utils_public_entity import PUBLIC_ENTITY_RETENTION_TYPES
+
 _logger = logging.getLogger(__name__)
 
 
@@ -140,6 +143,70 @@ class AccountRetentionLine(models.Model):
     foreign_retention_amount = fields.Monetary(
         currency_field="foreign_currency_id",)
     foreign_currency_rate = fields.Float(string="Rate")
+
+    # Public entity retentions (stamp tax / social responsibility): the
+    # invoice data the base comes from, kept for the voucher.
+    taxable_base_amount = fields.Monetary(
+        currency_field="company_currency_id",
+        string="Invoice Taxable Base",
+        help="Subtotal of the invoice lines with a tax rate greater than zero.",
+    )
+    advance_amount = fields.Monetary(
+        currency_field="company_currency_id",
+        string="Amortized Advance",
+    )
+
+    @api.model
+    def _public_entity_rate_divisor(self, type_retention):
+        """The stamp tax rate is per thousand; social responsibility, a percentage."""
+        return 1000.0 if type_retention == "stamp" else 100.0
+
+    def _is_public_entity_line(self):
+        self.ensure_one()
+        return self.retention_id.type_retention in PUBLIC_ENTITY_RETENTION_TYPES
+
+    @api.onchange("move_id")
+    def _onchange_move_id_public_entity(self):
+        """Fill the line from the invoice for stamp tax and social
+        responsibility retentions (base, advance, rate and amount)."""
+        for line in self:
+            if not line.move_id or not line._is_public_entity_line():
+                continue
+            vals = line.move_id._get_public_entity_retention_line_vals(
+                line.retention_id.type_retention
+            )
+            vals.pop("move_id")
+            line.update(vals)
+
+    @api.onchange("invoice_amount", "foreign_invoice_amount", "aliquot")
+    def _onchange_public_entity_amounts(self):
+        """Recalculate the retained amount when the user edits the base or
+        the rate of a stamp tax or social responsibility line.
+
+        The bolivar amounts lead: in a company in bolivars they are the
+        company currency ones; in any other company the bolivar ones (the
+        foreign currency) are calculated first and the company currency ones
+        are their counter-value, so the voucher matches the entity's."""
+        for line in self.filtered(lambda l: l.retention_id and l._is_public_entity_line()):
+            divisor = line._public_entity_rate_divisor(line.retention_id.type_retention)
+            currency = line.company_currency_id
+            foreign_currency = line.foreign_currency_id
+            if currency.is_venezuelan_bolivar() or not foreign_currency:
+                line.retention_amount = currency.round(
+                    line.invoice_amount * line.aliquot / divisor
+                )
+                rate = line.move_id.foreign_inverse_rate
+                if rate:
+                    line.foreign_invoice_amount = line.invoice_amount * rate
+                    line.foreign_retention_amount = line.retention_amount * rate
+                continue
+            line.foreign_retention_amount = foreign_currency.round(
+                line.foreign_invoice_amount * line.aliquot / divisor
+            )
+            rate = line.move_id.foreign_rate
+            if rate:
+                line.invoice_amount = currency.round(line.foreign_invoice_amount * rate)
+                line.retention_amount = currency.round(line.foreign_retention_amount * rate)
 
     @api.depends('move_id', 'retention_id.type_retention')
     def _compute_allowed_payment_concept_ids(self):
@@ -322,6 +389,8 @@ class AccountRetentionLine(models.Model):
                 "islr": _("ISLR Retention"),
                 "iva": _("IVA Retention"),
                 "municipal": _("Municipal Retention"),
+                "stamp": _("Stamp Tax (1x1000) Retention"),
+                "social_resp": _("Social Responsibility Retention"),
             }
             type_retention = record.retention_id.type_retention or self.env.context.get("type")
             record.name = names.get(type_retention, _("Retention"))
@@ -629,6 +698,9 @@ class AccountRetentionLine(models.Model):
         base_currency_is_vef = self.env.company.currency_id.is_venezuelan_bolivar()
         if not base_currency_is_vef:
             for line in self:
+                if line.retention_id.type_retention in PUBLIC_ENTITY_RETENTION_TYPES:
+                    # Their base is not the taxable base of the invoice.
+                    continue
                 if line.move_id and line.invoice_amount > 0 and line.foreign_invoice_amount > 0:
                     line.invoice_amount = line.move_id.tax_totals["base_amount"]
 
@@ -811,8 +883,14 @@ class AccountRetentionLine(models.Model):
         case when the retention amount and the invoice amount are shown on the retention line,
         because the amounts of the retention lines are always shown in VEF.
         """
+        # Stamp tax and social responsibility lines: see
+        # _onchange_public_entity_amounts().
         for line in self.filtered(
-            lambda l: not l.retention_id or l.retention_id.type == "out_invoice"
+            lambda l: not l.retention_id
+            or (
+                l.retention_id.type == "out_invoice"
+                and l.retention_id.type_retention not in PUBLIC_ENTITY_RETENTION_TYPES
+            )
         ):
             if not line.retention_id or line.retention_id.type_retention in ("islr", "municipal"):
                 line.update(

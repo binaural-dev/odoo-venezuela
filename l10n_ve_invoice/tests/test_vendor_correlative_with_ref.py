@@ -5,11 +5,13 @@ from odoo.tests import Form, TransactionCase, tagged
 
 @tagged("post_install", "-at_install", "l10n_ve_invoice")
 class TestVendorCorrelativeWithRef(TransactionCase):
-    """Vendor bills from a fiscal machine may repeat the control number
-    across different bills of the same vendor. Only the same vendor + same
-    invoice number (``name``) + same control number is a duplicate, and it
-    must be blocked when the document is confirmed, whatever the order in
-    which the number was typed."""
+    """A vendor document must not be registered twice. With control number
+    (free form, digital printer, contingency forms) the same vendor + same
+    control number is a duplicate, whatever the invoice number. Fiscal
+    machine documents have no control number (Providencia SNAT/2011/00071):
+    the field is left empty and the same vendor + same invoice number
+    (``name``) is the duplicate. It must be blocked on save and when the
+    document is confirmed, whatever the order in which the data was typed."""
 
     @classmethod
     def setUpClass(cls):
@@ -85,7 +87,8 @@ class TestVendorCorrelativeWithRef(TransactionCase):
         )
         with Form(ctx) as form:
             form.partner_id = partner
-            form.name = number
+            if number:
+                form.name = number
             if correlative:
                 form.correlative = correlative
             form.invoice_date = fields.Date.today()
@@ -101,11 +104,111 @@ class TestVendorCorrelativeWithRef(TransactionCase):
             self.env.flush_all()
         return move
 
-    # R1
-    def test_same_control_with_another_bill_number_is_allowed(self):
-        self._bill(self.vendor_a, "0001", "00001", post=True)
-        second = self._bill(self.vendor_a, "0002", "00001", post=True)
+    # Control number: unique per vendor
+    def test_same_control_with_another_bill_number_is_blocked(self):
+        first = self._bill(self.vendor_a, "0001", "00001", post=True)
+        with self.assertRaises(ValidationError) as caught:
+            self._bill(self.vendor_a, "0002", "00001", post=True)
+        self.assertIn(first.name, str(caught.exception))
+        self.assertIn("00001", str(caught.exception))
+
+    def test_ticket_17012_numbered_by_the_sequence(self):
+        """Ticket 17012: two bills of the same vendor with the control number
+        00-78956 and the invoice number given by the journal sequence. Typing
+        the control number of the posted bill is rejected and the second one
+        stays in draft."""
+        first = self._bill(self.vendor_a, None, "00-78956", post=True)
+        second = self._bill(self.vendor_a, None, False)
+        with self.assertRaises(ValidationError) as caught:
+            with Form(second) as form:
+                form.correlative = "00-78956"
+        self.assertIn(first.name, str(caught.exception))
+        self.assertIn("00-78956", str(caught.exception))
+        self.assertEqual(second.state, "draft")
+        self.assertFalse(second.correlative)
+
+    def test_creating_a_draft_with_a_posted_control_is_blocked(self):
+        first = self._bill(self.vendor_a, "0001", "00001", post=True)
+        with self.assertRaises(ValidationError) as caught:
+            self._bill(self.vendor_a, "0002", "00001")
+        self.assertIn(first.name, str(caught.exception))
+
+    def test_serial_typed_as_control_number_is_blocked(self):
+        """Bills already loaded with the fiscal machine serial as control
+        number are not changed, but a new bill with the same serial is a
+        duplicate: the control number of a fiscal machine bill goes empty."""
+        self._bill(self.vendor_a, "00032396", "Z7C7025239", post=True)
+        with self.assertRaises(ValidationError):
+            self._bill(self.vendor_a, "00033222", "Z7C7025239", post=True)
+        fixed = self._bill(self.vendor_a, "00033222", False, post=True)
+        self.assertEqual(fixed.state, "posted")
+
+    # Fiscal machine: no control number, the invoice number decides
+    def test_fiscal_machine_bills_with_other_numbers_are_allowed(self):
+        self._bill(self.vendor_a, "00032396", False, post=True)
+        second = self._bill(self.vendor_a, "00033222", False, post=True)
         self.assertEqual(second.state, "posted")
+        self.assertFalse(second.correlative)
+
+    def test_fiscal_machine_bill_loaded_twice_is_blocked(self):
+        """In another journal, so that the core unique name index (per
+        journal) does not hide this validation."""
+        first = self._bill(self.vendor_a, "00032396", False, post=True)
+        other_journal = self.journal.copy({"name": "Compras VCR 2", "code": "VCR2"})
+        ctx = self.env["account.move"].with_context(
+            default_move_type="in_invoice", default_journal_id=other_journal.id
+        )
+        with self.assertRaises(ValidationError) as caught:
+            with Form(ctx) as form:
+                form.partner_id = self.vendor_a
+                form.name = "00032396"
+                form.invoice_date = fields.Date.today()
+                with form.invoice_line_ids.new() as line:
+                    line.product_id = self.product
+                    line.quantity = 1
+                    line.price_unit = 100
+        self.assertIn(first.name, str(caught.exception))
+        self.assertIn("without control number", str(caught.exception))
+
+    def test_fiscal_machine_drafts_confirmed_together_are_blocked(self):
+        first = self._bill(self.vendor_a, "00032396", False)
+        second = self._bill(self.vendor_a, "00032397", False)
+        with Form(second) as form:
+            form.name = "00032396"
+        with self.assertRaises(ValidationError):
+            (first | second).action_post()
+
+    def test_fiscal_machine_bill_number_of_another_vendor_is_allowed(self):
+        self._bill(self.vendor_a, "00032396", False, post=True)
+        other = self._bill(self.vendor_b, "00032396", False, post=True)
+        self.assertEqual(other.state, "posted")
+
+    def test_fiscal_machine_bill_is_not_compared_with_bills_with_control(self):
+        """A bill without control number is only compared with the ones that
+        have none either: the invoice number of a free form bill belongs to
+        another numbering."""
+        other_journal = self.journal.copy({"name": "Compras VCR 3", "code": "VCR3"})
+        self._bill(self.vendor_a, "0001", "00001", post=True)
+        ctx = self.env["account.move"].with_context(
+            default_move_type="in_invoice", default_journal_id=other_journal.id
+        )
+        with Form(ctx) as form:
+            form.partner_id = self.vendor_a
+            form.name = "0001"
+            form.invoice_date = fields.Date.today()
+            with form.invoice_line_ids.new() as line:
+                line.product_id = self.product
+                line.quantity = 1
+                line.price_unit = 100
+        bill = form.save()
+        bill.action_post()
+        self.assertEqual(bill.state, "posted")
+
+    def test_drafts_without_number_are_not_compared(self):
+        first = self._bill(self.vendor_a, None, False)
+        second = self._bill(self.vendor_a, None, False)
+        (first | second).action_post()
+        self.assertEqual((first.state, second.state), ("posted", "posted"))
 
     # R2
     def test_exact_duplicate_is_blocked_naming_the_existing_bill(self):
@@ -158,11 +261,10 @@ class TestVendorCorrelativeWithRef(TransactionCase):
         self.assertIn(first.name, str(caught.exception))
 
     def test_editing_the_bill_number_into_a_duplicate_is_blocked_on_save(self):
-        """Same control with another bill number is valid; typing the bill
-        number of the posted twin afterwards in the form makes it an exact
-        duplicate and the save must be rejected."""
-        first = self._bill(self.vendor_a, "0001", "00001", post=True)
-        second = self._bill(self.vendor_a, "0002", "00001")
+        """Without control number, typing the invoice number of a posted
+        fiscal machine bill of the same vendor is rejected on save."""
+        first = self._bill(self.vendor_a, "0001", False, post=True)
+        second = self._bill(self.vendor_a, "0002", False)
         with self.assertRaises(ValidationError) as caught:
             with Form(second) as form:
                 form.name = "0001"
@@ -199,10 +301,10 @@ class TestVendorCorrelativeWithRef(TransactionCase):
     # Scope
     def test_credit_notes_follow_the_same_rule(self):
         self._bill(self.vendor_a, "0001", "00001", post=True, move_type="in_refund")
-        ok = self._bill(self.vendor_a, "0002", "00001", post=True, move_type="in_refund")
+        ok = self._bill(self.vendor_a, "0002", "00002", post=True, move_type="in_refund")
         self.assertEqual(ok.state, "posted")
         with self.assertRaises(ValidationError):
-            self._bill(self.vendor_a, "0001", "00001", post=True, move_type="in_refund")
+            self._bill(self.vendor_a, "0003", "00001", post=True, move_type="in_refund")
 
     # Criterion 3: sales keep blocking a repeated control number
     def _sale_invoice(self, partner, correlative, post=True):

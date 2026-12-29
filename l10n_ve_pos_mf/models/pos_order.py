@@ -289,6 +289,8 @@ class PosOrderInherit(models.Model):
         """Tipo de documento fiscal del pedido: la máquina numera aparte las
         facturas y las notas de crédito. Tarea 85447."""
         self.ensure_one()
+        if self.debit_origin_order_id:
+            return "debit_note"
         is_refund = self.amount_total < 0 or any(self.lines.mapped("refunded_orderline_id"))
         return "credit_note" if is_refund else "invoice"
 

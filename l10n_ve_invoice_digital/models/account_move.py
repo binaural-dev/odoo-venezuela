@@ -42,6 +42,14 @@ class AccountMove(models.Model):
              "/AsignarNumeraciones). When set, it replaces the normal 'last "
              "document + 1' calculation at emission time.",
     )
+    tfhka_document_number = fields.Char(
+        copy=False,
+        readonly=True,
+        string="TFHKA Document Number",
+        help="Number The Factory accepted for this document, stored whenever "
+             "it is digitalized. It is usually the journal sequence number; it "
+             "differs when the document could not be renamed to that number.",
+    )
     show_digital_invoice = fields.Boolean(compute="_compute_invisible_check", copy=False)
     show_digital_debit_note = fields.Boolean(string="Show Digital Note Debit", compute="_compute_invisible_check", copy=False)
     show_digital_credit_note = fields.Boolean(string="Show Digital Note Credit", compute="_compute_invisible_check", copy=False)
@@ -99,6 +107,10 @@ class AccountMove(models.Model):
                             "linked to this invoice."
                         )
                     )
+        if "is_digitalized" in vals and not vals["is_digitalized"]:
+            # Sin digitalizar ya no hay número aceptado: el que quedaba
+            # saldría en el PDF y como factura afectada de una NC.
+            vals = {"tfhka_document_number": False, **vals}
         res = super().write(vals)
         if not skip_guard:
             self._apply_payment_driven_multi_currency()
@@ -125,6 +137,7 @@ class AccountMove(models.Model):
         return self.browse(lines.mapped("move_id").ids)
 
     def button_draft(self):
+        self._tfhka_check_no_unconfirmed_emission()
         locked = self._tfhka_locked_for_editing()
         if locked:
             raise UserError(
@@ -147,6 +160,7 @@ class AccountMove(models.Model):
         return super().button_draft()
 
     def button_cancel(self):
+        self._tfhka_check_no_unconfirmed_emission()
         locked = self._tfhka_locked_for_editing()
         if locked:
             raise UserError(
@@ -298,6 +312,28 @@ class AccountMove(models.Model):
             .get("numeroDocumento")
         )
         self.env["tfhka.document.service"]._register_success(self, response, document_number)
+
+    def _tfhka_register_issued(self, control_number, document_number):
+        self.ensure_one()
+        self.env["tfhka.document.service"]._register_success(
+            self, {"resultado": {"numeroControl": control_number}}, document_number
+        )
+
+    def _tfhka_document_identity(self):
+        service = self.env["tfhka.document.service"]
+        return service._get_document_type(self), service._get_series(self)
+
+    def _get_tfhka_document_number(self):
+        """Número con el que The Factory conoce este documento.
+
+        Normalmente es el correlativo del diario, porque la factura se
+        renombra al número que adoptó. Si no se pudo renombrar, su número en
+        The Factory solo está en ``tfhka_document_number``. Lo usan la
+        descarga del PDF y el número de la factura afectada de NC/ND y
+        retenciones.
+        """
+        self.ensure_one()
+        return self.tfhka_document_number or str(self.sequence_number)
 
     def _is_eligible_for_tfhka(self):
         """Check if the invoice should process TFHKA logic."""

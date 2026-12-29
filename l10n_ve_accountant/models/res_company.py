@@ -124,6 +124,14 @@ class ResCompany(models.Model):
              "currency matched exactly.",
     )
 
+    l10n_ve_purchase_date_follows_rate = fields.Boolean(
+        string="Purchase Invoice Date Follows the Rate Date",
+        help="On vendor bills and on the debit/credit notes created by hand "
+             "from them, the Invoice Date always takes the Rate Date and "
+             "only the users of the 'Edit Purchase Invoice and Rate Dates' "
+             "group can change it.",
+    )
+
     def _l10n_ve_foreign_exchange_diff_missing_config(self):
         """Names of the exchange difference settings this company lacks."""
         self.ensure_one()

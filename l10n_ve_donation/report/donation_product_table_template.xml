@@ -5,6 +5,8 @@
            - donation_line_data: list of {"line": <stock.move.line>, "unit_cost": float, "total_value": float, "expiration_date": formatted string or False}
            - donation_grand_total: float
            - donation_cost_currency: res.currency
+           - donation_declared_columns (optional): the goods carry the value that the donor
+             documents, with its own column labels
 
          `expiration_date` is read from each row dict (NOT from
          `row['line'].lot_id.expiration_date` directly): that field only
@@ -26,7 +28,11 @@
             <thead>
                 <tr>
                     <th>Code</th><th>Description</th><th class="text-end">Qty</th><th>UoM</th>
-                    <th>Lot</th><th>Expiration</th><th class="text-end">Unit Cost</th><th class="text-end">Total</th>
+                    <th>Lot</th><th>Expiration</th>
+                    <th class="text-end" t-if="donation_declared_columns">Declared Unit Value</th>
+                    <th class="text-end" t-else="">Unit Cost</th>
+                    <th class="text-end" t-if="donation_declared_columns">Donation Value</th>
+                    <th class="text-end" t-else="">Total</th>
                 </tr>
             </thead>
             <tbody>
@@ -37,13 +43,19 @@
                     <td t-out="row['line'].product_uom_id.name" />
                     <td t-out="row['line'].lot_id.name or ''" />
                     <td><span t-if="row.get('expiration_date')" t-out="row['expiration_date']" /></td>
-                    <td class="text-end"><span t-out="row['unit_cost']" t-options="{'widget': 'monetary', 'display_currency': donation_cost_currency}" /></td>
-                    <td class="text-end"><span t-out="row['total_value']" t-options="{'widget': 'monetary', 'display_currency': donation_cost_currency}" /></td>
+                    <t t-if="row.get('no_value')">
+                        <td class="text-end">No declared value</td>
+                        <td class="text-end">No declared value</td>
+                    </t>
+                    <t t-else="">
+                        <td class="text-end"><span t-out="row['unit_cost']" t-options="{'widget': 'monetary', 'display_currency': donation_cost_currency}" /></td>
+                        <td class="text-end"><span t-out="row['total_value']" t-options="{'widget': 'monetary', 'display_currency': donation_cost_currency}" /></td>
+                    </t>
                 </tr>
             </tbody>
             <tfoot>
                 <tr>
-                    <td colspan="7" class="text-end"><strong>Total at cost</strong></td>
+                    <td colspan="7" class="text-end"><strong t-if="donation_declared_columns">Donation value</strong><strong t-else="">Total at cost</strong></td>
                     <td class="text-end"><strong><span t-out="donation_grand_total" t-options="{'widget': 'monetary', 'display_currency': donation_cost_currency}" /></strong></td>
                 </tr>
             </tfoot>

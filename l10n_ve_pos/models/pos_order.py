@@ -15,6 +15,33 @@ class PosOrder(models.Model):
         string="Foreign Total", readonly=True, required=True
     )
     foreign_currency_rate = fields.Float(readonly=True, required=False)
+    foreign_currency_inverse_rate = fields.Float(
+        string="Rate",
+        compute="_compute_foreign_currency_inverse_rate",
+        store=True,
+        digits=(16, 4),
+        help="Rate the register used for this order, written like the daily rate in "
+        "Accounting (bolivars per dollar when the foreign currency is USD).",
+    )
+
+    @api.depends("foreign_currency_rate")
+    def _compute_foreign_currency_inverse_rate(self):
+        """``foreign_currency_rate`` is stored as foreign currency per company
+        currency (e.g. 0.001087 USD per Bs). Show it the way the daily rate is
+        read, with ``res.currency.rate.compute_inverse_rate`` of the order's
+        company. It depends only on the order's rate, so a later change of the
+        company's foreign currency does not rewrite the rate of past orders.
+        """
+        CurrencyRate = self.env["res.currency.rate"]
+        for order in self:
+            rate = order.foreign_currency_rate
+            # compute_inverse_rate raises on an empty rate: an order without
+            # rate simply shows 0.
+            order.foreign_currency_inverse_rate = (
+                CurrencyRate.with_company(order.company_id).compute_inverse_rate(rate)
+                if rate
+                else 0.0
+            )
 
     @api.model
     def _complete_values_from_session(self, session, values):
@@ -230,6 +257,16 @@ class PosOrder(models.Model):
 
     @api.model
     def get_payments_order_refund(self, order_ids):
+        """Payments of the original order(s), for "View Payments Origin".
+
+        ``foreign_amount`` is the one the payment stored. A payment without it
+        (older bundle, backend payment) gets the one derived from its order's
+        rate, the same fallback ``pos.payment._create_payment_moves`` uses in
+        this module (``l10n_ve_pos_igtf`` overrides those moves without it).
+        Nothing is written. A few Bs. (or the change of a
+        few Bs.) is worth 0,00 in foreign currency: the popup must show 0,00,
+        not the amount in Bs. with the foreign symbol (task 88776).
+        """
         if not order_ids:
             return []
         if isinstance(order_ids, int):
@@ -237,7 +274,14 @@ class PosOrder(models.Model):
         orders = self.browse(order_ids).exists()
         if not orders:
             return []
-        return orders.mapped("payment_ids").read()
+        payments = orders.mapped("payment_ids")
+        result = payments.read()
+        for payment, values in zip(payments, result):
+            if not payment.foreign_amount and payment.amount:
+                values["foreign_amount"] = payment.pos_order_id._amount_to_foreign(
+                    payment.amount
+                )
+        return result
 
     @api.model
     def get_refund_foreign_rate(self, order_ids):

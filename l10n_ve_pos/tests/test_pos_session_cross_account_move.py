@@ -1303,7 +1303,7 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
         return move
 
     def test_legacy_draft_crosses_split_into_sales_and_others(self):
-        """La migración 19.0.1.33.0 detecta los borradores de antes de la tarea:
+        """La migración 19.0.1.38.0 detecta los borradores de antes de la tarea:
         la venta en efectivo va con las ventas y, con el signo de la 15219, se
         marca; una salida va con los otros. Un borrador nuevo (con su sesión) no
         es de antes y no aparece."""

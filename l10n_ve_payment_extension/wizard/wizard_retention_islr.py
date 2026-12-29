@@ -198,7 +198,8 @@ class RetentionIslrReport(models.TransientModel):
         invoice_number = ret_line_id.move_id.name.replace('-', '')
         new_row["Número factura"] = invoice_number[-10:] if len(invoice_number) > 10 else invoice_number
 
-        control_number = ret_line_id.move_id.correlative.replace('-', '')
+        # Fiscal machine vendor bills have no control number.
+        control_number = (ret_line_id.move_id.correlative or '').replace('-', '')
         new_row["Control Número"] = control_number[-10:] if len(control_number) > 10 else control_number
 
         new_row["Fecha Operación"] = fpi.strftime("%d/%m/%Y")

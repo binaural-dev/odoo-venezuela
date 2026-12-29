@@ -70,8 +70,12 @@
                 <attribute name="confirm">El documento adjunto que se enviará será la versión definitiva de la factura legal y no sufrirá ningún tipo de modificación o reajuste posterior. Por favor, asegúrese de que todos los valores e información fiscal sean correctos antes de proceder.</attribute>
             </xpath>
 
-            <xpath expr="//div[@class='d-flex'][1]" position="after">
-                <field name="is_purchase_international" invisible="1"/>
+            <!-- Import data block: groups the customs fields in the left column,
+                 right above the international purchase tax base, and only on
+                 international purchase journals. -->
+            <xpath expr="//field[@name='tax_base_for_international_purchase']" position="before">
+                <separator name="import_data_separator" string="Import Data"
+                    invisible="not is_purchase_international"/>
                 <field name="declaration_unique_of_customs" invisible="not is_purchase_international" readonly="state == 'posted'" required="is_purchase_international"/>
                 <field name="import_file_number_purchase_international" invisible="not is_purchase_international" readonly="state == 'posted'" required="is_purchase_international"/>
             </xpath>
