@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 from io import BytesIO
 import unittest
+from unittest.mock import patch
 
 from odoo import fields
 from odoo.exceptions import UserError
@@ -772,7 +773,8 @@ class TestAccountingReports(TransactionCase):
         wizard.generate_book_resume(
             FakeWorksheet(), index_to_start, None, {"number": None}
         )
-        total_row = max(row for row, _col in formulas)
+        # El primer total es el propio: otros módulos agregan secciones después
+        total_row = min(row for row, _col in formulas)
         first_row = index_to_start + 5
         # Columnas C..H (2..7): incluida "Total Neto" (G, H)
         self.assertEqual(
@@ -815,6 +817,66 @@ class TestAccountingReports(TransactionCase):
         self._check_resume_total_row_has_net_formulas(
             "purchase", self.journal_purchase, [self.tax_purchase_16.id]
         )
+
+    def _resume_total_formulas(self, rows):
+        """Fórmula de la columna C de cada fila de total, por su nombre."""
+        wizard = self._create_wizard("sale")
+        names = {}
+        formulas = {}
+
+        class FakeWorksheet:
+            def merge_range(self, *args, **kwargs):
+                pass
+
+            def write(self, row, col, value, *args, **kwargs):
+                if col == 1:
+                    names[row] = value
+
+            def write_formula(self, row, col, formula, *args, **kwargs):
+                if col == 2:
+                    formulas[row] = formula
+
+        # Basta con que haya documentos: las filas las pone la prueba
+        with (
+            patch.object(type(wizard), "search_moves", return_value=[True]),
+            patch.object(type(wizard), "_resume_sale_book_fields", return_value=rows),
+        ):
+            wizard.generate_book_resume(FakeWorksheet(), 0, None, {"number": None})
+        return {names[row]: formula for row, formula in formulas.items()}
+
+    def test_17351_resume_total_sums_only_its_section(self):
+        """LV-02: el total de una sección suma desde su cabecera, sin repetir
+        las filas de la anterior, esté donde esté «Total Retenciones»."""
+
+        def row(name, **extra):
+            return {"name": name, "format": "number", "values": [1, 1, 0, 0], **extra}
+
+        own = [row("Propia 1"), row("Propia 2"), row("Total propio", total=True)]
+        section = [
+            row("Cabecera", section_start=True),
+            row("Tercero 1"),
+            row("Tercero 2"),
+            row("Total terceros", total=True),
+        ]
+        retention = [row("Total Retenciones")]
+
+        # Fila 5 de Excel: la primera del resumen
+        self.assertEqual(
+            self._resume_total_formulas(own + section + retention),
+            {"Total propio": "=SUM(C5:C6)", "Total terceros": "=SUM(C9:C10)"},
+        )
+        self.assertEqual(
+            self._resume_total_formulas(own + retention + section),
+            {"Total propio": "=SUM(C5:C6)", "Total terceros": "=SUM(C10:C11)"},
+        )
+
+    def test_17351_resume_total_without_section_mark(self):
+        """Sin la marca, el total suma desde el inicio del resumen, como antes."""
+        rows = [
+            {"name": name, "format": "number", "values": [1, 1, 0, 0], "total": total}
+            for name, total in (("A", False), ("B", False), ("Total", True))
+        ]
+        self.assertEqual(self._resume_total_formulas(rows), {"Total": "=SUM(C5:C6)"})
 
     def test_resume_books_general_aliquot(self):
         today = fields.Date.today()
