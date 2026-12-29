@@ -48,25 +48,22 @@ msgstr "2do Nivel"
 
 #. module: l10n_ve_pos
 #: model:ir.model.fields,field_description:l10n_ve_pos.field_pos_config__activate_barcode_strict_mode
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_res_company__pos_activate_barcode_strict_mode
 #: model:ir.model.fields,field_description:l10n_ve_pos.field_res_config_settings__activate_barcode_strict_mode
 msgid "Activate Barcode Strict Mode"
 msgstr "Activar Modo Estricto Barcode"
 
 #. module: l10n_ve_pos
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
-msgid ""
-"Activate product entry with barcode in\n"
-"                                                            strict mode"
-msgstr "Activar entrada de producto con código de barras en modo estricto"
-
-#. module: l10n_ve_pos
 #: model:ir.model.fields,help:l10n_ve_pos.field_pos_config__activate_barcode_strict_mode
+#: model:ir.model.fields,help:l10n_ve_pos.field_res_company__pos_activate_barcode_strict_mode
 #: model:ir.model.fields,help:l10n_ve_pos.field_res_config_settings__activate_barcode_strict_mode
+#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
 msgid "Activate product entry with barcode in strict mode"
 msgstr "Activar entrada de producto con código de barras en modo estricto"
 
 #. module: l10n_ve_pos
 #: model:ir.model.fields,help:l10n_ve_pos.field_pos_config__allow_product_creation_in_pos
+#: model:ir.model.fields,help:l10n_ve_pos.field_res_company__pos_allow_product_creation
 #: model:ir.model.fields,help:l10n_ve_pos.field_res_config_settings__allow_product_creation_in_pos
 #: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
 msgid "Allow creating products from the PoS screen"
@@ -74,17 +71,10 @@ msgstr "Permite crear productos desde la pantalla del POS"
 
 #. module: l10n_ve_pos
 #: model:ir.model.fields,field_description:l10n_ve_pos.field_pos_config__allow_product_creation_in_pos
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_res_company__pos_allow_product_creation
 #: model:ir.model.fields,field_description:l10n_ve_pos.field_res_config_settings__allow_product_creation_in_pos
 msgid "Allow product creation"
 msgstr "Permitir crear productos"
-
-#. module: l10n_ve_pos
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
-msgid ""
-"Allows you to sell kits whose products are\n"
-"                                                        not in the main\n"
-"                                                        warehouse of the box."
-msgstr "Permite vender kits cuyos productos no están en el almacén principal de la caja."
 
 #. module: l10n_ve_pos
 #: model:ir.model.fields,help:l10n_ve_pos.field_pos_payment__tender_amount
@@ -93,6 +83,7 @@ msgstr "Monto que pagó el cliente, en la moneda de cobro."
 
 #. module: l10n_ve_pos
 #: model:ir.model.fields,field_description:l10n_ve_pos.field_pos_config__amount_to_zero
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_res_company__pos_amount_to_zero
 #: model:ir.model.fields,field_description:l10n_ve_pos.field_res_config_settings__amount_to_zero
 #: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
 msgid "Amount to zero"
@@ -178,11 +169,6 @@ msgstr "Empresas"
 #: model:ir.model,name:l10n_ve_pos.model_res_config_settings
 msgid "Config Settings"
 msgstr "Ajustes de configuración"
-
-#. module: l10n_ve_pos
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
-msgid "Configuration POS: Point of Sale"
-msgstr "Configuración POS: Punto de Venta"
 
 #. module: l10n_ve_pos
 #. odoo-javascript
@@ -559,14 +545,6 @@ msgid "Negative quantity not allowed"
 msgstr "Cantidad negativa no permitida"
 
 #. module: l10n_ve_pos
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
-msgid ""
-"No Point of\n"
-"                                                Sale\n"
-"                                                selected"
-msgstr "No se ha seleccionado un Punto de Venta"
-
-#. module: l10n_ve_pos
 #. odoo-python
 #: code:addons/l10n_ve_pos/report/report_saledetails.py:0
 msgid "No Taxes"
@@ -620,11 +598,6 @@ msgstr "Abrir el popup de detalles de dinero"
 #: code:addons/l10n_ve_pos/static/src/overrides/components/closing_popup/closing_popup.xml:0
 msgid "Opening"
 msgstr "Apertura"
-
-#. module: l10n_ve_pos
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
-msgid "POS Configuration"
-msgstr "Configuración del POS"
 
 #. module: l10n_ve_pos
 #. odoo-javascript
@@ -684,14 +657,6 @@ msgstr ""
 #: code:addons/l10n_ve_pos/static/src/overrides/components/closing_popup/closing_popup.xml:0
 msgid "Payments in"
 msgstr "Pagos en"
-
-#. module: l10n_ve_pos
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
-msgid ""
-"Please create/select a Point of Sale above to show\n"
-"                                                the\n"
-"                                                configuration options."
-msgstr "Por favor cree/seleccione un Punto de Venta arriba para mostrar las opciones de configuración."
 
 #. module: l10n_ve_pos
 #: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
@@ -780,6 +745,28 @@ msgstr "Mostrar solo la cantidad disponible en el Almacen"
 #: model:ir.model.fields,field_description:l10n_ve_pos.field_res_config_settings__pos_show_just_products_with_available_qty
 msgid "Pos Show Just Products With Available Qty"
 msgstr "Mostrar solamente los productos disponibles"
+
+#. module: l10n_ve_pos
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_pos_payment_method__pos_use_cross_moves
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_res_company__pos_use_cross_moves
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_res_config_settings__pos_use_cross_moves
+msgid "Use PoS Cross Moves"
+msgstr "Usar los cruces del PdV"
+
+#. module: l10n_ve_pos
+#: model:ir.model.fields,help:l10n_ve_pos.field_pos_payment_method__pos_use_cross_moves
+#: model:ir.model.fields,help:l10n_ve_pos.field_res_company__pos_use_cross_moves
+#: model:ir.model.fields,help:l10n_ve_pos.field_res_config_settings__pos_use_cross_moves
+msgid ""
+"Take the money of the foreign currency and third currency payment methods "
+"from their transitory journal to the real one with an automatic cross move. "
+"Unchecked, no cross move is created in any PoS of the company and the "
+"payment methods do not require the cross journals."
+msgstr ""
+"Lleva el dinero de los métodos de pago en moneda alterna y en tercera moneda "
+"de su diario transitorio al real con un cruce automático. Si se desmarca, no "
+"se crean cruces en ningún PdV de la compañía y los métodos de pago no exigen "
+"los diarios de cruce."
 
 #. module: l10n_ve_pos
 #: model:ir.model.fields,field_description:l10n_ve_pos.field_res_company__pos_post_cross_moves
@@ -959,6 +946,7 @@ msgstr ""
 
 #. module: l10n_ve_pos
 #: model:ir.model.fields,field_description:l10n_ve_pos.field_pos_config__sell_kit_from_another_store
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_res_company__pos_sell_kit_from_another_store
 #: model:ir.model.fields,field_description:l10n_ve_pos.field_res_config_settings__sell_kit_from_another_store
 msgid "Sell Kit From Another Store"
 msgstr "Vender Kit con Producto de Otro Almacen"
@@ -995,13 +983,6 @@ msgstr "Mostrar categorias"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
 msgid "Show free quantity on POS"
 msgstr "Mostrar cantidad disponible en el POS"
-
-#. module: l10n_ve_pos
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
-msgid ""
-"Show quantites from warehouse of\n"
-"                                                                    TPV"
-msgstr ""
 
 #. module: l10n_ve_pos
 #. odoo-javascript
@@ -1562,28 +1543,46 @@ msgstr ""
 "Contabilidad (bolívares por dólar cuando la moneda alterna es USD)."
 
 #. module: l10n_ve_pos
-#: model:ir.model.fields,field_description:l10n_ve_pos.field_pos_payment_method__pos_use_cross_moves
-#: model:ir.model.fields,field_description:l10n_ve_pos.field_res_company__pos_use_cross_moves
-#: model:ir.model.fields,field_description:l10n_ve_pos.field_res_config_settings__pos_use_cross_moves
-msgid "Use PoS Cross Moves"
-msgstr "Usar los cruces del PdV"
+#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
+msgid "Allows you to sell kits whose products are not in the main warehouse of the box."
+msgstr "Permite vender kits cuyos productos no están en el almacén principal de la caja."
 
 #. module: l10n_ve_pos
-#: model:ir.model.fields,help:l10n_ve_pos.field_pos_payment_method__pos_use_cross_moves
-#: model:ir.model.fields,help:l10n_ve_pos.field_res_company__pos_use_cross_moves
-#: model:ir.model.fields,help:l10n_ve_pos.field_res_config_settings__pos_use_cross_moves
-msgid ""
-"Take the money of the foreign currency and third currency payment methods "
-"from their transitory journal to the real one with an automatic cross move. "
-"Unchecked, no cross move is created in any PoS of the company and the "
-"payment methods do not require the cross journals."
-msgstr ""
-"Lleva el dinero de los métodos de pago en moneda alterna y en tercera moneda "
-"de su diario transitorio al real con un cruce automático. Si se desmarca, no "
-"se crean cruces en ningún PdV de la compañía y los métodos de pago no exigen "
-"los diarios de cruce."
+#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
+msgid "Show quantites from warehouse of TPV"
+msgstr "Mostrar las cantidades del almacén de la caja"
+
+#. module: l10n_ve_pos
+#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
+msgid "No Point of Sale selected"
+msgstr "No hay ningún punto de venta seleccionado"
+
+#. module: l10n_ve_pos
+#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
+msgid "Please create/select a Point of Sale above to show the configuration options."
+msgstr "Crea o selecciona un punto de venta arriba para ver sus opciones de configuración."
 
 #. module: l10n_ve_pos
 #: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
 msgid "Take the money of the foreign currency and third currency payment methods to their real journal with an automatic cross move."
 msgstr "Lleva el dinero de los métodos de pago en moneda alterna y en tercera moneda a su diario real con un cruce automático."
+
+#. module: l10n_ve_pos
+#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
+msgid "Point of Sale: the whole company"
+msgstr "Punto de Venta: toda la compañía"
+
+#. module: l10n_ve_pos
+#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
+msgid "These settings apply to every Point of Sale of the company."
+msgstr "Estos ajustes valen para todos los puntos de venta de la compañía."
+
+#. module: l10n_ve_pos
+#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
+msgid "Point of Sale: only the selected one"
+msgstr "Punto de Venta: solo la caja seleccionada"
+
+#. module: l10n_ve_pos
+#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
+msgid "These settings change only the Point of Sale selected here."
+msgstr "Estos ajustes cambian solo la caja que elijas aquí."
