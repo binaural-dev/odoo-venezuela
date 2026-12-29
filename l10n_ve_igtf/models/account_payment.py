@@ -79,6 +79,28 @@ class AccountPaymentAndIgtf(models.Model):
             vals["keep_alter_value_vef"] = bool(is_advance) and vef and company.revalorize_alter_mode != "inactive"
         return super().create(vals_list)
 
+    def copy_data(self, default=None):
+        """A duplicate on an IGTF journal is a new payment, so it must be an advance.
+
+        Without an advance account for the contact the duplicate is left as the original,
+        so duplicating never fails because of it.
+        """
+        default = dict(default or {})
+        vals_list = super().copy_data(default=default)
+        if "is_advance_payment" in default:
+            return vals_list
+        for payment, vals in zip(self, vals_list):
+            journal = self.env["account.journal"].browse(vals.get("journal_id"))
+            if payment.is_advance_payment or not journal.is_igtf:
+                continue
+            is_customer = payment.partner_type == "customer"
+            if not payment.partner_id._get_advance_account(is_customer, payment.company_id):
+                continue
+            vals["is_advance_payment"] = True
+            # Let the compute pick the advance account instead of copying the current one
+            vals.pop("destination_account_id", None)
+        return vals_list
+
     @api.onchange('currency_id','date')
     def _onchange_keep_alter_value_vef(self):
         for rec in self:
