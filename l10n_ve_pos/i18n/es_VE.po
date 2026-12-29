@@ -1560,3 +1560,30 @@ msgid ""
 msgstr ""
 "Tasa con la que la caja cobró el pedido, escrita como la tasa del día en "
 "Contabilidad (bolívares por dólar cuando la moneda alterna es USD)."
+
+#. module: l10n_ve_pos
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_pos_payment_method__pos_use_cross_moves
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_res_company__pos_use_cross_moves
+#: model:ir.model.fields,field_description:l10n_ve_pos.field_res_config_settings__pos_use_cross_moves
+msgid "Use PoS Cross Moves"
+msgstr "Usar los cruces del PdV"
+
+#. module: l10n_ve_pos
+#: model:ir.model.fields,help:l10n_ve_pos.field_pos_payment_method__pos_use_cross_moves
+#: model:ir.model.fields,help:l10n_ve_pos.field_res_company__pos_use_cross_moves
+#: model:ir.model.fields,help:l10n_ve_pos.field_res_config_settings__pos_use_cross_moves
+msgid ""
+"Take the money of the foreign currency and third currency payment methods "
+"from their transitory journal to the real one with an automatic cross move. "
+"Unchecked, no cross move is created in any PoS of the company and the "
+"payment methods do not require the cross journals."
+msgstr ""
+"Lleva el dinero de los métodos de pago en moneda alterna y en tercera moneda "
+"de su diario transitorio al real con un cruce automático. Si se desmarca, no "
+"se crean cruces en ningún PdV de la compañía y los métodos de pago no exigen "
+"los diarios de cruce."
+
+#. module: l10n_ve_pos
+#: model_terms:ir.ui.view,arch_db:l10n_ve_pos.res_config_settings_l10n_ve_pos
+msgid "Take the money of the foreign currency and third currency payment methods to their real journal with an automatic cross move."
+msgstr "Lleva el dinero de los métodos de pago en moneda alterna y en tercera moneda a su diario real con un cruce automático."

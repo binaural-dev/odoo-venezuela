@@ -1853,6 +1853,73 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
         self.assertFalse(self._cross_moves())
 
     # ------------------------------------------------------------------
+    # Cruces opcionales por compania (tarea 86801)
+    # ------------------------------------------------------------------
+    def test_cross_moves_are_used_by_default(self):
+        company = self.env["res.company"].create({"name": "T Cruces por defecto"})
+        self.assertTrue(company.pos_use_cross_moves)
+
+    def test_company_without_cross_moves_creates_none(self):
+        """Con la opcion desmarcada no cruza ningun metodo completo, sea por
+        pago, por sesion o en efectivo; al marcarla cruzan los tres."""
+        methods = self.split_bank_method | self.combined_bank_method | self.split_cash_method
+        for method in methods:
+            self._configure_cross(method)
+        self._configure_use_suspense_accounts(self.split_cash_method)
+        # Los metodos del fixture sin diarios de cruce harian rechazar la opcion
+        # al marcarla; con la sesion abierta el core no deja editarlos.
+        self.env["pos.payment.method"].search(
+            [
+                ("company_id", "=", self.company.id),
+                ("is_foreign_currency", "=", True),
+                ("cross_journal", "=", False),
+            ]
+        ).is_foreign_currency = False
+        session = self._new_session().with_company(self.company)
+        for method in methods:
+            self._create_paid_order(
+                session, method=method, amount=58.0, tax_amount=8.0, foreign_rate=36.5,
+                name=f"OL/CROSS/OFF-{method.id}",
+            )
+
+        self.company.pos_use_cross_moves = False
+        session._validate_cross_move()
+        self.assertFalse(self._cross_moves())
+        self.assertFalse(self._real_statement_lines())
+
+        self.company.pos_use_cross_moves = True
+        session._validate_cross_move()
+        self.assertEqual(self._cross_moves().pos_cross_payment_method_id, methods)
+
+    def test_cross_moves_option_is_per_company(self):
+        """Lo que decide es la compania de la sesion, no la activa."""
+        self._configure_cross(self.split_bank_method)
+        session = self._new_session()
+        other = self.env["res.company"].create({"name": "T Otra", "pos_use_cross_moves": False})
+        self.env.user.company_ids |= other
+
+        self.assertTrue(session.with_company(other)._is_cross_move_eligible(self.split_bank_method))
+        self.company.pos_use_cross_moves = False
+        other.pos_use_cross_moves = True
+        self.assertFalse(session.with_company(other)._is_cross_move_eligible(self.split_bank_method))
+
+    def test_open_check_requires_nothing_without_cross_moves(self):
+        self._configure_cross(self.split_bank_method)
+        self._clear_cross_journal_payment_accounts("inbound")
+        with self.assertRaises(ValidationError):
+            self.config._check_cross_move_accounts()
+        self.company.pos_use_cross_moves = False
+        self.config._check_cross_move_accounts()
+
+    def test_draft_cross_is_still_posted_after_disabling_the_option(self):
+        """Un cruce que quedo en borrador antes de desmarcar la opcion crea su
+        linea en el diario real cuando contabilidad lo publica."""
+        move, _suspense_real = self._draft_cash_cross_out()
+        self.company.pos_use_cross_moves = False
+        move.action_post()
+        self.assertEqual(len(self._real_statement_lines()), 1)
+
+    # ------------------------------------------------------------------
     # Fecha del cruce: el dia del usuario, no el dia UTC (ticket 16145)
     # ------------------------------------------------------------------
     # 2026-03-11 00:30 UTC == 2026-03-10 20:30 en Caracas (UTC-4): el servidor
