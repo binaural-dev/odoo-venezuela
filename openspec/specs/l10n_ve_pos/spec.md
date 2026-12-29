@@ -1145,13 +1145,18 @@ Cuando un cruce publicado se pasa a borrador o se cancela, el sistema DEBE (MUST
 
 ### Requirement: Cruces en borrador de antes de la tarea 86801
 
-Al actualizar a 19.0.1.38.0 el sistema DEBE (MUST) dejar en el log, por compañía, los cruces del PdV en borrador sin `pos_cross_session_id` (en el `cross_account_journal` de un método y con la sesión al inicio de su `ref`), separados en ventas —marcando las de efectivo que dejan en el debe la transitoria del diario del método, el signo de la 15219— y otros (entradas, salidas, diferencias). NO DEBE (MUST NOT) publicarlos ni cancelarlos.
+Al actualizar a 19.0.1.38.0 el sistema DEBE (MUST) dejar en el log, por compañía, los cruces del PdV en borrador sin `pos_cross_session_id` (en el `cross_account_journal` de un método y con la `ref` que les daba 19.0: `PoS Payment Method Adjustment - …` en las ventas, `… - #<línea de extracto>` en las entradas y salidas, `… - <sesión>` en las diferencias), separados en ventas —marcando las de efectivo que dejan en el debe la transitoria del diario del método, el signo de la 15219— y otros (entradas, salidas, diferencias). NO DEBE (MUST NOT) publicarlos ni cancelarlos.
 
 #### Scenario: Borradores viejos
 
 - **WHEN** una compañía tiene en borrador un cruce de venta en efectivo con el signo de la 15219 y uno de salida, ambos sin sesión ni método
 - **THEN** la migración registra los dos en el log de esa compañía, la venta entre las ventas y marcada con el signo de la 15219, y la salida entre los otros
 - **AND** los dos siguen en borrador
+
+#### Scenario: Asiento ajeno en el diario de cruce
+
+- **WHEN** en ese diario hay un borrador hecho a mano cuya referencia no es la de un cruce
+- **THEN** la migración no lo registra
 
 #### Scenario: Borrador nuevo
 
