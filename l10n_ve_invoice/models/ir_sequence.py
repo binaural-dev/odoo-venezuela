@@ -2,6 +2,7 @@ from odoo import _, api, models
 from odoo.exceptions import ValidationError
 
 INVOICE_CORRELATIVE_CODE = "invoice.correlative"
+SERIES_INVOICE_CORRELATIVE_CODE = "series.invoice.correlative"
 
 
 class IrSequence(models.Model):
