@@ -1525,3 +1525,19 @@ msgstr ""
 "No puedes devolver %(requested)s %(uom)s de %(product)s de %(picking)s: "
 "solo quedan %(available)s %(uom)s por devolver (entregado %(delivered)s, "
 "ya devuelto %(returned)s)."
+
+#. module: l10n_ve_stock_account
+#. odoo-python
+#: code:addons/l10n_ve_stock_account/models/stock_picking.py:0
+msgid ""
+"You have 1 unbilled dispatch guide as of %(date)s. If billed in the next "
+"period, the Seniat will be Notified."
+msgstr ""
+"Tienes 1 guía de despacho sin facturar al %(date)s. De facturarse en el "
+"siguiente periodo el Seniat será Notificado."
+
+#. module: stock_account
+#: model:ir.actions.act_window,name:stock_account.product_value_list_action
+#: model:ir.ui.menu,name:stock_account.valuation_adjustments_menu
+msgid "Valuation Adjustments"
+msgstr "Ajustes de valoración"

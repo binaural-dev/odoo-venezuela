@@ -285,7 +285,7 @@ class StockPicking(models.Model):
                     "name": "Guide Number",
                     "code": "guide.number",
                     "company_id": self.company_id.id,
-                    "prefix": "GUIDE",
+                    "prefix": "GUIA",
                     "padding": 5,
                 }
             )
@@ -1352,6 +1352,13 @@ class StockPicking(models.Model):
             # Siempre último día del mes para estos tipos
             last_day = calendar.monthrange(today.year, today.month)[1]
             result = date(today.year, today.month, last_day)
+
+        if pickings_combined == 1:
+            return _(
+                "You have 1 unbilled dispatch guide as of %(date)s. "
+                "If billed in the next period, the Seniat will be Notified.",
+                date=result.strftime("%d-%m-%Y"),
+            )
 
         return _  (
             "You have %(pickings_combined)s unbilled dispatch guides as of %(date)s. "
