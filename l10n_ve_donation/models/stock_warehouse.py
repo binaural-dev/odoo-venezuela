@@ -45,12 +45,10 @@ class StockWarehouse(models.Model):
     # ------------------------------------------------------------------
     # Pending configuration notice
     # ------------------------------------------------------------------
-    def _is_donation_location(self, location):
-        """The location can be the donation location of this warehouse: an
-        Inventory Loss location under the view location of the warehouse. The
-        locations of other places (Partners/Vendors, Inventory adjustment...)
-        are shared with the rest of the company and must never carry a
-        donation account."""
+    def _is_own_donation_location(self, location):
+        """An Inventory Loss location under the view location of this
+        warehouse: the one that the Create Donation Operations button creates
+        and the only one that is archived when the warehouse is unmarked."""
         self.ensure_one()
         return bool(
             location
@@ -58,6 +56,32 @@ class StockWarehouse(models.Model):
             and location.parent_path
             and self.view_location_id.parent_path
             and location.parent_path.startswith(self.view_location_id.parent_path)
+        )
+
+    def _get_donation_accounts(self, outgoing):
+        """The accounts that the company configured for the donations: the
+        expense ones for the delivery, the income ones for the reception."""
+        self.ensure_one()
+        company = self.company_id
+        if outgoing:
+            return company.donation_expense_account_ids | company.donation_account_id
+        return company.donation_income_account_ids
+
+    def _is_donation_location(self, location, outgoing):
+        """The location can be the donation location of an operation type of
+        this warehouse: an own one (under the warehouse) or any other Inventory
+        Loss location, shared or not, whose account is one of those configured
+        for the donations. The locations without account or with another one
+        (Partners/Vendors, Customers, the generic Inventory adjustment...)
+        are rejected."""
+        self.ensure_one()
+        if self._is_own_donation_location(location):
+            return True
+        return bool(
+            location
+            and location.usage == "inventory"
+            and location.valuation_account_id
+            and location.valuation_account_id in self._get_donation_accounts(outgoing)
         )
 
     def _get_donation_missing_configuration(self):
@@ -86,10 +110,12 @@ class StockWarehouse(models.Model):
                 picking_type.default_location_dest_id if outgoing
                 else picking_type.default_location_src_id
             )
-            if not self._is_donation_location(location):
+            if not self._is_donation_location(location, outgoing):
                 missing.append(_(
-                    "a donation location of the operation type %s (use the Create Donation "
-                    "Operations button)", picking_type.display_name,
+                    "a donation location for the operation type %(type)s (the location "
+                    "%(location)s is not one; use the Create Donation Operations button)",
+                    type=picking_type.display_name,
+                    location=location.display_name or _("empty"),
                 ))
                 continue
             account = location.valuation_account_id
@@ -189,7 +215,7 @@ class StockWarehouse(models.Model):
                     "default_location_dest_id" if code == "outgoing" else "default_location_src_id"
                 )
                 location = picking_type[location_field] if picking_type else Location
-                if location and not warehouse._is_donation_location(location):
+                if location and not warehouse._is_donation_location(location, code == "outgoing"):
                     # Not a donation location (e.g. Partners/Vendors or
                     # Inventory adjustment, shared with the whole company):
                     # it is replaced by the own one, never reused nor given
@@ -261,8 +287,10 @@ class StockWarehouse(models.Model):
             locations = (
                 picking_types.filtered(lambda t: t.code == "outgoing").default_location_dest_id
                 | picking_types.filtered(lambda t: t.code == "incoming").default_location_src_id
-            ).filtered(warehouse._is_donation_location)
+            ).filtered(warehouse._is_own_donation_location)
+            # A cancelled move did not move anything: it does not count.
             moves = Move.search([
+                ("state", "!=", "cancel"),
                 "|",
                 ("location_id", "in", locations.ids),
                 ("location_dest_id", "in", locations.ids),
@@ -281,6 +309,12 @@ class StockWarehouse(models.Model):
             ("picking_type_id", "in", picking_types.ids),
             ("state", "not in", ("done", "cancel")),
         ])
+        if pending == 1:
+            raise UserError(_(
+                "The warehouse cannot stop being a donation warehouse: its donation "
+                "operation types have 1 pending transfer (neither done nor "
+                "cancelled). Validate or cancel it first."
+            ))
         if pending:
             raise UserError(_(
                 "The warehouse cannot stop being a donation warehouse: its donation "
