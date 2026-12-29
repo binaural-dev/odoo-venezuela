@@ -35,11 +35,6 @@
                             <field name="has_cashbox"/>
                         </setting>
 
-                        <setting string="Mostrar Botón de Conexión"
-                                 help="Muestra el botón de conexión de la máquina fiscal en la barra superior del POS">
-                            <field name="access_button_mf"/>
-                        </setting>
-
                         <setting string="Sincronización Offline en Segundo Plano"
                                  help="Configura la sincronización automática de pedidos impresos offline para esta caja">
                             <field name="enable_auto_sync"/>
