@@ -58,6 +58,10 @@ class TestPosDebitNoteTour(PosDebitNoteCommon, HttpCase):
         note = self.env["pos.order"].search([("debit_origin_order_id", "=", origin.id)])
         self.assertEqual(len(note), 1)
         self.assertAlmostEqual(note.foreign_currency_rate, 36.5)
+        # La edición del concepto reemplaza el monto, no agrega otra línea.
+        self.assertEqual(len(note.lines), 1)
+        self.assertAlmostEqual(note.lines.price_unit, 10.0)
+        self.assertAlmostEqual(note.lines.foreign_price, 365.0, 2)
         self.assertEqual(note.account_move.debit_origin_id, origin.account_move)
         self.assertEqual(note.account_move.journal_id, self.debit_journal)
         self.assertIn("Gasto de envio", note.account_move.invoice_line_ids[0].name)
