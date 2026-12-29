@@ -1303,7 +1303,7 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
         return move
 
     def test_legacy_draft_crosses_split_into_sales_and_others(self):
-        """La migración 19.0.1.37.0 detecta los borradores de antes de la tarea:
+        """La migración 19.0.1.38.0 detecta los borradores de antes de la tarea:
         la venta en efectivo va con las ventas y, con el signo de la 15219, se
         marca; una salida va con los otros. Un borrador nuevo (con su sesión) no
         es de antes y no aparece."""
@@ -1361,6 +1361,80 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
         self.assertIn(cash_out.ref, logs.output[0])
         self.assertEqual(sale.state, "draft", "solo los detecta")
         self.assertEqual(cash_out.state, "draft")
+
+    def test_legacy_crosses_recognized_by_the_references_of_19(self):
+        """Las referencias que creaba 19.0, escritas tal cual (no con el código
+        de la tarea): ventas por pago y combinadas, entradas y salidas y
+        diferencias de ``binaural_pos_close``. Un asiento ajeno en el diario de
+        cruce no aparece."""
+        method = self.combined_cash_method
+        self._configure_cross(method)
+        self._configure_use_suspense_accounts(method)
+        self.company.pos_post_cross_moves = False
+        session = self._new_session().with_company(self.company)
+        # Los pedidos de Odoo 19 llevan `` - `` en el nombre.
+        order = self._create_paid_order(
+            session, method=method, amount=58.0, tax_amount=8.0, foreign_rate=36.5,
+            name="Caja - Norte - 000012",
+        )
+        payment = order.payment_ids
+        session._validate_cross_move()
+        move = self._legacy(self._cross_moves())
+        self.assertEqual(len(move), 1)
+        line = session.env["account.bank.statement.line"].with_company(self.company).create({
+            "journal_id": method.journal_id.id,
+            "amount": -25.0,
+            "payment_ref": f"{session.name}-out-Retiro",
+            "pos_session_id": session.id,
+        })
+        label = "PoS Payment Method Adjustment"
+        no_session = self.env["pos.session"]
+        cases = [
+            (f"{label} - {session.name}", (True, session)),
+            (f"{label} - {order.name} - #{payment.id}", (True, session)),
+            (f"{label} - {order.name} - Visa - 1234", (True, session)),
+            (f"{label} - Pedido borrado - #{payment.id}", (True, no_session)),
+            (f"Ajuste traducido - {order.name} - #{payment.id}", (True, session)),
+            (f"{line.payment_ref} - #{line.id}", (False, session)),
+            (f"Cash difference observed during the counting (Loss) - closing - {session.name}",
+             (False, session)),
+            ("Ajuste manual de contabilidad", None),
+            ("Factura - #999999999", None),
+            ("Reclasificación - enero", None),
+        ]
+        for ref, expected in cases:
+            with self.subTest(ref=ref):
+                move.ref = ref
+                self.assertEqual(move._l10n_ve_pos_legacy_cross_origins().get(move), expected)
+                found = self.env["account.move"]._l10n_ve_pos_legacy_draft_crosses()
+                if expected is None:
+                    self.assertFalse(found)
+                else:
+                    kind = "sales" if expected[0] else "other"
+                    self.assertEqual(found[self.company][kind], move)
+
+    def test_legacy_crosses_ignore_sessions_of_another_company(self):
+        """La sesión se busca en la compañía del asiento."""
+        method = self.combined_cash_method
+        self._configure_cross(method)
+        self._configure_use_suspense_accounts(method)
+        self.company.pos_post_cross_moves = False
+        session = self._new_session().with_company(self.company)
+        self._create_paid_order(
+            session, method=method, amount=58.0, tax_amount=8.0, foreign_rate=36.5,
+            name="OL/CROSS/LEGACY/COMPANY",
+        )
+        session._validate_cross_move()
+        move = self._legacy(self._cross_moves())
+        move.ref = f"Diferencia - {session.name}"
+        self.assertEqual(move._l10n_ve_pos_legacy_cross_origins(), {move: (False, session)})
+
+        other = self.env["res.company"].create({"name": "T Otra 86801"})
+        self.env.cr.execute(
+            "UPDATE pos_config SET company_id = %s WHERE id = %s", (other.id, session.config_id.id)
+        )
+        self.env.invalidate_all()
+        self.assertFalse(move._l10n_ve_pos_legacy_cross_origins())
 
     def test_cash_cross_statement_line_left_open_without_reconcilable_transitory(self):
         """Sin "Permitir conciliación" en la transitoria del diario real la línea

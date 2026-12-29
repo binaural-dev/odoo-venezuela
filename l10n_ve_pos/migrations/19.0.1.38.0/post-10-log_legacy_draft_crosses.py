@@ -2,8 +2,8 @@
 
 What:
     Calls account.move._l10n_ve_pos_log_legacy_draft_crosses once: it finds the draft cross moves
-    (in the cross_account_journal of a payment method, with the session first in their ref) that
-    have no pos_cross_session_id, and writes them to the log per company, split into sales (and,
+    (in the cross_account_journal of a payment method, recognized by the references 19.0 gave them)
+    that have no pos_cross_session_id, and writes them to the log per company, split into sales (and,
     among them, the cash ones with the sign of ticket 15219) and the rest (cash in/out,
     differences). It does not post, cancel or change anything.
 
