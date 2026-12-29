@@ -862,7 +862,13 @@ class AccountMove(models.Model):
                 else:
                     invoice_print_type = None
 
-                if move.is_valid_to_sequence() and invoice_print_type != "fiscal":
+                # In a rehearsal that may be rolled back the control number would be lost
+                # (`nextval` is not undone): it is taken in the real run.
+                if (
+                    move.is_valid_to_sequence()
+                    and invoice_print_type != "fiscal"
+                    and not move._l10n_ve_skip_external()
+                ):
                     move.correlative = move.get_sequence()
 
         return res

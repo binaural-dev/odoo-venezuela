@@ -13,10 +13,13 @@
         <field name="name">Configuraciones fiscales soporte</field>
         <field name="privilege_id" ref="account.res_groups_privilege_accounting" />
         <field name="implied_ids" eval="[(4, ref('group_fiscal_config_user'))]" />
-        <field name="user_ids" eval="[(4, ref('base.user_root')),(4,ref('base.user_admin'))]" />
     </record>
     <record id="group_support_user" model="res.groups">
         <field name="name">Support User (Journals)</field>
         <field name="user_ids" eval="[(4, ref('base.user_root')),(4,ref('base.user_admin'))]" />
+    </record>
+    <record id="group_edit_purchase_dates" model="res.groups">
+        <field name="name">Edit Purchase Invoice and Rate Dates</field>
+        <field name="privilege_id" ref="account.res_groups_privilege_accounting" />
     </record>
 </odoo>

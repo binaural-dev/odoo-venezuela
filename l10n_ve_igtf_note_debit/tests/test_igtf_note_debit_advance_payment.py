@@ -1,12 +1,15 @@
-from odoo.tests import tagged, Form
+from odoo.tests import freeze_time, tagged, Form
 from odoo.tools import float_compare
 from odoo import fields
 
 from odoo.addons.l10n_ve_igtf.tests.test_igtf_common_partner_formal_VEF import IGTFTestCommon
 from odoo.addons.l10n_ve_igtf.tests.form_helpers import set_payment_amount
 
+from .common_checks import assert_debit_note_closed
+
 
 @tagged("igtf_note_debit", "-at_install", "post_install")
+@freeze_time("2026-11-09 12:00:00")
 class TestIgtfNoteDebitAdvancePayment(IGTFTestCommon):
     """Cobertura de los flujos de anticipo / desconciliación de
     `account_move.py` bajo el modo 'debit_note':
@@ -263,6 +266,7 @@ class TestIgtfNoteDebitAdvancePayment(IGTFTestCommon):
         invoice = self.env["account.move"].browse(invoice.id)
         debit_notes_1 = invoice.debit_note_ids.filtered(lambda dn: dn.l10n_ve_igtf_note_debit_origin)
         self.assertEqual(len(debit_notes_1), 1, "La factura 1 debe tener su propia ND de IGTF.")
+        assert_debit_note_closed(self, invoice, payment, surplus=470.00)
 
         outstanding_line = self.env["account.move.line"].search([
             ("account_id", "=", self.advance_cust_acc.id),

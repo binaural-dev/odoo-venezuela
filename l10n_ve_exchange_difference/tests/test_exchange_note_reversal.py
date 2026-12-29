@@ -165,14 +165,9 @@ class TestExchangeNoteReversal(ExchangeNoteCommon):
         Este es también el Caso 4 del ticket ("Factura en $$ Pagada en Bs
         indexado") -- vía el wizard REAL `account.payment.register`, no
         `.reconcile()` crudo. "Indexado" no es un toggle que aplique acá:
-        `indexed_default` (`l10n_ve_accountant/wizard/account_payment_register.py`)
-        solo es EDITABLE en el wizard cuando `currency_id != company_currency_id`
-        (`readonly="... or company_currency_id == currency_id"`,
-        `l10n_ve_accountant/wizard/account_payment_register.xml:13`) -- para
-        un pago en VEF (la moneda de compañía) ese campo queda readonly y
-        `_get_conversion_date()` siempre usa `payment_date`, sea cual sea su
-        valor. Ver `test_indexed_default_is_readonly_for_company_currency_payments`
-        abajo, que deja esto explícito y a prueba de regresión."""
+        con `indexed_default` en su valor por defecto (`True`) el pago en VEF
+        es indexado. El caso no indexado (tarea 89206) está en
+        `test_indexed_default_is_editable_for_company_currency_payments`."""
         invoice = self._create_invoice("2026-01-01")
         invoice.with_context(move_action_post_alert=True).action_post()
         inv_line = invoice.line_ids.filtered(lambda l: l.account_type == "asset_receivable")
@@ -226,51 +221,40 @@ class TestExchangeNoteReversal(ExchangeNoteCommon):
         self.assertEqual(note.invoice_line_ids.price_unit, 400.0)
         self.assertEqual(note.invoice_line_ids.account_id, self.company.expense_currency_exchange_account_id)
 
-    def test_indexed_default_is_readonly_for_company_currency_payments(self):
-        """`indexed_default` -- el toggle 'indexado'/'no indexado' de
-        `l10n_ve_accountant` -- solo es EDITABLE en el wizard cuando la
-        moneda del PAGO es distinta de la moneda de compañía
-        (`readonly="indexaxion_payment_mode != 'to_agreed' or
-        company_currency_id == currency_id"`,
-        `l10n_ve_accountant/wizard/account_payment_register.xml:13`). Al
-        pagar una factura en USD directo con VEF (Caso 4 del ticket:
-        "Factura en $$ Pagada en Bs"), ese campo queda readonly y
-        `_get_conversion_date()` (`l10n_ve_accountant/wizard/account_payment_register.py`)
-        siempre usa `payment_date`, sea cual sea su valor -- "indexado" no
-        es un escenario distinto a pagar en VEF sin más, es el ÚNICO
-        comportamiento posible. Documenta explícitamente por qué
-        `test_exchange_difference_settled_with_company_currency_payment`
-        (arriba) no necesita -- ni PUEDE -- variar `indexed_default` para
-        cubrir ese caso del ticket."""
+    def test_indexed_default_is_editable_for_company_currency_payments(self):
+        """Task 89206: paying a USD invoice in VEF, the `indexed_default` box can be
+        unchecked. Unchecked, the payment is non-indexed: the wizard proposes the Bs. of
+        issue and the invoice is settled with no exchange difference in Bs., so no exchange
+        note is created."""
         self.company.indexaxion_payment_mode = "to_agreed"
         invoice = self._create_invoice("2026-01-01")
         invoice.with_context(move_action_post_alert=True).action_post()
+        invoice_bs = abs(invoice.amount_residual_signed)
 
         with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
             pay_form.journal_id = self.vef_bank_journal
             pay_form.currency_id = self.company.currency_id
-            pay_form.save()
-            with self.assertRaises(
-                AssertionError,
-                msg="`indexed_default` debió quedar readonly al pagar en la "
-                "moneda de la propia compañía (VEF).",
-            ):
-                pay_form.indexed_default = False
+            pay_form.indexed_default = False
+            self.assertAlmostEqual(pay_form.amount, invoice_bs, places=2)
+            wizard = pay_form.save()
+        wizard.action_create_payments()
 
-    def test_indexed_default_false_on_foreign_payment_produces_no_exchange_note(self):
-        """Complemento de negocio de `test_indexed_default_is_readonly_for_company_currency_payments`:
-        acá SÍ se puede editar `indexed_default` (pago en USD, moneda
-        distinta de la de compañía) y se pone en `False` -- con eso,
-        `_get_conversion_date()` (`l10n_ve_accountant/wizard/account_payment_register.py`)
-        usa la fecha de la FACTURA (no la del pago) para valorar el pago
-        en moneda de compañía, así que aunque la tasa cambió entre
-        factura y pago, el pago queda contabilizado con la MISMA
-        valorización que la factura -- residual en VEF cero, sin
-        diferencial, sin ND/NC. Mismas fechas/tasas que
-        `test_exchange_difference_credit_note_branch` (que SÍ genera una
-        NC con `indexed_default` en su valor por defecto, `True`) para
-        que quede claro que la única variable es el toggle."""
+        invoice.invalidate_recordset()
+        self.assertIn(invoice.payment_state, ("paid", "in_payment"))
+        receivable = invoice.line_ids.filtered(lambda l: l.account_type == "asset_receivable")
+        self.assertTrue(self.company.currency_id.is_zero(sum(receivable.mapped("amount_residual"))))
+        exchange_moves = (receivable.matched_credit_ids | receivable.matched_debit_ids).exchange_move_id
+        self.assertTrue(self.company.currency_id.is_zero(sum(exchange_moves.line_ids.mapped("debit"))))
+        self.assertFalse(invoice.debit_note_ids)
+        self.assertFalse(invoice.reversal_move_ids)
+
+    def test_indexed_default_false_on_foreign_payment_still_produces_exchange_note(self):
+        """Task 89206: the non-indexed payment only exists in Bs. for foreign currency
+        documents. Paying the USD invoice in USD the box is read-only and checked and, even
+        with the company not indexed, the payment is indexed: it is booked at the payment date and
+        the exchange note is created, as in `test_exchange_difference_credit_note_branch`."""
         self.company.indexaxion_payment_mode = "to_agreed"
+        self.company.indexed_default = False
         self.usd.write({
             "active": True,
             "rate_ids": [
@@ -292,41 +276,25 @@ class TestExchangeNoteReversal(ExchangeNoteCommon):
         with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
             pay_form.journal_id = self.usd_bank_journal
             pay_form.payment_date = "2011-08-01"
-            pay_form.indexed_default = False
+            self.assertTrue(pay_form.indexed_default)
+            with self.assertRaises(AssertionError, msg="The box is read-only on a USD payment."):
+                pay_form.indexed_default = False
             pay_form.save()
         payment_wizard = pay_form.record
-        action = payment_wizard.action_create_payments()
-        payment = self.env["account.payment"].browse(action.get("res_id"))
-        payment.action_post()
+        self.assertFalse(payment_wizard._l10n_ve_fixed_invoice_rate())
+        payment_wizard.action_create_payments()
 
         self.env.cr.flush()
         invoice.invalidate_recordset()
         inv_line.invalidate_recordset()
 
-        self.assertEqual(
-            invoice.payment_state, "paid",
-            "La factura debió quedar completamente pagada, sin residual "
-            "pendiente, al usar la tasa de la FACTURA para valorar el pago.",
-        )
+        self.assertEqual(invoice.payment_state, "paid")
         self.assertTrue(inv_line.reconciled)
-        self.assertTrue(
-            self.company.currency_id.is_zero(inv_line.amount_residual),
-            "Con `indexed_default=False`, el pago debió valorarse con la "
-            "MISMA tasa que la factura -- no debió quedar ningún residual "
-            "en moneda de compañía pese a que la tasa de mercado cambió "
-            "entre la factura y el pago.",
-        )
-
         notes = self.env["account.move"].search([
             ("l10n_ve_exchange_diff_entry", "=", True),
             ("l10n_ve_exchange_invoice_id", "=", invoice.id),
         ])
-        self.assertFalse(
-            notes,
-            "No debió crearse ninguna ND/NC de diferencial cambiario: con "
-            "`indexed_default=False` el pago se valora a la tasa de la "
-            "factura, así que no hay diferencial que registrar.",
-        )
+        self.assertEqual(len(notes), 1, "The USD payment is indexed: the exchange note must be created.")
 
     def test_exchange_difference_settled_paying_ves_invoice_with_usd(self):
         """Caso inverso a `test_exchange_difference_settled_with_company_currency_payment`:
@@ -1754,27 +1722,17 @@ class TestExchangeNoteReversal(ExchangeNoteCommon):
         with self.assertRaises(UserError):
             (inv_line + counterpart_line).reconcile()
 
-    def test_compute_payment_state_raises_on_unexpectedly_flagged_move_type(self):
-        """`_compute_payment_state` (`account_move.py`) SHALL abort with
-        `UserError` instead of silently miscomputing when a document
-        tagged `l10n_ve_exchange_diff_entry=True` has a `move_type` that
-        is neither one this module issues (`out_invoice`/`out_refund`)
-        nor the native generic entry it tags for traceability (`entry`).
-        This flag has no legitimate use on a VENDOR document -- this
-        module only ever touches CUSTOMER invoices/notes
-        (`reconcile()`'s own `move_type in ('out_invoice','out_refund')`
-        filter, `account_move_line.py`).
+    def test_compute_payment_state_accepts_flagged_vendor_credit_note(self):
+        """Desde TA-89944 este módulo también emite ND/NC de PROVEEDOR, así
+        que una NC de proveedor con `l10n_ve_exchange_diff_entry=True` es un
+        documento propio válido: `_compute_payment_state` (`account_move.py`)
+        NO debe abortar con el «Internal consistency error» (antes este test
+        verificaba justo lo contrario, cuando el módulo solo tocaba clientes).
+        La guarda sigue para los tipos que el módulo no emite (recibos).
 
-        Reproduces it with REAL move types (no mocking of `move_type`
-        itself -- that field feeds core's own raw-SQL classification too,
-        so patching it would corrupt the very scenario being tested): a
-        genuine vendor bill closed by a genuine vendor Credit Note (no
-        real payment involved, so core naturally classifies the bill as
-        `'reversed'` via its `in_refund` branch -- correct, expected
-        behavior on its own). The only unrealistic part, standing in for
-        "a bug or a future extension", is manually setting
-        `l10n_ve_exchange_diff_entry=True` on that vendor Credit Note --
-        a plain boolean field with no domain restricting who may set it."""
+        Escenario real: una factura de proveedor cerrada por una NC de
+        proveedor marcada con la bandera del módulo. Sin otra contraparte, el
+        núcleo la clasifica como `reversed` y este módulo no la corrige."""
         supplier = self.env["res.partner"].create({"name": "Proveedor Guard Interno"})
         supplier.property_account_payable_id = self.acc_payable.id
         supplier.property_product_pricelist = False
@@ -1815,8 +1773,9 @@ class TestExchangeNoteReversal(ExchangeNoteCommon):
 
         bill_line = bill.line_ids.filtered(lambda l: l.account_id == self.acc_payable)
         cn_line = credit_note.line_ids.filtered(lambda l: l.account_id == self.acc_payable)
-        with self.assertRaisesRegex(UserError, "Internal consistency error"):
-            (bill_line + cn_line).reconcile()
+        (bill_line + cn_line).reconcile()
+        self.assertTrue(bill_line.reconciled)
+        self.assertEqual(bill.payment_state, "reversed")
 
     def test_note_without_receivable_line_raises_instead_of_silently_orphaning(self):
         """Defensa en profundidad en `_create_exchange_difference_note`

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- TA-89944: número de control de la nota de diferencial de proveedor, después de creada. -->
+    <record id="view_l10n_ve_exchange_note_correlative_wizard_form" model="ir.ui.view">
+        <field name="name">l10n_ve.exchange.note.correlative.wizard.form</field>
+        <field name="model">l10n_ve.exchange.note.correlative.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Assign control number">
+                <p class="text-muted">
+                    Enter the control number printed on the vendor's Debit/Credit Note. Notes left empty stay pending.
+                </p>
+                <field name="line_ids" nolabel="1">
+                    <list editable="bottom" create="0" delete="0">
+                        <field name="note_id"/>
+                        <field name="move_type" string="Type"/>
+                        <field name="invoice_date"/>
+                        <field name="currency_id" column_invisible="1"/>
+                        <field name="amount_total" sum="Total"/>
+                        <field name="correlative" placeholder="00-000000"/>
+                    </list>
+                </field>
+                <footer>
+                    <button name="action_assign" string="Assign" type="object" class="btn-primary" data-hotkey="q"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel" data-hotkey="x"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_move_form_l10n_ve_exchange_note_correlative" model="ir.ui.view">
+        <field name="name">account.move.form.l10n_ve_exchange.note.correlative</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_move_form"/>
+        <field name="arch" type="xml">
+            <!-- Botón en la propia nota mientras le falte el número de control. -->
+            <xpath expr="//form/header" position="inside">
+                <field name="l10n_ve_exchange_correlative_pending" invisible="1"/>
+                <button name="action_l10n_ve_exchange_assign_correlative" type="object"
+                        string="Assign control number" class="btn-primary"
+                        invisible="not l10n_ve_exchange_correlative_pending"
+                        groups="account.group_account_invoice"/>
+            </xpath>
+            <!-- Aviso en la factura de origen mientras alguna de sus notas no lo tenga. -->
+            <xpath expr="//form/sheet" position="before">
+                <div class="alert alert-warning mb-0 d-flex align-items-center gap-2" role="alert"
+                     invisible="not l10n_ve_exchange_pending_note_count">
+                    <i class="fa fa-exclamation-triangle" title="Pending control number"/>
+                    <span>
+                        <field name="l10n_ve_exchange_pending_note_count" class="fw-bold"/>
+                        exchange difference note(s) of this bill are pending their control number.
+                    </span>
+                    <button name="action_l10n_ve_exchange_assign_correlative" type="object"
+                            string="Assign control number" class="btn btn-link p-0"
+                            groups="account.group_account_invoice"/>
+                </div>
+            </xpath>
+        </field>
+    </record>
+</odoo>
