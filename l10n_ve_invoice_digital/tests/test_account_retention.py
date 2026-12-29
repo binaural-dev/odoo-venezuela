@@ -8,6 +8,7 @@ import logging
 from odoo.addons.l10n_ve_invoice.tests.common import ForeignRateTransactionCase
 
 from .common import make_compute_rate_tolerant, seed_today_vef_rate
+from .test_tfhka_transient_errors import HTML_502, POST, FakeTfhka
 
 _logger = logging.getLogger(__name__)
 
@@ -336,6 +337,118 @@ class TestAccumulatedRate(ForeignRateTransactionCase):
         retention = retention_form_edit.save()
 
         return retention
+
+    def test_retention_already_issued_is_registered_without_sending(self):
+        invoice = self._create_invoice()
+        invoice.action_post()
+        retention = self._create_retention("iva", invoice)
+        retention.action_post()
+        retention.write({"is_digitalized": False, "tfhka_transaction_id": "abc", "tfhka_sent_number": "7"})
+        self.company.write({"invoice_digital_tfhka": True})
+        client = type(self.env["tfhka.api.client"])
+        state = {"numeroControl": "00-00000007", "transaccionId": "abc"}
+
+        with patch.object(client, "query_numbering"), \
+                patch.object(client, "get_document_state", return_value=state), \
+                patch.object(client, "emit") as emit:
+            self.env["tfhka.retention.service"].send_retention(retention)
+
+        emit.assert_not_called()
+        self.assertTrue(retention.is_digitalized)
+        self.assertEqual(retention.control_number_tfhka, "00-00000007")
+        self.assertEqual(retention.document_number_tfhka, "7")
+        self.assertFalse(retention.tfhka_sent_number)
+
+    def _queued_retention(self):
+        invoice = self._create_invoice()
+        invoice.action_post()
+        retention = self._create_retention("iva", invoice)
+        retention.with_context(l10n_ve_invoice_digital_auto_retention=True).action_post()
+        self.assertEqual(retention.tfhka_digitalization_state, "queued")
+        fake = FakeTfhka()
+        fake.last = int(retention.number) - 1
+        return retention, fake
+
+    def _tick(self):
+        self.env["account.retention"]._tfhka_cron_process_queue()
+
+    def test_lost_answer_of_a_retention_is_not_sent_twice(self):
+        retention, fake = self._queued_retention()
+        number = int(retention.number)
+        fake.emision = [HTML_502]
+        fake.accepts_before_failing = True
+        with patch(POST, fake):
+            self._tick()
+            self.assertEqual(retention.tfhka_digitalization_state, "queued", retention.tfhka_digitalization_error)
+            with self.assertRaises(UserError):
+                retention.action_cancel()
+            self._tick()
+        self.assertEqual(retention.tfhka_digitalization_state, "success", retention.tfhka_digitalization_error)
+        self.assertEqual(retention.control_number_tfhka, "00-%s" % number)
+        self.assertEqual(fake.sent, [number])
+
+    def test_number_assigned_by_tfhka_is_registered(self):
+        """Si TFHKA asigna su propio número, es el que hay que guardar: con él
+        se anula después la retención."""
+        retention, fake = self._queued_retention()
+        fake.assigned = int(retention.number) + 5
+        with patch(POST, fake):
+            self._tick()
+        self.assertEqual(retention.tfhka_digitalization_state, "success", retention.tfhka_digitalization_error)
+        self.assertEqual(fake.sent, [int(retention.number)])
+        self.assertEqual(retention.document_number_tfhka, str(fake.assigned))
+        self.assertTrue([body for body in retention.message_ids.mapped("body") if str(fake.assigned) in body])
+
+    def _retention_waiting_a_retry(self):
+        """Un 502 antes de enviar: vuelve a la cola sin número enviado."""
+        retention, fake = self._queued_retention()
+
+        def down(url, **kwargs):
+            return HTML_502
+
+        with patch(POST, down):
+            self._tick()
+        self.assertEqual(retention.tfhka_digitalization_state, "queued")
+        self.assertFalse(retention.tfhka_sent_number)
+        return retention, fake
+
+    def test_cancelled_retention_leaves_the_queue(self):
+        retention, fake = self._retention_waiting_a_retry()
+        retention.action_cancel()
+        self.assertEqual(retention.tfhka_digitalization_state, "none")
+        # Aunque algo la dejara en cola, el cron no la toma.
+        retention.tfhka_digitalization_state = "queued"
+        with patch(POST, fake):
+            self._tick()
+        self.assertEqual(fake.sent, [])
+
+    def test_cancelled_retention_is_not_queued_again(self):
+        """«Review Sequence Mismatch» la dejaba en cola para siempre."""
+        retention, _fake = self._retention_waiting_a_retry()
+        retention.action_cancel()
+        retention.tfhka_digitalization_state = "data_error"
+        self.env["account.retention.alert.wizard"].create({"move_id": retention.id}).action_confirm()
+        self.assertEqual(retention.tfhka_digitalization_state, "data_error")
+
+    def test_recalculated_retention_is_sent_once_it_is_emitted_again(self):
+        """Recalcular la pasa a borrador y la vuelve a emitir: en borrador no
+        se envía, y después no se pierde de la cola."""
+        retention, fake = self._retention_waiting_a_retry()
+        retention.with_context(bypass_retention_lock=True).action_draft()
+        with patch(POST, fake):
+            self._tick()
+            self.assertEqual(fake.sent, [])
+            retention.with_context(bypass_retention_lock=True).action_post()
+            fake.last = int(retention.number) - 1
+            self._tick()
+        self.assertEqual(retention.tfhka_digitalization_state, "success", retention.tfhka_digitalization_error)
+        self.assertEqual(fake.sent, [int(retention.number)])
+
+    def test_retention_being_sent_cannot_be_cancelled(self):
+        retention, _fake = self._queued_retention()
+        retention.tfhka_digitalization_state = "processing"
+        with self.assertRaises(UserError):
+            retention.action_cancel()
 
     # def _create_subsidiary(self, name="Sucursal prueba"):
     #     analytic_plan = self.env['account.analytic.plan'].create({

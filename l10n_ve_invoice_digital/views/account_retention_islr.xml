@@ -11,10 +11,18 @@
                     <button name="action_tfhka_generate_digital" string="Generate Digital Retention" type="object"
                             invisible="show_digital_retention_islr or tfhka_digitalization_state != 'none'"/>
                     <button name="action_tfhka_retry_digitalization" string="Retry Digitalization" type="object"
-                            invisible="type in ('out_invoice', 'out_refund', 'out_debit') or tfhka_digitalization_state not in ('error', 'data_error')"
+                            invisible="type in ('out_invoice', 'out_refund', 'out_debit') or tfhka_digitalization_state not in ('error', 'data_error') or state in ('draft', 'cancel')"
                             class="btn-danger"/>
+                    <field name="tfhka_sent_number" invisible="1"/>
+                    <button name="action_tfhka_open_issued_wizard" string="Issued by TFHKA" type="object"
+                        invisible="tfhka_digitalization_state not in ('error', 'data_error') or not tfhka_sent_number"
+                        groups="account.group_account_manager"/>
+                    <button name="action_tfhka_confirm_not_issued" string="Not issued by TFHKA" type="object"
+                        invisible="tfhka_digitalization_state not in ('error', 'data_error') or not tfhka_sent_number"
+                        confirm="Did you check in The Factory HKA that this number was not issued? After this, the document can be sent again or corrected."
+                        groups="account.group_account_manager"/>
                     <button name="action_tfhka_review_sequence_mismatch" string="Review Sequence Mismatch" type="object"
-                            invisible="type in ('out_invoice', 'out_refund', 'out_debit') or tfhka_digitalization_state != 'data_error'"/>
+                            invisible="type in ('out_invoice', 'out_refund', 'out_debit') or tfhka_digitalization_state != 'data_error' or state in ('draft', 'cancel')"/>
                     <field name="annulled_tfhka" invisible="1"/>
                 </xpath>
                 <xpath expr="//button[@name='action_cancel']" position="attributes">
