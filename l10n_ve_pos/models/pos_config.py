@@ -37,20 +37,20 @@ class PosConfig(models.Model):
         "the currency has a rate of the day.",
     )
     pos_show_free_qty = fields.Boolean(related="company_id.pos_show_free_qty")
-    sell_kit_from_another_store = fields.Boolean(default=False)
+    sell_kit_from_another_store = fields.Boolean(
+        related="company_id.pos_sell_kit_from_another_store"
+    )
     pos_show_just_products_with_available_qty = fields.Boolean(
         related="company_id.pos_show_just_products_with_available_qty"
     )
     pos_search_cne = fields.Boolean(related="company_id.pos_search_cne")
-    amount_to_zero = fields.Boolean("Amount to zero")
+    amount_to_zero = fields.Boolean(related="company_id.pos_amount_to_zero")
     activate_barcode_strict_mode = fields.Boolean(
-        help="Activate product entry with barcode in strict mode"
+        related="company_id.pos_activate_barcode_strict_mode"
     )
     validate_phone_in_pos = fields.Boolean(default=False)
     allow_product_creation_in_pos = fields.Boolean(
-        "Allow product creation",
-        default=False,
-        help="Allow creating products from the PoS screen",
+        related="company_id.pos_allow_product_creation"
     )
 
     @api.depends("foreign_currency_id", "foreign_inverse_rate", "foreign_rate")

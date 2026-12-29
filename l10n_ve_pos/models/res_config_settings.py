@@ -15,7 +15,7 @@ class ResConfigSettings(models.TransientModel):
         related="company_id.pos_show_free_qty_on_warehouse", readonly=False
     )
     amount_to_zero = fields.Boolean(
-        related="pos_config_id.amount_to_zero", readonly=False
+        related="company_id.pos_amount_to_zero", readonly=False
     )
     pos_show_just_products_with_available_qty = fields.Boolean(
         related="company_id.pos_show_just_products_with_available_qty", readonly=False
@@ -32,11 +32,21 @@ class ResConfigSettings(models.TransientModel):
         related="company_id.pos_post_cross_moves", readonly=False
     )
     activate_barcode_strict_mode = fields.Boolean(
-        related="pos_config_id.activate_barcode_strict_mode", readonly=False
+        related="company_id.pos_activate_barcode_strict_mode", readonly=False
     )
     sell_kit_from_another_store = fields.Boolean(
-        related="pos_config_id.sell_kit_from_another_store", readonly=False
+        related="company_id.pos_sell_kit_from_another_store", readonly=False
     )
     allow_product_creation_in_pos = fields.Boolean(
-        related="pos_config_id.allow_product_creation_in_pos", readonly=False
+        related="company_id.pos_allow_product_creation", readonly=False
     )
+
+    @api.model
+    def _get_view(self, view_id=None, view_type="form", **options):
+        """El bloque de la caja seleccionada solo se muestra si algún módulo le
+        agrega un ajuste: los de este módulo son todos de la compañía."""
+        arch, view = super()._get_view(view_id, view_type, **options)
+        for block in arch.xpath("//block[@name='l10n_ve_pos_config_block']"):
+            if not set(block.xpath(".//field/@name")) - {"pos_config_id", "pos_search_cne"}:
+                block.getparent().remove(block)
+        return arch, view

@@ -25,7 +25,16 @@ class ResCompany(models.Model):
         "line of the real journal reconciled against them. Unchecked, they are left "
         "in draft and that happens when accounting posts them.",
     )
-
+    pos_allow_product_creation = fields.Boolean(
+        string="Allow product creation", help="Allow creating products from the PoS screen"
+    )
+    pos_amount_to_zero = fields.Boolean(string="Amount to zero")
+    pos_sell_kit_from_another_store = fields.Boolean(string="Sell Kit From Another Store")
+    pos_activate_barcode_strict_mode = fields.Boolean(
+        string="Activate Barcode Strict Mode",
+        help="Activate product entry with barcode in strict mode",
+    )
+    
     @api.constrains("pos_use_cross_moves")
     def _check_pos_use_cross_moves(self):
         """Al activar los cruces, los métodos de pago guardados mientras estaban
