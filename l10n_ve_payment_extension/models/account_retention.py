@@ -488,7 +488,10 @@ class AccountRetention(models.Model):
                 moves = retention.retention_line_ids.mapped("move_id")
                 if any(m.state != "posted" for m in moves):
                     raise UserError(_("You cannot create retentions for a draft or cancelled invoice."))
-        res._set_sequence()
+        # The automatic ISLR retention is numbered only after its lines with
+        # nothing to withhold are discarded, to leave no gap in the correlative.
+        if not self.env.context.get("skip_retention_sequence"):
+            res._set_sequence()
         return res
 
     def write(self, vals):

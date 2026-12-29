@@ -906,11 +906,15 @@ class AccountMoveRetention(models.Model):
                 'default_islr_lines': payment_concepts,
             }
             
+            is_supplier = rec.move_type in ("in_invoice", "in_refund")
+            if is_supplier:
+                ctx["skip_retention_sequence"] = True
             retention = self.env['account.retention'].with_context(ctx).create(vals)
-            if rec.move_type in ("in_invoice", "in_refund"):
+            if is_supplier:
                 retention = rec._discard_zero_islr_lines(retention)
                 if not retention:
                     continue
+                retention._set_sequence()
             if not rec.company_id.create_retentions_of_suppliers_in_draft and rec.move_type in ['in_invoice']:
                 retention.action_post()
             rec.islr_voucher_number = retention.number

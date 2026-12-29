@@ -91,6 +91,34 @@ class TestRetentionIslrSubtrahend(RetentionTestCommon):
             bill.message_ids.filtered(lambda m: "subtrahend" in (m.body or ""))
         )
 
+    def test_automatic_retention_without_amount_takes_no_voucher_number(self):
+        """Helpdesk #17302: a discarded retention must leave no gap in the
+        voucher correlative."""
+        sequence = self.env["account.retention"].get_sequence_retention("islr")
+        next_number = sequence.number_next_actual
+
+        self._post_with_automatic_retention(500.0)
+        sequence.invalidate_recordset()
+        self.assertEqual(sequence.number_next_actual, next_number)
+
+        bill = self._post_with_automatic_retention(1000.0)
+        sequence.invalidate_recordset()
+        self.assertEqual(sequence.number_next_actual, next_number + 1)
+        retention = bill.retention_islr_line_ids.retention_id
+        self.assertTrue(retention.number)
+        self.assertEqual(bill.islr_voucher_number, retention.number)
+
+    def test_draft_automatic_retention_is_numbered(self):
+        self.company.create_retentions_of_suppliers_in_draft = True
+        bill = self._bill(1000.0)
+        bill.generate_islr_retention = True
+        bill.action_post()
+
+        retention = bill.retention_islr_line_ids.retention_id
+        self.assertEqual(retention.state, "draft")
+        self.assertTrue(retention.number)
+        self.assertEqual(bill.islr_voucher_number, retention.number)
+
     def test_automatic_retention_with_amount(self):
         bill = self._post_with_automatic_retention(1000.0)
 
