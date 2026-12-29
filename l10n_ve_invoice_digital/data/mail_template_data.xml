@@ -7,7 +7,7 @@
         <record id="mail_template_tfhka_digitalization_notification" model="mail.template">
             <field name="name">TFHKA: Aviso de documento digitalizado</field>
             <field name="model_id" ref="account.model_account_move"/>
-            <field name="subject">{{ object.company_id.name }} - Documento electrónico {{ object.sequence_number or object.name }}</field>
+            <field name="subject">{{ object.company_id.name }} - Documento electrónico {{ object.tfhka_document_number or object.sequence_number or object.name }}</field>
             <field name="email_from">{{ object.company_id.email_formatted or user.email_formatted }}</field>
             <field name="partner_to">{{ object.partner_id.id }}</field>
             <field name="use_default_to" eval="False"/>
@@ -52,7 +52,7 @@
                             <br/><br/>
                             El emisor <strong t-out="object.company_id.name or ''">YourCompany</strong>, con RIF <strong t-out="issuer_rif">J-000000000</strong>, ha emitido un documento electrónico:
                             <br/><br/>
-                            Número de documento: <strong t-out="object.sequence_number or object.name">0</strong>
+                            Número de documento: <strong t-out="object.tfhka_document_number or object.sequence_number or object.name">0</strong>
                             <br/>
                             Fecha de emisión: <strong t-out="emission_dt">01/01/2026 00:00:00</strong>
                             <br/>
