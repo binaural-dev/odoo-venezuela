@@ -1,5 +1,5 @@
 from odoo import Command, fields
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
 
 from odoo.addons.l10n_ve_stock_account.tests.common import StockAccountTestCommon
@@ -289,6 +289,133 @@ class TestDonationCreditNoteRegression(StockAccountTestCommon):
                 self.assertEqual(credit_note.currency_id, invoice_currency)
                 self.assertEqual(credit_note.pricelist_id, invoice.pricelist_id)
                 self.assertEqual(invoice.payment_state, "reversed")
+
+    def test_donation_credit_note_keeps_the_subsidiary_of_the_invoice(self):
+        """The automatic credit note of a donation invoice keeps the subsidiary
+        and journal of the invoice even when the user has a different default
+        subsidiary, and its journal items carry that same subsidiary analytic
+        account. Skipped when `binaural_subsidiary` is not installed."""
+        if "account_analytic_id" not in self.env["account.move"]._fields:
+            self.skipTest("binaural_subsidiary is not installed.")
+
+        plan = self.env["account.analytic.plan"].create({"name": "Donation Subsidiaries Test"})
+        sub_vals = {
+            "is_subsidiary": True,
+            "plan_id": plan.id,
+            "company_id": self.company.id,
+        }
+        caracas = self.env["account.analytic.account"].create({"name": "Caracas Test", **sub_vals})
+        valencia = self.env["account.analytic.account"].create({"name": "Valencia Test", **sub_vals})
+
+        if "subsidiary_id" in self.env["stock.warehouse"]._fields:
+            self.env["stock.warehouse"].search([
+                ("company_id", "=", self.company.id),
+                ("subsidiary_id", "=", False),
+            ]).write({"subsidiary_id": caracas.id})
+        self.company.subsidiary = True
+
+        self.env.user.group_ids |= self.env.ref("analytic.group_analytic_accounting")
+        journal_model = self.env["account.journal"].with_company(self.company)
+        journal_caracas = journal_model.create({
+            "name": "Venta Caracas Test",
+            "type": "sale",
+            "code": "DVCS",
+            "company_id": self.company.id,
+            "subsidiary_id": caracas.id,
+            "default_account_id": self.income_account.id,
+        })
+        journal_valencia = journal_model.create({
+            "name": "Venta Valencia Test",
+            "type": "sale",
+            "code": "DVVL",
+            "company_id": self.company.id,
+            "subsidiary_id": valencia.id,
+            "default_account_id": self.income_account.id,
+        })
+
+        operator = self.env["res.users"].create({
+            "name": "Donation Subsidiary Operator",
+            "login": "donation_subsidiary_operator_90095",
+            "company_id": self.company.id,
+            "company_ids": [Command.set(self.company.ids)],
+            "subsidiary_id": caracas.id,
+            "group_ids": [
+                Command.set([
+                    self.env.ref("account.group_account_user").id,
+                    self.env.ref("analytic.group_analytic_accounting").id,
+                ])
+            ],
+        })
+        for subsidiary in caracas | valencia:
+            self.env["res.users.subsidiary"].create({
+                "user_id": operator.id,
+                "company_id": self.company.id,
+                "subsidiary_id": subsidiary.id,
+            })
+
+        operator_env = self.env(
+            user=operator,
+            context=dict(self.env.context, allowed_company_ids=self.company.ids),
+        )
+
+        # Control: creating a Valencia-journal credit note as a Caracas user
+        # without passing `account_analytic_id` fails the subsidiary constraint.
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            operator_env["account.move"].with_context(check_move_validity=False).create({
+                "move_type": "out_refund",
+                "journal_id": journal_valencia.id,
+                "partner_id": self.company.partner_id.id,
+                "is_donation": True,
+                "invoice_date": fields.Date.today(),
+                "invoice_date_display": fields.Date.today(),
+            })
+
+        for subsidiary, journal in ((valencia, journal_valencia), (caracas, journal_caracas)):
+            with self.subTest(subsidiary=subsidiary.name):
+                invoice = operator_env["account.move"].create({
+                    "move_type": "out_invoice",
+                    "is_donation": True,
+                    "partner_id": self.company.partner_id.id,
+                    "journal_id": journal.id,
+                    "account_analytic_id": subsidiary.id,
+                    "invoice_date": fields.Date.today(),
+                    "invoice_date_display": fields.Date.today(),
+                    "invoice_line_ids": [
+                        Command.create({
+                            "product_id": self.regular_product.id,
+                            "quantity": 1,
+                            "price_unit": 100.0,
+                            "tax_ids": [Command.set(self.sale_tax.ids)],
+                        })
+                    ],
+                })
+                self._post_donation_invoice(invoice)
+                credit_note = operator_env["account.move"].search([
+                    ("reversed_entry_id", "=", invoice.id),
+                    ("move_type", "=", "out_refund"),
+                ], limit=1)
+
+                self.assertEqual(invoice.state, "posted")
+                self.assertTrue(credit_note)
+                self.assertEqual(credit_note.state, "posted")
+                self.assertEqual(credit_note.account_analytic_id, subsidiary)
+                self.assertEqual(credit_note.journal_id, journal)
+                self.assertEqual(invoice.payment_state, "reversed")
+
+                other = caracas if subsidiary == valencia else valencia
+                analytic_lines = credit_note.line_ids.filtered(
+                    lambda line: line.display_type not in ("line_section", "line_note", "line_subsection")
+                )
+                self.assertTrue(analytic_lines)
+                for line in analytic_lines:
+                    distribution = line.analytic_distribution or {}
+                    account_keys = {
+                        part.strip()
+                        for key in distribution
+                        for part in key.split(",")
+                    }
+                    self.assertIn(str(subsidiary.id), account_keys)
+                    self.assertNotIn(str(other.id), account_keys)
 
     def test_donation_credit_note_posted_later_without_context_key(self):
         """A donation credit note left in draft (e.g. created by
