@@ -200,10 +200,20 @@ class TestDonationWarehouseOperations(TestDonationCommon):
             "location_dest_id": out.default_location_dest_id.id,
             "is_donation": True,
         })
-        with self.assertRaises(UserError):
+        with self.assertRaises(UserError) as singular:
             wh.is_donation_warehouse = False
+        self.assertIn("1 pending transfer ", singular.exception.args[0])
         self.assertTrue(wh.is_donation_warehouse)
         self.assertTrue(all(self._donation_types(wh).mapped("active")))
+        self.env["stock.picking"].create({
+            "picking_type_id": out.id,
+            "location_id": out.default_location_src_id.id,
+            "location_dest_id": out.default_location_dest_id.id,
+            "is_donation": True,
+        })
+        with self.assertRaises(UserError) as plural:
+            wh.is_donation_warehouse = False
+        self.assertIn("2 pending transfers", plural.exception.args[0])
 
     def test_08_unmark_archives_and_remark_reactivates(self):
         self._unmark_others()
@@ -332,12 +342,71 @@ class TestDonationWarehouseOperations(TestDonationCommon):
         # on each request); here the cache of the transaction is dropped.
         wh.invalidate_recordset(["donation_config_warning"])
         self.assertFalse(wh.donation_config_warning)
-        self.assertTrue(wh._is_donation_location(inc.default_location_src_id))
-        self.assertTrue(wh._is_donation_location(out.default_location_dest_id))
+        self.assertTrue(wh._is_donation_location(inc.default_location_src_id, False))
+        self.assertTrue(wh._is_donation_location(out.default_location_dest_id, True))
         self.assertEqual(inc.default_location_src_id.valuation_account_id, self.account_income)
         self.assertEqual(out.default_location_dest_id.valuation_account_id, self.account_expense)
         self.assertEqual(vendors.valuation_account_id, vendors_account)
         self.assertEqual(adjustment.valuation_account_id, adjustment_account)
+
+    def test_20_shared_inventory_loss_locations_with_donation_account_are_accepted(self):
+        """An Inventory Loss location outside the warehouse is accepted when
+        its account is the configured one (expense for the delivery, income
+        for the reception): no notice, the button keeps it and it is not
+        archived on unmark. Without account or with another one it is rejected
+        and the notice names it."""
+        self._unmark_others()
+        self.company.donation_income_account_ids = self.account_income
+        wh = self._new_warehouse("D20")
+        types = self._donation_types(wh)
+        out = types.filtered(lambda t: t.code == "outgoing")
+        inc = types.filtered(lambda t: t.code == "incoming")
+        Location = self.env["stock.location"]
+        shared_out = Location.create({
+            "name": "Shared delivered", "usage": "inventory",
+            "valuation_account_id": self.account_expense.id,
+        })
+        shared_in = Location.create({
+            "name": "Shared received", "usage": "inventory",
+            "valuation_account_id": self.account_income.id,
+        })
+        out.default_location_dest_id = shared_out
+        inc.default_location_src_id = shared_in
+        wh.invalidate_recordset(["donation_config_warning"])
+        self.assertFalse(wh.donation_config_warning)
+        wh.action_create_donation_operations()
+        self.assertEqual(out.default_location_dest_id, shared_out)
+        self.assertEqual(inc.default_location_src_id, shared_in)
+        # Same accounts swapped, no account and a Vendors one: rejected.
+        bad_out = Location.create({
+            "name": "No account", "usage": "inventory",
+        })
+        out.default_location_dest_id = bad_out
+        inc.default_location_src_id = self.env.ref("stock.stock_location_suppliers")
+        wh.invalidate_recordset(["donation_config_warning"])
+        self.assertIn("the location %s is not one" % bad_out.display_name, wh.donation_config_warning)
+        self.assertIn("the location Vendors is not one", wh.donation_config_warning)
+        shared_in.valuation_account_id = self.account_expense
+        inc.default_location_src_id = shared_in
+        wh.invalidate_recordset(["donation_config_warning"])
+        self.assertIn("Shared received", wh.donation_config_warning)
+        # Unmarking never archives the shared locations.
+        out.default_location_dest_id = shared_out
+        wh.is_donation_warehouse = False
+        self.assertTrue(shared_out.active)
+
+    def test_21_cancelled_moves_do_not_keep_the_location_active(self):
+        self._unmark_others()
+        wh = self._new_warehouse("D21")
+        types = self._donation_types(wh)
+        in_location = types.filtered(lambda t: t.code == "incoming").default_location_src_id
+        out_location = types.filtered(lambda t: t.code == "outgoing").default_location_dest_id
+        picking = self._delivery(wh)
+        picking.action_cancel()
+        self.assertEqual(picking.move_ids.state, "cancel")
+        wh.is_donation_warehouse = False
+        self.assertFalse(in_location.active)
+        self.assertFalse(out_location.active)
 
     def test_17_button_completes_an_empty_account_and_keeps_the_existing_one(self):
         self._unmark_others()

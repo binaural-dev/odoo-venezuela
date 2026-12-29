@@ -736,7 +736,7 @@ El sistema DEBE (MUST) impedir desmarcar un almacén cuyos tipos de operación d
 - **Entonces** los tipos se archivan, «Donaciones entregadas» sigue activa y «Donaciones recibidas», sin movimientos, se archiva
 
 ### Requirement: REQ-DON-047 · Ubicaciones que sí son de donación
-Un tipo de operación de donación existente SOLO DEBE (MUST) conservar como ubicación de donación una de tipo `inventory` que esté bajo la ubicación vista de su almacén. Si apunta a otra (Partners/Vendors, «Inventory adjustment», compartidas por toda la compañía), el botón DEBE (MUST) darle la ubicación propia del almacén y NO DEBE (MUST NOT) reutilizar la otra ni asignarle una cuenta de donación.
+Un tipo de operación de donación existente SOLO DEBE (MUST) conservar como ubicación de donación una de tipo `inventory` que (a) esté bajo la ubicación vista de su almacén o (b) esté en otro lugar, compartida o no, pero con una cuenta que sea la configurada para donaciones (la de gasto para la entrega, la de ingreso para la recepción). Si apunta a otra (Partners/Vendors, Customers, «Inventory adjustment» genérica, o una sin cuenta o con una cuenta que no es de donaciones), el botón DEBE (MUST) darle la ubicación propia del almacén, NO DEBE (MUST NOT) reutilizar la otra ni asignarle una cuenta de donación, y el aviso DEBE (MUST) nombrar la ubicación rechazada. El botón DEBE (MUST) respetar sin cambios las ubicaciones aceptadas. Al desmarcar, solo se archivan las ubicaciones propias del almacén sin movimientos; las compartidas nunca.
 
 #### Scenario: Recepción con origen Vendors
 - **Dado** un almacén marcado cuyo tipo RDON tiene como origen Partners/Vendors
