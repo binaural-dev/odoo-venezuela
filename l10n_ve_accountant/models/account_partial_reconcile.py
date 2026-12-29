@@ -15,6 +15,18 @@ class AccountPartialReconcile(models.Model):
         index=True,
     )
 
+    # Alternate amount each side really consumed in this partial (signed as foreign debit - credit).
+    # Kept on the partial so it is undone together with it.
+    l10n_ve_debit_foreign_consumed = fields.Float(
+        string="Debit Alternate Consumed", digits=0, readonly=True, copy=False,
+    )
+    l10n_ve_credit_foreign_consumed = fields.Float(
+        string="Credit Alternate Consumed", digits=0, readonly=True, copy=False,
+    )
+    l10n_ve_foreign_consumed_set = fields.Boolean(
+        string="Alternate Consumption Recorded", readonly=True, copy=False,
+    )
+
     def unlink(self):
         """Force-recomputes `payment_state` (lazily) on invoices/bills this
         partial touched -- core's own recompute can otherwise stay stale
