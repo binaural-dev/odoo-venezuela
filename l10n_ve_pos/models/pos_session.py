@@ -638,6 +638,12 @@ class PosSession(models.Model):
     def _is_cross_move_eligible(self, payment_method, use_suspense=False):
         """Whether ``payment_method`` takes part in the automatic cross move.
 
+        Never if the company does not use the cross moves
+        (``res.company.pos_use_cross_moves``). Everything that crosses asks
+        here first: the sales, the cash in/out of ``binaural_pos_close`` and
+        the accounts required to open the session. An override that decides on
+        its own (``binaural_pos_multicurrency``) must respect it too.
+
         ``is_foreign_currency`` is the business marker that drives the whole
         flow: every foreign-currency method clears its transitory account,
         with no second opt-in. A method in a third currency
@@ -672,6 +678,8 @@ class PosSession(models.Model):
         ``_create_cross_move_for`` raises a readable error for a session
         created before it was cleared.
         """
+        if not self.company_id.pos_use_cross_moves:
+            return False
         if not (
             (payment_method.is_foreign_currency or payment_method.tender_currency_id)
             and payment_method.type != "pay_later"

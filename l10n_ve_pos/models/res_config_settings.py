@@ -25,6 +25,9 @@ class ResConfigSettings(models.TransientModel):
     pos_unreconcile_moves = fields.Boolean(
         related="company_id.pos_unreconcile_moves", readonly=False
     )
+    pos_use_cross_moves = fields.Boolean(
+        related="company_id.pos_use_cross_moves", readonly=False
+    )
     pos_post_cross_moves = fields.Boolean(
         related="company_id.pos_post_cross_moves", readonly=False
     )

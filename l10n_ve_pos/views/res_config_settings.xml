@@ -23,7 +23,20 @@
                             </div>
                         </div>
                         <div class="col-12 col-lg-6 o_setting_box"
-                            id="l10n_ve_pos_div_pos_post_cross_moves">
+                            id="l10n_ve_pos_div_pos_use_cross_moves">
+                            <div class="o_setting_left_pane">
+                                <field name="pos_use_cross_moves" />
+                            </div>
+                            <div class="o_setting_right_pane">
+                                <label for="pos_use_cross_moves" />
+                                <div class="text-muted">
+                                    Take the money of the foreign currency and third currency payment methods to their real journal with an automatic cross move.
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-6 o_setting_box"
+                            id="l10n_ve_pos_div_pos_post_cross_moves"
+                            invisible="not pos_use_cross_moves">
                             <div class="o_setting_left_pane">
                                 <field name="pos_post_cross_moves" />
                             </div>
