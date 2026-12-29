@@ -1627,8 +1627,15 @@ class WizardAccountingReportsBinauralInvoice(models.TransientModel):
             else self._resume_sale_book_fields(moves)
         )
 
+        # Primera fila de Excel que suma el siguiente total. Un módulo que agrega
+        # una sección con total propio la mueve con "section_start" en la fila de
+        # cabecera; sin esa marca, todo total suma desde el inicio del resumen.
+        first_row = index_to_start + 5
+
         for idx, resume in enumerate(resume_columns):
             row_resume = (index_to_start + 4) + idx
+            if resume.get("section_start"):
+                first_row = row_resume + 2
 
             worksheet.write(row_resume, 0, idx + 1)
             worksheet.write(row_resume, 1, resume.get("name"))
@@ -1639,7 +1646,6 @@ class WizardAccountingReportsBinauralInvoice(models.TransientModel):
                 worksheet.write(row_resume, idx_line + 2, line, cell_formats.get("number"))
 
             if resume.get("total"):
-                first_row = index_to_start + 5
                 for col in range(2, 8):
                     col_letter = chr(ord("A") + col)
                     worksheet.write_formula(
