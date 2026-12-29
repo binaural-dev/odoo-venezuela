@@ -1725,6 +1725,12 @@ msgstr "Marque primero el almacén como almacén de donación."
 #. module: l10n_ve_donation
 #. odoo-python
 #: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+msgid "The warehouse cannot stop being a donation warehouse: its donation operation types have 1 pending transfer (neither done nor cancelled). Validate or cancel it first."
+msgstr "El almacén no puede dejar de ser almacén de donación: sus tipos de operación de donación tienen 1 traslado pendiente (ni hecho ni cancelado). Valídelo o cancélelo primero."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
 msgid "The warehouse cannot stop being a donation warehouse: its donation operation types have %(count)s pending transfers (neither done nor cancelled). Validate or cancel them first."
 msgstr "El almacén no puede dejar de ser almacén de donación: sus tipos de operación de donación tienen %(count)s traslados pendientes (ni hechos ni cancelados). Valídelos o cancélelos primero."
 
@@ -1859,8 +1865,20 @@ msgstr ""
 #. module: l10n_ve_donation
 #. odoo-python
 #: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
-msgid "a donation location of the operation type %s (use the Create Donation Operations button)"
-msgstr "una ubicación de donación en el tipo de operación %s (use el botón «Crear operaciones de donación»)"
+msgid "a donation location for the operation type %(type)s (the location %(location)s is not one; use the Create Donation Operations button)"
+msgstr "una ubicación de donación para el tipo de operación %(type)s (la ubicación %(location)s no lo es; use el botón «Crear operaciones de donación»)"
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+msgid "The company %s has no Inventory adjustment location, where the donation locations are created."
+msgstr "La compañía %s no tiene una ubicación de Ajuste de inventario, donde se crean las ubicaciones de donación."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_warehouse.py:0
+msgid "empty"
+msgstr "vacía"
 
 #. module: l10n_ve_donation
 #. odoo-python

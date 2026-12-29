@@ -55,8 +55,14 @@ class TestDonationWarehouseOperations(TestDonationCommon):
         loss_in = inc.default_location_src_id
         self.assertEqual(loss_out.usage, "inventory")
         self.assertEqual(loss_in.usage, "inventory")
-        self.assertEqual(loss_out.display_name, "DN1/Donaciones entregadas")
-        self.assertEqual(loss_in.display_name, "DN1/Donaciones recibidas")
+        # Outside the warehouse, under Inventory adjustment, named with the code.
+        adjustment = wh._get_inventory_adjustment_location()
+        self.assertEqual(loss_out.location_id, adjustment)
+        self.assertEqual(loss_in.location_id, adjustment)
+        self.assertEqual(loss_out.name, "DN1 - Donaciones entregadas")
+        self.assertEqual(loss_in.name, "DN1 - Donaciones recibidas")
+        self.assertFalse(wh._is_inside_warehouse(loss_out))
+        self.assertFalse(wh._is_inside_warehouse(loss_in))
         self.assertEqual(loss_out.valuation_account_id, self.company.donation_account_id)
         self.assertEqual(loss_in.valuation_account_id, self.account_income)
 
@@ -76,7 +82,7 @@ class TestDonationWarehouseOperations(TestDonationCommon):
         picking.button_validate()
         return picking
 
-    def _delivery(self, warehouse, quantity=1.0):
+    def _delivery(self, warehouse, quantity=1.0, create_stock=True):
         out = self._donation_types(warehouse).filtered(lambda t: t.code == "outgoing")
         picking = self.env["stock.picking"].create({
             "picking_type_id": out.id,
@@ -92,7 +98,8 @@ class TestDonationWarehouseOperations(TestDonationCommon):
                 "location_dest_id": out.default_location_dest_id.id,
             })],
         })
-        self._create_stock(self.product_storable, quantity, picking.location_id)
+        if create_stock:
+            self._create_stock(self.product_storable, quantity, picking.location_id)
         return picking
 
     def _reception_to(self, warehouse, quantity=1.0):
@@ -200,10 +207,20 @@ class TestDonationWarehouseOperations(TestDonationCommon):
             "location_dest_id": out.default_location_dest_id.id,
             "is_donation": True,
         })
-        with self.assertRaises(UserError):
+        with self.assertRaises(UserError) as singular:
             wh.is_donation_warehouse = False
+        self.assertIn("1 pending transfer ", singular.exception.args[0])
         self.assertTrue(wh.is_donation_warehouse)
         self.assertTrue(all(self._donation_types(wh).mapped("active")))
+        self.env["stock.picking"].create({
+            "picking_type_id": out.id,
+            "location_id": out.default_location_src_id.id,
+            "location_dest_id": out.default_location_dest_id.id,
+            "is_donation": True,
+        })
+        with self.assertRaises(UserError) as plural:
+            wh.is_donation_warehouse = False
+        self.assertIn("2 pending transfers", plural.exception.args[0])
 
     def test_08_unmark_archives_and_remark_reactivates(self):
         self._unmark_others()
@@ -220,7 +237,8 @@ class TestDonationWarehouseOperations(TestDonationCommon):
         self.assertTrue(all(loss.mapped("active")))
         self.assertEqual(
             self.env["stock.location"].with_context(active_test=False).search_count([
-                ("location_id", "=", wh.view_location_id.id), ("usage", "=", "inventory"),
+                ("location_id", "=", wh._get_inventory_adjustment_location().id),
+                ("name", "=like", "D%s - %%" % "N8"),
             ]),
             2,
         )
@@ -332,12 +350,118 @@ class TestDonationWarehouseOperations(TestDonationCommon):
         # on each request); here the cache of the transaction is dropped.
         wh.invalidate_recordset(["donation_config_warning"])
         self.assertFalse(wh.donation_config_warning)
-        self.assertTrue(wh._is_donation_location(inc.default_location_src_id))
-        self.assertTrue(wh._is_donation_location(out.default_location_dest_id))
+        self.assertTrue(wh._is_donation_location(inc.default_location_src_id, False))
+        self.assertTrue(wh._is_donation_location(out.default_location_dest_id, True))
         self.assertEqual(inc.default_location_src_id.valuation_account_id, self.account_income)
         self.assertEqual(out.default_location_dest_id.valuation_account_id, self.account_expense)
         self.assertEqual(vendors.valuation_account_id, vendors_account)
         self.assertEqual(adjustment.valuation_account_id, adjustment_account)
+
+    def test_20_shared_inventory_loss_locations_with_donation_account_are_accepted(self):
+        """An Inventory Loss location outside the warehouse is accepted when
+        its account is the configured one (expense for the delivery, income
+        for the reception): no notice, the button keeps it and it is not
+        archived on unmark. Without account or with another one it is rejected
+        and the notice names it."""
+        self._unmark_others()
+        self.company.donation_income_account_ids = self.account_income
+        wh = self._new_warehouse("D20")
+        types = self._donation_types(wh)
+        out = types.filtered(lambda t: t.code == "outgoing")
+        inc = types.filtered(lambda t: t.code == "incoming")
+        Location = self.env["stock.location"]
+        shared_out = Location.create({
+            "name": "Shared delivered", "usage": "inventory",
+            "valuation_account_id": self.account_expense.id,
+        })
+        shared_in = Location.create({
+            "name": "Shared received", "usage": "inventory",
+            "valuation_account_id": self.account_income.id,
+        })
+        out.default_location_dest_id = shared_out
+        inc.default_location_src_id = shared_in
+        wh.invalidate_recordset(["donation_config_warning"])
+        self.assertFalse(wh.donation_config_warning)
+        wh.action_create_donation_operations()
+        self.assertEqual(out.default_location_dest_id, shared_out)
+        self.assertEqual(inc.default_location_src_id, shared_in)
+        # Same accounts swapped, no account and a Vendors one: rejected.
+        bad_out = Location.create({
+            "name": "No account", "usage": "inventory",
+        })
+        out.default_location_dest_id = bad_out
+        inc.default_location_src_id = self.env.ref("stock.stock_location_suppliers")
+        wh.invalidate_recordset(["donation_config_warning"])
+        self.assertIn("the location %s is not one" % bad_out.display_name, wh.donation_config_warning)
+        self.assertIn("the location Vendors is not one", wh.donation_config_warning)
+        shared_in.valuation_account_id = self.account_expense
+        inc.default_location_src_id = shared_in
+        wh.invalidate_recordset(["donation_config_warning"])
+        self.assertIn("Shared received", wh.donation_config_warning)
+        # Unmarking never archives the shared locations.
+        out.default_location_dest_id = shared_out
+        wh.is_donation_warehouse = False
+        self.assertTrue(shared_out.active)
+
+    def test_21_cancelled_moves_do_not_keep_the_location_active(self):
+        self._unmark_others()
+        wh = self._new_warehouse("D21")
+        types = self._donation_types(wh)
+        in_location = types.filtered(lambda t: t.code == "incoming").default_location_src_id
+        out_location = types.filtered(lambda t: t.code == "outgoing").default_location_dest_id
+        picking = self._delivery(wh)
+        picking.action_cancel()
+        self.assertEqual(picking.move_ids.state, "cancel")
+        wh.is_donation_warehouse = False
+        self.assertFalse(in_location.active)
+        self.assertFalse(out_location.active)
+
+    def test_22_button_moves_the_locations_inside_the_warehouse(self):
+        """The locations inside the warehouse are added to the On Hand
+        quantity: the button moves them under Inventory adjustment, without
+        creating others nor changing their accounts."""
+        self._unmark_others()
+        self.company.donation_income_account_ids = self.account_income
+        wh = self._new_warehouse("D22")
+        types = self._donation_types(wh)
+        out = types.filtered(lambda t: t.code == "outgoing")
+        inc = types.filtered(lambda t: t.code == "incoming")
+        loss_out = out.default_location_dest_id
+        loss_in = inc.default_location_src_id
+        Location = self.env["stock.location"]
+        old_names = []
+        for location, name in ((loss_out, "Donaciones entregadas"), (loss_in, "Donaciones recibidas")):
+            location.write({"location_id": wh.view_location_id.id, "name": name})
+            old_names.append(name)
+        wh.invalidate_recordset(["donation_config_warning"])
+        self.assertIn("Donaciones entregadas", wh.donation_config_warning)
+        accounts = (loss_out.valuation_account_id, loss_in.valuation_account_id)
+        total = Location.with_context(active_test=False).search_count([("usage", "=", "inventory")])
+        wh.action_create_donation_operations()
+        wh.invalidate_recordset(["donation_config_warning"])
+        self.assertFalse(wh.donation_config_warning)
+        adjustment = wh._get_inventory_adjustment_location()
+        self.assertEqual(out.default_location_dest_id, loss_out)
+        self.assertEqual(inc.default_location_src_id, loss_in)
+        self.assertEqual(loss_out.location_id, adjustment)
+        self.assertEqual(loss_in.location_id, adjustment)
+        self.assertEqual(loss_out.name, "D22 - Donaciones entregadas")
+        self.assertEqual((loss_out.valuation_account_id, loss_in.valuation_account_id), accounts)
+        self.assertEqual(
+            Location.with_context(active_test=False).search_count([("usage", "=", "inventory")]),
+            total, "No location is created.",
+        )
+
+    def test_23_on_hand_quantity_follows_the_donations(self):
+        """Receiving 10 and delivering 2 leaves 8 On Hand in the warehouse."""
+        self._unmark_others()
+        self.company.donation_income_account_ids = self.account_income
+        wh = self._new_warehouse("D23")
+        product = self.product_storable.with_context(warehouse_id=wh.id)
+        before = product.qty_available
+        self._validate_picking(self._reception_to(wh, 10), 10)
+        self._validate_picking(self._delivery(wh, 2, create_stock=False), 2)
+        self.assertEqual(product.qty_available - before, 8)
 
     def test_17_button_completes_an_empty_account_and_keeps_the_existing_one(self):
         self._unmark_others()
