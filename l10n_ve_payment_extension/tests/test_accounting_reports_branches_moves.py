@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from odoo import Command, fields
 from odoo.tests import TransactionCase, new_test_user, tagged
@@ -290,6 +291,155 @@ class TestAccountingReportsBranchesMoves(TransactionCase):
             "sale", branch_scope="branch", branch_company_id=self.branch_a.id
         )
         self.assertTrue(branch_only._search_sale_retention_lines())
+
+    def _iva_retention(self, move_type, lines):
+        """Retención de IVA emitida hoy con una línea por cada
+        `(factura, retention_amount, foreign_retention_amount)`. Montos por
+        moneda distintos a propósito, para distinguir una de otra."""
+        today = fields.Date.today()
+        return self.env["account.retention"].create(
+            {
+                "type_retention": "iva",
+                "type": move_type,
+                "company_id": self.main.id,
+                "partner_id": self.partner.id,
+                "date": today,
+                "date_accounting": today,
+                "state": "emitted",
+                "retention_line_ids": [
+                    Command.create(
+                        {
+                            "move_id": move.id,
+                            "name": "IVA Retention Line",
+                            "invoice_total": move.amount_total,
+                            "invoice_amount": move.amount_untaxed,
+                            "retention_amount": amount,
+                            "foreign_currency_rate": 1.0,
+                            "foreign_invoice_amount": move.amount_untaxed,
+                            "foreign_retention_amount": foreign_amount,
+                        }
+                    )
+                    for move, amount, foreign_amount in lines
+                ],
+            }
+        )
+
+    def test_purchase_book_retention_moves_go_through_segmentation_hook(self):
+        """Ticket 86675: la factura que entra al libro solo por su retención
+        (su fecha cae fuera del período) debe pasar por _filter_retention_moves(),
+        el hook con el que otros módulos (binaural_operative) segmentan el libro."""
+        in_period = self._post_move(self.main, "in_invoice", "00-86675001", days_ago=2)
+        retained = self._post_move(self.main, "in_invoice", "00-86675002", days_ago=60)
+        self._iva_retention("in_invoice", [(retained, 75.0, 2.0)])
+        wizard = self._wizard("purchase", branch_scope="all")
+
+        # Sin segmentación (hook identidad) la retención sigue trayendo su factura.
+        moves = wizard.search_moves()
+        self.assertIn(retained, moves)
+        self.assertIn(in_period, moves)
+
+        # Un módulo que segmenta el libro excluye la factura retenida: no debe
+        # colarse por la vía de la retención.
+        with patch.object(
+            type(wizard), "_filter_retention_moves", autospec=True,
+            side_effect=lambda self_, moves_: moves_.browse(),
+        ) as hook:
+            moves = wizard.search_moves()
+        self.assertTrue(hook.called)
+        self.assertNotIn(retained, moves)
+        self.assertIn(in_period, moves)
+
+    def test_purchase_book_partial_filter_one_voucher_two_flows(self):
+        """Un comprobante con dos facturas de flujos distintos: cada libro muestra
+        solo la factura de su flujo, con su monto exacto, en las dos monedas."""
+        kept = self._post_move(self.main, "in_invoice", "00-86675011", days_ago=60)
+        dropped = self._post_move(self.main, "in_invoice", "00-86675012", days_ago=61)
+        self._iva_retention("in_invoice", [(kept, 750.0, 20.0), (dropped, 300.0, 8.0)])
+
+        def hook(self_, moves_):
+            return moves_.filtered(lambda m: m.id == kept.id)
+
+        for currency_system, expected in ((True, 750.0), (False, 20.0)):
+            wizard = self._wizard("purchase", branch_scope="all", currency_system=currency_system)
+            everything = wizard.search_moves()
+            self.assertEqual(everything & (kept | dropped), kept | dropped)
+            with patch.object(
+                type(wizard), "_filter_retention_moves", autospec=True, side_effect=hook
+            ):
+                moves = wizard.search_moves()
+                self.assertIn(kept, moves)
+                self.assertNotIn(dropped, moves)
+                self.assertEqual(
+                    wizard.get_retention_iva_values(kept.id)["iva_retained"], expected
+                )
+                # El resumen parte de `moves` ya filtrado: solo suma lo de su flujo.
+                self.assertEqual(
+                    wizard._determinate_resume_retention_books(moves)[1], expected
+                )
+            # Control sin segmentación: el resumen suma el comprobante completo.
+            self.assertEqual(
+                wizard._determinate_resume_retention_books(everything)[1],
+                (750.0 + 300.0) if currency_system else (20.0 + 8.0),
+            )
+
+    def test_sale_book_retention_lines_go_through_segmentation_hook(self):
+        """Ticket 86675: las filas RET del libro de ventas y su total en el
+        resumen deben pasar por _filter_retention_moves(), igual que compras."""
+        invoice = self._post_move(self.main, "out_invoice", "00-86675003", days_ago=2)
+        retention = self._iva_retention("out_invoice", [(invoice, 75.0, 2.0)])
+        wizard = self._wizard("sale", branch_scope="all", currency_system=True)
+        self.assertEqual(wizard._search_sale_retention_lines().mapped("retention_id"), retention)
+        rows = [r for r in wizard.parse_sale_book_data() if r.get("move_type") == "RET"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["iva_withheld"], 75.0)
+        self.assertEqual(wizard._determinate_resume_sale_retention_books()[1], 75.0)
+
+        with patch.object(
+            type(wizard), "_filter_retention_moves", autospec=True,
+            side_effect=lambda self_, moves_: moves_.browse(),
+        ) as hook:
+            self.assertFalse(wizard._search_sale_retention_lines())
+            rows = [r for r in wizard.parse_sale_book_data() if r.get("move_type") == "RET"]
+            totals = wizard._determinate_resume_sale_retention_books()
+        self.assertTrue(hook.called)
+        self.assertFalse(rows)
+        self.assertEqual(totals, [0.0, 0.0, 0.0, 0.0])
+
+    def test_sale_book_partial_filter_one_voucher_two_flows(self):
+        """Un comprobante de cliente con dos facturas de flujos distintos: filas RET
+        y total del resumen reparten el comprobante por factura, con montos exactos
+        en las dos monedas; la suma de las dos partes es el comprobante completo."""
+        kept = self._post_move(self.main, "out_invoice", "00-86675013", days_ago=2)
+        dropped = self._post_move(self.main, "out_invoice", "00-86675014", days_ago=1)
+        self._iva_retention("out_invoice", [(kept, 750.0, 20.0), (dropped, 300.0, 8.0)])
+
+        keep_hook = lambda self_, moves_: moves_.filtered(lambda m: m.id == kept.id)  # noqa: E731
+        drop_hook = lambda self_, moves_: moves_.filtered(lambda m: m.id == dropped.id)  # noqa: E731
+        for currency_system, amounts in ((True, (750.0, 300.0)), (False, (20.0, 8.0))):
+            wizard = self._wizard("sale", branch_scope="all", currency_system=currency_system)
+            full = wizard._determinate_resume_sale_retention_books()[1]
+            self.assertEqual(full, sum(amounts))
+            parts = []
+            for hook, move, amount in ((keep_hook, kept, amounts[0]), (drop_hook, dropped, amounts[1])):
+                with patch.object(
+                    type(wizard), "_filter_retention_moves", autospec=True, side_effect=hook
+                ):
+                    lines = wizard._search_sale_retention_lines()
+                    self.assertEqual(lines.mapped("move_id"), move)
+                    rows = [r for r in wizard.parse_sale_book_data() if r.get("move_type") == "RET"]
+                    self.assertEqual([r["iva_withheld"] for r in rows], [amount])
+                    parts.append(wizard._determinate_resume_sale_retention_books()[1])
+            self.assertEqual(parts, list(amounts))
+            self.assertEqual(sum(parts), full)
+
+    def test_sale_book_search_moves_ignores_retention_only_invoices(self):
+        """En ventas la retención no agrega facturas a search_moves(): una factura
+        fuera del período con retención dentro del período no es fila de factura."""
+        old_invoice = self._post_move(self.main, "out_invoice", "00-86675004", days_ago=60)
+        self._iva_retention("out_invoice", [(old_invoice, 75.0, 2.0)])
+        wizard = self._wizard("sale", branch_scope="all")
+        self.assertNotIn(old_invoice, wizard.search_moves())
+        self.assertEqual(wizard._search_sale_retention_lines().mapped("move_id"), old_invoice)
 
     def test_generate_xlsx_for_every_scope(self):
         self._create_sale_documents()
