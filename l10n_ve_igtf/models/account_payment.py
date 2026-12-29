@@ -44,6 +44,8 @@ class AccountPaymentAndIgtf(models.Model):
 
     payment_from_wizard = fields.Boolean()
 
+    journal_is_igtf = fields.Boolean(related="journal_id.is_igtf")
+
     destination_account_id_domain = fields.Char(
         compute="_compute_destination_account_id_domain"
     )
@@ -92,20 +94,19 @@ class AccountPaymentAndIgtf(models.Model):
 
     @api.onchange('journal_id','is_advance_payment')
     def _onchange_journal_id(self):
-       for rec in self:
-            if rec.partner_id and rec.journal_id and rec.destination_account_id:
-               
-                if rec.journal_id and rec.journal_id.is_igtf and rec.is_advance_payment:
-                    if rec.destination_account_id and not rec.destination_account_id.is_advance_account:
-                        raise UserError(
-                            _(
-                                "The selected journal is configured for IGTF, so the destination account must be is_advance_account"
-                            )) 
-                if rec.journal_id and rec.journal_id.is_igtf and not rec.is_advance_payment:
-                    raise UserError(
-                            _(
-                                "The selected journal is configured for IGTF, must be is_advance_payment"
-                            )) 
+        """A payment typed in with an IGTF journal can only be an advance, so mark it instead of
+        rejecting it. This is an onchange on purpose: the register payment wizard creates regular
+        (non advance) payments with IGTF journals and must keep doing so.
+        """
+        for rec in self:
+            if not rec.journal_id.is_igtf:
+                continue
+            rec.is_advance_payment = True
+            if rec.partner_id and rec.destination_account_id and not rec.destination_account_id.is_advance_account:
+                raise UserError(_(
+                    "The selected journal is configured for IGTF, so the payment must be an advance. "
+                    "Set an advance account on the contact or in the accounting settings."
+                ))
 
 
     @api.depends(
