@@ -1805,8 +1805,8 @@ msgstr "Retiro de inventario por donación"
 
 #. module: l10n_ve_donation
 #: model_terms:ir.ui.view,arch_db:l10n_ve_donation.donation_receipt_body
-msgid "Inventory withdrawal document:"
-msgstr "Documento de retiro de inventario:"
+msgid "<span class=\"fw-bold\">Inventory withdrawal document:</span>"
+msgstr "<span class=\"fw-bold\">Documento de retiro de inventario:</span>"
 
 #. module: l10n_ve_donation
 #. odoo-python

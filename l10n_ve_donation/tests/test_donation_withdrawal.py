@@ -245,3 +245,16 @@ class TestDonationWithdrawal(TestDonationCommon):
         html = self.env["ir.actions.report"]._render_qweb_html(
             "l10n_ve_donation.donation_receipt_template_stock_picking", picking.ids)[0].decode()
         self.assertIn(invoice.name, html)
+
+    def test_receipt_reference_label_is_translated(self):
+        """The label of the reference is shown in Spanish in the receipt of a
+        user with the Spanish language (it was left in English: the term of a
+        QWeb view is the whole inline element, not only its text)."""
+        self.env["res.lang"]._activate_lang("es_VE")
+        self.env["ir.module.module"].search([("name", "=", "l10n_ve_donation")])._update_translations(["es_VE"])
+        picking = self._delivery()
+        picking.create_invoice()
+        html = self.env["ir.actions.report"].with_context(lang="es_VE")._render_qweb_html(
+            "l10n_ve_donation.donation_receipt_template_stock_picking", picking.ids)[0].decode()
+        self.assertIn("Documento de retiro de inventario:", html)
+        self.assertNotIn("Inventory withdrawal document", html)
