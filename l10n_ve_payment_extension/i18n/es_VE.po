@@ -4574,6 +4574,7 @@ msgstr ""
 "El diario de retención %(journal)s no tiene métodos de pago: los diarios de "
 "retención deben ser de tipo Banco."
 
+#. module: l10n_ve_payment_extension
 #: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_retention__confirmation_datetime
 msgid "Confirmation Date and Time"
 msgstr "Fecha y hora de confirmación"

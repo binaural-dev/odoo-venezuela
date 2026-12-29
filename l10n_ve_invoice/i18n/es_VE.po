@@ -1008,6 +1008,7 @@ msgstr "Nota de débito de proveedor"
 msgid "Import Data"
 msgstr "Datos de importación"
 
+#. module: l10n_ve_invoice
 #. odoo-python
 #: code:addons/l10n_ve_invoice/wizard/accounting_reports.py:0
 msgid "The book cannot be generated because you do not have access to: %s"
