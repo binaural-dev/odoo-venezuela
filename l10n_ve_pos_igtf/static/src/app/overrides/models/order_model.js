@@ -465,8 +465,20 @@ patch(PosOrder.prototype, {
       : amount;
   },
 
+  /**
+   * Payment lines in the order they were entered.
+   *
+   * The IGTF depends on that order: each line covers the base that the previous
+   * ones leave. The server sends the payments of a reloaded order last first
+   * (``pos.payment`` is ordered by ``id desc``), so the saved lines are sorted
+   * by id; those not saved yet have no numeric id and were entered after them.
+   */
   get_paymentlines() {
-    return this.payment_ids ? Array.from(this.payment_ids) : [];
+    const rank = (line) => (typeof line.id === "number" ? line.id : Infinity);
+    return Array.from(this.payment_ids || []).sort((a, b) => {
+      const [rankA, rankB] = [rank(a), rank(b)];
+      return rankA === rankB ? 0 : rankA - rankB;
+    });
   },
   // La precarga es SIEMPRE la del core: remainingDue (deuda de factura +
   // deuda IGTF ya acumulada), sin importar el método. El IGTF que genere la
