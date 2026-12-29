@@ -330,7 +330,7 @@ Durante el cierre de sesión, el sistema DEBE (MUST) acumular `foreign_amount` d
 
 ### Requirement: Cross moves de compensación para métodos en divisa
 
-Al cerrar la sesión, por cada método que pase `_is_cross_move_eligible` (`is_foreign_currency` o una moneda de cobro, tipo distinto de `pay_later`, sus dos diarios de cruce y una transitoria resoluble), el sistema DEBE (MUST) crear en `cross_account_journal` asientos que pasan el saldo de la transitoria del método a la cuenta real del `cross_journal`, con `foreign_debit`/`foreign_credit`, `not_foreign_recalculate` y la sesión en su `ref` y en la etiqueta de sus líneas. Los DEBE (MUST) publicar al crearlos, salvo que la compañía deje los cruces en borrador (`pos_post_cross_moves`, ver "Publicación de los cruces configurable").
+Al cerrar la sesión, si la compañía usa los cruces (`pos_use_cross_moves`), por cada método que pase `_is_cross_move_eligible` (`is_foreign_currency` o una moneda de cobro, tipo distinto de `pay_later`, sus dos diarios de cruce y una transitoria resoluble), el sistema DEBE (MUST) crear en `cross_account_journal` asientos que pasan el saldo de la transitoria del método a la cuenta real del `cross_journal`, con `foreign_debit`/`foreign_credit`, `not_foreign_recalculate` y la sesión en su `ref` y en la etiqueta de sus líneas. Los DEBE (MUST) publicar al crearlos, salvo que la compañía deje los cruces en borrador (`pos_post_cross_moves`, ver "Publicación de los cruces configurable").
 
 #### Scenario: Método en divisa completo
 
@@ -578,7 +578,7 @@ En O19 ningún JS del PdV llama estas rutas (son código heredado de O17). El bl
 
 ### Requirement: "Cantidad en 0" bloquea el pago sin stock a mano
 
-Con `amount_to_zero` activo en la caja, al pulsar "Pago" (o al validar con el pago rápido) el PdV DEBE (MUST) comparar la cantidad pedida por producto almacenable (suma de líneas positivas) contra el stock a mano de la ubicación origen de la caja (`pos.config.check_stock_availability`) y, si alguna la supera, mostrar "Stock insuficiente" con el detalle y no pasar a la pantalla de pago. Lo reservado por otras órdenes no reduce el stock a comparar.
+Con "Cantidad en 0" activo en la compañía (`pos_amount_to_zero`, que la caja lee en `amount_to_zero`), al pulsar "Pago" (o al validar con el pago rápido) el PdV DEBE (MUST) comparar la cantidad pedida por producto almacenable (suma de líneas positivas) contra el stock a mano de la ubicación origen de la caja (`pos.config.check_stock_availability`) y, si alguna la supera, mostrar "Stock insuficiente" con el detalle y no pasar a la pantalla de pago. Lo reservado por otras órdenes no reduce el stock a comparar.
 
 #### Scenario: Stock a mano suficiente aunque esté reservado por otra orden
 
@@ -592,7 +592,7 @@ Con `amount_to_zero` activo en la caja, al pulsar "Pago" (o al validar con el pa
 
 #### Scenario: Check apagado o producto no almacenable
 
-- **WHEN** la caja no tiene `amount_to_zero`, o el producto es servicio/consumible no almacenable
+- **WHEN** la compañía no tiene "Cantidad en 0", o el producto es servicio/consumible no almacenable
 - **THEN** no se valida stock
 
 #### Scenario: Pago rápido
@@ -759,9 +759,9 @@ El módulo DEBE (MUST) definir el grupo `l10n_ve_pos.group_authorized_discount_p
 - **WHEN** se calcula la tasa de la caja a las 00:30 UTC del día siguiente y hay tasa del día del usuario
 - **THEN** `foreign_rate` toma la tasa del día del usuario y no queda en 0
 
-### Requirement: "Permitir crear productos" por caja
+### Requirement: "Permitir crear productos" por compañía
 
-`pos.config` DEBE (MUST) tener `allow_product_creation_in_pos` ("Permitir crear productos"), apagado por defecto y editable desde Ajustes. Apagado, el PdV DEBE (MUST) ocultar "Crear producto" del menú y "Crear manualmente" de la pantalla de productos vacía, y `PosStore.editProduct()` sin producto NO DEBE (MUST NOT) abrir el formulario. Solo un `true` explícito la enciende.
+La compañía DEBE (MUST) tener `pos_allow_product_creation` ("Permitir crear productos"), apagado por defecto y editable desde Ajustes, que todas sus cajas leen en `pos.config.allow_product_creation_in_pos`. Apagado, el PdV DEBE (MUST) ocultar "Crear producto" del menú y "Crear manualmente" de la pantalla de productos vacía, y `PosStore.editProduct()` sin producto NO DEBE (MUST NOT) abrir el formulario. Solo un `true` explícito la enciende.
 
 #### Scenario: Creación permitida
 
@@ -783,10 +783,10 @@ El módulo DEBE (MUST) definir el grupo `l10n_ve_pos.group_authorized_discount_p
 - **WHEN** el PdV trae `pos.config` de su caché sin el campo (`undefined`)
 - **THEN** la creación se trata como no permitida
 
-#### Scenario: Cajas existentes al actualizar
+#### Scenario: Cajas con valores distintos al actualizar
 
-- **WHEN** se actualiza `l10n_ve_pos` en una base con cajas creadas antes
-- **THEN** todas quedan con "Permitir crear productos" apagado hasta que se encienda en Ajustes
+- **WHEN** se actualiza `l10n_ve_pos` y solo algunas cajas activas de la compañía tenían marcado "Permitir crear productos", "Cantidad en 0", "Vender Kit con Producto de Otro Almacén" o "Activar Modo Estricto Barcode"
+- **THEN** la compañía queda con ese ajuste marcado y el log dice qué cajas lo tenían y cuáles no
 
 ### Requirement: Stock actual al abrir la caja con "Mostrar solamente los productos disponibles"
 
@@ -823,7 +823,7 @@ Con el flag activo, `pos.session.load_data` DEBE (MUST) cargar `product.template
 
 ### Requirement: Método de pago en una tercera moneda de cobro
 
-Un método de pago DEBE (MUST) poder declararse en una tercera moneda de cobro (`tender_currency_id`), distinta de la moneda de la compañía. No DEBE (MUST) combinarse con `is_foreign_currency` ni con un método de crédito y DEBE (MUST) tener sus dos diarios de cruce, el real en esa moneda. Lo que depende de la caja lo DEBE (MUST) validar cada caja del método (`pos.config._get_tender_currency_error`): aquí, solo una caja en la moneda de la compañía y sin la alterna.
+Un método de pago DEBE (MUST) poder declararse en una tercera moneda de cobro (`tender_currency_id`), distinta de la moneda de la compañía. No DEBE (MUST) combinarse con `is_foreign_currency` ni con un método de crédito y, si la compañía usa los cruces (`pos_use_cross_moves`), DEBE (MUST) tener sus dos diarios de cruce, el real en esa moneda. Lo que depende de la caja lo DEBE (MUST) validar cada caja del método (`pos.config._get_tender_currency_error`): aquí, solo una caja en la moneda de la compañía y sin la alterna.
 
 #### Scenario: Moneda de cobro igual a la de la compañía o a la alterna
 
@@ -1052,6 +1052,49 @@ Al publicarse un cruce, por cada una de sus líneas sobre la Cuenta transitoria 
 - **WHEN** el diario del método y el `cross_journal` tienen la misma Cuenta transitoria
 - **THEN** el cruce se crea y no se crea ninguna línea de extracto
 
+### Requirement: Cruces opcionales por compañía
+
+La compañía DEBE (MUST) tener la opción "Usar los cruces del PdV" (`res.company.pos_use_cross_moves`), marcada por defecto, que aplica a todos sus puntos de venta. Desmarcada, ningún método de esa compañía DEBE (MUST) pasar `_is_cross_move_eligible`: no se cruzan ventas ni entradas/salidas, abrir la sesión no exige las cuentas del cruce y los métodos de pago no exigen los diarios de cruce, su moneda ni transitorias distintas. Las demás reglas de moneda de los métodos se mantienen. "Publicar los cruces del PdV" solo se muestra en Ajustes con la opción marcada.
+
+#### Scenario: Compañía existente o nueva
+
+- **WHEN** se actualiza el módulo o se crea una compañía
+- **THEN** la opción queda marcada y los cruces siguen igual que antes
+
+#### Scenario: Sesión de una compañía sin cruces
+
+- **WHEN** se cierra una sesión con pagos en moneda alterna o en una tercera moneda y la compañía tiene la opción desmarcada
+- **THEN** no se crea ningún cruce ni línea en el diario real, y el dinero queda en el diario de cada método
+
+#### Scenario: Otra compañía activa
+
+- **WHEN** quien opera tiene activa otra compañía con la opción distinta
+- **THEN** decide la de la compañía de la sesión
+
+#### Scenario: Método sin diarios de cruce
+
+- **WHEN** la opción está desmarcada y se guarda un método en moneda alterna o con moneda de cobro sin diarios de cruce
+- **THEN** se guarda, y el formulario no marca esos campos como obligatorios
+
+#### Scenario: Se marca la opción con métodos incompletos
+
+- **WHEN** se marca la opción y un método activo de la compañía no cumple lo que exigen los cruces
+- **THEN** se rechaza con el error de ese método, en vez de dejarlo sin cruzar en silencio
+
+#### Scenario: Borrador anterior a desmarcar la opción
+
+- **WHEN** contabilidad publica un cruce que quedó en borrador antes de desmarcar la opción
+- **THEN** se crea su línea en el diario real, como cualquier otro
+
+### Requirement: Ajustes del PdV separados por compañía y por caja
+
+En Ajustes, el sistema DEBE (MUST) mostrar los ajustes del PdV de la localización en dos bloques: los de la compañía (`l10n_ve_pos_block`, campos `related` de `company_id`) y los de la caja (`l10n_ve_pos_config_block`, campos `related` de `pos_config_id`), con el selector de caja al inicio del segundo. El segundo NO DEBE (MUST NOT) mostrarse si ningún módulo instalado le agrega un ajuste. Un módulo que agregue un ajuste lo DEBE (MUST) poner en el bloque de su dueño.
+
+#### Scenario: Cruces y selector de caja
+
+- **WHEN** se abre Ajustes con varias cajas en la compañía
+- **THEN** "Usar los cruces del PdV" está en el bloque de toda la compañía, y el selector solo aparece si hay ajustes de la caja, encabezándolos
+
 ### Requirement: Publicación de los cruces configurable
 
 La compañía DEBE (MUST) tener la opción "Publicar los cruces del PdV" (`res.company.pos_post_cross_moves`), marcada por defecto. Marcada, el sistema DEBE (MUST) publicar cada cruce al crearlo. Desmarcada, DEBE (MUST) dejarlo en borrador, sin su línea de extracto en el diario real, y DEBE (MUST) crearla y conciliarla cuando el cruce se publica.
@@ -1235,7 +1278,7 @@ Con la sesión abierta un día anterior al de hoy, el PdV DEBE (MUST) avisar que
 
 ### Requirement: Diarios obligatorios para un método en moneda alterna
 
-Un método de pago con `is_foreign_currency` DEBE (MUST) tener Diario de Cruce de Cuentas (`cross_account_journal`) y Diario afectado de banco o efectivo (`cross_journal`) al activar la moneda alterna o editar alguno de esos diarios.
+Si la compañía usa los cruces (`pos_use_cross_moves`), un método de pago con `is_foreign_currency` DEBE (MUST) tener Diario de Cruce de Cuentas (`cross_account_journal`) y Diario afectado de banco o efectivo (`cross_journal`) al activar la moneda alterna o editar alguno de esos diarios.
 
 #### Scenario: Falta uno o ambos diarios
 
@@ -1265,7 +1308,7 @@ Un método de pago con `is_foreign_currency` DEBE (MUST) tener Diario de Cruce d
 
 ### Requirement: Cuentas transitorias distintas en los dos diarios del cruce
 
-Un método de pago (`pos.payment.method`) en moneda alterna (`is_foreign_currency`) o con moneda de cobro (`tender_currency_id`) NO DEBE (MUST NOT) quedar con su diario (`journal_id`) y su diario afectado (`cross_journal`) en la misma cuenta transitoria (`suspense_account_id`), ni al guardar el método ni al cambiar la transitoria de uno de sus diarios.
+Si la compañía usa los cruces (`pos_use_cross_moves`), un método de pago (`pos.payment.method`) en moneda alterna (`is_foreign_currency`) o con moneda de cobro (`tender_currency_id`) NO DEBE (MUST NOT) quedar con su diario (`journal_id`) y su diario afectado (`cross_journal`) en la misma cuenta transitoria (`suspense_account_id`), ni al guardar el método ni al cambiar la transitoria de uno de sus diarios.
 
 #### Scenario: Misma transitoria al guardar el método
 
