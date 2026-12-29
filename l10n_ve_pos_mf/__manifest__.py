@@ -1,6 +1,6 @@
 {
     "name": "Venezuela - Integración de Punto de Venta con Maquina Fiscal",
-    "version": "19.0.3.4.0",
+    "version": "19.0.3.5.0",
     "category": "Accounting",
     "summary": "Venezuela - Integración de Punto de Venta con Maquina Fiscal (Web Serial API)",
     "sequence": "1",
@@ -23,7 +23,6 @@
         "views/pos_payment_method.xml",
         "wizard/wizard_sales_book.xml",
         "wizard/pos_order_mf_verification_wizard.xml",
-        "views/res_config_settings.xml",
         "views/decimal_precision.xml",
     ],
     "assets": {

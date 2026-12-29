@@ -1,0 +1,17 @@
+<odoo>
+    <record id="view_pos_config_inherit_fiscal_mf_kiosk" model="ir.ui.view">
+        <field name="name">pos.config.form.inherit.fiscal.mf.kiosk</field>
+        <field name="model">pos.config</field>
+        <field name="inherit_id" ref="l10n_ve_pos_mf.view_pos_config_inherit_fiscal_mf"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='fiscal_mf']//setting[field[@name='mf_skip_invoice_pdf']]" position="after">
+                <!-- En la caja el botón de la máquina fiscal se muestra siempre. -->
+                <setting string="Imprimir factura fiscal en el kiosco"
+                         help="Apágalo en un kiosco que no tenga máquina fiscal"
+                         invisible="self_ordering_mode != 'kiosk'">
+                    <field name="access_button_mf"/>
+                </setting>
+            </xpath>
+        </field>
+    </record>
+</odoo>
