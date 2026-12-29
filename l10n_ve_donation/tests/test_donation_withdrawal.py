@@ -247,25 +247,33 @@ class TestDonationWithdrawal(TestDonationCommon):
         self.assertIn(invoice.name, html)
 
     def test_migration_translates_a_label_left_in_english(self):
-        """A database whose Spanish value of the label is the English text (the
-        translation entry of an earlier version did not match): loading the
-        corrected .po does not replace it, the migration does."""
+        """A database whose Spanish value of the view holds the OLD term of the
+        label (with a space inside the element, as the first versions of the
+        template had it): the corrected .po does not match it and the
+        migration must replace it with the translation of the current term."""
         import importlib.util
         from pathlib import Path
         self.env["res.lang"]._activate_lang("es_VE")
+        self.env["ir.module.module"].search([("name", "=", "l10n_ve_donation")])._update_translations(["es_VE"])
         view = self.env.ref("l10n_ve_donation.donation_receipt_body")
-        source = '<span class="fw-bold">Inventory withdrawal document:</span>'
-        view.update_field_translations("arch_db", {"es_VE": {source: source}})
-        self.assertIn(source, view.with_context(lang="es_VE").arch_db)
-        path = Path(__file__).parents[1] / "migrations" / "19.0.3.0.19" / "post-migration.py"
-        spec = importlib.util.spec_from_file_location("l10n_ve_donation_migrate_19_0_3_0_19", path)
+        self.env.flush_all()
+        self.env.cr.execute(
+            "UPDATE ir_ui_view SET arch_db = jsonb_set(arch_db, '{es_VE}', "
+            "to_jsonb(replace(arch_db->>'es_VE', "
+            "'Documento de retiro de inventario:</span>', 'Inventory withdrawal document: </span>'))) "
+            "WHERE id = %s", [view.id])
+        view.invalidate_recordset()
+        stale = view.with_context(lang="es_VE").arch_db
+        self.assertIn("Inventory withdrawal document: </span>", stale)
+        path = Path(__file__).parents[1] / "migrations" / "19.0.3.0.21" / "post-migration.py"
+        spec = importlib.util.spec_from_file_location("l10n_ve_donation_migrate_label", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        module.migrate(self.env.cr, "19.0.3.0.18")
+        module.migrate(self.env.cr, "19.0.3.0.15")
         view.invalidate_recordset()
         arch = view.with_context(lang="es_VE").arch_db
         self.assertIn("Documento de retiro de inventario:", arch)
-        self.assertNotIn(source, arch)
+        self.assertNotIn("Inventory withdrawal document", arch)
 
     def test_receipt_reference_label_is_translated(self):
         """The label of the reference is shown in Spanish in the receipt of a
