@@ -64,6 +64,37 @@ class TestRetentionIslrSubtrahend(RetentionTestCommon):
         retention.action_post()
         self.assertEqual(retention.state, "emitted")
 
+    def _voucher_sequence(self):
+        sequence = self.env["account.retention"].get_sequence_retention("islr")
+        sequence.invalidate_recordset()
+        return sequence
+
+    def test_manual_retention_without_amount_takes_no_voucher_number(self):
+        """Helpdesk #17302: a draft that cannot be confirmed must leave no gap
+        in the voucher correlative."""
+        next_number = self._voucher_sequence().number_next_actual
+        bill = self._bill(500.0)
+        bill.action_post()
+
+        retention = self._retention_from_form(bill)
+
+        self.assertFalse(retention.number)
+        self.assertEqual(self._voucher_sequence().number_next_actual, next_number)
+
+    def test_manual_retention_is_numbered_on_confirm_once_corrected(self):
+        next_number = self._voucher_sequence().number_next_actual
+        bill = self._bill(500.0)
+        bill.action_post()
+        retention = self._retention_from_form(bill)
+
+        retention.retention_line_ids.retention_amount = 10.0
+        retention.action_post()
+
+        self.assertEqual(retention.state, "emitted")
+        self.assertTrue(retention.number)
+        self.assertEqual(bill.islr_voucher_number, retention.number)
+        self.assertEqual(self._voucher_sequence().number_next_actual, next_number + 1)
+
     def test_accumulated_tariff(self):
         self.islr_tariff.write({
             "accumulated_rate": True,
@@ -215,6 +246,26 @@ class TestRetentionIslrSubtrahendCompanies(RetentionFlowHelpers, RetentionTestCo
             })
             self.product_islr_one.supplier_taxes_id |= tax
         return company, purchase_journal
+
+    def _assert_manual_retention_takes_no_number(self, company, journal):
+        bill = self._form_document(
+            "in_invoice", "islr", 500.0, company=company, journal=journal,
+        )
+        bill.with_context(move_action_post_alert=True).action_post()
+
+        retention = self._retention_from_form("islr", bill, company=company)
+
+        self.assertEqual(retention.company_id, company)
+        self.assertEqual(retention.retention_line_ids.retention_amount, 0.0)
+        self.assertFalse(retention.number)
+
+    def test_manual_retention_without_amount_on_branch(self):
+        self._assert_manual_retention_takes_no_number(
+            *self._company("S18", parent_id=self.company.id)
+        )
+
+    def test_manual_retention_without_amount_on_independent_company(self):
+        self._assert_manual_retention_takes_no_number(*self._company("I18"))
 
     def _assert_automatic_retention(self, company, journal):
         for amount, expected in ((500.0, 0.0), (1000.0, 91.0)):

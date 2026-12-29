@@ -491,8 +491,23 @@ class AccountRetention(models.Model):
         # The automatic ISLR retention is numbered only after its lines with
         # nothing to withhold are discarded, to leave no gap in the correlative.
         if not self.env.context.get("skip_retention_sequence"):
-            res._set_sequence()
+            res.filtered(lambda r: not r._has_nothing_to_withhold())._set_sequence()
         return res
+
+    def _has_nothing_to_withhold(self):
+        """A supplier ISLR retention at zero cannot be confirmed, so it must
+        not take a voucher number yet; it gets one when confirmed."""
+        self.ensure_one()
+        return (
+            self.type_retention == "islr"
+            and self.type in ("in_invoice", "in_refund", "in_debit")
+            # Without lines there is no calculation yet (e.g. a duplicate).
+            and bool(self.retention_line_ids)
+            and all(
+                self.company_currency_id.is_zero(line.retention_amount)
+                for line in self.retention_line_ids
+            )
+        )
 
     def write(self, vals):
         res = super().write(vals)
