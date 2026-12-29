@@ -1,4 +1,5 @@
 from odoo.tests import TransactionCase, tagged
+from odoo.tools.translate import code_translations
 
 
 @tagged("post_install", "-at_install", "l10n_ve_pos_self_order")
@@ -25,3 +26,11 @@ class TestKioskStartButton(TransactionCase):
         link.name = "Compre aquí"
         self.config.name = "Kiosk Renamed"
         self.assertEqual(link.name, "Compre aquí")
+
+    def test_dashboard_buttons_are_translated(self):
+        """``pos_self_order_mobile`` ships both labels untranslated, so the web client
+        falls back to the terms of this module. Exporting the .po again drops them."""
+        messages = code_translations.get_web_translations("l10n_ve_pos_self_order", "es_VE")["messages"]
+        terms = {message["id"]: message["string"] for message in messages}
+        self.assertEqual(terms.get("Open Kiosk"), "Abrir Kiosko")
+        self.assertEqual(terms.get("Start Kiosk"), "Iniciar Kiosko")
