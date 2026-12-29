@@ -57,7 +57,7 @@ HEAVY_RECOMPUTE_PLAN = [
     ("account.move", ["guide_number"]),
     ("stock.move.line", ["qty_invoiced", "date_done", "guide_number"]),
 ]
-HEAVY_RECOMPUTE_CHUNK_SIZE = 1000
+HEAVY_RECOMPUTE_CHUNK_SIZE = 10000
 
 
 class StockPicking(models.Model):
