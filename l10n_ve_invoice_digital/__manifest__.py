@@ -5,7 +5,7 @@
     "author": "Binauraldev",
     "website": "https://binauraldev.com/",
     "category": "Accounting/Accounting",
-    "version": "19.0.1.4.14",
+    "version": "19.0.1.4.16",
     "depends": [
         "account",
         "l10n_ve_igtf",
@@ -32,6 +32,7 @@
         "views/account_retention_islr.xml",
         "wizard/account_retention_alert_views.xml",
         "wizard/tfhka_annul_wizard_views.xml",
+        "wizard/tfhka_issued_wizard_views.xml",
         "views/account_journal.xml",
         "views/payment_method_tfhka.xml",
         "views/currency_views.xml",

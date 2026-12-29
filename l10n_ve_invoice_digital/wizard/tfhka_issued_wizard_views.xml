@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="tfhka_issued_wizard_form" model="ir.ui.view">
+        <field name="name">tfhka.issued.wizard.form</field>
+        <field name="model">tfhka.issued.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Issued by TFHKA">
+                <group>
+                    <field name="res_model" invisible="1"/>
+                    <field name="res_id" invisible="1"/>
+                    <field name="document_number"/>
+                    <field name="control_number"/>
+                </group>
+                <footer>
+                    <button name="action_confirm" string="Register" type="object" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

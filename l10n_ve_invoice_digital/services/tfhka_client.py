@@ -16,10 +16,30 @@ TFHKA_ENDPOINTS = {
     "asignar_numeraciones": "/AsignarNumeraciones",
     "anular": "/Anular",
     "descarga_archivo": "/DescargaArchivo",
+    "estado_documento": "/EstadoDocumento",
 }
 
 # Timeout (segundos) para las llamadas HTTP a TFHKA.
 TFHKA_TIMEOUT = 10
+
+# A partir de este estado HTTP, una respuesta sin "codigo" de negocio no la
+# dio la aplicación de TFHKA (502/503/504 del gateway, 500, 52x): es un fallo
+# transitorio y la cola reintenta.
+TFHKA_TRANSIENT_HTTP_STATUS_FROM = 500
+
+# Además: HTTP y "codigo" de negocio que significan "vuelve a intentarlo"
+# (tiempo agotado, demasiadas peticiones, consulta repetida antes de tiempo, o
+# el servicio interno de TFHKA sin responder), no un rechazo del documento.
+TFHKA_TRANSIENT_HTTP_STATUS = (408, 429)
+TFHKA_TRANSIENT_CODES = ("99", "500")
+# Rechazos que aseguran que el documento NO se emitió (datos inválidos).
+TFHKA_REJECTED_CODES = ("203", "205")
+
+# Rechazo de /Emision porque ese número ya está registrado.
+TFHKA_DUPLICATE_DOCUMENT_CODE = "201"
+
+# Respuesta de /EstadoDocumento cuando el documento no existe.
+TFHKA_NOT_FOUND_CODES = ("203",)
 
 # Marcador del mensaje de negocio de TFHKA para "no repitas esta consulta
 # tan seguido" (ej. ConsultaNumeraciones llamado dos veces en <30s). Usado
@@ -47,15 +67,40 @@ class TfhkaBusinessError(UserError):
 
 
 class TfhkaConnectionError(UserError):
-    """UserError levantado cuando ni siquiera se pudo contactar al servidor
-    de TFHKA (timeout, DNS, conexión rechazada, ...) -- un fallo de
-    transporte, no una respuesta (de negocio o de validación) de TFHKA.
+    """UserError levantado cuando TFHKA no dio una respuesta (timeout, DNS,
+    conexión rechazada, o un HTTP 5xx sin "codigo") -- un fallo de
+    transporte, no una respuesta (de negocio o de validación) de TFHKA. No
+    garantiza que TFHKA no haya recibido la petición: ver
+    ``tfhka.service.base._resolve_unconfirmed_emission``.
 
     A diferencia de ``TfhkaBusinessError``/``TfhkaDataError``, esto es, por
     definición, transitorio: ``tfhka.digitalization.mixin`` lo reintenta
     solo (vuelve el documento a 'queued' en vez de 'error') en vez de cortar
     el encolado y esperar una intervención humana -- ver HD-15695.
     """
+
+
+class TfhkaAuthConnectionError(TfhkaConnectionError, ValidationError):
+    """Fallo transitorio al autenticar. Sigue siendo un ``ValidationError``
+    para quien configura la compañía, y reintentable para la cola."""
+
+
+def _business_code(response):
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    if isinstance(body, dict) and body.get("codigo") is not None:
+        return str(body.get("codigo"))
+    return None
+
+
+def _is_transient_failure(status_code, code):
+    """``True`` si la respuesta significa "vuelve a intentarlo". Manda el
+    ``codigo`` de negocio; sin él, decide el estado HTTP."""
+    if code is not None:
+        return code in TFHKA_TRANSIENT_CODES
+    return status_code >= TFHKA_TRANSIENT_HTTP_STATUS_FROM or status_code in TFHKA_TRANSIENT_HTTP_STATUS
 
 
 class TfhkaApiClient(models.AbstractModel):
@@ -168,11 +213,12 @@ class TfhkaApiClient(models.AbstractModel):
                     self._log_call(
                         company, endpoint, payload, origin, response.status_code, response_json, False
                     )
-                    raise TfhkaBusinessError(
-                        _("Error in the API response: %(message)s \n%(validation)s")
-                        % {"message": data.get('mensaje'), "validation": data.get('validaciones')},
-                        tfhka_code=code,
-                    )
+                    message = _("Error in the API response: %(message)s \n%(validation)s") % {
+                        "message": data.get('mensaje'), "validation": data.get('validaciones'),
+                    }
+                    if code in TFHKA_TRANSIENT_CODES:
+                        raise TfhkaConnectionError(message)
+                    raise TfhkaBusinessError(message, tfhka_code=code)
             if response.status_code == 401:
                 if _retried:
                     _logger.error("TFHKA authentication still failing after token refresh.")
@@ -198,13 +244,12 @@ class TfhkaApiClient(models.AbstractModel):
                 # Without this, those responses would raise a plain UserError
                 # with no .tfhka_code, so the mixin could never classify them
                 # as 'data_error' even for codes 203/205.
-                tfhka_code = None
-                try:
-                    error_data = response.json()
-                except ValueError:
-                    error_data = None
-                if isinstance(error_data, dict) and "codigo" in error_data:
-                    tfhka_code = str(error_data.get("codigo"))
+                tfhka_code = _business_code(response)
+                if _is_transient_failure(response.status_code, tfhka_code):
+                    raise TfhkaConnectionError(
+                        _("The Factory HKA is temporarily unavailable (HTTP %(status_code)s).")
+                        % {"status_code": response.status_code}
+                    )
                 raise TfhkaBusinessError(
                     _("HTTP error %(status_code)s: %(text)s")
                     % {"status_code": response.status_code, "text": response.text},
@@ -225,11 +270,18 @@ class TfhkaApiClient(models.AbstractModel):
         específico."""
         url = f"{self._base_url(company)}/Autenticacion"
         try:
-            return requests.post(url, json=payload, timeout=TFHKA_TIMEOUT)
+            response = requests.post(url, json=payload, timeout=TFHKA_TIMEOUT)
         except requests.exceptions.RequestException as e:
             _logger.error("Error connecting to the TFHKA API: %s", e)
             self._log_call(company, "/Autenticacion", payload, None, None, str(e), False)
-            raise ValidationError(_("Error connecting to the TFHKA API: %s", e)) from e
+            raise TfhkaAuthConnectionError(_("Error connecting to the TFHKA API: %s", e)) from e
+        if _is_transient_failure(response.status_code, _business_code(response)):
+            self._log_call(company, "/Autenticacion", payload, None, response.status_code, response.text, False)
+            raise TfhkaAuthConnectionError(
+                _("The Factory HKA is temporarily unavailable (HTTP %(status_code)s).")
+                % {"status_code": response.status_code}
+            )
+        return response
 
     # ------------------------------------------------------------------
     # Endpoints
@@ -238,6 +290,25 @@ class TfhkaApiClient(models.AbstractModel):
     def emit(self, company, payload, origin=None):
         """POST /Emision. Devuelve la respuesta validada."""
         return self._request(company, "emision", payload, origin=origin)
+
+    def get_document_state(self, company, document_type, document_number, series="", origin=None):
+        """POST /EstadoDocumento. Devuelve el nodo ``estado`` del documento
+        (``numeroControl``, ``transaccionId``, ...) o ``{}`` si no existe.
+        Cualquier otro rechazo (p. ej. consulta repetida antes de tiempo) se
+        propaga: no dice si el documento existe."""
+        payload = {
+            "serie": series,
+            "tipoDocumento": document_type,
+            "numeroDocumento": document_number,
+            "transaccionId": "",
+        }
+        try:
+            response = self._request(company, "estado_documento", payload, origin=origin)
+        except TfhkaBusinessError as error:
+            if error.tfhka_code not in TFHKA_NOT_FOUND_CODES:
+                raise
+            return {}
+        return response.get("estado") or {}
 
     def annul(self, company, payload, origin=None):
         """POST /Anular. Anula un documento digital (serie/tipo/numero + motivo)."""

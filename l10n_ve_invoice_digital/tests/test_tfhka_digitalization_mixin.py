@@ -103,8 +103,16 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
                 "tax_ids": [Command.set([self.tax_iva16.id])],
             })],
         })
-        inv.action_post()
+        self._post(inv)
         return inv
+
+    def _post(self, inv):
+        """In a digital journal action_post() may return the alert wizard and
+        leave the invoice in draft; the queue never takes a draft."""
+        inv.action_post()
+        if inv.state != "posted":
+            self.env["move.action.post.alert.wizard"].create({"move_id": inv.id}).action_confirm()
+        self.assertEqual(inv.state, "posted")
 
     # ------------------------------------------------------------------
     # _tfhka_enqueue_digitalization

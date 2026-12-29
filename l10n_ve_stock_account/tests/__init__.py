@@ -7,6 +7,7 @@ from . import test_wizards
 from . import test_partner_account
 from . import test_stock_move
 from . import test_stock_picking
+from . import test_stock_picking_stock_user
 from . import test_default_internal_transfer_reason
 from . import test_dispatch_note
 from . import test_transport_data
@@ -14,4 +15,5 @@ from . import test_transfer_ids_group
 from . import test_picking_location
 from . import test_install_on_existing_pickings
 from . import test_guide_number_view
+from . import test_heavy_fields_chunking
 from . import test_return_transfer_reason

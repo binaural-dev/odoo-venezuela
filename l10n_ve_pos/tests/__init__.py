@@ -32,3 +32,5 @@ from . import test_pos_session_concurrent_open
 from . import test_pos_require_zero_change
 from . import test_migration_pos_orden_cuadrada
 from . import test_pos_order_inverse_rate
+from . import test_pos_debit_note
+from . import test_pos_debit_note_tour
