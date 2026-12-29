@@ -1556,3 +1556,14 @@ diferencial por nota de débito/crédito (`l10n_ve_exchange_difference`).
 - **WHEN** se concilian y el widget valora el pago a la fecha mayor
 - **THEN** los VEF cuadran exactos y no se crea asiento nativo
 - **AND** se crea un asiento solo alterno por la diferencia de 0,85 USD y el alterno de la cuenta por cobrar queda en 0,00
+
+### Requirement: Paying the whole company currency debt settles the foreign currency debt
+
+When a company currency payment covers everything a foreign currency invoice owes in company currency, at the invoice's own rate, the reconciliation SHALL also settle everything the invoice owes in its currency, even if the two residuals do not convert into each other because of per line rounding (ticket 17315). At any other rate, or when the payment does not cover the whole residual, the core conversion SHALL apply.
+
+#### Scenario: Two lines rounded per line
+
+- **GIVEN** a USD invoice of 4.00 that owes 3,791.06 in VEF at rate 950.0484
+- **WHEN** 3,791.06 VEF are paid at that rate
+- **THEN** the invoice is paid, with no residual in VEF nor in USD
+- **AND** no exchange difference in VEF or USD is posted

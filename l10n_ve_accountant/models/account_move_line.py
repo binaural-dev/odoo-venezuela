@@ -1,3 +1,4 @@
+import math
 from contextlib import contextmanager
 from odoo import api, fields, models, Command, _
 from odoo.tools import float_compare, float_round, float_is_zero
@@ -820,6 +821,68 @@ class AccountMoveLine(models.Model):
     # Extends core's own exchange-difference move (or builds a standalone
     # one) so its lines also carry `foreign_debit`/`foreign_credit`.
     # Ver openspec: design-notes.md § _prepare_reconciliation_single_partial
+
+    @api.model
+    def _prepare_move_line_residual_amounts(self, aml_values, counterpart_currency, shadowed_aml_values=None,
+                                            other_aml_values=None):
+        """EXTENDS core: a company currency payment that covers everything a
+        foreign currency invoice owes in company currency settles everything it
+        owes in its own currency too.
+
+        The two residuals of the invoice do not always convert into each other:
+        with `round_per_line` each tax line is rounded on its own in both
+        currencies. Core converts the payment at the day's rate and leaves the
+        difference open although the whole debt was paid (ticket 17315).
+        """
+        available = super()._prepare_move_line_residual_amounts(
+            aml_values, counterpart_currency, shadowed_aml_values=shadowed_aml_values,
+            other_aml_values=other_aml_values,
+        )
+        payment_line = aml_values['aml']
+        invoice_line = (other_aml_values or {}).get('aml')
+        conversion = available.get(counterpart_currency)
+        if (
+            not conversion
+            or not invoice_line
+            or counterpart_currency == payment_line.company_currency_id
+            or payment_line._get_reconciliation_aml_field_value(
+                'currency_id', shadowed_aml_values) != payment_line.company_currency_id
+            or payment_line.move_id.is_invoice(include_receipts=True)
+            or not invoice_line.move_id.is_invoice(include_receipts=True)
+            or invoice_line._get_reconciliation_aml_field_value(
+                'currency_id', shadowed_aml_values) != counterpart_currency
+        ):
+            return available
+
+        owed = other_aml_values['amount_residual']
+        owed_currency = other_aml_values['amount_residual_currency']
+        paid = aml_values['amount_residual']
+        company_currency = payment_line.company_currency_id
+        if (
+            company_currency.is_zero(owed)
+            or counterpart_currency.is_zero(owed_currency)
+            or company_currency.compare_amounts(abs(paid), abs(owed)) < 0
+        ):
+            return available
+
+        # Only at the invoice's own rate: any other rate is a real exchange difference.
+        invoice_rate = invoice_line.move_id.invoice_currency_rate
+        if not invoice_rate or not math.isclose(conversion['rate'], invoice_rate, rel_tol=1e-9):
+            return available
+
+        # Only the rounding drift of the invoice itself: at most one unit per product line.
+        drift = counterpart_currency.round(abs(owed_currency) - abs(owed) * invoice_rate)
+        product_lines = invoice_line.move_id.invoice_line_ids.filtered(lambda l: l.display_type == 'product')
+        max_drift = counterpart_currency.rounding * max(len(product_lines), 1)
+        if counterpart_currency.is_zero(drift) or counterpart_currency.compare_amounts(abs(drift), max_drift) > 0:
+            return available
+
+        rate = abs(owed_currency / owed)
+        available[counterpart_currency] = {
+            'residual': counterpart_currency.round(paid * rate),
+            'rate': rate,
+        }
+        return available
 
     def _prepare_reconciliation_single_partial(self, debit_values, credit_values, shadowed_aml_values=None, **kwargs):
         debit_line = debit_values.get('aml')
