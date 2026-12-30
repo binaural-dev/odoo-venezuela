@@ -1,3 +1,14 @@
+from itertools import count
+
+
+_control_numbers = count(1)
+
+
+def fill_control_number(form):
+    """Vendor bills require a control number on screen, unique among the confirmed ones."""
+    form.correlative = f"00-{next(_control_numbers):08d}"
+
+
 def set_payment_amount(form, total):
     """Writes the amount of a payment in the payment wizard `Form`.
 

@@ -5,7 +5,7 @@ from odoo import Command
 from odoo.tests import Form, tagged
 
 from odoo.addons.l10n_ve_accountant.tests.test_indexed_payments import TestIndexedPayments
-from .form_helpers import set_payment_amount
+from .form_helpers import fill_control_number, set_payment_amount
 
 _logger = logging.getLogger(__name__)
 
@@ -147,6 +147,7 @@ class TestIgtfSameDatePaymentBalance(TestIndexedPayments):
             form.currency_id = currency
             if not sale:
                 form.ref = f"BILL-{date}"
+                fill_control_number(form)
         move = form.save()
         with Form(move) as line_form:
             with line_form.invoice_line_ids.new() as line:
