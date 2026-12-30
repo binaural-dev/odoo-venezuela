@@ -1612,3 +1612,42 @@ Cuando un pago en la moneda de la compañía cubre todo lo que una factura en di
 - **THEN** la factura queda pagada, sin saldo en Bs ni en USD
 - **AND** el sistema DEBE (MUST) dejar en cero el diferencial cambiario en la moneda de la compañía y en la de la factura
 - **AND** el sistema DEBE (MUST) publicar un asiento que solo mueve la moneda alterna, para cerrar la diferencia de 0,01 entre el monto alterno de la factura (4,00) y el del pago (3,99), aunque la moneda alterna sea la misma de la factura
+
+### Requirement: Impuesto fijo expresado en moneda de la compañía
+
+En compañías con país fiscal Venezuela, el monto de un impuesto de tipo fijo SHALL interpretarse en la moneda de la compañía y convertirse con la tasa del documento, tanto a la moneda del documento como a la moneda alterna. La línea de impuesto en moneda de la compañía SHALL conservar el monto exacto (cantidad × monto del impuesto), salvo que el usuario haya escrito a mano el monto en la moneda del documento.
+
+#### Scenario: Factura en moneda extranjera
+
+- **GIVEN** una compañía en VEF con moneda alterna USD, tasas USD 500 y EUR 600, y un impuesto fijo de 100 Bs
+- **WHEN** se factura una cantidad de 10 en EUR
+- **THEN** el impuesto fijo es 1,67 EUR, 1.000,00 VEF y 2,00 USD, y el asiento cuadra en las dos monedas (`test_third_currency_invoice`)
+
+#### Scenario: Factura en la moneda de la compañía
+
+- **WHEN** la misma factura se hace en VEF
+- **THEN** el impuesto fijo es 1.000,00 VEF y 2,00 USD (`test_company_currency_invoice`)
+
+### Requirement: El total en moneda de la compañía es la suma de sus montos
+
+El total de una orden y de una factura en moneda extranjera en moneda de la compañía DEBE (MUST) ser la suma de las bases convertidas a la tasa más el impuesto calculado sobre esas bases, redondeado según `tax_calculation_rounding_method`. NO se exige que coincida con el total en moneda extranjera multiplicado por la tasa, y NO DEBE (MUST NOT) ajustarse ningún monto para forzar esa coincidencia.
+
+#### Scenario: Total en divisa por la tasa
+
+- **WHEN** una factura en USD tiene las líneas 3 × 33,33 y 1,5 × 7,77, IVA 16 % no incluido, redondeo por línea y tasa 950,0484
+- **THEN** la base es 106.072,90 Bs, el IVA 16.971,66 Bs y el total 123.044,56 Bs, igual en la orden, la factura y el asiento
+- **AND** el total en USD (129,52) por la tasa da 123.050,27 Bs: los 5,71 Bs vienen de redondear el IVA en USD (17,864 a 17,87) y no son un error
+
+### Requirement: Impuesto fijo igual en la orden y en su factura
+
+El impuesto fijo en moneda de la compañía de una orden en otra moneda DEBE (MUST) salir de la cantidad por el monto fijo, igual que el apunte de la factura. NO DEBE (MUST NOT) obtenerse convirtiendo el monto ya redondeado en la moneda del documento. El asiento DEBE (MUST) seguir aplicando `account.move._l10n_ve_keep_fixed_tax_amounts` en `_sync_tax_lines`.
+
+#### Scenario: Orden en USD con impuesto fijo
+
+- **WHEN** una orden en USD de 7 unidades con un impuesto fijo de 100 Bs se factura a la tasa 950,0484, con redondeo por línea o global
+- **THEN** la orden y la factura muestran 700,00 Bs de impuesto fijo, y no 703,04 (`test_order_company_amounts_match_invoice_with_cents`)
+
+#### Scenario: Editar un borrador
+
+- **WHEN** se edita una factura en borrador en otra moneda con un impuesto fijo
+- **THEN** el apunte conserva el monto exacto en moneda de la compañía (`test_draft_edit_keeps_exact_amount`)

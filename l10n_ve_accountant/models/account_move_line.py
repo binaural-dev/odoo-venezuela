@@ -68,6 +68,24 @@ class AccountMoveLine(models.Model):
         "from the product or the pricelist.",
     )
 
+    def _get_foreign_fixed_tax_rate(self):
+        """Rate to express the fixed taxes of this line in the alternate currency."""
+        self.ensure_one()
+        move = self.move_id
+        currency = self.currency_id or move.currency_id
+        if move.is_invoice(include_receipts=True):
+            rate = move._get_product_base_line_currency_rate(self)
+        else:
+            rate = abs(self.amount_currency / self.balance) if self.balance else 0.0
+        return self.env["account.tax"]._l10n_ve_get_foreign_fixed_tax_rate(
+            self.company_id, currency, rate, self._get_foreign_rate_date()
+        )
+
+    def _get_foreign_taxes(self):
+        """Taxes of the line, ready to be computed in the alternate currency."""
+        self.ensure_one()
+        return self.tax_ids.with_context(l10n_ve_fixed_tax_rate=self._get_foreign_fixed_tax_rate())
+
     def _get_foreign_rate_date(self):
         """Fecha con la que se busca la tasa para convertir montos de esta linea.
 
@@ -197,7 +215,7 @@ class AccountMoveLine(models.Model):
         """foreign_subtotal y foreign_price_total con el descuento dado (%).
         l10n_ve_invoice lo llama con el porcentaje exacto del descuento fijo."""
         self.ensure_one()
-        self.foreign_subtotal, self.foreign_price_total = self.tax_ids._l10n_ve_foreign_amounts(
+        self.foreign_subtotal, self.foreign_price_total = self._get_foreign_taxes()._l10n_ve_foreign_amounts(
             self.foreign_price, self.quantity, discount, self.foreign_currency_id,
             product=self.product_id, partner=self.partner_id, is_refund=self.is_refund,
         )

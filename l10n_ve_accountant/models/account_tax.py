@@ -222,6 +222,7 @@ class AccountTax(models.Model):
         `_apply_price_included_line_split`."""
         cc = company.currency_id
         globally = company.tax_calculation_rounding_method == 'round_globally'
+        fixed_in_company_currency = company.account_fiscal_country_id.code == 'VE'
         groups = {}
         for base_line in base_lines:
             record = base_line['record']
@@ -249,10 +250,18 @@ class AccountTax(models.Model):
                 tax = tax_data['tax']
                 tax_data['base_amount'] = cc.round(base + chained)
                 if convert_taxes:
-                    tax_data['tax_amount'] = cc.round(
-                        tax_data['base_amount'] * tax.amount / 100.0 if tax.amount_type == 'percent'
-                        else tax_data['tax_amount_currency'] / rate
-                    )
+                    if tax.amount_type == 'percent':
+                        amount = tax_data['base_amount'] * tax.amount / 100.0
+                    elif tax.amount_type == 'fixed' and fixed_in_company_currency:
+                        # A fixed tax is already in company currency (ticket
+                        # #17379): it comes from the quantity, as in the entry
+                        # (`account.move._l10n_ve_get_fixed_tax_amounts`). Going
+                        # through the document currency loses cents.
+                        sign = -1 if base_line['price_unit'] < 0.0 else 1
+                        amount = sign * base_line['quantity'] * tax.amount
+                    else:
+                        amount = tax_data['tax_amount_currency'] / rate
+                    tax_data['tax_amount'] = cc.round(amount)
                 total += tax_data['tax_amount']
                 if tax.include_base_amount:
                     chained += tax_data['tax_amount']
@@ -909,6 +918,64 @@ class AccountTax(models.Model):
             res["discount"] = record._get_effective_discount_percent()
         return res
 
+    # ------------------------------------------------------------------
+    # Fixed taxes: the amount is always expressed in the company currency
+    # ------------------------------------------------------------------
+
+    def _eval_tax_amount_fixed_amount(self, batch, raw_base, evaluation_context):
+        # EXTENDS 'account'
+        amount = super()._eval_tax_amount_fixed_amount(batch, raw_base, evaluation_context)
+        if self.amount_type != "fixed" or amount is None:
+            return amount
+        return amount * self.env.context.get("l10n_ve_fixed_tax_rate", 1.0)
+
+    @api.model
+    def _add_tax_details_in_base_line(self, base_line, company, rounding_method=None):
+        # EXTENDS 'account'
+        # Core reads the amount of a fixed tax as expressed in the currency of
+        # the base line. Here it is always in the company currency, so it is
+        # converted with the rate of the document (ticket #17379).
+        if company.account_fiscal_country_id.code != "VE":
+            return super()._add_tax_details_in_base_line(base_line, company, rounding_method=rounding_method)
+
+        if base_line["currency_id"] == company.currency_id:
+            rate = 1.0
+        else:
+            # Alternate currency base lines give the rate explicitly, because
+            # their 'rate' is not relative to the company currency.
+            rate = (
+                base_line.get("l10n_ve_fixed_tax_rate")
+                or self.env.context.get("l10n_ve_fixed_tax_rate")
+                or base_line["rate"]
+            )
+        taxes = base_line["tax_ids"]
+        base_line["tax_ids"] = taxes.with_context(l10n_ve_fixed_tax_rate=rate)
+        try:
+            return super()._add_tax_details_in_base_line(base_line, company, rounding_method=rounding_method)
+        finally:
+            base_line["tax_ids"] = taxes
+
+    @api.model
+    def _l10n_ve_get_foreign_fixed_tax_rate(self, company, currency, rate, date):
+        """Units of alternate currency per unit of company currency, used to
+        express a fixed tax in the alternate currency.
+
+        :param company:  The company of the document.
+        :param currency: The currency of the document.
+        :param rate:     Units of `currency` per unit of company currency.
+        :param date:     The date of the alternate rate of the document.
+        """
+        foreign_currency = company.foreign_currency_id
+        if not foreign_currency:
+            return 1.0
+        if currency == foreign_currency:
+            # The document rate, which may have been set by hand.
+            return rate or 1.0
+        # Same conversion as the alternate price of the line.
+        return company.currency_id._convert(
+            1.0, foreign_currency, company, date or fields.Date.context_today(self), round=False
+        )
+
     @api.model
     def _prepare_foreign_base_line_for_taxes_computation(self, record, **kwargs):
         """ Convert any representation of a business object ('record') into a base line being a python
@@ -925,6 +992,18 @@ class AccountTax(models.Model):
         """
         def load(field, fallback, from_base_line=False):
             return self._get_base_line_field_value_from_record(record, field, kwargs, fallback, from_base_line=from_base_line)
+
+        # Sale and purchase order lines: `currency_id` and `rate` come with the
+        # values of the order currency.
+        order = getattr(record, 'order_id', None)
+        if order and 'l10n_ve_fixed_tax_rate' not in kwargs:
+            kwargs['l10n_ve_fixed_tax_rate'] = self._l10n_ve_get_foreign_fixed_tax_rate(
+                order.company_id,
+                kwargs.get('currency_id') or order.currency_id,
+                kwargs.get('rate'),
+                ('foreign_rate_date' in order._fields and order.foreign_rate_date)
+                or (order.date_order and fields.Date.context_today(order, order.date_order)),
+            )
 
         currency = (
             load('foreign_currency_id', None)

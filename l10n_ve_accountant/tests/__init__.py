@@ -48,3 +48,4 @@ from . import test_non_indexed_bs_payment
 from . import test_purchase_date_follows_rate
 from . import test_cash_payment_posting
 from . import test_company_currency_payment_residual
+from . import test_fixed_tax_currency
