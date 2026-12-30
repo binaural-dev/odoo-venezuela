@@ -11,7 +11,7 @@ from odoo.exceptions import UserError, ValidationError
 _logger = logging.getLogger(__name__)
 
 
-@tagged("post_install", "-at_install", "l10n_ve_accountant_coverage")
+@tagged("post_install", "-at_install", "l10n_ve_accountant", "l10n_ve_accountant_coverage")
 class TestCoverageGaps(TransactionCase):
 
     def _set_correlative_if_required(self, form, value):
@@ -865,6 +865,92 @@ class TestCoverageGaps(TransactionCase):
         self.assertIsInstance(arch, dict)
         self.assertIn('arch', arch)
 
+    def test_invoice_report_foreign_subtotal_sign_matches_price_subtotal_on_refund(self):
+        """Una nota de crédito debe restar en foreign_subtotal/foreign_price_total
+        igual que en price_subtotal: deben tener el mismo signo por línea."""
+        invoice = self._create_invoice(self.currency_usd, 100.0)
+        invoice.with_context(move_action_post_alert=True).action_post()
+
+        refund = self.env["account.move"].with_context(
+            check_move_validity=False,
+        ).create({
+            "move_type": "out_refund",
+            "partner_id": self.partner.id,
+            "journal_id": self.sale_journal.id,
+            "currency_id": self.currency_vef.id,
+            "reversed_entry_id": invoice.id,
+            "date": fields.Date.today(),
+            "invoice_line_ids": [
+                Command.create({
+                    "product_id": self.product.id,
+                    "quantity": 1.0, "price_unit": 100.0,
+                    "account_id": self.acc_inc.id,
+                    "tax_ids": [(6, 0, [self.tax_16.id])],
+                }),
+            ],
+        })
+        refund.with_context(move_action_post_alert=True).action_post()
+
+        report_lines = self.env["account.invoice.report"].search([
+            ("move_id", "=", refund.id),
+            ("product_id", "=", self.product.id),
+        ])
+        self.assertTrue(report_lines)
+        for line in report_lines:
+            self.assertLess(line.price_subtotal, 0)
+            self.assertLess(
+                line.foreign_subtotal, 0,
+                "foreign_subtotal debe salir negativo en una nota de crédito, "
+                "igual que price_subtotal",
+            )
+            self.assertLess(line.foreign_price_total, 0)
+
+    def test_invoice_report_foreign_amounts_sign_by_move_type(self):
+        """foreign_subtotal y foreign_price_total del reporte de facturas deben
+        salir con signo positivo en out_invoice e in_refund y negativo en
+        out_refund e in_invoice."""
+        purchase_journal = self._rectification_purchase_journal()
+        today = fields.Date.today()
+        expected_sign = {
+            "out_invoice": 1,
+            "out_refund": -1,
+            "in_invoice": -1,
+            "in_refund": 1,
+        }
+        for move_type, sign in expected_sign.items():
+            with self.subTest(move_type=move_type):
+                is_sale = move_type.startswith("out_")
+                move = self.env["account.move"].with_context(
+                    check_move_validity=False,
+                ).create({
+                    "move_type": move_type,
+                    "partner_id": self.partner.id,
+                    "journal_id": (self.sale_journal if is_sale else purchase_journal).id,
+                    "currency_id": self.currency_vef.id,
+                    "invoice_date": today,
+                    "date": today,
+                    "invoice_line_ids": [
+                        Command.create({
+                            "product_id": self.product.id,
+                            "quantity": 1.0, "price_unit": 100.0,
+                            "account_id": (self.acc_inc if is_sale else self.acc_exp).id,
+                            "tax_ids": [(6, 0, [self.tax_16.id])],
+                        }),
+                    ],
+                })
+                move.with_context(move_action_post_alert=True).action_post()
+
+                report_lines = self.env["account.invoice.report"].search([
+                    ("move_id", "=", move.id),
+                    ("product_id", "=", self.product.id),
+                ])
+                self.assertTrue(report_lines)
+                for line in report_lines:
+                    self.assertNotEqual(line.foreign_subtotal, 0)
+                    self.assertNotEqual(line.foreign_price_total, 0)
+                    self.assertGreater(line.foreign_subtotal * sign, 0)
+                    self.assertGreater(line.foreign_price_total * sign, 0)
+
     # ═══════════════════════════════════════════════════════════════
     # account_move.py - _onchange_foreign_inverse_rate
     # ═══════════════════════════════════════════════════════════════
@@ -1125,6 +1211,59 @@ class TestCoverageGaps(TransactionCase):
         if rec_line:
             self.assertGreater(rec_line.foreign_debit, 0)
             self.assertEqual(rec_line.foreign_credit, 0.0)
+
+    def test_compute_foreign_debit_credit_does_not_depend_on_foreign_balance(self):
+        """Regression (ticket 14979): `_compute_foreign_debit_credit` must not
+        list `foreign_balance` in its `@api.depends`. `_compute_foreign_balance`
+        depends on `foreign_debit`/`foreign_credit`, which
+        `_compute_foreign_debit_credit` sets -- listing `foreign_balance` back
+        as one of ITS OWN dependencies closed a real A-depends-B/B-depends-A
+        cycle. The payment_term/tax branch of `_get_foreign_value` no longer
+        reads `self.foreign_balance` either (it returns `None`, leaving
+        `foreign_debit`/`foreign_credit` untouched): those lines are correctly
+        resolved by `_distribute_foreign_pt_residual` when the document posts,
+        not by this compute.
+        """
+        compute_name = self.env['account.move.line']._fields['foreign_debit'].compute
+        compute_method = getattr(self.env.registry['account.move.line'], compute_name)
+        self.assertNotIn(
+            'foreign_balance', compute_method._depends,
+            "_compute_foreign_debit_credit depending on foreign_balance recreates "
+            "the circular dependency with _compute_foreign_balance.",
+        )
+
+    def test_foreign_balance_invariant_after_price_changes_and_post(self):
+        """Invariante (NO es test de regresion del bug del ticket 14979):
+        `foreign_balance == foreign_debit - foreign_credit` en todas las
+        lineas tras dos cambios de `price_unit` y la publicacion.
+
+        Este invariante tambien se cumplia con el codigo anterior (la rama de
+        impuesto/termino de pago devolvia `self.foreign_balance`, que ya era
+        `foreign_debit - foreign_credit`) y los `write` de `price_unit` solo
+        recalculan la linea de producto, asi que NO detecta el bug. La
+        regresion se cubre con `test_compute_foreign_debit_credit_does_not_
+        depend_on_foreign_balance` (estructural): falla si `foreign_balance`
+        vuelve al `@api.depends` de `_compute_foreign_debit_credit`.
+        """
+        # Facturas solo en moneda de la compania (VEF, ver `_check_currency_id`);
+        # el foreign_* se calcula en USD, la moneda alterna del setUp.
+        invoice = self._create_invoice(self.currency_vef, 100.0)
+        product_line = invoice.line_ids.filtered(lambda l: l.display_type == 'product')
+        product_line.write({'price_unit': 150.0})
+        product_line.write({'price_unit': 200.0})
+        invoice.with_context(move_action_post_alert=True).action_post()
+
+        for line in invoice.line_ids:
+            self.assertAlmostEqual(
+                line.foreign_balance,
+                line.foreign_debit - line.foreign_credit,
+                places=2,
+                msg=(
+                    f"foreign_balance desincronizado en la linea {line.name!r} "
+                    f"(cuenta {line.account_id.code}): "
+                    f"{line.foreign_balance} != {line.foreign_debit} - {line.foreign_credit}"
+                ),
+            )
 
     # ═══════════════════════════════════════════════════════════════
     # account_move_line.py - _compute_foreign_subtotal: base VEF vs base

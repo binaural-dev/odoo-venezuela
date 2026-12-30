@@ -6,6 +6,9 @@ from odoo.exceptions import UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
 
+# Campo de ``infoAdicional`` donde TFHKA imprime el texto libre del usuario.
+TFHKA_ADDITIONAL_INFO_FIELD = "Observaciones"
+
 
 class TfhkaDocumentService(models.AbstractModel):
     """Arma y envía los documentos de venta (factura/NC/ND) a TFHKA.
@@ -67,10 +70,16 @@ class TfhkaDocumentService(models.AbstractModel):
 
         client.query_numbering(company, series, origin=invoice)
 
-        # Secuencia: en modo "pago primero" (o con la sincronización desactivada)
-        # se usa el correlativo local de Odoo; en el modo normal se ADOPTA el
-        # correlativo de The Factory (último + 1) y luego se sincroniza el diario.
-        if company.digitalization_with_payment_tfhka or not company.sequence_validation_tfhka:
+        # Secuencia: si la factura pertenece a un lote, tfhka.batch.service ya
+        # reservó su número vía /AsignarNumeraciones y se usa tal cual (no se
+        # vuelve a preguntar "último + 1", que rompería el rango reservado).
+        # Fuera de un lote, lo de siempre: en modo "pago primero" (o con la
+        # sincronización desactivada) se usa el correlativo local de Odoo; en el
+        # modo normal se ADOPTA el correlativo de The Factory (último + 1) y luego
+        # se sincroniza el diario.
+        if invoice.tfhka_batch_document_number:
+            document_number = invoice.tfhka_batch_document_number
+        elif company.digitalization_with_payment_tfhka or not company.sequence_validation_tfhka:
             document_number = invoice.sequence_number
         else:
             last = client.get_last_document_number(company, document_type, series, origin=invoice)
@@ -105,6 +114,9 @@ class TfhkaDocumentService(models.AbstractModel):
 
         if seller:
             payload["documentoElectronico"]["encabezado"]["vendedor"] = seller
+        additional_flags = self._prepare_additional_flags(invoice)
+        if additional_flags:
+            payload["documentoElectronico"]["encabezado"]["banderasAdicionales"] = additional_flags
         if foreign_totals:
             payload["documentoElectronico"]["encabezado"]["totalesOtraMoneda"] = foreign_totals
         if additional_information:
@@ -163,6 +175,17 @@ class TfhkaDocumentService(models.AbstractModel):
 
     def _prepare_extra_payload_values(self, invoice):
         """Hook de extensión: valores extra del payload. Por defecto vacío."""
+        return {}
+
+    def _prepare_additional_flags(self, invoice):
+        """Banderas adicionales del encabezado (``banderasAdicionales``).
+
+        ``esLote`` va en True solo cuando la factura fue asignada a un lote
+        por ``tfhka.batch.service`` (``tfhka_batch_ref``). Fuera de un lote
+        no se manda la sección, para no cambiar el payload que ya se envía
+        hoy por cada factura."""
+        if invoice.tfhka_batch_ref:
+            return {"esLote": True}
         return {}
 
     # ------------------------------------------------------------------
@@ -677,32 +700,23 @@ class TfhkaDocumentService(models.AbstractModel):
 
         return payment_info
 
-    def _prepare_additional_information_pdf_values(self, invoice):
-        """Retorna el diccionario de claves para el campo ``PDF`` en ``infoAdicional``.
-
-        Separado en helper para que extensiones puedan sumar otras claves
-        (p. ej. DiasCredito, Orden, RetencionISLR, Observaciones) sin
-        sobrescribir ``Orden Info adicional``.
-        """
-        additional_info_text = (invoice.tfhka_additional_info or "").strip()
-        if not additional_info_text:
-            return {}
-        return {"Orden Info adicional": additional_info_text}
-
     def _prepare_additional_information(self, invoice):
         """Prepara la sección ``infoAdicional`` del documento.
 
-        Cuando ``tfhka_additional_info`` tiene contenido, envía un campo
-        ``PDF`` cuyo valor es la representación en texto del diccionario con la
-        clave ``Orden Info adicional``. Si no hay valores, retorna ``[]`` para
-        no enviar el nodo vacío.
+        Cuando ``tfhka_additional_info`` tiene contenido, envía un registro
+        propio con campo ``Observaciones``: la plantilla estándar de TFHKA solo
+        imprime registros propios de ``infoAdicional`` (Condicion, Info1, Info2,
+        Observaciones, Formato) y usa ``*`` como salto de línea, por lo que los
+        saltos de línea del texto se traducen a ``*``. El texto antes de ``:``
+        sale en negrita por comportamiento de la plantilla. Si el texto está
+        vacío (o solo espacios), retorna ``[]`` para no enviar el nodo vacío.
         """
-        pdf_values = self._prepare_additional_information_pdf_values(invoice)
-        if not pdf_values:
+        text = (invoice.tfhka_additional_info or "").strip()
+        if not text:
             return []
         return [
             {
-                "campo": "PDF",
-                "valor": str(pdf_values),
+                "campo": TFHKA_ADDITIONAL_INFO_FIELD,
+                "valor": re.sub(r"\s*\r?\n\s*", "*", text),
             }
         ]

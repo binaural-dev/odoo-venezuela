@@ -338,8 +338,13 @@ export class TfhkaDriver {
 
         const isHeavyCommand = command === '101' || command === '199' || command === '3' || command.startsWith('2');
         const cmdDelay = isHeavyCommand ? 500 : 100;
+        // El Reporte Z no se puede repetir sin efecto: si la impresora recibió
+        // el comando y no contestó a tiempo, puede que sí lo esté imprimiendo.
+        // Reenviarlo emitiría un segundo Z en cero (ticket 16972).
+        const isNonRepeatable = command.startsWith('I0Z');
 
         for (let attempt = 0; attempt < this.retryAttempts; attempt++) {
+            let written = false;
             try {
                 if (attempt === 0 && !skipFlush) {
                     await this.connection.flushBuffer();
@@ -351,6 +356,7 @@ export class TfhkaDriver {
                 if (!sent) {
                     throw new Error("Error al escribir en puerto serial");
                 }
+                written = true;
 
                 await new Promise(resolve => setTimeout(resolve, cmdDelay));
 
@@ -385,6 +391,16 @@ export class TfhkaDriver {
 
             } catch (error) {
                 console.error(`TfhkaDriver:: Error en intento ${attempt + 1}:`, error);
+                if (written && isNonRepeatable) {
+                    // No se reenvía: quien llama debe confirmar con S1 si el
+                    // contador de Z avanzó.
+                    return {
+                        success: false,
+                        data: "",
+                        error: "La impresora no confirmó el Reporte Z. Puede que sí lo haya impreso.",
+                        noResponse: true,
+                    };
+                }
                 if (attempt < this.retryAttempts - 1) {
                     await new Promise(resolve => setTimeout(resolve, this.retryDelay));
                 }

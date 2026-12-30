@@ -152,8 +152,16 @@ export class SerialConnection {
         try {
             this.readLock = true;
             const chunks = [];
-            const decoder = new TextDecoder();
-            let buffer = "";
+            const delimiterByte = delimiter.charCodeAt(0);
+            // Posición absoluta del delimitador (ETX) en el flujo recibido.
+            // La trama TFHKA es STX + DATA + ETX + LRC: el LRC llega DESPUÉS
+            // del ETX y, según el adaptador/cable (ej. USB-serial), puede
+            // venir en un chunk separado. Cortar la lectura apenas aparece el
+            // ETX deja la trama sin LRC ("Falta byte de LRC") de forma
+            // intermitente y el byte huérfano queda en el buffer del puerto.
+            let totalBytes = 0;
+            let delimiterPos = -1;
+            let graceId = null;
 
             this.reader = this.port.readable.getReader();
 
@@ -179,10 +187,23 @@ export class SerialConnection {
                             break;
                         }
 
-                        buffer += decoder.decode(value, { stream: true });
+                        if (delimiterPos === -1) {
+                            const idx = value.indexOf(delimiterByte);
+                            if (idx !== -1) {
+                                delimiterPos = totalBytes + idx;
+                            }
+                        }
+                        totalBytes += value.length;
 
-                        if (buffer.includes(delimiter)) {
+                        // Terminar solo cuando ya llegó el byte LRC posterior al ETX
+                        if (delimiterPos !== -1 && totalBytes > delimiterPos + 1) {
                             break;
+                        }
+                        // ETX recibido pero LRC aún no: esperar un margen corto
+                        // y devolver lo recibido si no llega (parseResponse
+                        // informará el error en vez de un timeout completo).
+                        if (delimiterPos !== -1 && !graceId) {
+                            graceId = setTimeout(() => readResolve(), 500);
                         }
                     }
                 } catch (e) {
@@ -193,6 +214,9 @@ export class SerialConnection {
 
             await readPromise;
 
+            if (graceId) {
+                clearTimeout(graceId);
+            }
             if (timeoutId) {
                 clearTimeout(timeoutId);
                 timeoutId = null;
