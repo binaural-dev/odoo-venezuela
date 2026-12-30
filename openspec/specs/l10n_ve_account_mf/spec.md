@@ -233,6 +233,20 @@ El módulo DEBE (MUST) registrar en el menú de Developer Tools (registry `debug
 - **WHEN** un diario se configura con `payment_method = "20"` y un pago de la factura usa ese diario
 - **THEN** la línea de pago del payload lleva el código `20`
 
+### Requirement: Montos en Bs iguales a los de la máquina fiscal
+
+En una compañía cuya moneda alterna es el Bs (por ejemplo, en USD) con `invoice_print_type = "fiscal"`, las facturas y notas de crédito de cliente en otra moneda DEBEN (MUST) calcular sus montos en Bs con el precio que imprime la máquina: el precio alterno menos el descuento de la línea, redondeado a los decimales del Flag 21 (`00` y `30`: 2; `01`: 3; `02`: 4), por la cantidad. El payload de impresión lleva ese mismo precio. No aplica a compañías en Bs, en forma libre, a facturas emitidas en Bs ni a las que crea el PdV.
+
+#### Scenario: Compañía en USD con máquina fiscal
+
+- **WHEN** se publica una factura de 1.000 × 11,21 USD con IVA 16 % incluido y tasa 849,564
+- **THEN** el asiento en Bs queda en 8.210.008,62 de base, 1.313.601,38 de IVA y 9.523.610,00 de total, y el payload lleva 9.523,61
+
+#### Scenario: Descuento
+
+- **WHEN** la misma factura tiene 10 % de descuento
+- **THEN** se redondea el precio neto (8.571,25) y el total es 8.571.250,00
+
 ### Requirement: Coexistencia con l10n_ve_pos_mf
 
 Los campos compartidos DEBEN (MUST) definirse con los mismos nombres y semántica que en `l10n_ve_pos_mf` — `mf_invoice_number`, `mf_serial`, `mf_reportz` en `account.move` y `fiscal_code` (Integer, default 0) en `account.tax` — para que Odoo fusione las definiciones cuando ambos módulos están instalados, y `l10n_ve_pos_mf` encadena su override de `report_z` sobre esta implementación vía `super`.
