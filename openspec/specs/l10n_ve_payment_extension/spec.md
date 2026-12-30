@@ -897,6 +897,8 @@ En acciones automatizadas/cron (`automated_action`/`cron_id` en el contexto) el 
 
 El módulo DEBE (MUST) extender `wizard.accounting.reports` para que las retenciones de IVA emitidas (`account.retention` en estado `emitted`, tipo `iva`) se seleccionen para las compañías del alcance del libro (`report_company_ids`) y no solo para la compañía activa, de modo que el libro consolidado incluya las retenciones de la matriz y de sus sucursales del mismo RIF y que el total de retenciones del resumen se calcule sobre ese mismo conjunto.
 
+Las facturas traídas por sus retenciones y las líneas RET del libro de ventas DEBEN (MUST) pasar por `_filter_retention_moves()`, para que un módulo que segmente los libros por flujo (Estándar / Operativo) también segmente las retenciones.
+
 #### Scenario: Retención de una sucursal en el libro consolidado
 
 - **WHEN** se genera el libro de ventas con alcance consolidado y una sucursal tiene una retención de IVA emitida en el período
@@ -906,6 +908,11 @@ El módulo DEBE (MUST) extender `wizard.accounting.reports` para que las retenci
 
 - **WHEN** el alcance es `main` y la retención pertenece a una sucursal
 - **THEN** la retención no aparece en el libro
+
+#### Scenario: Módulo que segmenta el libro excluye la factura retenida
+
+- **WHEN** se genera el libro y el hook excluye una factura con retención de IVA emitida en el período
+- **THEN** la factura, su fila RET y su monto no aparecen en el libro ni en el total de retenciones
 
 ### Requirement: Fechas por defecto de los wizards y respaldo de la línea de retención
 
@@ -1138,3 +1145,19 @@ tipo de persona de la sucursal es el de su raíz.
 - **GIVEN** una sucursal sin `type_person_id` ni `withholding_type_id`
 - **WHEN** se generan las retenciones ISLR de cliente de los dos flujos
 - **THEN** el monto retenido queda en 0 (control del bug original)
+
+### Requirement: Lectura de actividades económicas para todo usuario interno
+
+La ficha del producto muestra las actividades económicas (`ciu_ids`) a cualquier usuario, por lo que todo usuario interno (`base.group_user`) DEBE (MUST) poder leer `economic.activity`, sin necesitar un grupo de configuración fiscal. Crear, modificar y eliminar actividades económicas DEBE (MUST) seguir reservado a los grupos de configuración fiscal de soporte (sin eliminar) y al administrador contable.
+
+#### Scenario: Ficha de producto sin grupos fiscales
+
+- **GIVEN** un usuario interno de facturación, inventario, ventas o punto de venta sin grupos de configuración fiscal
+- **WHEN** abre la ficha de un producto, con o sin actividad económica asignada
+- **THEN** la ficha abre sin error de acceso
+
+#### Scenario: Edición de una actividad económica sin grupos fiscales
+
+- **GIVEN** un usuario interno sin grupos de configuración fiscal
+- **WHEN** intenta crear, modificar o eliminar una actividad económica
+- **THEN** el sistema lo rechaza con un error de acceso

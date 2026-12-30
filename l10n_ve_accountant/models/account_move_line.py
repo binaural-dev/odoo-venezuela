@@ -1,6 +1,7 @@
+import math
 from contextlib import contextmanager
 from odoo import api, fields, models, Command, _
-from odoo.tools import float_round, float_is_zero
+from odoo.tools import float_compare, float_round, float_is_zero
 from odoo.exceptions import UserError, ValidationError
 import logging
 
@@ -799,6 +800,68 @@ class AccountMoveLine(models.Model):
     # one) so its lines also carry `foreign_debit`/`foreign_credit`.
     # Ver openspec: design-notes.md § _prepare_reconciliation_single_partial
 
+    @api.model
+    def _prepare_move_line_residual_amounts(self, aml_values, counterpart_currency, shadowed_aml_values=None,
+                                            other_aml_values=None):
+        """EXTENDS core: a company currency payment that covers everything a
+        foreign currency invoice owes in company currency settles everything it
+        owes in its own currency too.
+
+        The two residuals of the invoice do not always convert into each other:
+        with `round_per_line` each tax line is rounded on its own in both
+        currencies. Core converts the payment at the day's rate and leaves the
+        difference open although the whole debt was paid (ticket 17315).
+        """
+        available = super()._prepare_move_line_residual_amounts(
+            aml_values, counterpart_currency, shadowed_aml_values=shadowed_aml_values,
+            other_aml_values=other_aml_values,
+        )
+        payment_line = aml_values['aml']
+        invoice_line = (other_aml_values or {}).get('aml')
+        conversion = available.get(counterpart_currency)
+        if (
+            not conversion
+            or not invoice_line
+            or counterpart_currency == payment_line.company_currency_id
+            or payment_line._get_reconciliation_aml_field_value(
+                'currency_id', shadowed_aml_values) != payment_line.company_currency_id
+            or payment_line.move_id.is_invoice(include_receipts=True)
+            or not invoice_line.move_id.is_invoice(include_receipts=True)
+            or invoice_line._get_reconciliation_aml_field_value(
+                'currency_id', shadowed_aml_values) != counterpart_currency
+        ):
+            return available
+
+        owed = other_aml_values['amount_residual']
+        owed_currency = other_aml_values['amount_residual_currency']
+        paid = aml_values['amount_residual']
+        company_currency = payment_line.company_currency_id
+        if (
+            company_currency.is_zero(owed)
+            or counterpart_currency.is_zero(owed_currency)
+            or company_currency.compare_amounts(abs(paid), abs(owed)) < 0
+        ):
+            return available
+
+        # Only at the invoice's own rate: any other rate is a real exchange difference.
+        invoice_rate = invoice_line.move_id.invoice_currency_rate
+        if not invoice_rate or not math.isclose(conversion['rate'], invoice_rate, rel_tol=1e-9):
+            return available
+
+        # Only the rounding drift of the invoice itself: at most one unit per product line.
+        drift = counterpart_currency.round(abs(owed_currency) - abs(owed) * invoice_rate)
+        product_lines = invoice_line.move_id.invoice_line_ids.filtered(lambda l: l.display_type == 'product')
+        max_drift = counterpart_currency.rounding * max(len(product_lines), 1)
+        if counterpart_currency.is_zero(drift) or counterpart_currency.compare_amounts(abs(drift), max_drift) > 0:
+            return available
+
+        rate = abs(owed_currency / owed)
+        available[counterpart_currency] = {
+            'residual': counterpart_currency.round(paid * rate),
+            'rate': rate,
+        }
+        return available
+
     def _prepare_reconciliation_single_partial(self, debit_values, credit_values, shadowed_aml_values=None, **kwargs):
         debit_line = debit_values.get('aml')
         credit_line = credit_values.get('aml')
@@ -868,11 +931,18 @@ class AccountMoveLine(models.Model):
         # No sign re-orientation needed: the result is symmetric in
         # debit/credit, already correctly signed for `rate_source` as-is.
         # Ver openspec: design-notes.md § compute_alt_exchange_diff_from_settlement
+        debit_residuals = (initial_debit_residual, debit_values.get('amount_residual'))
+        credit_residuals = (initial_credit_residual, credit_values.get('amount_residual'))
+        consumed = None
+        if debit_line._alt_exchange_diff_currency():
+            consumed = debit_line._l10n_ve_settled_foreign_amounts(
+                credit_line, debit_values, credit_values, debit_residuals, credit_residuals,
+            )
+            self._l10n_ve_record_foreign_consumption(
+                res['partial_values'], debit_values, credit_values, consumed,
+            )
         alt_diff = debit_line._compute_alt_exchange_diff_from_settlement(
-            credit_line,
-            initial_debit_residual, debit_values.get('amount_residual'),
-            initial_credit_residual, credit_values.get('amount_residual'),
-            rate_source,
+            credit_line, *debit_residuals, *credit_residuals, rate_source, consumed=consumed,
         )
         if not alt_diff:
             return res
@@ -973,9 +1043,87 @@ class AccountMoveLine(models.Model):
             return False
         return foreign_currency
 
+    def _l10n_ve_foreign_remaining(self, residual_before, values):
+        """Alternate amount this line has left, from what its partials recorded as consumed
+        (stored ones plus those pending in `values`). Falls back to the prorated share when
+        they don't account for the whole settled amount."""
+        self.ensure_one()
+        company_currency = self.company_id.currency_id
+        partials = (self.matched_debit_ids | self.matched_credit_ids).filtered('l10n_ve_foreign_consumed_set')
+        covered = sum(partials.mapped('amount')) + values.get('l10n_ve_foreign_covered', 0.0)
+        original = self.debit - self.credit
+        if company_currency.compare_amounts(covered, abs(original) - abs(residual_before)):
+            return self._foreign_exposure_at_residual(residual_before)
+        consumed = (
+            sum(partials.filtered(lambda p: p.debit_move_id == self).mapped('l10n_ve_debit_foreign_consumed'))
+            + sum(partials.filtered(lambda p: p.credit_move_id == self).mapped('l10n_ve_credit_foreign_consumed'))
+            + values.get('l10n_ve_foreign_consumed', 0.0)
+        )
+        return self.foreign_debit - self.foreign_credit - consumed
+
+    def _l10n_ve_settled_foreign_amounts(
+        self, other, self_values, other_values, self_residuals, other_residuals,
+    ):
+        """Alternate amounts consumed by `self` (debit) and `other` (credit) in one partial.
+        Residuals are (before, after) pairs.
+
+        A line that gets fully settled consumes whatever it has left; one that stays open
+        consumes its prorated share. When the partial closes a document line (e.g. an
+        installment) and leaves the other side open at the same rate, the open side consumes
+        the amount of the closed line instead: they only differ by rounding.
+        """
+        self.ensure_one()
+        company_currency = self.company_id.currency_id
+        sides = []
+        for line, values, (before, after) in (
+            (self, self_values, self_residuals), (other, other_values, other_residuals),
+        ):
+            remaining = line._l10n_ve_foreign_remaining(before, values)
+            closed = company_currency.is_zero(after)
+            amount = remaining if closed else (
+                line._foreign_exposure_at_residual(before) - line._foreign_exposure_at_residual(after)
+            )
+            sides.append({'line': line, 'amount': amount, 'remaining': remaining, 'closed': closed})
+        debit, credit = sides
+        if debit['closed'] != credit['closed']:
+            closed, opened = (debit, credit) if debit['closed'] else (credit, debit)
+            if closed['line']._l10n_ve_is_rounding_apart(opened['line'], closed['amount'], opened):
+                opened['amount'] = -closed['amount']
+        return debit['amount'], credit['amount']
+
+    def _l10n_ve_is_rounding_apart(self, opened_line, closed_amount, opened):
+        """Whether the open side of a partial can take the amount of this closed document line."""
+        self.ensure_one()
+        foreign_currency = self.company_id.foreign_currency_id
+        if not self.move_id.is_invoice(include_receipts=True):
+            return False
+        if foreign_currency in (self.currency_id, opened_line.currency_id):
+            return False
+        if float_compare(self.foreign_inverse_rate, opened_line.foreign_inverse_rate, precision_digits=6):
+            return False
+        difference = abs(foreign_currency.round(closed_amount + opened['amount']))
+        return (
+            foreign_currency.compare_amounts(difference, foreign_currency.rounding) <= 0
+            and foreign_currency.compare_amounts(abs(closed_amount), abs(opened['remaining'])) <= 0
+        )
+
+    @api.model
+    def _l10n_ve_record_foreign_consumption(self, partial_values, debit_values, credit_values, consumed):
+        """Stores the consumption on the partial to be created and keeps it at hand for the
+        next partials of the same reconciliation, which don't see it in the database yet."""
+        debit_consumed, credit_consumed = consumed
+        partial_values.update({
+            'l10n_ve_debit_foreign_consumed': debit_consumed,
+            'l10n_ve_credit_foreign_consumed': credit_consumed,
+            'l10n_ve_foreign_consumed_set': True,
+        })
+        for values, amount in ((debit_values, debit_consumed), (credit_values, credit_consumed)):
+            values['l10n_ve_foreign_consumed'] = values.get('l10n_ve_foreign_consumed', 0.0) + amount
+            values['l10n_ve_foreign_covered'] = values.get('l10n_ve_foreign_covered', 0.0) + partial_values['amount']
+
     def _compute_alt_exchange_diff_from_settlement(
         self, other, self_residual_before, self_residual_after,
-        other_residual_before, other_residual_after, rate_source,
+        other_residual_before, other_residual_after, rate_source, consumed=None,
     ):
         """Signed alt-currency diff from settling `self` and `other` in one
         partial: `consumed(self) + consumed(other)`, each from that line's
@@ -987,15 +1135,14 @@ class AccountMoveLine(models.Model):
         foreign_currency = self._alt_exchange_diff_currency()
         if not foreign_currency:
             return 0.0
-        consumed_self = (
-            self._foreign_exposure_at_residual(self_residual_before)
-            - self._foreign_exposure_at_residual(self_residual_after)
-        )
-        consumed_other = (
-            other._foreign_exposure_at_residual(other_residual_before)
-            - other._foreign_exposure_at_residual(other_residual_after)
-        )
-        diff = foreign_currency.round(consumed_self + consumed_other)
+        if consumed is None:
+            consumed = (
+                self._foreign_exposure_at_residual(self_residual_before)
+                - self._foreign_exposure_at_residual(self_residual_after),
+                other._foreign_exposure_at_residual(other_residual_before)
+                - other._foreign_exposure_at_residual(other_residual_after),
+            )
+        diff = foreign_currency.round(sum(consumed))
         return 0.0 if foreign_currency.is_zero(diff) else diff
 
     def _compute_alt_exchange_diff_from_slice(self, residual_before, rate_source):
