@@ -15,12 +15,12 @@ class TestAccountJournal(TransactionCase):
         })
 
     def test_01_compute_digital_invoice_lock_no_moves(self):
-        self.journal.digital_invoice = True
+        self.journal.write({"digital_invoice": True, "digital_invoice_provider": "tfhka"})
         self.journal._compute_digital_invoice_lock()
         self.assertFalse(self.journal.digital_invoice_lock)
 
     def test_02_compute_digital_invoice_lock_with_move(self):
-        self.journal.digital_invoice = True
+        self.journal.write({"digital_invoice": True, "digital_invoice_provider": "tfhka"})
         partner = self.env["res.partner"].create({"name": "Test Partner"})
         self.env["account.move"].create({
             "move_type": "out_invoice",
@@ -33,7 +33,7 @@ class TestAccountJournal(TransactionCase):
         self.assertTrue(self.journal.digital_invoice)
 
     def test_03_write_disable_digital_invoice_with_moves(self):
-        self.journal.digital_invoice = True
+        self.journal.write({"digital_invoice": True, "digital_invoice_provider": "tfhka"})
         partner = self.env["res.partner"].create({"name": "Test Partner"})
         self.env["account.move"].create({
             "move_type": "out_invoice",
@@ -45,6 +45,6 @@ class TestAccountJournal(TransactionCase):
             self.journal.write({"digital_invoice": False})
 
     def test_04_write_disable_digital_invoice_without_moves(self):
-        self.journal.digital_invoice = True
+        self.journal.write({"digital_invoice": True, "digital_invoice_provider": "tfhka"})
         self.journal.write({"digital_invoice": False})
         self.assertFalse(self.journal.digital_invoice)

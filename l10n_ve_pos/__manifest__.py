@@ -8,7 +8,7 @@
     "support": "contacto@binaural.dev",
     "category": "Point of Sale",
     "website": "https://binauraldev.com/",
-    "version": "20.0.1.0.3",
+    "version": "20.0.1.0.5",
     # any module necessary for this one to work correctly
     "depends": [
         "base",

@@ -20,6 +20,27 @@
           <t t-if="not tfhka_alert_last"> | </t>
         </t>
       </div>
+      <t t-set="tfhka_digitalization_waiting"
+         t-value="request.env['account.move']._tfhka_digitalization_waiting_data(['account.move', 'account.retention', 'stock.picking'])"/>
+      <div id="tfhka_digitalization_waiting_banner" t-if="tfhka_digitalization_waiting"
+           style="
+                text-align: center;
+                color: #FFFFFF;
+                background-color: #9A6700;
+                position: relative;
+                display: block;
+                font-size: 14px;
+                padding: 4px 8px;">
+        <strong>On hold in The Factory HKA queue:</strong>
+        <t t-foreach="tfhka_digitalization_waiting" t-as="tfhka_waiting">
+          <a t-att-href="tfhka_waiting['url']" style="color: #FFFFFF; font-weight: bold; text-decoration: underline;">
+            <t t-out="tfhka_waiting['name']"/>
+          </a>
+          <span t-out="tfhka_waiting['reason']"/>
+          <a t-att-href="tfhka_waiting['blocker_url']" style="color: #FFFFFF; font-weight: bold; text-decoration: underline;">Open the document it waits for</a>
+          <t t-if="not tfhka_waiting_last"> | </t>
+        </t>
+      </div>
     </xpath>
   </template>
 </odoo>

@@ -12,6 +12,7 @@ foreign one.
 """
 
 from odoo import Command
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
 from .test_pos_session_accounting_common import TestPosSessionAccountingBase
@@ -115,6 +116,24 @@ class TestPosForeignCashJournal(TestPosSessionAccountingBase):
         self.assertEqual(
             self.method._get_foreign_cash_journal(self.foreign_currency), self.company_cash_journal
         )
+
+    def test_opening_requires_the_accounts_of_the_journal_of_a_currency(self):
+        """The cash of a currency with its own cash journal does not cross: it is
+        booked there, so opening the session requires its accounts (90230)."""
+        self.foreign_cash_journal.suspense_account_id = self.account_bank
+        self.company_config._check_cross_move_accounts()
+        for field_name, label in (
+            ("default_account_id", "default account"),
+            ("suspense_account_id", "suspense account"),
+        ):
+            with self.subTest(field=field_name), self.env.cr.savepoint() as savepoint:
+                self.foreign_cash_journal[field_name] = False
+                with self.assertRaises(ValidationError) as error:
+                    self.company_config._check_cross_move_accounts()
+                self.assertIn(
+                    f"{self.foreign_cash_journal.display_name}: {label}", str(error.exception)
+                )
+                savepoint.rollback()
 
     def test_a_bank_cross_journal_keeps_the_cross_of_the_closing(self):
         self.setting.cross_journal = self.bank_journal

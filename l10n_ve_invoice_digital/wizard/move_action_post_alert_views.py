@@ -6,7 +6,7 @@ class MoveActionPostAlertWizard(models.TransientModel):
     def action_confirm(self):
         res = super(MoveActionPostAlertWizard, self).action_confirm()
 
-        if self.move_id and self.env.company.invoice_digital_tfhka:
+        if self.move_id and self.move_id.company_id.invoice_digital_tfhka:
             self.move_id._tfhka_enqueue_eligible_for_digitalization()
 
         return res
