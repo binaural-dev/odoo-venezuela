@@ -3687,7 +3687,7 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
         invoice.narration = "<p>Observacion general</p>"
         invoice.tfhka_additional_info = "Entrega en horario matutino"
         additional_information = self.env["tfhka.document.service"]._prepare_additional_information(invoice)
-        self.assertEqual([r["campo"] for r in additional_information], ["PDF", "Observaciones"])
+        self.assertEqual([r["campo"] for r in additional_information], ["PDF", "Info1"])
         self.assertEqual(additional_information[1]["valor"], "Entrega en horario matutino")
         self.assertEqual(
             ast.literal_eval(additional_information[0]["valor"]),
@@ -3721,7 +3721,7 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
             self.env["tfhka.document.service"].generate_document_data(invoice, "150", "01", "")
             payload = mock_emit.call_args.args[1]
             info_adicional = payload["documentoElectronico"]["infoAdicional"]
-            self.assertEqual([r["campo"] for r in info_adicional], ["PDF", "Observaciones"])
+            self.assertEqual([r["campo"] for r in info_adicional], ["PDF", "Info1"])
             self.assertEqual(info_adicional[1]["valor"], "Pedido urgente actualizado")
 
 

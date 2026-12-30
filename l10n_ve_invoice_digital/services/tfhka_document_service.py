@@ -10,7 +10,7 @@ from .tfhka_client import TFHKA_ENDPOINTS
 from .tfhka_service_base import TfhkaDataError
 
 # Campo de ``infoAdicional`` donde TFHKA imprime el texto libre del usuario.
-TFHKA_ADDITIONAL_INFO_FIELD = "Observaciones"
+TFHKA_ADDITIONAL_INFO_FIELD = "Info1"
 
 _logger = logging.getLogger(__name__)
 
