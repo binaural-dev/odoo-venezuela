@@ -1,0 +1,5 @@
+- [x] Aplicar la opción a facturas de cliente
+- [x] Actualizar etiqueta, ayuda y traducción
+- [x] Pruebas con Form: cliente, proveedor, sucursal y compañía independiente
+- [x] No crear retenciones al cancelar el asistente de confirmación
+- [x] Botón de la factura: conservar las líneas propuestas
