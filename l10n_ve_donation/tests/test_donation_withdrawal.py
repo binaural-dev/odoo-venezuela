@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from odoo import Command, fields
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
@@ -287,3 +289,63 @@ class TestDonationWithdrawal(TestDonationCommon):
             "l10n_ve_donation.donation_receipt_template_stock_picking", picking.ids)[0].decode()
         self.assertIn("Documento de retiro de inventario:", html)
         self.assertNotIn("Inventory withdrawal document", html)
+
+    def test_invoicing_cron_does_not_issue_the_withdrawal(self):
+        """The withdrawal document is issued only with the button, not by the
+        cron that invoices the pending deliveries."""
+        picking = self._delivery()
+        self.assertEqual(picking.state_guide_dispatch, "to_invoice")
+        picking.with_context(donation_withdrawal_manual_only=True).create_invoice()
+        self.assertFalse(picking.donation_withdrawal_move_id)
+        self.assertEqual(picking.state_guide_dispatch, "to_invoice")
+        picking.create_invoice()
+        self.assertTrue(picking.donation_withdrawal_move_id)
+
+    def test_invoicing_cron_runs_in_manual_only_mode(self):
+        seen = {}
+
+        def fake(records):
+            seen["manual_only"] = records.env.context.get("donation_withdrawal_manual_only")
+
+        with patch(
+            "odoo.addons.l10n_ve_stock_account.models.stock_picking.StockPicking._create_invoices_from_pickings",
+            fake,
+        ):
+            self.env["stock.picking"]._create_invoices_from_pickings()
+        self.assertTrue(seen.get("manual_only"))
+
+    def test_button_hidden_when_a_done_line_has_no_market_value(self):
+        """A delivery validated before the market value existed cannot create
+        the document: the button is not offered."""
+        picking = self._delivery()
+        self.assertTrue(picking.show_create_invoice)
+        picking.move_ids.donation_market_value = 0.0
+        picking.invalidate_recordset(["show_create_invoice"])
+        self.assertFalse(picking.show_create_invoice)
+
+    def test_closing_entry_uses_the_configured_journal(self):
+        journal = self.env["account.journal"].create({
+            "name": "Withdrawals", "code": "DWD", "type": "general", "company_id": self.company.id,
+        })
+        self.company.donation_withdrawal_journal_id = journal
+        invoice = self._delivery().create_invoice()
+        closing = self.env["account.move"].search([
+            ("ref", "=", "Closing of %s" % invoice.name), ("move_type", "=", "entry"),
+        ])
+        self.assertEqual(closing.journal_id, journal)
+
+    def test_receipt_reference_is_readable_by_a_stock_user(self):
+        picking = self._delivery()
+        invoice = picking.create_invoice()
+        stock_user = self.env["res.users"].create({
+            "name": "Stock Only", "login": "stock_only_88341",
+            "company_id": self.company.id, "company_ids": [Command.set(self.company.ids)],
+            "group_ids": [Command.set([self.env.ref("stock.group_stock_user").id])],
+        })
+        reference = picking.with_user(stock_user).donation_withdrawal_reference
+        self.assertIn(invoice.name, reference)
+
+    def test_create_invoice_returns_every_withdrawal(self):
+        pickings = self._delivery() | self._delivery()
+        invoices = pickings.create_invoice()
+        self.assertEqual(len(invoices), 2)

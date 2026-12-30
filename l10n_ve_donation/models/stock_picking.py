@@ -2,7 +2,7 @@ from ast import literal_eval
 
 from odoo import Command, models, fields, api, _
 from odoo.exceptions import UserError
-from odoo.tools import float_compare
+from odoo.tools import float_compare, float_is_zero
 from odoo.tools.misc import format_amount, format_datetime
 
 
@@ -586,6 +586,23 @@ class StockPicking(models.Model):
                 ("state", "!=", "cancel"),
             ], limit=1)
 
+    donation_withdrawal_reference = fields.Char(
+        string="Donation Withdrawal Reference",
+        compute="_compute_donation_withdrawal_reference",
+        help="Number and control number of the withdrawal document, to show them in the receipt.",
+    )
+
+    @api.depends("donation_withdrawal_move_id")
+    def _compute_donation_withdrawal_reference(self):
+        # sudo: the receipt is printed by stock users, who may not have access
+        # to the accounting documents; they only need the reference of it.
+        for picking in self:
+            move = picking.donation_withdrawal_move_id.sudo()
+            picking.donation_withdrawal_reference = (
+                (move.name or "") + (" / %s" % move.correlative if move.correlative else "")
+                if move else False
+            )
+
     def _is_donation_withdrawal_candidate(self):
         self.ensure_one()
         return bool(
@@ -601,10 +618,35 @@ class StockPicking(models.Model):
         if not withdrawals:
             return super().create_invoice()
         others = self - withdrawals
-        invoice = super(StockPicking, others).create_invoice() if others else self.env["account.move"]
+        invoices = super(StockPicking, others).create_invoice() if others else self.env["account.move"]
+        if self.env.context.get("donation_withdrawal_manual_only"):
+            # The withdrawal document is a fiscal decision of the user (the
+            # button), it is not issued by the invoicing cron.
+            return invoices
         for picking in withdrawals:
-            invoice = picking._create_donation_withdrawal_invoice()
-        return invoice
+            invoices |= picking._create_donation_withdrawal_invoice()
+        return invoices
+
+    def _create_invoices_from_pickings(self):
+        return super(
+            StockPicking, self.with_context(donation_withdrawal_manual_only=True)
+        )._create_invoices_from_pickings()
+
+    @api.depends("move_ids.donation_market_value", "move_ids.state")
+    def _compute_button_visibility(self):
+        """A done donation delivery whose lines have no market value (e.g. it
+        was validated before the value existed) cannot create the withdrawal
+        document: the button would only raise an error."""
+        super()._compute_button_visibility()
+        for picking in self:
+            if not (picking.show_create_invoice and picking._is_donation_withdrawal_candidate()):
+                continue
+            done_moves = picking.move_ids.filtered(lambda m: m.state == "done")
+            if any(
+                float_is_zero(m.donation_market_value, precision_digits=self.env["decimal.precision"].precision_get("Product Price"))
+                for m in done_moves
+            ):
+                picking.show_create_invoice = False
 
     def _get_donation_withdrawal_errors(self):
         """Why the document of the withdrawal cannot be created (empty if it can)."""
@@ -661,7 +703,7 @@ class StockPicking(models.Model):
             raise UserError(_("The delivery has no quantity done to create the withdrawal document."))
         has_vat = any(
             tax.amount
-            for move in self.move_ids
+            for move in self.move_ids.filtered(lambda m: m.state == "done" and m.quantity)
             for tax in move.product_id.with_company(company).taxes_id.filtered(lambda t: t.company_id == company)
         )
         if has_vat and not company.donation_withdrawal_vat_account_id:

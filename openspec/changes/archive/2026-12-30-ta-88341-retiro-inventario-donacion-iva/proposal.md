@@ -18,7 +18,7 @@ La venta de donación (decisión C3) y su nota de crédito automática configura
 
 ## Impact
 
-- **Specs afectadas**: `l10n_ve_donation` (REQ-DON-045 a REQ-DON-048).
+- **Specs afectadas**: `l10n_ve_donation` (REQ-DON-050 a REQ-DON-054) y `l10n_ve_stock_account` (número de guía de la factura).
 - **Datos**: campo nuevo en `stock.move` con valor calculado al actualizar; sin migración de asientos.
 - **Qué ve el usuario**: cada línea de una entrega de donación pide el valor de mercado (no menor que el costo). Después de validar, el botón «Crear factura» emite el documento de retiro. Quien no lo use, no cambia: la salida no va al Libro de Ventas. Requiere las alícuotas de venta en Binaural Settings.
 - **Validación**: pendiente de Producto y Contabilidad.

@@ -1905,3 +1905,101 @@ msgstr ""
 "Al confirmar una venta de donación se crea una nota de crédito que revierte "
 "la factura. Si no está marcado, solo se genera la factura y su cuenta por "
 "cobrar queda abierta."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/account_move.py:0
+msgid "Closing of %s"
+msgstr "Cierre de %s"
+
+#. module: l10n_ve_donation
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.l10n_ve_donation_withdrawal_inherit_l10n_ve_stock_account
+msgid "Debit account of the VAT entry of the inventory withdrawals by donation. It cannot be the output VAT account."
+msgstr "Cuenta del débito del asiento del IVA de los retiros de inventario por donación. No puede ser la cuenta del IVA débito fiscal."
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_account_bank_statement_line__is_donation_withdrawal
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_account_move__is_donation_withdrawal
+msgid "Donation Withdrawal"
+msgstr "Retiro por donación"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_res_company__donation_withdrawal_journal_id
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_res_config_settings__donation_withdrawal_journal_id
+msgid "Donation Withdrawal Journal"
+msgstr "Diario del retiro por donación"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,field_description:l10n_ve_donation.field_stock_picking__donation_withdrawal_reference
+msgid "Donation Withdrawal Reference"
+msgstr "Referencia del retiro por donación"
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,help:l10n_ve_donation.field_res_company__donation_withdrawal_vat_account_id
+#: model:ir.model.fields,help:l10n_ve_donation.field_res_config_settings__donation_withdrawal_vat_account_id
+msgid "Expense account of the VAT of the inventory withdrawals by donation: the debit of the entry of the VAT (the credit is the output VAT account of the sales). It accepts any account type and it cannot be the output VAT account."
+msgstr "Cuenta de gasto del IVA de los retiros de inventario por donación: es el débito del asiento del IVA (el crédito es la cuenta del IVA débito fiscal de las ventas). Acepta cualquier tipo de cuenta y no puede ser la cuenta del IVA débito fiscal."
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,help:l10n_ve_donation.field_stock_picking__donation_withdrawal_move_id
+msgid "Fiscal document (invoice in the name of the company) of the inventory withdrawal by donation of this delivery, if it was created."
+msgstr "Documento fiscal (factura a nombre de la compañía) del retiro de inventario por donación de esta entrega, si fue creado."
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,help:l10n_ve_donation.field_stock_move__donation_market_value
+msgid "Market value per unit, in the unit of measure of the line and in the currency of the company, of the goods of a donation delivery. It is the base of the document of the inventory withdrawal (VAT). It is proposed with the sales price of the product and it cannot be lower than the unit cost. Once set, it only changes by hand."
+msgstr "Valor de mercado por unidad, en la unidad de medida de la línea y en la moneda de la compañía, de los bienes de una entrega por donación. Es la base del documento del retiro de inventario (IVA). Se propone con el precio de venta del producto y no puede ser menor que el costo unitario. Una vez fijado, solo cambia manualmente."
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,help:l10n_ve_donation.field_res_company__donation_withdrawal_journal_id
+#: model:ir.model.fields,help:l10n_ve_donation.field_res_config_settings__donation_withdrawal_journal_id
+#: model_terms:ir.ui.view,arch_db:l10n_ve_donation.l10n_ve_donation_withdrawal_inherit_l10n_ve_stock_account
+msgid "Miscellaneous journal of the closing entry of the inventory withdrawals by donation. Without it, the first miscellaneous journal of the company is used."
+msgstr "Diario de operaciones varias del asiento de cierre de los retiros de inventario por donación. Sin él, se usa el primer diario de operaciones varias de la compañía."
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,help:l10n_ve_donation.field_stock_picking__donation_withdrawal_reference
+msgid "Number and control number of the withdrawal document, to show them in the receipt."
+msgstr "Número y número de control del documento de retiro, para mostrarlos en el recibo."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid "Please configure the income account for the product '%s' or its category."
+msgstr "Configure la cuenta de ingresos del producto '%s' o de su categoría."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid "Please configure the journal from settings"
+msgstr "Configure el diario desde los ajustes"
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid "The delivery already has a withdrawal document: %s."
+msgstr "La entrega ya tiene un documento de retiro: %s."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid "The delivery has no quantity done to create the withdrawal document."
+msgstr "La entrega no tiene cantidad hecha para crear el documento de retiro."
+
+#. module: l10n_ve_donation
+#: model:ir.model.fields,help:l10n_ve_donation.field_account_bank_statement_line__is_donation_withdrawal
+#: model:ir.model.fields,help:l10n_ve_donation.field_account_move__is_donation_withdrawal
+msgid "The document is the inventory withdrawal by donation of a delivery."
+msgstr "El documento es el retiro de inventario por donación de una entrega."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/stock_picking.py:0
+msgid "The donation delivery must be validated to create the withdrawal document."
+msgstr "La entrega por donación debe estar validada para crear el documento de retiro."
+
+#. module: l10n_ve_donation
+#. odoo-python
+#: code:addons/l10n_ve_donation/models/account_move.py:0
+msgid "There is no miscellaneous journal for the closing entry of the withdrawal."
+msgstr "No hay un diario de operaciones varias para el asiento de cierre del retiro."

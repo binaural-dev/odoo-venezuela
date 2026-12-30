@@ -60,6 +60,16 @@ class ResCompany(models.Model):
         "It accepts any account type and it cannot be the output VAT account.",
     )
 
+    donation_withdrawal_journal_id = fields.Many2one(
+        "account.journal",
+        check_company=True,
+        string="Donation Withdrawal Journal",
+        domain="[('type', '=', 'general')]",
+        readonly=False,
+        help="Miscellaneous journal of the closing entry of the inventory withdrawals "
+        "by donation. Without it, the first miscellaneous journal of the company is used.",
+    )
+
     def _get_sales_vat_accounts(self):
         """Accounts of the output VAT (the ones of the tax lines of the sales
         taxes) of the company."""

@@ -565,7 +565,7 @@ class AccountMove(models.Model):
         receivable_lines = self.line_ids.filtered(lambda l: l.display_type == "payment_term")
         product_lines = self.line_ids.filtered(lambda l: l.display_type == "product")
         tax = sum(-l.balance for l in self.line_ids if l.display_type == "tax")
-        journal = self.env["account.journal"].search([
+        journal = company.donation_withdrawal_journal_id or self.env["account.journal"].search([
             ("type", "=", "general"), ("company_id", "=", company.id),
         ], limit=1)
         if not journal:

@@ -86,6 +86,24 @@
                     </div>
                 </div>
             </xpath>
+            <xpath expr="//div[@id='l10n_ve_settings_donation_withdrawal_vat_account_id']" position="after">
+                <div class="col-12 col-lg-6 o_setting_box" id="l10n_ve_settings_donation_withdrawal_journal_id">
+                    <div class="o_setting_left_pane"/>
+                    <div class="o_setting_right_pane">
+                        <label for="donation_withdrawal_journal_id"/>
+                        <div class="text-muted">
+                            Miscellaneous journal of the closing entry of the inventory withdrawals by donation. Without it, the first miscellaneous journal of the company is used.
+                        </div>
+                        <div class="content-group">
+                            <div class="mt16">
+                                <field name="donation_withdrawal_journal_id"
+                                       options="{'no_create': True}"
+                                       domain="[('type', '=', 'general'), ('company_id', '=', company_id)]"/>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </xpath>
         </field>
     </record>
 </odoo>
