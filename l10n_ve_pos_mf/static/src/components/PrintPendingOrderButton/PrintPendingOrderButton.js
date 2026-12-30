@@ -66,7 +66,6 @@ export class PrintPendingOrderButton extends Component {
             // mismo): su verificación compara contadores de la máquina. #85447
             const canPrint = await this.pos._mfResolvePrintVerifications();
             if (order.mf_invoice_number) {
-                this.props.onOrderFiscalized(order.id).catch(() => {});
                 return;
             }
             if (order.mf_print_verification) {
@@ -115,7 +114,7 @@ export class PrintPendingOrderButton extends Component {
                     // resuelve igual antes de la siguiente impresión.
                     this.pos._mfQueuePrintVerification(order, response.verification);
                     try {
-                        await this.orm.call("pos.order", "mf_set_print_verification", [
+                        await this.pos.data.call("pos.order", "mf_set_print_verification", [
                             order.uuid,
                             response.verification,
                         ]);
