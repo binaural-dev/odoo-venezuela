@@ -253,7 +253,7 @@ patch(PosStore.prototype, {
         const productLines = shortages
           .map(
             (shortage) =>
-              `• ${shortage.name}: ${_t("ordered %(requested)s, on hand %(available)s", {
+              `• ${shortage.name}: ${_t("ordered %(requested)s, available %(available)s", {
                 requested: formatQty(shortage.requested),
                 available: formatQty(shortage.available),
               })}`
@@ -270,6 +270,14 @@ patch(PosStore.prototype, {
       }
     }
     return true;
+  },
+
+  /**
+   * Contexto de `check_stock_availability`. Punto de extensión para los
+   * módulos que necesitan más datos de la orden que las cantidades.
+   */
+  _getStockCheckContext(order) {
+    return {};
   },
 
   /**
@@ -291,10 +299,12 @@ patch(PosStore.prototype, {
       return [];
     }
     try {
-      return await this.data.call("pos.config", "check_stock_availability", [
-        [this.config.id],
-        qtyByProduct,
-      ]);
+      return await this.data.call(
+        "pos.config",
+        "check_stock_availability",
+        [[this.config.id], qtyByProduct],
+        { context: this._getStockCheckContext(order) }
+      );
     } catch (error) {
       if (!(error instanceof ConnectionLostError)) {
         throw error;
