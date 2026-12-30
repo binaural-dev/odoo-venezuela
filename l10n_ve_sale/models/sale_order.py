@@ -552,21 +552,10 @@ class SaleOrder(models.Model):
 
     @api.onchange("pricelist_id")
     def _onchange_pricelist_id(self):
-        """
-        Recalculate the prices of the products in the purchase order when the rate changes.
-        """
-        try:
-            record = self if isinstance(self.id, int) else self._origin
-            record._recompute_prices()
-            if self.pricelist_id:
-                record.message_post(
-                    body=_(
-                        "Product prices have been recomputed according to pricelist %s.",
-                        self.pricelist_id._get_html_link(),
-                    )
-                )
-        except Exception:
-            self._recompute_prices()
+        """Recalcula los precios de las lineas del formulario segun la lista
+        elegida. Se trabaja sobre `self` (el registro en pantalla), nunca sobre
+        `self._origin`: un onchange no puede escribir en la orden guardada."""
+        self._recompute_prices()
 
     def _block_valid_confirm(self):
         self.ensure_one()

@@ -1,5 +1,5 @@
 from odoo.tools.float_utils import float_is_zero, float_round
-from odoo import api, models, _
+from odoo import api, fields, models, _
 from odoo.exceptions import ValidationError
 from odoo.tools.misc import formatLang
 
@@ -23,89 +23,6 @@ class AccountTax(models.Model):
             lambda l: (set(l.tax_ids.ids) & involved_tax_ids)
             or (set(l.tax_ids.children_tax_ids.ids) & involved_tax_ids)
         )
-
-    @api.model
-    def _fix_base_amount_for_multi_currency(self, res, record):
-        """Corrige `base_amount` cuando la moneda del documento difiere de la
-        de la compañía. El mecanismo de "real portion" corrige `line.balance`
-        pero no `line.currency_rate`, así que el cómputo del core para
-        `base_amount` difiere del balance real corregido por la unidad de
-        redondeo de la moneda. Redistribuye la diferencia proporcionalmente
-        entre subtotales y grupos de impuesto."""
-        if record._name != 'account.move' or not record.is_invoice(include_receipts=True):
-            return
-        if not record.currency_id or not record.company_id.currency_id:
-            return
-        if record.currency_id == record.company_id.currency_id:
-            return
-        product_lines = record.line_ids.filtered(
-            lambda l: l.display_type == 'product' and not l.tax_repartition_line_id
-        )
-        if not product_lines:
-            return
-        cc = record.company_id.currency_id
-        sign = record.direction_sign
-        correct_base = cc.round(sum(product_lines.mapped('balance')) * sign)
-        diff = cc.round(correct_base - res.get('base_amount', 0.0))
-        if cc.is_zero(diff):
-            return
-        res['base_amount'] = correct_base
-        res['total_amount'] = cc.round(res.get('total_amount', 0.0) + diff)
-        subtotals = res.get('subtotals', [])
-        if not subtotals:
-            return
-        total_sub_base = sum(s.get('base_amount', 0.0) for s in subtotals)
-        if cc.is_zero(total_sub_base):
-            return
-        remaining_diff = diff
-        n_sub = len(subtotals)
-        for i, subtotal in enumerate(subtotals):
-            if i < n_sub - 1:
-                ratio = subtotal.get('base_amount', 0.0) / total_sub_base
-                share = cc.round(ratio * diff)
-                subtotal['base_amount'] = subtotal.get('base_amount', 0.0) + share
-                subtotal['total_amount'] = subtotal.get('total_amount', 0.0) + share
-                remaining_diff -= share
-            else:
-                subtotal['base_amount'] = subtotal.get('base_amount', 0.0) + remaining_diff
-                subtotal['total_amount'] = subtotal.get('total_amount', 0.0) + remaining_diff
-            # Sync each tax group's base_amount with the REAL balance of ITS
-            # OWN product lines, not a proportional split of the aggregate
-            # diff -- that only guarantees the subtotal matches, not each
-            # individual group (confirmed off-by-a-cent on a real invoice).
-            tax_groups = subtotal.get('tax_groups', [])
-            if not tax_groups:
-                continue
-            tg_total = sum(tg.get('base_amount', 0.0) for tg in tax_groups)
-            if cc.is_zero(tg_total):
-                continue
-            # Every group (including the last) is priced from its OWN
-            # `tg_lines`' real balance -- not a "last group takes the
-            # remainder" special case. That remainder was only valid
-            # under the assumption that `subtotal['base_amount']` equals
-            # the sum of every OTHER group's own-lines base, which breaks
-            # in two real scenarios (code review, PR tax-totals-base-per-
-            # group): an untaxed product line still contributes to
-            # `subtotal['base_amount']` (summed from ALL product lines)
-            # but is never matched by any group's `tg_lines` -- with a
-            # single tax group, that group IS "the last one" by
-            # construction and the stray balance leaked into it; and a
-            # line taxed by two distinct groups legitimately contributes
-            # its full balance to BOTH groups' `tg_lines` (same base,
-            # two different taxes), which the remainder math read as
-            # double-counted, landing the last group at 0 or negative.
-            for tg in tax_groups:
-                tg_lines = self._get_tax_group_product_lines(product_lines, tg)
-                if tg_lines:
-                    tg_base = cc.round(sum(tg_lines.mapped('balance')) * sign)
-                else:
-                    # Fallback: couldn't identify this group's own lines
-                    # (exotic tax setup) -- keep the old proportional split.
-                    tg_ratio = tg.get('base_amount', 0.0) / tg_total
-                    tg_base = cc.round(tg_ratio * subtotal['base_amount'])
-                tg['base_amount'] = tg_base
-                tg['display_base_amount'] = tg_base
-                tg['total_amount'] = cc.round(tg.get('tax_amount', 0.0) + tg_base)
 
     @api.model
     def _fix_tax_amount_for_round_per_line(self, res, record, company):
@@ -273,15 +190,111 @@ class AccountTax(models.Model):
     @api.model
     def _round_base_lines_tax_details(self, base_lines, company, tax_lines=None):
         super()._round_base_lines_tax_details(base_lines, company, tax_lines=tax_lines)
-        for base_line in base_lines:
-            record = base_line.get('record')
-            if isinstance(record, models.BaseModel) and record._name in self._PRICE_INCLUDED_ORDER_LINE_MODELS:
-                self._apply_price_included_order_line_split(base_line, company)
+        doc_lines = [base_line for base_line in base_lines if self._l10n_ve_is_document_line(base_line)]
+        for base_line in doc_lines:
+            self._apply_price_included_line_split(base_line, company)
+        # Con `tax_lines` los impuestos son los de los apuntes ya registrados
+        # (o editados a mano): solo se convierte la base.
+        self._apply_tax_on_company_base(doc_lines, company, convert_taxes=not tax_lines)
 
     @api.model
-    def _apply_price_included_order_line_split(self, base_line, company):
-        """Aplica la regla del IVA incluido a una linea de orden ya redondeada
-        por el nucleo."""
+    def _l10n_ve_is_document_line(self, base_line):
+        """Linea de venta, de compra o de factura en la moneda de su documento
+        (no la copia en moneda alterna que arma la factura)."""
+        record = base_line.get('record')
+        if not isinstance(record, models.BaseModel) or base_line.get('_l10n_ve_foreign'):
+            return False
+        # La edicion de la conciliacion bancaria arma lineas con apuntes ya borrados.
+        if not record.exists():
+            return False
+        if record._name == 'account.move.line':
+            return record.move_id.is_invoice(include_receipts=True)
+        return record._name in self._PRICE_INCLUDED_ORDER_LINE_MODELS
+
+    @api.model
+    def _apply_tax_on_company_base(self, base_lines, company, convert_taxes=True):
+        """Unica regla de los importes en moneda de la compania de un documento
+        en otra moneda (venta, compra y factura): la base de cada linea se
+        convierte ya redondeada en la moneda del documento y el impuesto se
+        calcula sobre esa base convertida. Con Global se redondea la suma de
+        cada impuesto y la diferencia va a la linea de mayor base. Los
+        impuestos incluidos en el precio los resuelve
+        `_apply_price_included_line_split`."""
+        cc = company.currency_id
+        globally = company.tax_calculation_rounding_method == 'round_globally'
+        fixed_in_company_currency = company.account_fiscal_country_id.code == 'VE'
+        groups = {}
+        for base_line in base_lines:
+            record = base_line['record']
+            tax_details = base_line['tax_details']
+            taxes_data = tax_details['taxes_data']
+            # La tasa de la factura: la de la linea puede estar desactualizada
+            # mientras se recalcula.
+            rate = record.move_id.invoice_currency_rate if record._name == 'account.move.line' else base_line['rate']
+            if (
+                base_line['currency_id'] == cc
+                or not rate
+                or base_line.get('manual_tax_amounts')
+                or any(tax_data['is_reverse_charge'] or tax_data['tax'].price_include for tax_data in taxes_data)
+            ):
+                continue
+            base = cc.round((
+                tax_details['total_excluded_currency']
+                + tax_details.get('delta_total_excluded_currency', 0.0)
+            ) / rate)
+            tax_details['total_excluded'] = base
+            tax_details['delta_total_excluded'] = 0.0
+            total = base
+            chained = 0.0
+            for tax_data in taxes_data:
+                tax = tax_data['tax']
+                tax_data['base_amount'] = cc.round(base + chained)
+                if convert_taxes:
+                    if tax.amount_type == 'percent':
+                        amount = tax_data['base_amount'] * tax.amount / 100.0
+                    elif tax.amount_type == 'fixed' and fixed_in_company_currency:
+                        # A fixed tax is already in company currency (ticket
+                        # #17379): it comes from the quantity, as in the entry
+                        # (`account.move._l10n_ve_get_fixed_tax_amounts`). Going
+                        # through the document currency loses cents.
+                        sign = -1 if base_line['price_unit'] < 0.0 else 1
+                        amount = sign * base_line['quantity'] * tax.amount
+                    else:
+                        amount = tax_data['tax_amount_currency'] / rate
+                    tax_data['tax_amount'] = cc.round(amount)
+                total += tax_data['tax_amount']
+                if tax.include_base_amount:
+                    chained += tax_data['tax_amount']
+                if convert_taxes and globally and tax.amount_type == 'percent':
+                    groups.setdefault(self._l10n_ve_tax_line_key(base_line, tax), []).append(
+                        (tax_data['base_amount'], tax_data, tax_details))
+            tax_details['total_included'] = cc.round(total)
+        for items in groups.values():
+            tax = items[0][1]['tax']
+            expected = cc.round(sum(item[0] for item in items) * tax.amount / 100.0)
+            delta = cc.round(expected - sum(item[1]['tax_amount'] for item in items))
+            if not cc.is_zero(delta):
+                _base, tax_data, tax_details = max(items, key=lambda item: abs(item[0]))
+                tax_data['tax_amount'] = cc.round(tax_data['tax_amount'] + delta)
+                tax_details['total_included'] = cc.round(tax_details['total_included'] + delta)
+
+    @api.model
+    def _l10n_ve_tax_line_key(self, base_line, tax):
+        """Agrupacion del redondeo global: una por linea de impuesto de la
+        factura (el nucleo las separa por analitica y por cuenta)."""
+        rep_lines = tax.invoice_repartition_line_ids.filtered(lambda r: r.repartition_type == 'tax')
+        analytic = tax.analytic or not all(rep_lines.mapped('use_in_tax_closing'))
+        account = base_line.get('account_id')
+        return (
+            tax.id,
+            str(base_line.get('analytic_distribution') or '') if analytic else '',
+            account.id if account and not all(rep_lines.mapped('account_id')) else False,
+        )
+
+    @api.model
+    def _apply_price_included_line_split(self, base_line, company):
+        """Aplica la regla del IVA incluido a una linea de venta, compra o
+        factura ya redondeada por el nucleo."""
         tax_details = base_line['tax_details']
         taxes_data = tax_details.get('taxes_data') or []
         if base_line.get('manual_tax_amounts') or not taxes_data or any(
@@ -291,10 +304,22 @@ class AccountTax(models.Model):
         taxes = self.browse([tax_data['tax'].id for tax_data in taxes_data])
         if not taxes._l10n_ve_is_simple_price_included():
             return
-        for suffix, currency in (('_currency', base_line['currency_id']), ('', company.currency_id)):
-            raw_included = tax_details[f'raw_total_excluded{suffix}'] + sum(
-                tax_data[f'raw_tax_amount{suffix}'] for tax_data in taxes_data
-            )
+        # precio x cantidad sin redondeo previo, igual que
+        # `account.move.line._price_included_split`: con "Por linea" el nucleo
+        # entrega los `raw_*` ya redondeados en la moneda del documento.
+        raw_document = (
+            base_line['price_unit'] * base_line['quantity']
+            * (1 - (base_line.get('discount') or 0.0) / 100.0)
+        )
+        record = base_line['record']
+        rate = record.move_id.invoice_currency_rate if record._name == 'account.move.line' else base_line['rate']
+        rate = rate or 1.0
+        if base_line['currency_id'] == company.currency_id:
+            rate = 1.0
+        for suffix, currency, raw_included in (
+            ('_currency', base_line['currency_id'], raw_document),
+            ('', company.currency_id, raw_document / rate),
+        ):
             base, included = taxes._l10n_ve_price_included_split(raw_included, currency)
             tax_details[f'total_excluded{suffix}'] = base
             tax_details[f'delta_total_excluded{suffix}'] = 0.0
@@ -397,129 +422,6 @@ class AccountTax(models.Model):
             _set_tax_amount(vals.get('tax_repartition_line_id'), to_update)
 
     @api.model
-    def _fix_base_amount_from_real_lines(self, res, record, company):
-        """Con `round_globally` e impuestos incluidos en el precio, el IVA del
-        widget sale de las líneas de impuesto reales (por línea) pero la base
-        la calcula el núcleo con redondeo global: el total del widget queda
-        0,01 distinto del asiento. Se recalculan las bases desde las líneas de
-        producto reales (documento y moneda de la compañía)."""
-        if record._name != 'account.move' or not record.is_invoice(include_receipts=True):
-            return
-        if isinstance(record.id, api.NewId):
-            return
-        real_tax_lines = record.line_ids.filtered(lambda l: l.display_type == 'tax')
-        if not any(t.price_include and not t.include_base_amount for t in real_tax_lines.tax_line_id):
-            return
-        sign = record.direction_sign
-        doc, cc = record.currency_id, company.currency_id
-        products = record.line_ids.filtered(lambda l: l.display_type == 'product' and not l.tax_repartition_line_id)
-
-        def sums(lines):
-            return (
-                doc.round(sum(lines.mapped('amount_currency')) * sign),
-                cc.round(sum(lines.mapped('balance')) * sign),
-            )
-
-        all_doc, all_company = sums(products)
-        if doc == cc:
-            all_company = all_doc
-        # Cada subtotal parte del total del anterior (grupos con `preceding_subtotal`).
-        running_doc, running_company = all_doc, all_company
-        for subtotal in res.get('subtotals', []):
-            subtotal_tax_doc = subtotal_tax_company = 0.0
-            for group in subtotal.get('tax_groups', []):
-                group_lines = self._get_tax_group_product_lines(products, group)
-                if group_lines:
-                    base_doc, base_company = sums(group_lines)
-                    if doc == cc:
-                        base_company = base_doc
-                    group['base_amount_currency'] = group['display_base_amount_currency'] = base_doc
-                    group['base_amount'] = group['display_base_amount'] = base_company
-                subtotal_tax_doc += group.get('tax_amount_currency', 0.0)
-                subtotal_tax_company += group.get('tax_amount', 0.0)
-                group['total_amount_currency'] = doc.round(
-                    group['base_amount_currency'] + group.get('tax_amount_currency', 0.0)
-                )
-            subtotal['base_amount_currency'] = running_doc
-            subtotal['base_amount'] = running_company
-            running_doc = doc.round(running_doc + subtotal_tax_doc)
-            running_company = cc.round(running_company + subtotal_tax_company)
-            subtotal['total_amount_currency'] = running_doc
-            subtotal['total_amount'] = running_company
-        res['base_amount_currency'] = all_doc
-        res['base_amount'] = all_company
-        res['total_amount_currency'] = running_doc
-        res['total_amount'] = running_company
-
-    @api.model
-    def _fix_price_included_summary_from_base_lines(self, res, base_lines, record):
-        """Registro virtual (onchange) o factura sin líneas de impuesto todavía: el
-        IVA incluido del resumen se calcula línea por línea, igual que lo hace
-        `_sync_tax_lines` con las líneas reales.
-
-        Con Global, el núcleo reparte el centavo del redondeo del IVA incluido entre
-        las líneas (3,57 en vez de 1,79 + 1,79 = 3,58). El cliente reenvía ese JSON al
-        guardar y `_inverse_tax_totals` lo interpreta como una edición manual del
-        IVA: escribe 3,57 en la línea de impuesto y el saldo en bolívares sale de
-        ahí (3,57 × tasa) en lugar de calcularse sobre la base en bolívares."""
-        if record._name != 'account.move' or not record.is_invoice(include_receipts=True):
-            return
-        if not isinstance(record.id, api.NewId) and record.line_ids.filtered(lambda l: l.display_type == 'tax'):
-            return
-        currency = record.currency_id
-        group_delta = {}
-        total_base_delta = 0.0
-        for base_line in base_lines:
-            taxes = base_line['tax_ids']
-            if not taxes or any(
-                t.amount_type != 'percent' or not t.price_include or t.include_base_amount
-                for t in taxes
-            ):
-                continue
-            details = base_line['tax_details']
-            total_rate = sum(taxes.mapped('amount'))
-            if float_is_zero(total_rate, precision_digits=4):
-                continue
-            raw = base_line['price_unit'] * base_line['quantity'] * (1 - (base_line.get('discount') or 0.0) / 100.0)
-            base = currency.round(raw / (1 + total_rate / 100.0))
-            tax_total = currency.round(raw) - base
-            total_base_delta += base - (
-                details['total_excluded_currency'] + details.get('delta_total_excluded_currency', 0.0)
-            )
-            core_by_tax = {d['tax'].id: d for d in details['taxes_data']}
-            for tax in taxes:
-                core = core_by_tax.get(tax.id)
-                if not core:
-                    continue
-                delta = group_delta.setdefault(tax.tax_group_id.id, [0.0, 0.0])
-                delta[0] += currency.round(tax_total * tax.amount / total_rate) - core['tax_amount_currency']
-                delta[1] += base - core['base_amount_currency']
-        if not group_delta:
-            return
-        for subtotal in res.get('subtotals', []):
-            for group in subtotal.get('tax_groups', []):
-                delta = group_delta.get(group['id'])
-                if delta:
-                    group['tax_amount_currency'] = currency.round(group['tax_amount_currency'] + delta[0])
-                    group['base_amount_currency'] = currency.round(group['base_amount_currency'] + delta[1])
-                    group['display_base_amount_currency'] = currency.round(
-                        group['display_base_amount_currency'] + delta[1]
-                    )
-        # Cada subtotal parte del total del anterior (grupos con `preceding_subtotal`).
-        running = currency.round(res['base_amount_currency'] + total_base_delta)
-        tax_amount = 0.0
-        res['base_amount_currency'] = running
-        for subtotal in res.get('subtotals', []):
-            subtotal_tax = sum(g['tax_amount_currency'] for g in subtotal.get('tax_groups', []))
-            subtotal['base_amount_currency'] = running
-            subtotal['tax_amount_currency'] = currency.round(subtotal_tax)
-            running = currency.round(running + subtotal_tax)
-            subtotal['total_amount_currency'] = running
-            tax_amount += subtotal_tax
-        res['tax_amount_currency'] = currency.round(tax_amount)
-        res['total_amount_currency'] = running
-
-    @api.model
     def _fix_foreign_summary_from_lines(self, foreign_res, record):
         """El alterno del widget se calculaba por separado con el motor del
         núcleo sobre `foreign_price`, mientras que los apuntes toman el alterno
@@ -557,6 +459,112 @@ class AccountTax(models.Model):
             subtotal['tax_amount_currency'] = fc.round(subtotal_tax)
             running = fc.round(running + subtotal_tax)
             subtotal['total_amount_currency'] = running
+
+    @api.model
+    def _l10n_ve_foreign_summary_from_document(self, foreign_res, res):
+        """Documento en la moneda alterna: sus montos alternos son los del
+        propio documento (el monto alterno de sus apuntes es su
+        `amount_currency`)."""
+        keys = ('base_amount_currency', 'tax_amount_currency')
+        for key in (*keys, 'total_amount_currency'):
+            foreign_res[key] = res[key]
+        for foreign_subtotal, subtotal in zip(foreign_res.get('subtotals', []), res.get('subtotals', [])):
+            for key in keys:
+                foreign_subtotal[key] = subtotal[key]
+            foreign_subtotal['total_amount_currency'] = (
+                subtotal['base_amount_currency'] + subtotal['tax_amount_currency'])
+            for foreign_group, group in zip(foreign_subtotal.get('tax_groups', []), subtotal.get('tax_groups', [])):
+                for key in (*keys, 'display_base_amount_currency'):
+                    foreign_group[key] = group[key]
+
+    @api.model
+    def _l10n_ve_converted_foreign_taxes(self, company, base_lines, foreign_lines, date):
+        """IVA alterno por grupo que el asiento toma de la moneda de la compania.
+
+        `account.move._sync_tax_lines` usa, por cada apunte de impuesto, el
+        calculo alterno. Con redondeo por linea, si este da cero no genera linea
+        y entonces convierte el impuesto de ese apunte en moneda de la compania.
+        Con redondeo global la linea existe (el cero se conserva).
+        """
+        if company.tax_calculation_rounding_method == 'round_globally':
+            return {}
+
+        def totals(lines, field):
+            amounts = {}
+            for base_line in lines:
+                tax_details = base_line.get('tax_details') or {}
+                for tax_data in tax_details.get('taxes_data') or []:
+                    key = self._l10n_ve_tax_line_key(base_line, tax_data['tax'])
+                    amounts[key] = amounts.get(key, 0.0) + tax_data[field]
+            return amounts
+
+        fc, cc = company.foreign_currency_id, company.currency_id
+        foreign = totals(foreign_lines, 'tax_amount_currency')
+        converted = {}
+        for key, amount in totals(base_lines, 'tax_amount').items():
+            if fc.is_zero(foreign.get(key, 0.0)):
+                group_id = self.browse(key[0]).tax_group_id.id
+                converted[group_id] = converted.get(group_id, 0.0) + cc._convert(amount, fc, company, date)
+        return converted
+
+    @api.model
+    def _l10n_ve_foreign_summary_from_base_lines(
+        self, foreign_res, res, record, company, base_lines, foreign_lines, date
+    ):
+        """Montos alternos de una orden, o de una factura sin guardar, armados
+        como los de la factura guardada: la base se suma linea por linea (sin repartir el centavo del
+        redondeo global), no hay impuesto alterno donde el documento no tiene
+        impuesto y, en una tercera moneda, el total es la conversion del total
+        del documento (`account.move._distribute_foreign_pt_residual`)."""
+        fc = company.foreign_currency_id
+        lines = [
+            (
+                set(line['tax_ids'].flatten_taxes_hierarchy().tax_group_id.ids),
+                line['tax_details']['total_excluded_currency'],
+            )
+            for line in foreign_lines
+        ]
+        base_total = fc.round(sum(base for _groups, base in lines))
+        converted = self._l10n_ve_converted_foreign_taxes(company, base_lines, foreign_lines, date)
+        groups = []
+        for foreign_subtotal, subtotal in zip(foreign_res.get('subtotals', []), res.get('subtotals', [])):
+            for foreign_group, group in zip(foreign_subtotal.get('tax_groups', []), subtotal.get('tax_groups', [])):
+                base = fc.round(sum(base for ids, base in lines if foreign_group['id'] in ids))
+                foreign_group['base_amount_currency'] = foreign_group['display_base_amount_currency'] = base
+                if not group['tax_amount_currency'] and not group['tax_amount']:
+                    foreign_group['tax_amount_currency'] = 0.0
+                else:
+                    foreign_group['tax_amount_currency'] = fc.round(
+                        foreign_group['tax_amount_currency'] + converted.get(foreign_group['id'], 0.0))
+                groups.append(foreign_group)
+        tax_total = fc.round(sum(group['tax_amount_currency'] for group in groups))
+        if record.currency_id != company.currency_id and lines:
+            difference = fc.round(record.currency_id._convert(
+                res['total_amount_currency'], fc, company, date
+            ) - base_total - tax_total)
+            if not fc.is_zero(difference):
+                # Como en la factura: al apunte (base o impuesto) de mayor monto.
+                largest_ids, largest_base = max(lines, key=lambda line: abs(line[1]))
+                largest_tax = max(groups, key=lambda g: abs(g['tax_amount_currency']), default=None)
+                if largest_tax and abs(largest_tax['tax_amount_currency']) > abs(largest_base):
+                    largest_tax['tax_amount_currency'] = fc.round(largest_tax['tax_amount_currency'] + difference)
+                    tax_total = fc.round(tax_total + difference)
+                else:
+                    for group in groups:
+                        if group['id'] in largest_ids:
+                            group['base_amount_currency'] = group['display_base_amount_currency'] = fc.round(
+                                group['base_amount_currency'] + difference)
+                    base_total = fc.round(base_total + difference)
+        running = base_total
+        for subtotal in foreign_res.get('subtotals', []):
+            subtotal_tax = fc.round(sum(g['tax_amount_currency'] for g in subtotal.get('tax_groups', [])))
+            subtotal['base_amount_currency'] = running
+            subtotal['tax_amount_currency'] = subtotal_tax
+            running = fc.round(running + subtotal_tax)
+            subtotal['total_amount_currency'] = running
+        foreign_res['base_amount_currency'] = base_total
+        foreign_res['tax_amount_currency'] = tax_total
+        foreign_res['total_amount_currency'] = fc.round(base_total + tax_total)
 
     @api.model
     def _get_tax_totals_summary(
@@ -616,10 +624,7 @@ class AccountTax(models.Model):
         if not record:
             return res
 
-        self._fix_base_amount_for_multi_currency(res, record)
         self._fix_tax_amount_for_round_per_line(res, record, company)
-        self._fix_base_amount_from_real_lines(res, record, company)
-        self._fix_price_included_summary_from_base_lines(res, base_lines, record)
 
         currency_id = company.currency_id or False
         foreign_currency_id = company.foreign_currency_id or False
@@ -674,9 +679,24 @@ class AccountTax(models.Model):
                 for line in record.order_line
                 if hasattr(line, '_prepare_foreign_base_line_for_taxes_computation')
             ]
-            
+            for base_line in foreign_lines:
+                base_line['_l10n_ve_foreign'] = True
+
             self._add_tax_details_in_base_lines(foreign_lines, company_id)
             self._round_base_lines_tax_details(foreign_lines, company_id)
+        # Sin asiento todavia (orden, o factura en el formulario sin guardar):
+        # el alterno se arma como quedara al guardar.
+        is_order = record._name in ('sale.order', 'purchase.order')
+        is_unsaved_invoice = (
+            record._name == 'account.move'
+            and isinstance(record.id, api.NewId)
+            and record.is_invoice(include_receipts=True)
+        )
+        # Igual que el asiento: el IVA incluido alterno solo se separa linea por
+        # linea con redondeo global (`_prepare_tax_lines`).
+        if (is_order or is_unsaved_invoice) and company.tax_calculation_rounding_method == 'round_globally':
+            for base_line in foreign_lines:
+                self._apply_price_included_line_split(base_line, company)
         foreign_res = super()._get_tax_totals_summary(
             foreign_lines,
             foreign_currency_id,
@@ -684,6 +704,20 @@ class AccountTax(models.Model):
             cash_rounding
         )
         self._fix_foreign_summary_from_lines(foreign_res, record)
+        if (is_order or is_unsaved_invoice) and company.foreign_currency_id:
+            if record.currency_id == company.foreign_currency_id:
+                self._l10n_ve_foreign_summary_from_document(foreign_res, res)
+            else:
+                date = (
+                    (
+                        ('foreign_rate_date' in record._fields and record.foreign_rate_date)
+                        or fields.Date.context_today(record, record.date_order)
+                    )
+                    if is_order
+                    else record.invoice_date or fields.Date.context_today(record)
+                )
+                self._l10n_ve_foreign_summary_from_base_lines(
+                    foreign_res, res, record, company, base_lines, foreign_lines, date)
         #amounts in foreign currency
         res['foreign_currency_id'] = foreign_res['currency_id']
         res['ves_currency_id'] = company.currency_id.id
@@ -884,6 +918,64 @@ class AccountTax(models.Model):
             res["discount"] = record._get_effective_discount_percent()
         return res
 
+    # ------------------------------------------------------------------
+    # Fixed taxes: the amount is always expressed in the company currency
+    # ------------------------------------------------------------------
+
+    def _eval_tax_amount_fixed_amount(self, batch, raw_base, evaluation_context):
+        # EXTENDS 'account'
+        amount = super()._eval_tax_amount_fixed_amount(batch, raw_base, evaluation_context)
+        if self.amount_type != "fixed" or amount is None:
+            return amount
+        return amount * self.env.context.get("l10n_ve_fixed_tax_rate", 1.0)
+
+    @api.model
+    def _add_tax_details_in_base_line(self, base_line, company, rounding_method=None):
+        # EXTENDS 'account'
+        # Core reads the amount of a fixed tax as expressed in the currency of
+        # the base line. Here it is always in the company currency, so it is
+        # converted with the rate of the document (ticket #17379).
+        if company.account_fiscal_country_id.code != "VE":
+            return super()._add_tax_details_in_base_line(base_line, company, rounding_method=rounding_method)
+
+        if base_line["currency_id"] == company.currency_id:
+            rate = 1.0
+        else:
+            # Alternate currency base lines give the rate explicitly, because
+            # their 'rate' is not relative to the company currency.
+            rate = (
+                base_line.get("l10n_ve_fixed_tax_rate")
+                or self.env.context.get("l10n_ve_fixed_tax_rate")
+                or base_line["rate"]
+            )
+        taxes = base_line["tax_ids"]
+        base_line["tax_ids"] = taxes.with_context(l10n_ve_fixed_tax_rate=rate)
+        try:
+            return super()._add_tax_details_in_base_line(base_line, company, rounding_method=rounding_method)
+        finally:
+            base_line["tax_ids"] = taxes
+
+    @api.model
+    def _l10n_ve_get_foreign_fixed_tax_rate(self, company, currency, rate, date):
+        """Units of alternate currency per unit of company currency, used to
+        express a fixed tax in the alternate currency.
+
+        :param company:  The company of the document.
+        :param currency: The currency of the document.
+        :param rate:     Units of `currency` per unit of company currency.
+        :param date:     The date of the alternate rate of the document.
+        """
+        foreign_currency = company.foreign_currency_id
+        if not foreign_currency:
+            return 1.0
+        if currency == foreign_currency:
+            # The document rate, which may have been set by hand.
+            return rate or 1.0
+        # Same conversion as the alternate price of the line.
+        return company.currency_id._convert(
+            1.0, foreign_currency, company, date or fields.Date.context_today(self), round=False
+        )
+
     @api.model
     def _prepare_foreign_base_line_for_taxes_computation(self, record, **kwargs):
         """ Convert any representation of a business object ('record') into a base line being a python
@@ -900,6 +992,18 @@ class AccountTax(models.Model):
         """
         def load(field, fallback, from_base_line=False):
             return self._get_base_line_field_value_from_record(record, field, kwargs, fallback, from_base_line=from_base_line)
+
+        # Sale and purchase order lines: `currency_id` and `rate` come with the
+        # values of the order currency.
+        order = getattr(record, 'order_id', None)
+        if order and 'l10n_ve_fixed_tax_rate' not in kwargs:
+            kwargs['l10n_ve_fixed_tax_rate'] = self._l10n_ve_get_foreign_fixed_tax_rate(
+                order.company_id,
+                kwargs.get('currency_id') or order.currency_id,
+                kwargs.get('rate'),
+                ('foreign_rate_date' in order._fields and order.foreign_rate_date)
+                or (order.date_order and fields.Date.context_today(order, order.date_order)),
+            )
 
         currency = (
             load('foreign_currency_id', None)

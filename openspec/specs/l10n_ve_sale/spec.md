@@ -180,6 +180,15 @@ Cada línea (`sale.order.line`) DEBE (MUST) calcular `foreign_price`: si la mone
 - **WHEN** una orden en VES con IVA incluido se factura
 - **THEN** `foreign_untaxed_total` y `foreign_total_billed` de la orden coinciden con la base y el total alternos de la factura (`test_09`)
 
+### Requirement: Cambiar la lista de precios no modifica la orden guardada
+
+El `onchange` de `pricelist_id` DEBE (MUST) recalcular los precios sobre el formulario en edición y no escribir en la orden guardada ni publicar mensajes antes de guardar.
+
+#### Scenario: Cambio de lista de precios sin guardar
+
+- **WHEN** se cambia la lista de precios de una orden guardada y no se guarda
+- **THEN** la orden en base de datos conserva sus precios (`test_12`)
+
 ### Requirement: Recalculo de precio unitario al cambiar la moneda de la orden
 
 El cómputo de `price_unit` de la línea DEBE (MUST) dispararse también al cambiar `order_id.currency_id`, preservando sin recalcular las líneas con precio fijado manualmente (`technical_price_unit` distinto de `price_unit`, salvo contexto `force_price_recomputation`), las líneas con cantidad ya facturada (`qty_invoiced > 0`) y las líneas de gasto con política de costo.
@@ -469,3 +478,13 @@ El formulario de `sale.order` DEBE (MUST) mostrar, debajo del widget de totales 
 - **GIVEN** una orden en USD por 10,00
 - **WHEN** se abre el formulario de la orden
 - **THEN** debajo de los totales en USD se ven los totales en VES (3.800,00) (`test_alternate_totals_block`)
+
+### Requirement: Impuesto fijo en el subtotal alterno de la orden
+
+Los montos alternos de la orden de venta SHALL convertir el impuesto fijo desde la moneda de la compañía con la tasa de la orden, igual que su factura.
+
+#### Scenario: Orden en moneda extranjera y su factura
+
+- **GIVEN** un impuesto fijo de 100 Bs y una orden en USD o EUR
+- **WHEN** se confirma y se factura
+- **THEN** la orden y la factura muestran el mismo impuesto fijo en Bs, en la moneda del documento y en la alterna (`test_fixed_tax_currency_sale`)

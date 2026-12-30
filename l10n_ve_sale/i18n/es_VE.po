@@ -427,14 +427,6 @@ msgid "Pricelist Rule"
 msgstr "Regla de la lista de precios"
 
 #. module: l10n_ve_sale
-#. odoo-python
-#: code:addons/l10n_ve_sale/models/sale_order.py:0
-msgid "Product prices have been recomputed according to pricelist %s."
-msgstr ""
-"Se han vuelto a calcular los precios de los productos según la lista de "
-"precios %s."
-
-#. module: l10n_ve_sale
 #: model:ir.model.fields,help:l10n_ve_sale.field_sale_order__foreign_inverse_rate
 #: model:ir.model.fields,help:l10n_ve_sale.field_sale_order_line__foreign_inverse_rate
 msgid ""

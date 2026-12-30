@@ -664,22 +664,11 @@ class AccountMove(models.Model):
                 and move.tax_totals
             ):
                 continue
-            fc = move.company_id.foreign_currency_id
-            if (
-                move.currency_id
-                and move.currency_id != move.company_id.currency_id
-                and move.currency_id != fc
-            ):
-                move.foreign_untaxed_total = move.currency_id._convert(
-                    move.amount_untaxed,
-                    fc,
-                    move.company_id,
-                    move.invoice_date or fields.Date.context_today(move),
-                )
-            else:
-                move.foreign_untaxed_total = move.tax_totals.get(
-                    "base_amount_foreign_currency", 0
-                )
+            # Una sola via, como foreign_total_billed: tax_totals, tambien con
+            # el documento en una tercera moneda.
+            move.foreign_untaxed_total = move.tax_totals.get(
+                "base_amount_foreign_currency", 0
+            )
          
     @api.depends('currency_id', 'invoice_date', 'invoice_currency_rate', 'foreign_rate')
     def _compute_move_currency_to_company_currency_rate(self):
@@ -987,6 +976,7 @@ class AccountMove(models.Model):
             marks = self.env.cr.cache.setdefault("_pricelist_partner_changed", set())
             marks.update(move.id for move in self if move.partner_id.id != vals["partner_id"])
         res = super().write(vals)
+        
         for move in self:
             if (
                 vals.get("foreign_rate", False)
@@ -1942,6 +1932,8 @@ class AccountMove(models.Model):
                 .filtered(lambda line: line.display_type == 'rounding' and not line.tax_repartition_line_id)
             # Rounding lines
             base_lines += [self._prepare_cash_rounding_foreign_base_line_for_taxes_computation(line) for line in cash_rounding_amls]
+            for base_line in base_lines:
+                base_line['_l10n_ve_foreign'] = True
             AccountTax._add_tax_details_in_base_lines(base_lines, self.company_id)
             tax_amls = self.line_ids.filtered('tax_repartition_line_id')
             tax_lines = [self._prepare_tax_line_for_taxes_computation(tax_line) for tax_line in tax_amls]
@@ -1949,6 +1941,8 @@ class AccountMove(models.Model):
         else:
             # The move is not stored yet so the only thing we have is the invoice lines.
             base_lines += self._prepare_epd_base_lines_for_taxes_computation_from_base_lines(base_amls)
+            for base_line in base_lines:
+                base_line['_l10n_ve_foreign'] = True
             AccountTax._add_tax_details_in_base_lines(base_lines, self.company_id)
             AccountTax._round_base_lines_tax_details(base_lines, self.company_id)
         return base_lines, tax_lines
@@ -1989,6 +1983,7 @@ class AccountMove(models.Model):
             rate=rate,
             sign=sign,
             special_mode=False if is_invoice else 'total_excluded',
+            l10n_ve_fixed_tax_rate=product_line._get_foreign_fixed_tax_rate(),
         )
 
     def _prepare_epd_foreign_base_line_for_taxes_computation(self, epd_line):
@@ -2067,6 +2062,67 @@ class AccountMove(models.Model):
         resynchronize the journal items. Extend it from other modules that
         alter the line amounts through a field of their own."""
         return ['price_unit', 'quantity', 'discount']
+
+    def _l10n_ve_get_fixed_tax_amounts(self, repartition, group_tax):
+        """Company and document currency amounts of the tax line of a fixed tax.
+
+        A fixed tax is already in company currency: on foreign currency invoices
+        its tax line takes that amount from the quantities, instead of going to
+        the document currency and back and losing cents (#17379).
+
+        :return: (balance, amount_currency), or None when it does not apply.
+        """
+        self.ensure_one()
+        company_currency = self.company_id.currency_id
+        rate = self.invoice_currency_rate
+        tax = repartition.tax_id if repartition else False
+        if (
+            not tax
+            or tax.amount_type != "fixed"
+            or self.company_id.account_fiscal_country_id.code != "VE"
+            or not self.is_invoice(include_receipts=True)
+            or self.currency_id == company_currency
+            or not rate
+        ):
+            return None
+        total = 0.0
+        for line in self.line_ids.filtered(lambda line: line.display_type == "product"):
+            if tax not in line.tax_ids and (not group_tax or group_tax not in line.tax_ids):
+                continue
+            sign = -1 if line.price_unit < 0.0 else 1
+            total += sign * line.quantity * tax.amount
+        balance = company_currency.round(total * self.direction_sign * repartition.factor_percent / 100.0)
+        return balance, self.currency_id.round(balance * rate)
+
+    def _l10n_ve_keep_fixed_tax_amounts(self, tax_results, round_mode):
+        """Set the amounts of the tax lines of the fixed taxes being synchronized.
+
+        When the existing tax lines are kept ('reapply_tax_lines'), an amount
+        typed by hand in the document currency is respected.
+        """
+        self.ensure_one()
+        pending = [
+            (values, values.get("tax_repartition_line_id"), values.get("group_tax_id"))
+            for values in tax_results["tax_lines_to_add"]
+        ] + [
+            (to_update, line.get("tax_repartition_line_id"), line.get("group_tax_id"))
+            for line, _key, to_update in tax_results["tax_lines_to_update"]
+        ]
+        for to_update, repartition, group_tax in pending:
+            if isinstance(repartition, int):
+                repartition = self.env["account.tax.repartition.line"].browse(repartition)
+            if isinstance(group_tax, int):
+                group_tax = self.env["account.tax"].browse(group_tax)
+            amounts = self._l10n_ve_get_fixed_tax_amounts(repartition, group_tax)
+            if not amounts:
+                continue
+            balance, amount_currency = amounts
+            if round_mode == "reapply_tax_lines" and self.currency_id.compare_amounts(
+                to_update.get("amount_currency", 0.0), amount_currency
+            ):
+                continue
+            to_update["balance"] = balance
+            to_update["amount_currency"] = amount_currency
 
     @contextmanager
     def _sync_tax_lines(self, container):
@@ -2175,9 +2231,13 @@ class AccountMove(models.Model):
                     return item[-1].get('amount_currency', 0)
             return None
 
-        def _find_foreign_add(rep_line_id, account_id, foreign_section):
+        def _find_foreign_add(rep_line_id, account_id, analytic, foreign_section):
             for item in foreign_section:
-                if item.get('tax_repartition_line_id') == rep_line_id and item.get('account_id') == account_id:
+                if (
+                    item.get('tax_repartition_line_id') == rep_line_id
+                    and item.get('account_id') == account_id
+                    and (item.get('analytic_distribution') or {}) == (analytic or {})
+                ):
                     return item.get('amount_currency', 0)
             return None
 
@@ -2225,218 +2285,32 @@ class AccountMove(models.Model):
             if round_mode is None:
                 continue
 
-            blv, tlv = move._get_rounded_base_and_tax_lines(round_from_tax_lines=round_mode)
+            # Factura en otra moneda: los impuestos se recalculan desde las
+            # bases (`account.tax._apply_tax_on_company_base`), salvo que el
+            # usuario haya editado una linea de impuesto.
+            tax_from_lines = round_mode
+            if (
+                round_mode is True
+                and move.is_invoice(include_receipts=True)
+                and move.currency_id != move.company_id.currency_id
+            ):
+                tax_from_lines = False
+            blv, tlv = move._get_rounded_base_and_tax_lines(round_from_tax_lines=tax_from_lines)
             flv, ftlv = move._get_rounded_foreign_base_and_tax_lines(
                 round_from_tax_lines=round_mode == 'reapply_tax_lines'
+            )
+            # Factura en la moneda alterna: el impuesto alterno es el del
+            # propio documento, no un calculo aparte ni una conversion.
+            in_foreign_currency = (
+                move.is_invoice(include_receipts=True)
+                and move.currency_id == move.foreign_currency_id
             )
             AccountTax._add_accounting_data_in_base_lines_tax_details(blv, move.company_id, include_caba_tags=move.always_tax_exigible)
             AccountTax._add_accounting_data_in_base_lines_tax_details(flv, move.company_id, include_caba_tags=move.always_tax_exigible)
             tax_results = AccountTax._prepare_tax_lines(blv, move.company_id, tax_lines=tlv)
             foreign_tax_results = AccountTax._prepare_tax_lines(flv, move.company_id, tax_lines=ftlv)
 
-            # ── Fix multi-currency rounding ──────────────────────────
-            if (
-                round_mode != 'reapply_tax_lines'
-                and move.is_invoice(include_receipts=True)
-                and (
-                    move.currency_id != move.company_id.currency_id
-                    or any(l._price_included_split() for l in move.line_ids)
-                )
-            ):
-                rate = move.invoice_currency_rate
-                if rate:
-                    cc = move.company_id.currency_id
-
-                    # Base lines: unchanged. amount_currency is fresh this
-                    # cycle, so dividing by rate here is safe.
-                    for (_base_line, to_update) in tax_results['base_lines_to_update']:
-                        to_update['balance'] = cc.round(to_update['amount_currency'] / rate)
-
-                    # record.id -> balance just computed above, not
-                    # `record.balance` (stale this cycle if price/qty
-                    # changed, which caused "entry not balanced").
-                    fresh_balance_by_line_id = {
-                        base_line['record'].id: to_update['balance']
-                        for base_line, to_update in tax_results['base_lines_to_update']
-                    }
-
-                    # Precompute once: for each tax (or group tax) picked on
-                    # ANY base line, the list of (record_id, balance_vef,
-                    # amount_currency_doc) of the lines that picked it.
-                    # `record.tax_ids` holds whatever the user selected --
-                    # the group itself for a percent tax that is a child of
-                    # a `group` tax, not the child -- so a line lands under
-                    # its OWN `tax_ids` entries, which may be the child or
-                    # the parent group depending on how it was set up.
-                    # Avoids re-scanning all base lines for every tax
-                    # repartition line below (O(n) once instead of O(n) per
-                    # tax, i.e. O(n*taxes) -> O(n) for the indexing pass).
-                    lines_by_tax_id = {}
-                    for base_line, to_update in tax_results['base_lines_to_update']:
-                        record = base_line['record']
-                        entry = (
-                            record.id,
-                            fresh_balance_by_line_id.get(record.id, 0.0),
-                            to_update.get('amount_currency', 0.0),
-                        )
-                        for t in record.tax_ids:
-                            lines_by_tax_id.setdefault(t.id, []).append(entry)
-
-                    def _matching_lines(tax, group_tax):
-                        lines = list(lines_by_tax_id.get(tax.id, ()))
-                        if group_tax:
-                            lines += lines_by_tax_id.get(group_tax.id, ())
-                        return lines
-
-                    # `include_base_amount`: a tax marked this way folds its
-                    # OWN computed amount into the base of the NEXT taxes on
-                    # the SAME product line. Tracked here (fed only by our
-                    # own freshly-computed per-line amounts below, never by
-                    # Odoo's core `tax_details` -- that structure is
-                    # computed with the core's own internal `rate`, which
-                    # can be stale the same way `record.balance` is stale
-                    # this cycle; reading from it regressed test_30 during
-                    # development, see git history). Repartition lines are
-                    # processed in ascending `tax.sequence` order below so a
-                    # chaining tax is always folded in before its dependents
-                    # are computed.
-                    extra_base_by_line_id = {}
-
-                    def _effective_entries(tax, group_tax):
-                        result = []
-                        for record_id, balance, doc_amount in _matching_lines(tax, group_tax):
-                            extra = extra_base_by_line_id.get(record_id, (0.0, 0.0))
-                            result.append((record_id, balance + extra[0], doc_amount + extra[1]))
-                        return result
-
-                    def _accumulate_extra_base(tax, entries_with_line_amounts):
-                        if not tax.include_base_amount:
-                            return
-                        for record_id, line_vef, line_doc in entries_with_line_amounts:
-                            prev_vef, prev_doc = extra_base_by_line_id.get(record_id, (0.0, 0.0))
-                            extra_base_by_line_id[record_id] = (prev_vef + line_vef, prev_doc + line_doc)
-
-                    RepLine = self.env['account.tax.repartition.line']
-                    Tax = self.env['account.tax']
-
-                    def _get_recordset(model, value):
-                        # Values come as an id (tax_lines_to_add) or a
-                        # recordset (tax_lines_to_update).
-                        if isinstance(value, models.BaseModel):
-                            return value
-                        return model.browse(value) if value else model
-
-                    def _price_included_tax(record_id, tax, factor):
-                        if not tax._l10n_ve_is_simple_price_included():
-                            return None
-                        line = self.env['account.move.line'].browse(record_id)
-                        split = line._price_included_split()
-                        if split is None:
-                            return None
-                        base_doc, base_vef, included_doc, included_vef = split
-                        share = tax.amount * factor / sum(line.tax_ids.mapped('amount'))
-                        return (
-                            cc.round((included_vef - base_vef) * share),
-                            move.currency_id.round((included_doc - base_doc) * share),
-                        )
-
-                    def _per_line_tax_sums(tax, group_tax, factor):
-                        # Fiscal-machine method: round the tax of EACH
-                        # product line individually (VEF and document
-                        # currency) and THEN sum the rounded amounts --
-                        # instead of summing the raw bases first and
-                        # rounding once (what Odoo's grouped tax line does
-                        # by default, regardless of
-                        # `tax_calculation_rounding_method`). Matches how
-                        # `_prepare_product_foreign_base_line_for_taxes_computation`
-                        # already computes the 'foreign'/alterno side.
-                        #
-                        # Both sums stay SIGNED (no `abs()`): a base line's
-                        # own `amount_currency` (fresh this cycle, same
-                        # source as `fresh_balance_by_line_id` for VEF) can
-                        # be negative relative to its siblings (a global
-                        # discount line, a partial refund inside the same
-                        # tax). Summing signed values lets them net out
-                        # correctly instead of stacking as if all positive.
-                        vef_total = 0.0
-                        doc_total = 0.0
-                        per_line_amounts = []
-                        for record_id, eff_balance, eff_doc in _effective_entries(tax, group_tax):
-                            line_vef = cc.round(eff_balance * (tax.amount / 100.0) * factor)
-                            line_doc = move.currency_id.round(eff_doc * (tax.amount / 100.0) * factor)
-                            included_tax = _price_included_tax(record_id, tax, factor)
-                            if included_tax is not None:
-                                line_vef, line_doc = included_tax
-                            vef_total += line_vef
-                            doc_total += line_doc
-                            per_line_amounts.append((record_id, line_vef, line_doc))
-                        _accumulate_extra_base(tax, per_line_amounts)
-                        return vef_total, doc_total
-
-                    def _grouped_tax_sums(tax, group_tax, factor):
-                        # `round_globally`: sum the (chained) bases first
-                        # and round once, same shape as before -- but the
-                        # base per line now includes any `include_base_amount`
-                        # carried over from an earlier tax. The resulting
-                        # total is distributed back to each line
-                        # proportionally to its own effective base, to keep
-                        # folding it forward into further chained taxes.
-                        entries = _effective_entries(tax, group_tax)
-                        base_vef = sum(balance for _rid, balance, _doc in entries)
-                        new_balance = cc.round(base_vef * (tax.amount / 100.0) * factor)
-                        new_amount_currency = move.currency_id.round(new_balance * rate)
-                        if tax.include_base_amount and not cc.is_zero(base_vef):
-                            per_line_amounts = [
-                                (
-                                    record_id,
-                                    new_balance * (balance / base_vef),
-                                    new_amount_currency * (doc_amount / base_vef) if not cc.is_zero(base_vef) else 0.0,
-                                )
-                                for record_id, balance, doc_amount in entries
-                            ]
-                            _accumulate_extra_base(tax, per_line_amounts)
-                        return new_balance, new_amount_currency
-
-                    def _apply_vef_first(to_update, rep_line_value, group_tax_value):
-                        rep_line = _get_recordset(RepLine, rep_line_value)
-                        tax = rep_line.tax_id if rep_line else False
-                        if not tax or tax.amount_type != 'percent':
-                            # Fixed/group/formula: keep original behavior.
-                            to_update['balance'] = cc.round(to_update['amount_currency'] / rate)
-                            return
-                        group_tax = _get_recordset(Tax, group_tax_value)
-                        factor = rep_line.factor_percent / 100.0
-                        if (
-                            move.company_id.tax_calculation_rounding_method == 'round_per_line'
-                            or (tax.price_include and not tax.include_base_amount)
-                        ):
-                            new_balance, new_amount_currency = _per_line_tax_sums(tax, group_tax, factor)
-                        else:
-                            new_balance, new_amount_currency = _grouped_tax_sums(tax, group_tax, factor)
-                        to_update['balance'] = new_balance
-                        to_update['amount_currency'] = new_amount_currency
-
-                    # Combined and sorted by tax sequence: `include_base_amount`
-                    # must be folded into a dependent tax's base BEFORE that
-                    # dependent tax is computed, regardless of the order
-                    # `tax_lines_to_add`/`tax_lines_to_update` happen to
-                    # list them in.
-                    pending = [
-                        (vals, vals.get('tax_repartition_line_id'), vals.get('group_tax_id'))
-                        for vals in tax_results['tax_lines_to_add']
-                    ] + [
-                        (to_update, _line.get('tax_repartition_line_id'), _line.get('group_tax_id'))
-                        for (_line, _key, to_update) in tax_results['tax_lines_to_update']
-                    ]
-
-                    def _sequence_key(item):
-                        _to_update, rep_line_value, _group_tax_value = item
-                        rep_line = _get_recordset(RepLine, rep_line_value)
-                        tax = rep_line.tax_id if rep_line else False
-                        return tax.sequence if tax else 0
-
-                    for to_update, rep_line_value, group_tax_value in sorted(pending, key=_sequence_key):
-                        _apply_vef_first(to_update, rep_line_value, group_tax_value)
+            move._l10n_ve_keep_fixed_tax_amounts(tax_results, round_mode)
 
             # ── Base lines ───────────────────────────────────────────
             for base_line, to_update in tax_results['base_lines_to_update']:
@@ -2457,9 +2331,12 @@ class AccountMove(models.Model):
                 fb = _find_foreign_add(
                     tax_line_vals.get('tax_repartition_line_id'),
                     tax_line_vals.get('account_id'),
+                    tax_line_vals.get('analytic_distribution'),
                     foreign_tax_results.get('tax_lines_to_add', []),
                 )
-                if fb is None:
+                if in_foreign_currency:
+                    fb = tax_line_vals.get('amount_currency', 0.0)
+                elif fb is None:
                     fb = _foreign_fallback(tax_line_vals.get('balance', 0))
                 to_create.append({
                     **tax_line_vals, 'display_type': 'tax', 'move_id': move.id,
@@ -2475,9 +2352,12 @@ class AccountMove(models.Model):
                     fb = _find_foreign_add(
                         tax_line_vals.get('tax_repartition_line_id').id if tax_line_vals.get('tax_repartition_line_id') else 0,
                         tax_line_vals.get('account_id').id if tax_line_vals.get('account_id') else 0,
+                        tax_line_vals.get('analytic_distribution'),
                         foreign_tax_results.get('tax_lines_to_add', []),
                     )
-                if fb is None:
+                if in_foreign_currency:
+                    fb = to_update.get('amount_currency', line.amount_currency)
+                elif fb is None:
                     fb = _foreign_fallback(to_update.get('balance', 0))
                 to_update['foreign_balance'] = fb
                 _write_line(line, to_update)
@@ -2685,6 +2565,12 @@ class AccountMove(models.Model):
                 # error (confirmed by test_23/test_24). Keep it as is.
                 continue
             correct_balance = cc.round(tax_line.amount_currency / rate)
+            fixed_amounts = move._l10n_ve_get_fixed_tax_amounts(
+                tax_line.tax_repartition_line_id, tax_line.group_tax_id
+            )
+            # Unless its amount was typed by hand.
+            if fixed_amounts and not move.currency_id.compare_amounts(tax_line.amount_currency, fixed_amounts[1]):
+                correct_balance = fixed_amounts[0]
             if not cc.is_zero(correct_balance - tax_line.balance):
                 tax_line.balance = correct_balance
 

@@ -4,10 +4,11 @@ Cada test esta construido para FALLAR si se revierte el cambio que verifica.
 """
 
 from datetime import timedelta
+import itertools
 import logging
 
 from odoo import fields
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 from odoo.tests.common import TransactionCase
 
 _logger = logging.getLogger(__name__)
@@ -385,3 +386,207 @@ class TestTa74966Currency(TransactionCase):
             order.tax_totals["base_amount_currency"],
             invoice.tax_totals["base_amount_currency"], places=2,
         )
+
+    def test_11_order_company_amounts_match_its_invoice(self):
+        """Orden en moneda base (VES), alterna (USD) y tercera (EUR): base, IVA
+        y total iguales a los de su factura, con los dos metodos de redondeo y
+        con IVA excluido e incluido (ticket 17264).
+
+        REVERSION: el nucleo calcula el IVA de la orden sobre la divisa y la
+        factura sobre la base ya convertida: 1.515,84 contra 1.520,39.
+        """
+        self._set_rate(self.usd, self.today, 947.4028)
+        self._set_rate(self.eur, self.today, 1011.4067)
+        taxes = {
+            override: self.env["account.tax"].create({
+                "name": f"IVA 16 17264 {override}",
+                "amount": 16.0,
+                "amount_type": "percent",
+                "type_tax_use": "sale",
+                "price_include_override": override,
+                "company_id": self.company.id,
+            })
+            for override in ("tax_excluded", "tax_included")
+        }
+        for method, currency, (override, tax) in itertools.product(
+            ("round_per_line", "round_globally"),
+            (self.ves, self.usd, self.eur),
+            taxes.items(),
+        ):
+            with self.subTest(method=method, currency=currency.name, override=override):
+                self.company.tax_calculation_rounding_method = method
+                order = self.env["sale.order"].create({
+                    "partner_id": self.partner.id,
+                    "pricelist_id": self._pricelist(currency).id,
+                    "company_id": self.company.id,
+                    "order_line": [(0, 0, {
+                        "product_id": self.product.id,
+                        "product_uom_qty": 1.34,
+                        "price_unit": 10.03,
+                        "tax_ids": [(6, 0, tax.ids)],
+                    })],
+                })
+                order.action_confirm()
+                invoice = order._create_invoices()
+                invoice.action_post()
+                lines = invoice.line_ids
+                base = -sum(lines.filtered(lambda l: l.display_type == "product").mapped("balance"))
+                tax_amount = -sum(lines.filtered(lambda l: l.display_type == "tax").mapped("balance"))
+                totals = order.tax_totals
+                # Moneda base: exacto contra los apuntes.
+                self.assertAlmostEqual(totals["base_amount"], base, places=2)
+                self.assertAlmostEqual(totals["tax_amount"], tax_amount, places=2)
+                self.assertAlmostEqual(totals["total_amount"], base + tax_amount, places=2)
+                # Moneda del documento: exacto contra la factura.
+                for key in ("base_amount_currency", "tax_amount_currency", "total_amount_currency"):
+                    self.assertAlmostEqual(totals[key], invoice.tax_totals[key], places=2, msg=key)
+                # Moneda alterna: se admite el centimo de redondeo.
+                for key in (
+                    "base_amount_foreign_currency",
+                    "tax_amount_foreign_currency",
+                    "total_amount_foreign_currency",
+                ):
+                    self.assertAlmostEqual(totals[key], invoice.tax_totals[key], delta=0.0101, msg=key)
+
+    def test_12_pricelist_change_does_not_write_the_saved_order(self):
+        """Cambiar la lista de precios en el formulario recalcula lo que se ve,
+        no la orden guardada, entre moneda base, alterna y tercera.
+
+        REVERSION: si el onchange vuelve a recalcular sobre `self._origin`, la
+        orden guardada cambia de precio antes de guardar el formulario.
+        """
+        self._set_rate(self.usd, self.today, 50.0)
+        self._set_rate(self.eur, self.today, 100.0)
+        self.env.user.group_ids = [(4, self.env.ref("product.group_product_pricelist").id)]
+        # Precio de lista del producto (100 VES) en cada moneda.
+        list_prices = {self.ves: 100.0, self.usd: 2.0, self.eur: 1.0}
+
+        for source, target in itertools.permutations(list_prices, 2):
+            with self.subTest(source=source.name, target=target.name):
+                order = self._create_order(source, price_unit=10.03)
+                messages = len(order.message_ids)
+                with Form(order) as form:
+                    form.pricelist_id = self._pricelist(target)
+                    with form.order_line.edit(0) as line:
+                        self.assertAlmostEqual(line.price_unit, list_prices[target], places=2)
+                    order.invalidate_recordset()
+                    order.order_line.invalidate_recordset()
+                    self.assertAlmostEqual(order.order_line.price_unit, 10.03, places=2)
+                    self.assertEqual(order.currency_id, source)
+                    self.assertEqual(len(order.message_ids), messages)
+                self.assertEqual(order.currency_id, target)
+                self.assertAlmostEqual(order.order_line.price_unit, list_prices[target], places=2)
+
+    def test_13_unsaved_invoice_shows_the_same_alternate_totals_as_saved(self):
+        """La columna alterna (USD) de la factura sin guardar es la que queda al
+        guardar: documento en USD con IVA incluido y en EUR con redondeo global.
+
+        REVERSION: sin armar el alterno de la factura sin guardar, el widget
+        muestra 160,89 + 42,39 en USD (guardada: 160,88 + 42,40) y 175,01 de
+        base en EUR (guardada: 174,99).
+        """
+        self._set_rate(self.usd, self.today, 947.4028)
+        self._set_rate(self.eur, self.today, 1011.4067)
+        self.env.user.group_ids = [(4, self.env.ref("product.group_product_pricelist").id)]
+        products = {}
+        for name, amount, override in (
+            ("e16", 16.0, "tax_excluded"),
+            ("i16", 16.0, "tax_included"),
+            ("e31", 31.0, "tax_excluded"),
+        ):
+            tax = self.env["account.tax"].create({
+                "name": f"IVA {name} vista previa",
+                "amount": amount,
+                "amount_type": "percent",
+                "type_tax_use": "sale",
+                "price_include_override": override,
+                "company_id": self.company.id,
+            })
+            products[name] = self.env["product.product"].create({
+                "name": f"Producto {name} vista previa",
+                "taxes_id": [(6, 0, tax.ids)],
+            })
+        keys = (
+            "base_amount_foreign_currency",
+            "tax_amount_foreign_currency",
+            "total_amount_foreign_currency",
+        )
+        for method, currency, second in (
+            ("round_per_line", self.usd, "i16"),
+            ("round_globally", self.usd, "i16"),
+            ("round_globally", self.eur, "e31"),
+        ):
+            with self.subTest(method=method, currency=currency.name):
+                self.company.tax_calculation_rounding_method = method
+                form = Form(self.env["account.move"].with_context(default_move_type="out_invoice"))
+                form.partner_id = self.partner
+                form.pricelist_id = self._pricelist(currency)
+                for name, quantity, price, discount in (
+                    ("e16", 3.33, 10.03, 7.5),
+                    (second, 2.91, 7.77, 2.5),
+                    ("e31", 1.11, 99.99, 0.0),
+                ):
+                    with form.invoice_line_ids.new() as line:
+                        line.product_id = products[name]
+                        line.quantity = quantity
+                        line.price_unit = price
+                        line.discount = discount
+                preview = form.tax_totals
+                invoice = form.save()
+                invoice.invalidate_recordset()
+                for key in keys:
+                    self.assertAlmostEqual(preview[key], invoice.tax_totals[key], places=2, msg=key)
+
+    def test_14_cent_amounts_order_matches_invoice_in_alternate_currency(self):
+        """Montos de centimos: el IVA alterno del pedido es el de su factura.
+
+        En VEF, un impuesto alterno que redondea a cero se toma de la moneda de
+        la compania, apunte por apunte. En USD (la moneda alterna) el apunte
+        lleva el impuesto del documento, sin convertir nada.
+
+        REVERSION: en USD el apunte registraba 0,01 convertido desde 6,07 VEF
+        con un IVA de 0,00 en el documento; en VEF el pedido sumaba distinto.
+        """
+        self._set_rate(self.usd, self.today, 947.4028)
+        self.company.tax_calculation_rounding_method = "round_per_line"
+        taxes = {
+            amount: self.env["account.tax"].create({
+                "name": f"IVA {amount} centimos",
+                "amount": amount,
+                "amount_type": "percent",
+                "type_tax_use": "sale",
+                "price_include_override": "tax_excluded",
+                "company_id": self.company.id,
+            })
+            for amount in (8.0, 16.0, 31.0)
+        }
+        cases = (
+            (self.usd, [(0.01, 1, 16.0), (0.03, 1, 16.0)]),
+            (self.ves, [(10.03, 1.34, 16.0), (7.77, 2.91, 16.0), (3.33, 3.33, 8.0), (5.55, 1.11, 31.0)]),
+        )
+        for currency, lines in cases:
+            with self.subTest(currency=currency.name):
+                order = self.env["sale.order"].create({
+                    "partner_id": self.partner.id,
+                    "pricelist_id": self._pricelist(currency).id,
+                    "company_id": self.company.id,
+                    "order_line": [(0, 0, {
+                        "product_id": self.product.id,
+                        "product_uom_qty": quantity,
+                        "price_unit": price,
+                        "tax_ids": [(6, 0, taxes[amount].ids)],
+                    }) for price, quantity, amount in lines],
+                })
+                order.action_confirm()
+                invoice = order._create_invoices()
+                invoice.action_post()
+                for key in (
+                    "base_amount_foreign_currency",
+                    "tax_amount_foreign_currency",
+                    "total_amount_foreign_currency",
+                ):
+                    self.assertAlmostEqual(
+                        order.tax_totals[key], invoice.tax_totals[key], places=2, msg=key)
+                if currency == self.usd:
+                    for line in invoice.line_ids.filtered(lambda l: l.display_type == "tax"):
+                        self.assertAlmostEqual(line.foreign_balance, line.amount_currency, places=2)
