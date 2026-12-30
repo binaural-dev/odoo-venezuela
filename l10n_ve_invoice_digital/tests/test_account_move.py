@@ -2485,6 +2485,83 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
         debit._compute_invisible_check()
         self.assertFalse(debit.show_digital_debit_note)
 
+    def test_157_credit_note_button_when_origin_is_not_sent(self):
+        """Ticket 17363: la factura original está en un diario digital, sin enviar."""
+        self.journal.digital_invoice = True
+        self.company.digitalization_with_payment_tfhka = True
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            post_context={"move_action_post_alert": True},
+        )
+        credit = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            move_type="out_refund",
+            reversed_entry_id=inv,
+            post_context={"move_action_post_alert": True},
+        )
+        self.assertFalse(inv.is_digitalized)
+        self.assertFalse(credit.show_digital_credit_note)
+        self.assertTrue(credit.show_digital_invoice)
+        self.assertTrue(credit.show_digital_debit_note)
+
+    @patch('odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient._request', side_effect=mock_api)
+    def test_158_credit_note_of_non_digital_journal_is_sent(self, mock_call):
+        """Ticket 17363: la original está en un diario no digital y nunca irá a la imprenta."""
+        self.company.write({
+            "digitalization_with_payment_tfhka": True,
+            "mix_invoicing_tfhka": True,
+        })
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            post_context={"move_action_post_alert": True},
+        )
+        self.journal = self.journal.copy({"name": "Diario digital", "code": "DIGNC", "digital_invoice": True})
+        credit = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            move_type="out_refund",
+            reversed_entry_id=inv,
+            post_context={"move_action_post_alert": True},
+        )
+        self.assertFalse(inv.journal_id.digital_invoice)
+        self.assertFalse(credit.show_digital_credit_note)
+
+        credit.action_tfhka_generate_digital()
+        self.assertEqual(credit.tfhka_digitalization_state, "queued")
+        credit._tfhka_process_digitalization()
+
+        self.assertEqual(credit.tfhka_digitalization_state, "success", credit.tfhka_digitalization_error)
+        self.assertTrue(credit.show_digital_credit_note)
+        self.assertFalse(inv.is_digitalized)
+        emitted = [call.args[2] for call in mock_call.call_args_list if call.args[1] == "emision"]
+        self.assertEqual(len(emitted), 1)
+        identification = emitted[0]["documentoElectronico"]["encabezado"]["identificacionDocumento"]
+        self.assertEqual(identification["tipoDocumento"], "02")
+        self.assertEqual(identification["numeroFacturaAfectada"], str(inv.sequence_number))
+        self.assertEqual(identification["fechaFacturaAfectada"], inv.invoice_date.strftime("%d/%m/%Y"))
+
+    def test_159_credit_note_without_origin_has_no_button(self):
+        """Sin factura original no hay tipo de documento que enviar."""
+        self.journal.digital_invoice = True
+        credit = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            move_type="out_refund",
+            post_context={"move_action_post_alert": True},
+        )
+        self.assertTrue(credit.show_digital_credit_note)
+        self.assertTrue(credit.show_digital_invoice)
+
+    def test_159b_invoice_that_reverses_a_credit_note_has_no_credit_note_button(self):
+        self.journal.digital_invoice = True
+        products = [{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        credit = self._create_invoice(
+            products=products, move_type="out_refund", post_context={"move_action_post_alert": True},
+        )
+        invoice = self._create_invoice(products=products, do_post=False)
+        invoice.reversed_entry_id = credit
+        invoice.with_context(move_action_post_alert=True).action_post()
+        self.assertEqual(invoice.state, "posted")
+        self.assertTrue(invoice.show_digital_credit_note)
+
     # ------------------------------------------------------------------
     # Cobertura adicional: ir_module_module.py (guard de desinstalación)
     # ------------------------------------------------------------------
