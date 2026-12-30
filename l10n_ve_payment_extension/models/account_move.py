@@ -669,6 +669,11 @@ class AccountMoveRetention(models.Model):
         Override the action_post method to create the retentions payment.
         """
         res = super().action_post()
+        # An action instead of a posting (l10n_ve_accountant's alert wizard):
+        # nothing is posted yet and the user may cancel. The wizard calls
+        # action_post again, and the retentions are created then.
+        if isinstance(res, dict):
+            return res
         for move in self:
             if (not move.islr_voucher_number and move.generate_islr_retention ):
                 # Customer draft retentions carry no number (see below), so
@@ -966,14 +971,9 @@ class AccountMoveRetention(models.Model):
 
                         concept_id = product_tmpl.payment_concept.id
 
-                        # Task #82491 asks specifically for a supplier-side
-                        # setting ("retención de ISLR Proveedores"); it must
-                        # not silently change the base of client ISLR
-                        # retentions, which nobody requested.
-                        is_supplier_invoice = rec.move_type in ("in_invoice", "in_refund", "in_debit")
-                        use_service_subtotal = use_price_unit or (
-                            is_supplier_invoice
-                            and self.env.company.islr_prioritize_product_subtotal_base
+                        use_service_subtotal = (
+                            use_price_unit
+                            or rec.company_id.islr_prioritize_product_subtotal_base
                         )
 
                         base_amount = (

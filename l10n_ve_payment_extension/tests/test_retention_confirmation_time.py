@@ -87,7 +87,7 @@ class TestRetentionConfirmationTime(RetentionTestCommon):
         )
         self._prepare_invoice_for_retention(invoice)
         invoice.generate_iva_retention = True
-        invoice.action_post()
+        invoice.with_context(move_action_post_alert=True).action_post()
         retention = invoice.retention_iva_line_ids.retention_id.filtered(
             lambda r: r.state != "cancel"
         )

@@ -157,17 +157,15 @@
                             <field name="islr_prioritize_product_subtotal_base"/>
                         </div>
                         <div class="o_setting_right_pane">
-                            <label for="islr_prioritize_product_subtotal_base" string="ISLR: prioritize product subtotal as automatic base (suppliers)" />
+                            <label for="islr_prioritize_product_subtotal_base" string="ISLR: prioritize product subtotal as automatic base" />
                             <div class="text-muted">
                                 <p>
-                                    For SUPPLIER invoices only: when the invoice mixes goods
-                                    with a single service that carries an ISLR concept, defines
-                                    what the automatic calculation uses as the base: the whole
-                                    invoice subtotal (disabled, default behavior) or just that
-                                    product/service's own subtotal (enabled). The taxable base
-                                    can always be edited by hand with either criterion,
-                                    regardless of this setting. Client ISLR retentions are
-                                    never affected by this setting.
+                                    For customer and supplier invoices: when the invoice mixes goods
+                                    with a single service that carries an ISLR concept, defines what the
+                                    automatic calculation uses as the base: the whole invoice subtotal
+                                    (disabled, default behavior) or just that service's own subtotal
+                                    (enabled). The taxable base can always be edited by hand with either
+                                    criterion, regardless of this setting.
                                 </p>
                             </div>
                         </div>

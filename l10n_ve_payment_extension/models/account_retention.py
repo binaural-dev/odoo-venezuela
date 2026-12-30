@@ -344,8 +344,10 @@ class AccountRetention(models.Model):
     def onchange_partner_id(self):
         """
         Load retention lines from invoices with taxes when the partner changes for IVA retentions
-        that are not posted. For ISLR/municipal retentions, existing lines are cleared instead,
-        since they were picked from the previous partner's invoices and no longer apply.
+        that are not posted. For ISLR/municipal retentions, existing lines are cleared instead
+        when they belong to another partner's invoices and so no longer apply. Lines of the
+        selected partner stay: the invoice's "ISLR retention" button proposes them together
+        with the partner.
         """
         self._validate_retention_journals()
 
@@ -359,7 +361,9 @@ class AccountRetention(models.Model):
                 if retention.type in ["in_invoice", "in_refund", "in_debit"]:
                     return retention._load_retention_lines_for_iva_supplier_retention()
                 return retention._load_retention_lines_for_iva_customer_retention()
-            elif retention.retention_line_ids:
+            elif retention.retention_line_ids.filtered(
+                lambda l: l.move_id.partner_id._origin != retention.partner_id._origin
+            ):
                 retention.clear_retention()
 
     def _load_retention_lines_for_iva_supplier_retention(self):
