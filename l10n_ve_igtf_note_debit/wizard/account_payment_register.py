@@ -134,8 +134,14 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
             # falso positivo de pylint "pointless-statement" que dispara
             # una lectura de atributo sin usar su valor.
             _ = wizard.amount
-        bypass_recs = self.filtered("igtf_note_debit_internal_amount_write")
+        # The flag can outlive the onchange that raised it (the wizard is saved with
+        # it), so the write is ours only while the amount is still the recomputed one.
+        bypass_recs = self.filtered(
+            lambda w: w.igtf_note_debit_internal_amount_write
+            and w.currency_id.is_zero(w.amount - w.amount_without_difference)
+        )
         other_recs = self - bypass_recs
+        other_recs.filtered("igtf_note_debit_internal_amount_write").igtf_note_debit_internal_amount_write = False
         if other_recs:
             super(AccountPaymentRegisterIgtfNoteDebit, other_recs)._onchange_amount()
         for wizard in bypass_recs:
@@ -218,6 +224,22 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
         invoice.with_context(clean_context(self.env.context)).js_assign_outstanding_line(line.id)
         return True
 
+    def _l10n_ve_defers_payment_surplus(self):
+        # The IGTF included in the payment stays open on its entry until the debit
+        # note takes it: only what is left after that is an advance.
+        if self.company_id.igtf_note_debit_mode == "debit_note" and self.igtf_note_debit_include_in_payment:
+            return True
+        return super()._l10n_ve_defers_payment_surplus()
+
+    def _l10n_ve_move_deferred_surplus(self, payments):
+        if not self._l10n_ve_defers_payment_surplus() or self.payment_difference_handling == "reconcile":
+            return
+        for payment in payments.filtered(lambda p: p.igtf_amount > 0.0):
+            lines = self._get_payment_surplus_lines(payment)
+            surplus = abs(sum(lines.mapped("amount_residual_currency")))
+            if not payment.currency_id.is_zero(surplus):
+                self._l10n_ve_move_surplus_to_advance(payment, surplus, self.source_currency_id)
+
     def _create_payments(self):
         self._check_igtf_note_debit_group_payment()
 
@@ -269,14 +291,8 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
             ):
                 continue
 
-            # `payment.igtf_amount` (calculado por la base con
-            # `indexed_default`) respeta si el pago es indexado o no, pero
-            # está en la moneda del PAGO -- la conversión a moneda de
-            # compañía para la ND debe usar la MISMA fecha que se usó para
-            # calcular ese monto (fecha del pago si es indexado, fecha de
-            # la factura si no), o se reintroduce la tasa "equivocada" en
-            # este último paso aunque el cálculo previo haya sido correcto.
-            conversion_date = payment.date if self.indexed_default else invoice.invoice_date
+            # The IGTF is always indexed: same date it was computed at.
+            conversion_date = payment.date
             igtf_amount_company_curr = payment.currency_id._convert(
                 payment.igtf_amount, company_currency, payment.company_id, conversion_date,
             )
@@ -311,4 +327,5 @@ class AccountPaymentRegisterIgtfNoteDebit(models.TransientModel):
                 outstanding_line=outstanding_line,
             )
 
+        self._l10n_ve_move_deferred_surplus(payments)
         return payments

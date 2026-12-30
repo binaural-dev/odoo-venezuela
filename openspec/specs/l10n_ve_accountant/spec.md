@@ -172,6 +172,7 @@ Al crear una Nota de Crédito con `account.move.reversal` (`_prepare_default_rev
 
 - Tomar `invoice_date` (fecha de tasa) siempre del documento origen, nunca del wizard.
 - Tomar `invoice_date_display` y `date` de la fecha del wizard, que por defecto es hoy (`fields.Date.context_today`) y es editable.
+- Excepción en compras: si la compañía activa «En compras, la fecha de factura sigue a la fecha de tasa» (`l10n_ve_purchase_date_follows_rate`) y el origen es un documento de compra con `invoice_date` igual a `invoice_date_display`, la nota toma como `invoice_date_display` la fecha de tasa del origen (`account.move._l10n_ve_manual_note_document_date`); `date` sigue siendo la del wizard. Las notas que otros módulos crean por código con el contexto `l10n_ve_note_keeps_document_date` (IGTF) conservan la fecha del wizard.
 - Validar con `account.move._l10n_ve_check_note_date` que esa fecha no sea anterior a `invoice_date_display` del origen (con `date` como resguardo) ni posterior a hoy; `reverse_moves` lanza `ValidationError` en caso contrario.
 - Emitirse contra UNA sola factura: `default_get` y `reverse_moves` lanzan `UserError` cuando reciben más de un documento facturable.
 
@@ -196,6 +197,50 @@ Ticket #15594.
 
 - **WHEN** se abre o ejecuta el wizard de reversión con más de una factura seleccionada
 - **THEN** se lanza `UserError`
+
+#### Scenario: Nota manual de compra con la fecha de factura que sigue a la tasa
+
+- **GIVEN** la compañía con `l10n_ve_purchase_date_follows_rate` activo y una factura de proveedor con fecha de tasa y fecha de factura iguales
+- **WHEN** se crea la nota desde la factura con una fecha de wizard posterior
+- **THEN** la nota queda con `invoice_date` e `invoice_date_display` iguales a la fecha de tasa de la factura y `date` igual a la del wizard
+
+#### Scenario: Nota de compra que conserva la fecha del wizard
+
+- **WHEN** la factura de proveedor tiene la fecha de tasa distinta de la de factura, el ajuste está apagado o la nota la crea IGTF con `l10n_ve_note_keeps_document_date`
+- **THEN** `invoice_date_display` de la nota es la fecha del wizard, como antes
+
+### Requirement: En compras, la fecha de factura sigue a la fecha de tasa
+
+El ajuste de compañía «En compras, la fecha de factura sigue a la fecha de tasa» (`res.company.l10n_ve_purchase_date_follows_rate`, en Ajustes) DEBE (MUST) estar apagado por defecto. Con el ajuste activo, en documentos de compra (`is_purchase_document(include_receipts=True)`: factura, nota de crédito y recibo de proveedor):
+
+- Al cambiar `invoice_date` (fecha de tasa) en el formulario, el onchange `_onchange_invoice_date_purchase_follows_rate` DEBE (MUST) copiarla a `invoice_date_display` (fecha de factura).
+- `invoice_date_display` DEBE (MUST) quedar de solo lectura en el formulario (guardada con `force_save`), salvo para el grupo «Editar la fecha de factura y la fecha de tasa en compras» (`l10n_ve_accountant.group_edit_purchase_dates`), que puede editar las dos fechas por separado.
+- La regla NO DEBE (MUST NOT) aplicarse a lo que se crea por código (otros módulos, integraciones): no hay validación al publicar ni cambios en `create`/`write`.
+- Las notas creadas a mano desde una factura de compra siguen el requisito de fechas de la Nota de Crédito (y el de la Nota de Débito en `l10n_ve_invoice`).
+- Ventas no cambian. Cada compañía (sucursal nativa o independiente) usa su propio ajuste.
+
+Tarea #89203.
+
+#### Scenario: La fecha de factura toma la fecha de tasa
+
+- **GIVEN** el ajuste activo
+- **WHEN** en una factura de proveedor se cambia la fecha de tasa
+- **THEN** la fecha de factura toma la misma fecha y la tasa es la de esa fecha
+
+#### Scenario: Usuario sin el grupo
+
+- **WHEN** un usuario sin el grupo intenta editar la fecha de factura de una factura de proveedor en borrador
+- **THEN** el campo es de solo lectura
+
+#### Scenario: Usuario del grupo
+
+- **WHEN** un usuario del grupo cambia la fecha de tasa y luego la fecha de factura
+- **THEN** la factura guarda las dos fechas distintas
+
+#### Scenario: Documento creado por código
+
+- **WHEN** se crea por código una factura de proveedor con fecha de tasa y fecha de factura distintas
+- **THEN** conserva las dos fechas
 
 ### Requirement: Fecha de tasa de la nota bloqueada en el formulario
 
@@ -337,6 +382,8 @@ Este tercer paso NO recalcula ni fuerza un total "esperado" a partir de `amount_
 
 El reparto de la porción real (`_distribute_final_real_portion` y `_apply_product_real_portion`) NO DEBE (MUST NOT) correr sobre una factura mientras su propio `_sync_dynamic_lines` está en curso. La factura queda marcada en `_dynamic_lines_in_progress` desde el inicio de ese sync. Un sync anidado, abierto por un `write` sobre la misma factura en medio del sync (por ejemplo, el núcleo asignando `tax_country_id` al crear la línea de CxP), no reparte nada. El reparto lo hace el sync externo al terminar, con el asiento completo.
 
+Tampoco DEBE (MUST NOT) repartir sobre una factura que aún no tiene línea de condición de pago, ni marcarla como repartida (`_real_portion_distributed`): esa factura está a medio armar. Pasa al crearla: el núcleo crea las líneas de descuento de la cuenta de asignación de descuentos (`account_discount_expense_allocation_id` en ventas, `account_discount_income_allocation_id` en compras) después del IVA y antes de la condición de pago, y cada `create` abre un sync anidado. Repartir ahí tomaría como residuo el monto completo de la condición de pago que falta. El reparto lo hace el sync en el que la condición de pago ya existe.
+
 #### Scenario: Factura de proveedor en USD armada en un solo guardado (ticket 17016)
 
 - **GIVEN** una factura de proveedor guardada como borrador en VEF y sin proveedor
@@ -348,6 +395,12 @@ El reparto de la porción real (`_distribute_final_real_portion` y `_apply_produ
 - **GIVEN** una factura en divisa con IVA incluido, confirmada y pasada a borrador tras editar la tasa de su fecha
 - **WHEN** se vuelve a confirmar
 - **THEN** ningún saldo cambia: el reparto por línea no rehace la base como importe en USD por tasa mientras corre el sync de la factura
+
+#### Scenario: Factura en divisa con descuento y cuenta de asignación de descuentos (ticket 17201)
+
+- **GIVEN** una compañía en VEF con moneda alterna USD y cuenta de asignación de descuentos configurada
+- **WHEN** se crea una factura de venta o de compra en USD con descuento % en una línea, directamente o desde el asistente «Crear factura» del pedido de venta
+- **THEN** la factura se crea y se confirma con el asiento cuadrado, con sus líneas de descuento, y el saldo de cada línea de producto y de descuento es su importe en USD por la tasa
 
 ### Requirement: Totales de factura en moneda alterna
 
@@ -573,12 +626,17 @@ Cuando la compañía tiene `account_use_credit_limit` y el partner `use_partner_
 
 ### Requirement: Registro de pago para una sola tasa a la vez
 
-`action_register_payment` de `account.move` DEBE (MUST) rechazar la operación cuando los documentos seleccionados tienen más de una `foreign_rate` distinta, y propagar `default_foreign_rate` y `default_foreign_inverse_rate` al contexto del wizard.
+El registro de pagos de `account.move` DEBE (MUST) rechazar la operación cuando los documentos seleccionados tienen más de una `foreign_rate` distinta. La validación vive en `action_force_register_payment`, por donde pasan el botón del formulario de la factura (`action_register_payment`) y el botón «Pagar» de la lista. `action_register_payment` DEBE (MUST) además propagar `default_foreign_rate` y `default_foreign_inverse_rate` al contexto del wizard.
 
 #### Scenario: Facturas con tasas distintas
 
 - **WHEN** se registran pagos sobre facturas con dos tasas alternas diferentes
 - **THEN** se lanza un error "You can only register payments for one foreign rate at a time."
+
+#### Scenario: Facturas de distinta tasa desde la lista
+
+- **WHEN** se seleccionan en la lista facturas con distinta tasa y se pulsa «Pagar»
+- **THEN** no se abre el wizard y se muestra «Solo puedes registrar pagos para una tasa alterna a la vez»
 
 ### Requirement: El pago sincroniza su tasa al asiento
 
@@ -749,17 +807,55 @@ Al crear o modificar un `product.template`, el sistema DEBE (MUST) garantizar qu
 
 ### Requirement: Indexación de pagos configurable
 
-La compañía DEBE (MUST) poder configurar el criterio de tasa aplicado al registrar pagos (`indexaxion_payment_mode`: `indexed`, `not_indexed`, `to_agreed`; y `indexed_default`). En el wizard de pagos, cuando `indexed_default` está desactivado y la moneda del wizard difiere de la de la compañía, `_get_conversion_date` DEBE (MUST) devolver la menor fecha de factura de las líneas a pagar (tasa de la fecha de factura) en lugar de la fecha de pago.
+La compañía DEBE (MUST) poder configurar el criterio de tasa aplicado al registrar pagos (`indexaxion_payment_mode`: `indexed`, `not_indexed`, `to_agreed`; y `indexed_default`). `indexed_default` es solo la elección (de la compañía o, en «A convenir», del usuario): el pago no indexado aplica únicamente al pago en Bs de documentos en moneda extranjera. Cualquier otro pago, incluidos todos los pagos en divisa y su IGTF, DEBE (MUST) ser indexado: `_get_conversion_date` devuelve siempre la fecha de pago. En «A convenir» la casilla solo se muestra en ese caso.
 
-#### Scenario: Pago no indexado
+Cuando el pago es en la moneda de la compañía (Bs), todos los documentos a pagar están en moneda extranjera y `indexed_default` está desactivado (`_l10n_ve_fixed_invoice_rate`), el wizard DEBE (MUST) proponer el residual en Bs de los documentos (los Bs de emisión), sin importar la fecha de pago, y conciliar con la tasa de emisión de la factura (`invoice_currency_rate`, solo de facturas en moneda extranjera; la de las facturas en Bs siempre es 1 y no se fuerza), que es la misma en todas las que se pagan juntas, de modo que no quede diferencial cambiario en Bs. El pago NO DEBE (MUST NOT) ajustar su tasa alterna: conserva la de su fecha, y el diferencial en moneda alterna DEBE (MUST) registrarse como en cualquier pago. Si Odoo ya fuerza una tasa de conciliación (ajuste de la diferencia a la cuenta de diferencial cambiario), DEBE (MUST) respetarse. La casilla `indexed_default` del wizard DEBE (MUST) poder editarse solo en ese caso. Al cambiar la moneda del pago, la casilla DEBE (MUST) mostrarse indexada mientras el pago sea en divisa y, al volver a Bs, DEBE (MUST) mostrar lo que eligió el usuario (o, si no eligió, el valor de la compañía).
 
-- **WHEN** el wizard se abre con `indexed_default` falso sobre una factura en divisa
-- **THEN** las conversiones a la moneda del wizard usan la tasa de la fecha de factura más antigua
+#### Scenario: Pago en divisa con la compañía no indexada
+
+- **WHEN** el wizard se abre con `indexed_default` falso y el pago es en divisa
+- **THEN** el pago es indexado: las conversiones y el IGTF usan la tasa de la fecha de pago
+- **AND** en «A convenir» la casilla no se muestra
 
 #### Scenario: Pago indexado
 
 - **WHEN** `indexed_default` está activo
 - **THEN** las conversiones usan la tasa de la fecha de pago
+
+#### Scenario: Pago en Bs no indexado de una factura en USD
+
+- **GIVEN** una factura de USD 100 a tasa 40 (4.000 Bs) y tasa 45 el día del pago
+- **WHEN** se paga en Bs con la casilla «Pago indexado» desmarcada
+- **THEN** el wizard propone 4.000 Bs, la factura queda pagada y no se crea diferencial en Bs
+- **AND** el pago conserva la tasa alterna 45 (USD 88,89) y se registra el diferencial en moneda alterna por USD 11,11
+
+#### Scenario: La casilla conserva la elección al cambiar de moneda
+
+- **GIVEN** la compañía en «A convenir» e indexada, y una factura en USD
+- **WHEN** el usuario desmarca la casilla pagando en Bs, cambia a USD y vuelve a Bs
+- **THEN** en USD la casilla está marcada y de solo lectura
+- **AND** de vuelta en Bs está desmarcada, como la dejó el usuario, y el monto propuesto son los Bs de emisión
+
+#### Scenario: Cambio de fecha
+
+- **WHEN** en un pago en Bs no indexado se cambia la fecha de pago
+- **THEN** el monto propuesto sigue en los Bs de emisión
+
+#### Scenario: Pago de menos marcado como pagado
+
+- **WHEN** en un pago en Bs no indexado se paga menos de lo propuesto y se marca como pagado
+- **THEN** con otra cuenta, la línea de ajuste toma los Bs que faltan y no hay diferencial en Bs
+- **AND** con la cuenta de diferencial, la factura queda pagada y los Bs que faltan van a diferencial
+
+#### Scenario: Pago de más
+
+- **WHEN** en un pago en Bs no indexado se paga más de lo propuesto y se deja abierta la diferencia
+- **THEN** la factura queda pagada sin diferencial en Bs y el excedente queda como saldo a favor
+
+#### Scenario: Varias facturas
+
+- **WHEN** se pagan en Bs, sin indexar, varias facturas en divisa con la misma tasa
+- **THEN** agrupadas, el pago es por los Bs de emisión de todas; separadas, cada pago es por los Bs de emisión de su factura; en ambos casos sin diferencial en Bs ni excedente
 
 ### Requirement: Tasa del wizard de registro de pagos según su moneda
 
@@ -1247,7 +1343,7 @@ Los cruces iniciados desde el wizard de pago, el pago múltiple, «Agregar» en 
 #### Scenario: Cruce con diferencial
 
 - **WHEN** el cruce crea un diferencial
-- **THEN** no se guarda nada y se muestra el monto; con la casilla marcada se aplica y el asiento creado es el mostrado
+- **THEN** no se guarda nada y se muestra el monto; al confirmar se aplica y el asiento creado es el mostrado
 
 #### Scenario: Cambió desde que se mostró
 
@@ -1309,12 +1405,12 @@ Las revisiones del pago (wizard de la factura y pago múltiple), de «Agregar»,
 
 ### Requirement: Ubicación de la revisión en el wizard de pago
 
-En el wizard de pago los avisos (período bloqueado, diferencial y fechas movidas) DEBEN (MUST) ir arriba, y la sección «Revisar antes de crear el pago» DEBE (MUST) ir debajo de los campos nativos, justo antes de los botones. La casilla de confirmación («Revisé la fecha de publicación y el diferencial cambiario») DEBE (MUST) quedar en la misma línea que su texto, fuera de la grilla del grupo; lo mismo en la revisión de «Agregar» y de la conciliación bancaria y en el wizard de anticipos. La sección va dentro de un `div`, no como `<group>` suelto bajo `<form>`, para no correr los xpath posicionales de otros módulos (`//form/group/group[1]` de `l10n_ve_igtf`).
+En el wizard de pago los avisos (período bloqueado, diferencial y fechas movidas) DEBEN (MUST) ir arriba, y la sección «Revisar antes de crear el pago» DEBE (MUST) ir debajo de los campos nativos, justo antes de los botones. En el wizard de pago no hay casilla: con la revisión en pantalla el botón pasa a ser «Confirmar pago», y confirma solo el resultado mostrado (monto, diferencial y fechas); si cambia, se muestra de nuevo. En la revisión de «Agregar» y de la conciliación bancaria y en el wizard de anticipos la casilla de confirmación DEBE (MUST) quedar en la misma línea que su texto, fuera de la grilla del grupo. La sección va dentro de un `div`, no como `<group>` suelto bajo `<form>`, para no correr los xpath posicionales de otros módulos (`//form/group/group[1]` de `l10n_ve_igtf`).
 
 #### Scenario: Pago con revisión
 
 - **WHEN** al pulsar «Crear pago» el wizard vuelve con la revisión
-- **THEN** los avisos están arriba, los campos nativos en medio y la revisión con la casilla al final, antes de «Crear pago»
+- **THEN** los avisos están arriba, los campos nativos en medio y la revisión al final, antes de «Confirmar pago»
 
 ### Requirement: Traducciones es_VE de los textos del cambio
 

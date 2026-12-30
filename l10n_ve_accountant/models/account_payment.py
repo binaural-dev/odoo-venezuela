@@ -74,9 +74,9 @@ class AccountPayment(models.Model):
         """
         Same as the core method (account.payment), except the liquidity line is
         converted to company currency using the l10n_ve_conversion_date context key
-        (the invoice date when the payment is not indexed) instead of always using
-        the payment date. The wizard sets this context key when creating payments
-        (see account_payment_register._create_payments); no field is persisted.
+        instead of always using the payment date. The payment wizard does not set it
+        (it always converts at the payment date); external integrations that create
+        payments with a given conversion date do. No field is persisted.
         Duplicated instead of temporarily reassigning self.date, since that would
         trigger a real write() on a stored field and cascade recomputes.
         """
@@ -249,9 +249,9 @@ class AccountPayment(models.Model):
         create() call can set them explicitly with the indexation-aware rate. But
         being @api.depends("date", "currency_id") means ANY later write to those
         fields (e.g. a manual date correction) silently recomputes and overwrites
-        that value with today's rate, discarding the invoice-date rate for
-        non-indexed payments. Honor l10n_ve_conversion_date here too so a recompute
-        never reverts what the wizard set.
+        that value with today's rate, discarding the rate set at creation. Honor
+        l10n_ve_conversion_date here too so a recompute never reverts what an
+        integration set.
         """
         Rate = self.env["res.currency.rate"]
         for payment in self:
@@ -370,10 +370,27 @@ class AccountPayment(models.Model):
                         )
                     )
         res = super().action_post()
+        self._l10n_ve_post_pending_liquidity_moves()
         # Establecer el booleano en todos los pagos en una sola escritura para mayor eficiencia
         self.write({"block_change_partner_after_post": True})
         return res
             
+
+    def _l10n_ve_post_pending_liquidity_moves(self):
+        """Post the entries that core leaves in draft on payments already paid.
+
+        ``action_post`` in core only writes ``state = 'paid'`` on payments that are
+        still draft or in process, and that write is what posts the entry. A
+        pending ``_compute_state`` (for instance after the wizard adjusts the
+        entry lines to match the invoice rate) can turn the payment into ``paid``
+        in the middle of ``action_post``, so nothing posts the entry. That happens with
+        any liquidity account that cannot be reconciled (cash, credit card, transit).
+        """
+        pending = self.filtered(
+            lambda payment: payment.state == "paid"
+            and payment.move_id.state == "draft"
+        )
+        pending.move_id.action_post()
 
     def action_cancel(self):
         """Cancel payments preserving fiscal traceability.

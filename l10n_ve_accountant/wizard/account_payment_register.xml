@@ -1,33 +1,8 @@
 
 <odoo>
 
-    <record id="view_account_payment_register_form_binaural_invoice" model="ir.ui.view">
-        <field name="name">view.account.payment.register.form.binaural.invoice</field>
-        <field name="model">account.payment.register</field>
-        <field name="inherit_id" ref="account.view_account_payment_register_form"/>
-        <field name="arch" type="xml">
-            <xpath expr="//group[@name='group2']" position="inside">
-                <field name="indexaxion_payment_mode" invisible="1"/>
-                <field name="base_currency_is_vef" invisible="1"/>
-
-                <field name="indexed_default" readonly="company_currency_id == currency_id" invisible="indexaxion_payment_mode != 'to_agreed' or not can_edit_wizard or can_group_payments"/>
-
-                <label for="foreign_rate" />
-                <div name="foreign_currency_div" class="o_row">
-                    <field name="foreign_currency_id" options="{'no_create': True, 'no_open': True}" required="1" />
-                    <field name="foreign_rate" />
-                </div>
-                <field name="foreign_rate_display" invisible="currency_id == company_currency_id"/>
-                <field name="foreign_inverse_rate" invisible="1"/>
-                <label for="foreign_inverse_rate" invisible="base_currency_is_vef == True"/>
-                <div name="foreign_currency_div" class="o_row">
-                    <field name="base_currency_is_vef" invisible="1"/>
-                    <field name="foreign_inverse_rate" invisible="base_currency_is_vef == True" groups="base.group_no_one" readonly="1"/>
-		        </div>
-            </xpath>
-        </field>
-    </record>
-
+    <!-- Loaded first: on upgrade, any other view of this wizard is validated together with
+         the stored arch of this one, which may still use a removed field. -->
     <!-- TA-88008: fecha de publicación y diferencial cambiario antes de crear el pago -->
     <record id="view_account_payment_register_form_l10n_ve_review" model="ir.ui.view">
         <field name="name">account.payment.register.form.l10n.ve.review</field>
@@ -73,10 +48,6 @@
                         A positive amount is a gain and a negative one a loss. It is the result of creating this
                         payment; nothing has been saved yet.
                     </div>
-                    <div class="d-flex align-items-center gap-2">
-                        <label for="l10n_ve_review_acknowledged" class="fw-bold mb-0"/>
-                        <field name="l10n_ve_review_acknowledged" nolabel="1" class="mb-0"/>
-                    </div>
                 </div>
             </xpath>
             <xpath expr="//field[@name='payment_date']" position="after">
@@ -84,9 +55,46 @@
             </xpath>
             <xpath expr="(//footer/button[@name='action_create_payments'])[1]" position="attributes">
                 <attribute name="context">{'l10n_ve_payment_review': True}</attribute>
+                <attribute name="invisible" add="l10n_ve_review_needed" separator=" or "/>
             </xpath>
             <xpath expr="(//footer/button[@name='action_create_payments'])[2]" position="attributes">
                 <attribute name="context">{'l10n_ve_payment_review': True}</attribute>
+                <attribute name="invisible" add="l10n_ve_review_needed" separator=" or "/>
+            </xpath>
+            <!-- Once the review is on screen, the button says what the second click does. -->
+            <xpath expr="(//footer/button[@name='action_create_payments'])[2]" position="after">
+                <button name="action_create_payments" string="Confirm Payment" type="object" class="oe_highlight"
+                        data-hotkey="q" invisible="not l10n_ve_review_needed"
+                        context="{'l10n_ve_payment_review': True, 'l10n_ve_payment_confirm': True}"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_account_payment_register_form_binaural_invoice" model="ir.ui.view">
+        <field name="name">view.account.payment.register.form.binaural.invoice</field>
+        <field name="model">account.payment.register</field>
+        <field name="inherit_id" ref="account.view_account_payment_register_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='group2']" position="inside">
+                <field name="indexaxion_payment_mode" invisible="1"/>
+                <field name="base_currency_is_vef" invisible="1"/>
+
+                <field name="l10n_ve_indexed_chosen" invisible="1"/>
+                <field name="l10n_ve_indexed_choice" invisible="1"/>
+                <field name="indexed_default" readonly="currency_id != company_currency_id or source_currency_id == company_currency_id" force_save="1" invisible="indexaxion_payment_mode != 'to_agreed' or not can_edit_wizard or can_group_payments"/>
+
+                <label for="foreign_rate" />
+                <div name="foreign_currency_div" class="o_row">
+                    <field name="foreign_currency_id" options="{'no_create': True, 'no_open': True}" required="1" />
+                    <field name="foreign_rate" />
+                </div>
+                <field name="foreign_rate_display" invisible="currency_id == company_currency_id"/>
+                <field name="foreign_inverse_rate" invisible="1"/>
+                <label for="foreign_inverse_rate" invisible="base_currency_is_vef == True"/>
+                <div name="foreign_currency_div" class="o_row">
+                    <field name="base_currency_is_vef" invisible="1"/>
+                    <field name="foreign_inverse_rate" invisible="base_currency_is_vef == True" groups="base.group_no_one" readonly="1"/>
+		        </div>
             </xpath>
         </field>
     </record>
