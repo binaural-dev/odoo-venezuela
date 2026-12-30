@@ -514,11 +514,15 @@ class AccountMove(models.Model):
             if is_locked and not move.multi_currency_invoice:
                 move.multi_currency_invoice = True
             elif not is_locked and move.multi_currency_invoice and (
-                # Publicado, solo se apaga cuando el usuario desmarca el
-                # cuadro de pago de la factura: «Revertir y crear factura»
-                # quita los cobros, y la nota no tiene cobros propios.
+                # Una nota publicada no tiene cobros propios, y su factura
+                # puede perderlos («Revertir y crear factura» los quita):
+                # ninguna de las dos se apaga por eso.
                 move.state == "draft"
-                or not (move.show_payment_box or move.reversed_entry_id or move.debit_origin_id)
+                or not (
+                    move.reversed_entry_id
+                    or move.debit_origin_id
+                    or (move.show_payment_box and (move.reversal_move_ids or move.debit_note_ids))
+                )
             ):
                 pricelist_currency = move._get_pricelist_currency()
                 pricelist_is_foreign = (

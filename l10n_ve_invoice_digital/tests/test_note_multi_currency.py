@@ -102,6 +102,17 @@ class TestNoteMultiCurrency(CurrencyFixtureCommon):
         Form(note)
         self._assert_in_two_currencies(note)
 
+    def test_unreconciled_payment_leaves_the_invoice_in_one_currency(self):
+        """Sin nota, quitar el cobro en dólares devuelve la factura a bolívares."""
+        self._pay_in_dollars()
+        self.invoice.line_ids.filtered(
+            lambda line: line.account_id.account_type == "asset_receivable"
+        ).with_context(skip_check=True).remove_move_reconcile()
+        self.assertEqual(self.invoice.payment_state, "not_paid")
+        Form(self.invoice)
+        self.assertFalse(self.invoice.multi_currency_invoice)
+        self.assertFalse(self.invoice.line_currency_id)
+
     def test_opening_a_digitalized_invoice_does_not_change_it(self):
         """Se envió en una moneda y se cobró después."""
         self.invoice.is_digitalized = True
