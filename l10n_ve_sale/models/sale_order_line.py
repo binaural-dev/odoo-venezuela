@@ -100,7 +100,17 @@ class SaleOrderLine(models.Model):
     def _compute_foreign_subtotal(self):
         """Subtotal en moneda alterna (ver account.tax._l10n_ve_foreign_amounts)."""
         for line in self:
-            line.foreign_subtotal = line.tax_ids._l10n_ve_foreign_amounts(
+            # A fixed tax amount is in company currency: convert it for the alternate one.
+            rate = self.env["account.tax"]._l10n_ve_get_foreign_fixed_tax_rate(
+                line.company_id,
+                line.order_id.currency_id,
+                line.order_id.currency_rate,
+                line.order_id.foreign_rate_date
+                or fields.Date.context_today(line, line.order_id.date_order),
+            )
+            line.foreign_subtotal = line.tax_ids.with_context(
+                l10n_ve_fixed_tax_rate=rate
+            )._l10n_ve_foreign_amounts(
                 line.foreign_price, line.product_uom_qty, line.discount, line.foreign_currency_id,
                 product=line.product_id, partner=line.order_id.partner_id,
             )[0]

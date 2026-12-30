@@ -1,0 +1,3 @@
+- [x] Convertir el impuesto fijo en la moneda del documento y en la alterna
+- [x] Conservar el monto exacto en moneda de la compañía
+- [x] Pruebas de factura, proveedor, nota de crédito, orden de venta y sucursal
