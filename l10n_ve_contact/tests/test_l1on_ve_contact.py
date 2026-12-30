@@ -90,9 +90,63 @@ class TestResPartner(TransactionCase):
             self.partner.write({"email": "owner@example.com"})
 
     def test_check_vat_invalid_characters(self):
-        self.partner.vat = "12A34"
+        # The constraint now blocks the write, so the value is forced by SQL
+        # to keep exercising the legacy onchange helper.
+        self.env.cr.execute(
+            "UPDATE res_partner SET vat = %s WHERE id = %s", ("12A34", self.partner.id)
+        )
+        self.partner.invalidate_recordset(["vat"])
         with self.assertRaises(MissingError):
             self.partner._check_vat()
+
+    def _vat_vals(self, prefix, vat, **extra):
+        vals = {
+            "name": "RIF %s%s" % (prefix, vat),
+            "prefix_vat": prefix,
+            "vat": vat,
+            "country_id": self.env.ref("base.ve").id,
+        }
+        vals.update(extra)
+        return vals
+
+    def test_vat_with_letters_rejected_for_every_non_passport_prefix(self):
+        """Ticket 17100: J, G, C, V and E only accept digits in the number."""
+        for prefix in ("J", "G", "C", "V", "E"):
+            with self.subTest(prefix=prefix), self.assertRaises(ValidationError):
+                self.env["res.partner"].create(
+                    self._vat_vals(prefix, "12A456789", is_company=prefix in "JGC")
+                )
+
+    def test_vat_with_letters_rejected_on_write(self):
+        with self.assertRaises(ValidationError):
+            self.partner.write({"vat": "27ABC422"})
+
+    def test_vat_digits_accepted_for_company_prefixes(self):
+        for prefix, vat in (("J", "123456789"), ("G", "200123456"), ("C", "301234567")):
+            with self.subTest(prefix=prefix):
+                partner = self.env["res.partner"].create(
+                    self._vat_vals(prefix, vat, is_company=True)
+                )
+                self.assertEqual(partner.vat, vat)
+
+    def test_passport_prefix_accepts_letters_and_digits(self):
+        partner = self.env["res.partner"].create(self._vat_vals("P", "AB123456"))
+        self.assertEqual(partner.vat, "AB123456")
+
+    def test_passport_prefix_rejects_symbols(self):
+        with self.assertRaises(ValidationError):
+            self.env["res.partner"].create(self._vat_vals("P", "AB-1234"))
+
+    def test_vat_format_not_enforced_outside_venezuela(self):
+        partner = self.env["res.partner"].create(
+            self._vat_vals(
+                "J",
+                "BE0477472701",
+                is_company=True,
+                country_id=self.env.ref("base.be").id,
+            )
+        )
+        self.assertEqual(partner.vat, "BE0477472701")
 
     def test_check_vat_valid(self):
         self.partner.vat = "123456"

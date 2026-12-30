@@ -157,6 +157,31 @@ class ResPartner(models.Model):
                     )
                 )
 
+    @api.constrains("prefix_vat", "vat", "country_id")
+    def _check_vat_format_by_prefix(self):
+        """Ticket 17100: the server must reject letters in the number of a
+        Venezuelan RIF/CI. Only the prefix P (passport) accepts letters."""
+        venezuela = self.env.ref("base.ve", raise_if_not_found=False)
+        to_check = self.filtered(
+            lambda p: p.vat
+            and p.prefix_vat
+            and venezuela
+            and p.country_id == venezuela
+        )
+        for partner in to_check:
+            if partner.prefix_vat == "P":
+                if not re.match(r"^[A-Za-z0-9]+$", partner.vat):
+                    raise ValidationError(
+                        _("The passport number only accepts letters and digits.")
+                    )
+            elif not re.match(r"^[0-9]+$", partner.vat):
+                raise ValidationError(
+                    _(
+                        "The number of the RIF/CI only accepts digits. "
+                        "Only the prefix P (passport) accepts letters."
+                    )
+                )
+
     @api.constrains("name")
     def _check_name_immutable(self):
         if not self.env.company.validate_partner_name_immutable:
