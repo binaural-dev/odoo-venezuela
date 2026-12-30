@@ -118,6 +118,10 @@ class BatchRetentionsWizard(models.TransientModel):
                 }
                 
                 retention = self.env['account.retention'].with_context(ctx).create(vals)
+                if rec.move_id.move_type in ['in_invoice', 'in_refund']:
+                    retention = rec.move_id._discard_zero_islr_lines(retention)
+                    if not retention:
+                        continue
                 if not self.env.company.create_retentions_of_suppliers_in_draft and rec.move_id.move_type in ['in_invoice','in_refund','in_debit'] and rec.post_retention:
                     retention.action_post()
                 
@@ -163,12 +167,17 @@ class BatchRetentionsWizard(models.TransientModel):
                     'date_accounting': max(today, max_invoice_date) if max_invoice_date else today,
                     'type_retention': 'islr',
                 })
+                if ref_move.move_type in ['in_invoice', 'in_refund']:
+                    retention = ref_move._discard_zero_islr_lines(retention)
+                    if not retention:
+                        continue
                 
+                # "Post" belongs to the wizard lines, not to the invoice.
                 if any(data['lines'].mapped('post_retention')):
-                    if not self.env.company.create_retentions_of_suppliers_in_draft and ref_move.move_type in ['in_invoice', 'in_refund', 'in_debit'] and ref_move.post_retention:
+                    if not self.env.company.create_retentions_of_suppliers_in_draft and ref_move.move_type in ['in_invoice', 'in_refund', 'in_debit']:
                         retention.action_post()
                 
-                data['moves'].write({'islr_voucher_number': retention.number})
+                retention.retention_line_ids.move_id.write({'islr_voucher_number': retention.number})
                 retencion_ids.append(retention.id)
 
         return {

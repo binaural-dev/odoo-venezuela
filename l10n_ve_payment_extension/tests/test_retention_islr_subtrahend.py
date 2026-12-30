@@ -175,6 +175,115 @@ class TestRetentionIslrSubtrahend(RetentionTestCommon):
         self.assertEqual(bill.state, "posted")
         self.assertFalse(bill.retention_islr_line_ids)
 
+    def _repost(self, bill, *amounts):
+        bill.button_draft()
+        with Form(bill) as form:
+            for index, amount in enumerate(amounts):
+                with form.invoice_line_ids.edit(index) as line:
+                    line.price_unit = amount
+        bill.action_post()
+
+    def _discard_notes(self, bill):
+        return bill.message_ids.filtered(lambda m: "subtrahend" in (m.body or ""))
+
+    def _batch_retention(self, bills, grouped=False):
+        self.company.create_retentions_of_suppliers_in_draft = False
+        wizard = self.env["batch.retentions.wizard"].create({
+            "type_retention": "islr",
+            "group_retentions": grouped,
+            "line_ids": [Command.create({"move_id": bill.id}) for bill in bills],
+        })
+        wizard.create_muti_retencion()
+
+    def test_repost_with_nothing_to_withhold_cancels_retention(self):
+        bill = self._post_with_automatic_retention(1000.0)
+        retention = bill.retention_islr_line_ids.retention_id
+        payment = retention.payment_ids
+
+        self._repost(bill, 500.0)
+
+        self.assertEqual(bill.state, "posted")
+        self.assertEqual(retention.state, "cancel")
+        self.assertEqual(payment.state, "canceled")
+        self.assertFalse(bill.islr_voucher_number)
+        self.assertEqual(bill.amount_residual, bill.amount_total)
+        self.assertTrue(self._discard_notes(bill))
+
+        self._repost(bill, 1000.0)
+
+        emitted = bill.retention_islr_line_ids.retention_id.filtered(
+            lambda r: r.state == "emitted"
+        )
+        self.assertEqual(len(emitted), 1)
+        self.assertEqual(bill.islr_voucher_number, emitted.number)
+
+    def test_repost_keeps_the_concepts_with_amount(self):
+        tariff = self.islr_tariff.copy({"percentage": 3.0, "amount_subtract": 0.0})
+        self.concept_two.line_payment_concept_ids.unlink()
+        self.islr_concept_line.copy({
+            "payment_concept_id": self.concept_two.id,
+            "tariff_id": tariff.id,
+            "code": "ISLR-TEST-TWO",
+        })
+        product = self.env["product.product"].create({
+            "name": "Second service",
+            "type": "service",
+            "payment_concept": self.concept_two.id,
+            "supplier_taxes_id": [Command.set(self.product_islr_one.supplier_taxes_id.ids)],
+        })
+        self.company.create_retentions_of_suppliers_in_draft = False
+        bill = self._bill(1000.0)
+        bill.write({"invoice_line_ids": [Command.create({
+            "product_id": product.id, "quantity": 1, "price_unit": 500.0,
+        })]})
+        bill.generate_islr_retention = True
+        bill.action_post()
+        retention = bill.retention_islr_line_ids.retention_id
+        self.assertEqual(len(retention.retention_line_ids), 2)
+
+        self._repost(bill, 500.0, 500.0)
+
+        self.assertEqual(retention.state, "emitted")
+        self.assertEqual(retention.retention_line_ids.payment_concept_id, self.concept_two)
+        self.assertAlmostEqual(retention.retention_line_ids.retention_amount, 13.5)
+        self.assertAlmostEqual(sum(retention.payment_ids.mapped("amount")), 13.5)
+
+    def test_batch_skips_the_bill_with_nothing_to_withhold(self):
+        for grouped in (False, True):
+            with self.subTest(grouped=grouped):
+                withheld, nothing = self._bill(1000.0), self._bill(500.0)
+                (withheld | nothing).action_post()
+
+                self._batch_retention(withheld | nothing, grouped)
+
+                retention = withheld.retention_islr_line_ids.retention_id
+                self.assertEqual(retention.state, "emitted")
+                self.assertTrue(retention.number)
+                self.assertEqual(withheld.islr_voucher_number, retention.number)
+                self.assertFalse(nothing.retention_islr_line_ids)
+                self.assertFalse(nothing.islr_voucher_number)
+                self.assertTrue(self._discard_notes(nothing))
+                self.assertFalse(self._discard_notes(withheld))
+
+    def test_grouped_batch_confirms_one_retention_for_the_partner(self):
+        bills = self._bill(1000.0) | self._bill(2000.0)
+        bills.action_post()
+
+        self._batch_retention(bills, grouped=True)
+
+        retention = bills.retention_islr_line_ids.retention_id
+        self.assertEqual(len(retention), 1)
+        self.assertEqual(retention.state, "emitted")
+        self.assertEqual(len(retention.payment_ids), 2)
+        self.assertEqual(bills.mapped("islr_voucher_number"), [retention.number] * 2)
+
+    def test_concept_without_rate_still_blocks_the_bill(self):
+        """A zero that is not caused by the subtrahend is still reported."""
+        self.concept_one.line_payment_concept_ids.unlink()
+
+        with self.assertRaises(ValidationError):
+            self._post_with_automatic_retention(1000.0)
+
 
 @tagged("post_install", "-at_install", "retention_islr_subtrahend")
 class TestRetentionIslrSubtrahendCompanies(RetentionFlowHelpers, RetentionTestCommon):
@@ -281,6 +390,16 @@ class TestRetentionIslrSubtrahendCompanies(RetentionFlowHelpers, RetentionTestCo
                 sum(bill.retention_islr_line_ids.mapped("retention_amount")), expected
             )
             self.assertEqual(bool(bill.retention_islr_line_ids), bool(expected))
+
+        retention = bill.retention_islr_line_ids.retention_id
+        bill.button_draft()
+        with Form(bill) as form:
+            with form.invoice_line_ids.edit(0) as line:
+                line.price_unit = 500.0
+        bill.with_context(move_action_post_alert=True).action_post()
+
+        self.assertEqual(bill.state, "posted")
+        self.assertEqual(retention.state, "cancel")
 
     def test_automatic_retention_on_branch(self):
         self._assert_automatic_retention(

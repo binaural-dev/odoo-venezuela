@@ -920,30 +920,49 @@ class AccountMoveRetention(models.Model):
             rec.islr_voucher_number = retention.number
 
     def _discard_zero_islr_lines(self, retention):
-        """Remove the lines with nothing to withhold (the subtrahend covers
-        them), which would otherwise block the confirmation of the bill.
-        Returns an empty recordset when no line is left.
+        """Remove the lines the subtrahend leaves with nothing to withhold,
+        which would otherwise block the confirmation of the bill. A zero with
+        any other cause (e.g. a concept without rate for the type of person)
+        is kept, so the confirmation still reports it.
+
+        When no line is left, a retention that already has a voucher number is
+        cancelled and a new one is deleted; an empty recordset is returned.
 
         The records were just created by the system, so they are removed with
         sudo: the user confirming the bill may not have delete rights."""
         self.ensure_one()
+        currency = self.company_currency_id
         lines = retention.retention_line_ids
         zero_lines = lines.filtered(
-            lambda line: self.company_currency_id.is_zero(line.retention_amount)
+            lambda line: currency.is_zero(line.retention_amount)
+            and not currency.is_zero(
+                line.invoice_amount
+                * (line.related_percentage_tax_base / 100.0)
+                * (line.related_percentage_fees / 100.0)
+            )
         )
         if not zero_lines:
             return retention
+        moves_without_retention = zero_lines.move_id - (lines - zero_lines).move_id
         if zero_lines != lines:
+            # The payment is shared with the lines that stay, and deleting a
+            # line deletes its payment.
+            zero_lines.write({"payment_id": False})
             zero_lines.sudo().unlink()
-            return retention
-        retention.sudo().unlink()
-        self.message_post(
-            body=_(
-                "No ISLR retention was created: the subtrahend is greater than or equal"
-                " to the calculated retention."
+        elif retention.number:
+            retention.action_cancel()
+            retention = self.env["account.retention"]
+        else:
+            retention.sudo().unlink()
+            retention = self.env["account.retention"]
+        for move in moves_without_retention:
+            move.message_post(
+                body=_(
+                    "No ISLR retention was created: the subtrahend is greater than or equal"
+                    " to the calculated retention."
+                )
             )
-        )
-        return self.env["account.retention"]
+        return retention
 
     def _action_create_multi_islr_retention(self):
         
@@ -1253,6 +1272,13 @@ class AccountMoveRetention(models.Model):
             retention.write({
                 "retention_line_ids": [Command.create(vals) for vals in new_lines_data],
             })
+
+            if (
+                retention.type_retention == "islr"
+                and self.move_type in ("in_invoice", "in_refund")
+                and not self._discard_zero_islr_lines(retention)
+            ):
+                return
         else:
             # Municipal lines are not regenerated: they are refreshed in
             # place with the same onchanges account.move.write() runs, but
