@@ -157,6 +157,11 @@ class CurrencyFixtureCommon(TransactionCase):
             if move_type == "in_invoice":
                 type(self)._bill_counter += 1
                 form.name = f"PROV-WGT-{self._bill_counter:04d}"
+                # con más módulos instalados el formulario exige el número de control del proveedor
+                try:
+                    form.correlative = f"12345698741256{self._bill_counter}"
+                except AssertionError:
+                    pass
         move = form.save()
         with Form(move) as form:
             if term:

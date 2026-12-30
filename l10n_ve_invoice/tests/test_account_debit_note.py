@@ -1,10 +1,12 @@
 from odoo import fields
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import tagged
 from odoo.addons.l10n_ve_rate.tests.common import ensure_daily_rates
+
+from .common import ForeignRateTransactionCase
 
 
 @tagged("post_install", "-at_install", "l10n_ve_invoice")
-class TestAccountDebitNote(TransactionCase):
+class TestAccountDebitNote(ForeignRateTransactionCase):
     def setUp(self):
         super().setUp()
         self.company = self.env.ref("base.main_company")
@@ -111,3 +113,31 @@ class TestAccountDebitNote(TransactionCase):
             }
         )
         self.assertFalse(wizard.filter_enabled)
+
+    def test_debit_note_with_origin_is_debit_note_in_any_journal(self):
+        """The note is told by ``debit_origin_id``, not by its journal."""
+        invoice = self._create_posted_invoice()
+        for journal in (self.journal_sale, self.journal_debit):
+            note = invoice.copy({"debit_origin_id": invoice.id, "journal_id": journal.id})
+            self.assertTrue(note._is_debit_note(), journal.name)
+        self.assertFalse(invoice._is_debit_note())
+
+    def test_invoice_in_debit_journal_without_origin_is_not_debit_note(self):
+        """The exchange difference needs a sales journal marked as debit, which
+        also holds ordinary invoices: they stay invoices."""
+        invoice = self._create_posted_invoice().copy({"journal_id": self.journal_debit.id})
+        self.assertTrue(invoice.journal_id.is_debit)
+        self.assertFalse(invoice.debit_origin_id)
+        self.assertFalse(invoice._is_debit_note())
+
+    def test_credit_note_is_never_debit_note(self):
+        invoice = self._create_posted_invoice()
+        for move_type in ("out_refund", "in_refund"):
+            refund = self.env["account.move"].new(
+                {
+                    "move_type": move_type,
+                    "journal_id": self.journal_debit.id,
+                    "debit_origin_id": invoice.id,
+                }
+            )
+            self.assertFalse(refund._is_debit_note(), move_type)

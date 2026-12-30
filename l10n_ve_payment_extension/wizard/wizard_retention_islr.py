@@ -198,7 +198,8 @@ class RetentionIslrReport(models.TransientModel):
         invoice_number = ret_line_id.move_id.name.replace('-', '')
         new_row["Número factura"] = invoice_number[-10:] if len(invoice_number) > 10 else invoice_number
 
-        control_number = ret_line_id.move_id.correlative.replace('-', '')
+        # Fiscal machine vendor bills have no control number.
+        control_number = (ret_line_id.move_id.correlative or '').replace('-', '')
         new_row["Control Número"] = control_number[-10:] if len(control_number) > 10 else control_number
 
         new_row["Fecha Operación"] = fpi.strftime("%d/%m/%Y")
@@ -207,7 +208,7 @@ class RetentionIslrReport(models.TransientModel):
         alicuota = ""
 
         for l_pay_concept_id in ret_line_id.payment_concept_id.line_payment_concept_ids:
-            if l_pay_concept_id.type_person_id.name == ret_id.partner_id.type_person_id.name:
+            if l_pay_concept_id.type_person_id.name == ret_id.partner_id._get_retention_partner().type_person_id.name:
                 concept = l_pay_concept_id.code
                 alicuota = l_pay_concept_id.tariff_id.percentage if l_pay_concept_id.tariff_id else ""
                 break

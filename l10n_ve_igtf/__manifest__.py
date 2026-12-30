@@ -19,7 +19,7 @@
     "author": "binaural-dev",
     "website": "https://binauraldev.com/",
     "category": "Accounting/Accounting",
-    "version": "20.0.1.0.2",
+    "version": "20.0.1.0.3",
 
     "depends": [
         "base",
@@ -40,6 +40,7 @@
         "views/res_partner.xml",
         "wizard/move_action_cancel_advance_payment.xml",
         'security/ir.access.csv',
+        "wizard/revalorize_advance_wizard.xml",
         
     ],
     "images": ["static/description/icon.png"],

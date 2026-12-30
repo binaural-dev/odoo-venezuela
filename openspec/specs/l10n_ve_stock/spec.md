@@ -69,12 +69,37 @@ El campo almacenado `quantity` de `product.template` (`_compute_available_quanti
 
 ### Requirement: Categorías de producto multi-compañía
 
-El módulo DEBE (MUST) dotar a `product.category` de un campo `company_id` (por defecto la compañía activa) y de una regla de registro global (`product_category_multi_company_rule`, cargada con `noupdate="1"`) que limita la visibilidad a las categorías de las compañías del usuario o sin compañía.
+El módulo DEBE (MUST) dotar a `product.category` de un campo `company_id` (por defecto la compañía activa) y de una regla de registro global (`product_category_multi_company_rule`, cargada con `noupdate="1"` y actualizada en bases existentes por la migración `19.0.1.0.13`) cuyo dominio es `['|', ('company_id', '=', False), ('company_id', 'parent_of', company_ids)]`. Una compañía DEBE (MUST) ver las categorías propias, las de sus ancestros y las que no tienen compañía, y NO DEBE (MUST NOT) ver las de sus sucursales, las de una sucursal hermana ni las de otra compañía raíz.
 
-#### Scenario: Categoría de otra compañía
+#### Scenario: La sucursal ve las categorías de su compañía padre
 
-- **WHEN** un usuario consulta categorías y existe una con `company_id` de una compañía a la que no tiene acceso
-- **THEN** esa categoría no aparece en sus resultados
+- **WHEN** un usuario con solo la sucursal activa consulta categorías de la sucursal, de su compañía padre y sin compañía
+- **THEN** ve las tres, y puede validar una recepción de productos de la compañía padre sin error de acceso
+
+#### Scenario: Una sub-sucursal ve las de todos sus ancestros
+
+- **WHEN** un usuario con solo una sub-sucursal activa consulta categorías de la sub-sucursal, de su sucursal y de la raíz
+- **THEN** ve las tres y las sin compañía
+
+#### Scenario: Una sucursal hermana no ve las categorías de la otra
+
+- **WHEN** un usuario con solo la sucursal 2 activa consulta las categorías de la sucursal 1
+- **THEN** no aparecen
+
+#### Scenario: La compañía padre no ve las categorías de sus sucursales
+
+- **WHEN** un usuario con solo la compañía padre activa consulta las categorías de una sucursal
+- **THEN** no aparecen
+
+#### Scenario: Una categoría de otra compañía raíz no aparece
+
+- **WHEN** un usuario consulta categorías y existe una con `company_id` de otra compañía raíz (otra persona jurídica)
+- **THEN** esa categoría no aparece en sus resultados, aunque el usuario tenga acceso a esa compañía sin tenerla activa
+
+#### Scenario: Con varias compañías activas se suman sus ámbitos
+
+- **WHEN** el usuario tiene activas dos sucursales hermanas
+- **THEN** ve las categorías de ambas, las de la padre y las sin compañía
 
 ### Requirement: Prioridad no negativa en ubicaciones
 
@@ -225,22 +250,65 @@ El campo almacenado `type_steps` de `stock.picking.type` DEBE (MUST) computarse 
 
 ### Requirement: Reporte de inventario valorizado a una fecha
 
-El wizard extendido `stock.quantity.history` DEBE (MUST) generar (método `generate_report`) el reporte `l10n_ve_stock.inventory_valuation_report` seleccionando los productos con el dominio `[("type", "=", "product")]` —valor que ya no existe en la selección de `product.template.type` de Odoo 19 (`consu`/`service`/`combo`), por lo que el conjunto resultante es vacío y el reporte sale sin líneas— acotado además a la compañía activa y sin compañía solo cuando existe más de una compañía en la base. Las cantidades DEBEN (MUST) calcularse con `_compute_quantities_dict_for_report` en el contexto de la ubicación `warehouse_search_id`, cuya fórmula es la suma actual de los quants de esas ubicaciones MÁS las cantidades de líneas de movimiento hechas entrantes MENOS las salientes con fecha hasta `inventory_datetime` (no es una foto histórica: parte de la existencia actual y vuelve a sumar el histórico). Cuando `except_products_at_zero` está activo el reporte DEBE (MUST) incluir solo los productos con existencia mayor a cero, y cuando el módulo `binaural_last_cost` está instalado DEBE (MUST) agregar las columnas de último costo a la lista de campos.
+El wizard extendido `stock.quantity.history` DEBE (MUST) generar (método `generate_report`) el reporte `l10n_ve_stock.inventory_valuation_report` seleccionando los productos almacenables (`is_storable = True`), acotado además a la compañía activa y sin compañía solo cuando existe más de una compañía en la base. Las cantidades (`qty_available`, `virtual_available`) DEBEN (MUST) venir únicamente del `.read()` del recordset de productos con el contexto `to_date`/`location` (el mismo que usa la pantalla), sin recalcularse ni sobrescribirse con ningún otro método: `generate_report` NO DEBE (MUST NOT) invocar `_compute_quantities_dict_for_report` ni ningún otro cálculo que sume de nuevo los movimientos sobre lo que el quant ya refleja, porque eso duplica la cantidad mostrada. Como consecuencia, la pantalla (`open_at_date`) y el PDF (`generate_report`) DEBEN (MUST) mostrar siempre el mismo conjunto de productos y la misma cantidad por producto, en todos los casos (con o sin `warehouse_search_id`, con o sin `except_products_at_zero` marcado), sin ninguna excepción declarada. Cuando hay un `warehouse_search_id` elegido, tanto la pantalla como el PDF DEBEN (MUST) acotar el dominio de productos a `qty_available != 0` en esa ubicación —incluyendo los negativos, para no ocultar descuadres— con independencia de `except_products_at_zero`; esa ubicación incluye sus ubicaciones hijas internas (`_get_domain_locations_new` del núcleo), de modo que elegir el almacén también trae lo almacenado en sus sub-ubicaciones (ej. PL/Stock trae también PL/Stock/MP, PL/Stock/PT, PL/Stock/ME). Sin almacén elegido, `except_products_at_zero` activo DEBE (MUST) excluir únicamente los productos con `qty_available` exactamente en cero (comparación con `float_is_zero` y la precisión de la unidad de medida de cada producto), dejando visibles los negativos, y ese mismo filtro DEBE (MUST) aplicarse por igual en la pantalla y en el PDF; con almacén elegido, esa casilla no tiene efecto adicional porque el dominio ya excluye los ceros por su cuenta. Cuando el módulo `binaural_last_cost` está instalado el reporte DEBE (MUST) agregar las columnas de último costo a la lista de campos; `get_fields_products` DEBE (MUST) devolver una copia nueva de `FIELDSPRODUCTS` en cada llamada (nunca mutar la constante del módulo), para que esas columnas condicionales no se acumulen entre ejecuciones sucesivas del wizard dentro del mismo proceso.
 
-#### Scenario: Generación a fecha pasada
+El botón «Confirmar» (`open_at_date`) del wizard NO DEBE (MUST NOT) requerir el grupo `base.group_no_one` (modo desarrollador) para ser visible.
 
-- **WHEN** se genera el reporte con una fecha anterior a hoy
-- **THEN** no se listan productos, porque ningún producto tiene `type = "product"` en Odoo 19
+El PDF DEBE (MUST) valorar cada fila con el costo vigente a la fecha de corte (`to_date`), no con el costo actual (`standard_price`): el costo/valor de cada producto sale de `total_value` (y, si `binaural_foreign_cost` está instalado —detectado por la existencia del campo `foreign_total_value` en `product.product`, nunca por `ir.module.module`, porque ese módulo vive en `integra-addons` y `l10n_ve_stock` no puede depender de él—, de `foreign_total_value`), leídos con el mismo contexto `to_date`/`allowed_company_ids` que las cantidades, nunca de `avg_cost`/`foreign_avg_cost`. La razón: `avg_cost` y `total_value` son campos `Monetary`, que el ORM redondea a la precisión de la moneda en cuanto se les asigna un valor; `stock_account._compute_value` calcula primero `total_value` (ya redondeado una vez) y recién después `avg_cost = total_value / qty` (redondeado otra vez), así que multiplicar ese `avg_cost` dos-veces-redondeado por una cantidad grande amplifica el segundo redondeo. El costo unitario que se MUESTRA en la columna (Bs y USD) se deriva de `total_value`/`qty_available` (o `foreign_total_value`/`qty_available`) sin redondeo intermedio, y se redondea solo al final, para mostrarlo — nunca se usa redondeado en ningún cálculo. El total de cada fila es ese `total_value`/`foreign_total_value` directo (redondeado una sola vez a la precisión de cada moneda), no el producto de un costo unitario ya redondeado por la cantidad. Cuando `qty_available` de una fila es exactamente cero, el costo y el valor de esa fila DEBEN (MUST) ser cero (nunca el costo de reserva que el núcleo devuelve para cantidad cero, que sería el costo de HOY); con cantidad negativa, el costo se mantiene positivo y el valor negativo, visibles, para no ocultar el descuadre.
 
-#### Scenario: Exclusión de productos en cero
+Para que `avg_cost`/`total_value` (y sus equivalentes `foreign_*`) queden correctamente prorrateados cuando hay un almacén elegido, el contexto de lectura DEBE (MUST) incluir también `warehouse_id` (el id del `stock.warehouse` al que pertenece `warehouse_search_id`, resuelto vía el campo nativo `stock.location.warehouse_id`, que soporta ubicaciones hijas) además de `location`: `stock_account._compute_value` (núcleo) pisa internamente la clave `location` del contexto con todas las ubicaciones valoradas de la compañía y solo prorratea por almacén cuando detecta `warehouse_id` en el contexto, así que agregar únicamente `location` (como sí hace falta para `qty_available`) nunca alcanza para que el costo/valor queden acotados al almacén elegido. El contexto de lectura DEBE (MUST) fijar además `allowed_company_ids=[company.id]` explícitamente: `with_company()` solo no alcanza, porque deja las demás compañías del entorno en `self.env.companies`, que el núcleo suma dentro de `_compute_value`.
 
-- **WHEN** se marca `except_products_at_zero`
-- **THEN** el reporte solo incluye productos con existencia mayor a cero
+El encabezado del PDF DEBE (MUST) mostrar el nombre de la compañía, su RIF (`partner_id.prefix_vat + vat` cuando el campo `prefix_vat` existe —lo define `l10n_ve_contact`, que no es dependencia de este módulo—, o solo `vat` si no existe) y la fecha de corte convertida a la zona horaria del usuario (`fields.Date.context_today`, una sola conversión reusada tanto para el encabezado como para la tasa, de modo que un corte nocturno en Caracas no salga con la fecha del día siguiente en UTC). El encabezado DEBE (MUST) mostrar además una tasa de cambio puramente informativa a esa fecha de corte, obtenida con `res.currency.rate.compute_rate(company.foreign_currency_id.id, cutoff_date, raise_if_not_found=False, use_last_rate=True)` de `l10n_ve_rate`; `use_last_rate=True` resuelve fines de semana o feriados sin tasa propia tomando la última tasa anterior en vez de fallar, y si no hay ninguna tasa (o no hay moneda alterna configurada) el encabezado DEBE (MUST) mostrar que no hay tasa registrada en vez de fallar o mostrar cero. Esta tasa NO DEBE (MUST NOT) usarse en ningún cálculo de las columnas Bs/USD del reporte.
 
-#### Scenario: Columnas de último costo acumuladas
+#### Scenario: Filtro por almacén incluye ubicaciones hijas
+
+- **WHEN** se elige un almacén cuya ubicación de existencias (`lot_stock_id`) tiene ubicaciones internas hijas (ej. MP, PT, ME)
+- **THEN** la pantalla y el PDF incluyen los productos almacenados en esas ubicaciones hijas, sumando su cantidad a la del padre cuando el mismo producto está en ambas
+
+#### Scenario: Exclusión de productos en cero con almacén elegido
+
+- **WHEN** se elige un almacén, con o sin marcar `except_products_at_zero`
+- **THEN** el reporte solo incluye productos con `qty_available != 0` en esa ubicación (los negativos se mantienen); la casilla no cambia este resultado
+
+#### Scenario: Exclusión de productos en cero sin almacén elegido
+
+- **WHEN** no se elige almacén y se marca `except_products_at_zero`
+- **THEN** la pantalla y el reporte excluyen solo los productos cuya existencia total es exactamente cero, y mantienen los negativos, con el mismo conjunto de productos en ambos
+
+#### Scenario: Las cantidades del PDF no duplican las de la pantalla
+
+- **WHEN** existen movimientos reales (p. ej. una recepción validada) además de ajustes directos de quant sobre un producto, y se elige un almacén
+- **THEN** la cantidad que muestra el PDF para ese producto es exactamente la misma que la que trae un `.read()` directo del producto con el mismo contexto `to_date`/`location`, no el doble ni ninguna otra discrepancia
+
+#### Scenario: Columnas condicionales sin crecer entre corridas
 
 - **WHEN** se genera el reporte varias veces en el mismo proceso con `binaural_last_cost` instalado
-- **THEN** las columnas de último costo se agregan de nuevo en cada llamada, porque la lista de campos es una constante de módulo mutada en sitio
+- **THEN** la lista de campos leída en cada corrida tiene siempre el mismo largo, porque `get_fields_products` devuelve una copia nueva de `FIELDSPRODUCTS` en cada llamada
+
+#### Scenario: El costo unitario a la fecha no se recalcula con el costo de hoy
+
+- **WHEN** un producto tuvo una entrada posterior a la fecha de corte elegida, a un precio distinto del vigente hasta esa fecha
+- **THEN** el costo y el valor de la fila en el reporte son los que había hasta la fecha de corte, sin incluir esa entrada posterior
+
+#### Scenario: El costo unitario con almacén elegido no se infla
+
+- **WHEN** un producto tiene cantidad en otro almacén además del elegido, al mismo costo unitario
+- **THEN** el costo unitario de la fila es ese mismo costo unitario (vía `avg_cost`/`total_value` con `warehouse_id` en el contexto), no el total de la compañía dividido por la cantidad del almacén elegido
+
+#### Scenario: El total de la fila no amplifica el redondeo del costo unitario
+
+- **WHEN** el costo unitario de un producto tiene más decimales que la precisión de la moneda y la cantidad es grande
+- **THEN** el total de la fila sale de `total_value`/`foreign_total_value` directo, no de multiplicar el costo unitario ya redondeado por la cantidad — los dos métodos pueden diferir
+
+#### Scenario: Tasa de cambio informativa que no afecta las columnas Bs/USD
+
+- **WHEN** la tasa de cambio de la fecha de corte cambia entre dos generaciones sucesivas del mismo reporte
+- **THEN** las columnas Bs/USD del reporte no cambian, solo el texto de la tasa en el encabezado
+
+#### Scenario: Corte en fin de semana sin tasa propia
+
+- **WHEN** la fecha de corte cae en un día sin tasa de cambio registrada (fin de semana o feriado)
+- **THEN** el encabezado muestra la última tasa anterior a esa fecha, sin fallar
 
 ### Requirement: Dirección física del almacén en los traslados
 

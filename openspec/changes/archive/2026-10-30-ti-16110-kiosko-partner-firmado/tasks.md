@@ -26,7 +26,7 @@
       `test_kiosk_invoice_foreign_debit_credit` son previos (búsqueda de tasa
       por fecha exacta) y los corrige el commit `[TEST]` del PR #1545
 - [x] 2.5 E2E por HTTP contra `monfarmacia_20261030` (Autopago CCCT 1, caja
-      14): `identify` con V-29737018 devuelve `91094-<hmac>`; `process-order`
+      14): `identify` con una cédula de prueba devuelve `91094-<hmac>`; `process-order`
       con ese id guarda la orden 55 con `partner_id = 91094` y la respuesta trae
       el mismo id firmado; con el id numérico la orden 56 queda sin cliente.
       Ambas órdenes de prueba canceladas con `remove-order`

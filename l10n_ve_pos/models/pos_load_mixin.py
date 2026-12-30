@@ -27,4 +27,6 @@ class PosLoadMixin(models.AbstractModel):
             and self._name in self._pos_stock_dependent_models()
         ):
             return True
+        if self._name == "res.currency":
+            return True
         return super().load_pos_data_force_loading()

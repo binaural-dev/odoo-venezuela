@@ -24,6 +24,7 @@ class TestRetentionSequenceBranchFlow(RetentionTestCommon):
             "UPDATE res_company SET parent_id = %s, parent_path = %s WHERE id = %s",
             (self.parent.id, f"{self.parent.id}/{self.company.id}/", self.company.id),
         )
+        self.env.transaction.invalidate_ormcache("stable")
         self.env.invalidate_all()
         self.assertEqual(self.company.root_id, self.parent)
         self.Retention = self.env["account.retention"]

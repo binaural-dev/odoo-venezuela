@@ -104,12 +104,12 @@ describe("l10n_ve_pos discount line setUnitPrice", () => {
 describe("l10n_ve_pos discount line +/- no-op (OrderSummary.updateSelectedOrderline)", () => {
     function makeOrderSummaryStub({ numpadMode = "price" } = {}) {
         const calls = { reset: 0 };
-        const stub = {
+        // Hereda de OrderSummary.prototype: `updateSelectedOrderline` llama a
+        // `this._shouldSkipDiscountLineSignToggle`.
+        const stub = Object.assign(Object.create(OrderSummary.prototype), {
             pos: { numpadMode },
             numberBuffer: { reset: () => calls.reset++ },
-            _shouldSkipDiscountLineSignToggle:
-                OrderSummary.prototype._shouldSkipDiscountLineSignToggle,
-        };
+        });
         return { stub, calls };
     }
 

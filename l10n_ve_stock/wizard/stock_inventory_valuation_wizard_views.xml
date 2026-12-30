@@ -12,7 +12,7 @@
                 </group>
                 <footer>
                     <button name="generate_report" type="object" class="btn-primary" string="Download" data-hotkey="q"/>
-                    <button name="open_at_date" type="object" string="Confirm" groups="base.group_no_one"/>
+                    <button name="open_at_date" type="object" string="Confirm"/>
                     <button string="Cancel" class="btn-secondary" special="cancel" data-hotkey="x"/>
                 </footer>
             </form>

@@ -1,7 +1,11 @@
+import uuid
 from datetime import date, datetime
 
-from odoo import api, fields, models, _
+from odoo import Command, api, fields, models, _
 from odoo.exceptions import UserError
+
+EXCHANGE_NOTE_TYPES = ('out_invoice', 'out_refund', 'in_invoice', 'in_refund')
+VENDOR_NOTE_TYPES = ('in_invoice', 'in_refund')
 
 
 class AccountMove(models.Model):
@@ -52,6 +56,15 @@ class AccountMove(models.Model):
              "payment -- holds it: breaking a partial reverses only the notes "
              "of its installment.",
     )
+    l10n_ve_exchange_correlative_pending = fields.Boolean(
+        string='Exchange Difference Note Pending Control Number',
+        compute='_compute_l10n_ve_exchange_correlative_pending',
+        help="Posted vendor exchange difference note without the vendor's control number yet.",
+    )
+    l10n_ve_exchange_pending_note_count = fields.Integer(
+        string='Exchange Difference Notes Pending Control Number',
+        compute='_compute_l10n_ve_exchange_pending_note_count',
+    )
     l10n_ve_exchange_payment_id = fields.Many2one(
         'account.move',
         string='Settled Payment (Exchange Difference)',
@@ -66,6 +79,124 @@ class AccountMove(models.Model):
              "difference note per installment.",
     )
 
+
+    def _l10n_ve_exchange_side(self):
+        """`customer` para facturas y notas de cliente, `vendor` para las de
+        proveedor; `False` para cualquier otro asiento (TA-89944)."""
+        self.ensure_one()
+        if self.move_type in ('out_invoice', 'out_refund'):
+            return 'customer'
+        if self.move_type in ('in_invoice', 'in_refund'):
+            return 'vendor'
+        return False
+
+    def _l10n_ve_exchange_is_source_document(self):
+        """Factura o nota original de cliente o de proveedor, sobre la que se
+        puede emitir una nota de diferencial: nunca una nota derivada (ND con
+        `debit_origin_id`, NC con `reversed_entry_id`, ND de IGTF) ni un
+        documento de este propio módulo o su reversión."""
+        self.ensure_one()
+        return bool(
+            self._l10n_ve_exchange_side()
+            and not self.debit_origin_id
+            and not self.reversed_entry_id
+            and not getattr(self, 'l10n_ve_igtf_note_debit_origin', False)
+            and not self.l10n_ve_exchange_diff_entry
+            and not self.l10n_ve_exchange_original_id
+        )
+
+    def _l10n_ve_exchange_wants_note(self):
+        """Si el diferencial de este documento se registra con nota de
+        débito/crédito. Lo decide el usuario al pagar (`l10n_ve_exchange_mode`
+        en el contexto: `note` o `entry`); sin elección, el ajuste de la
+        compañía para clientes o proveedores. La nota además exige que el
+        contacto la permita cuando la compañía lo valida."""
+        self.ensure_one()
+        side = self._l10n_ve_exchange_side()
+        if not side:
+            return False
+        company = self.company_id
+        mode = self.env.context.get('l10n_ve_exchange_mode') or company._l10n_ve_exchange_default_mode(side)
+        return mode == 'note' and company._l10n_ve_exchange_note_allowed_for_partner(self.partner_id)
+
+    # --- Número de control de la nota de proveedor (TA-89944) -----------------------------------
+    # La nota de proveedor se publica al momento, pero su número de control lo da el documento del
+    # proveedor. Se carga en la revisión del pago (opcional) o después, desde la factura de origen
+    # (aviso) o desde la propia nota (botón), con `l10n_ve.exchange.note.correlative.wizard`.
+    @api.depends('l10n_ve_exchange_diff_entry', 'l10n_ve_exchange_invoice_id', 'move_type', 'state',
+                 'correlative', 'reversal_move_ids')
+    def _compute_l10n_ve_exchange_correlative_pending(self):
+        for move in self:
+            move.l10n_ve_exchange_correlative_pending = (
+                move.l10n_ve_exchange_diff_entry
+                and bool(move.l10n_ve_exchange_invoice_id)
+                and move.move_type in VENDOR_NOTE_TYPES
+                and move.state == 'posted'
+                and not move.correlative
+                and not move.reversal_move_ids
+            )
+
+    def _compute_l10n_ve_exchange_pending_note_count(self):
+        pending = self.filtered('id')._l10n_ve_exchange_pending_correlative_notes()
+        for move in self:
+            move.l10n_ve_exchange_pending_note_count = len(
+                pending.filtered(lambda note: note.l10n_ve_exchange_invoice_id == move))
+
+    def _l10n_ve_exchange_pending_correlative_notes(self):
+        """Notas de diferencial de proveedor de estas facturas que esperan su número de control."""
+        if not self.ids:
+            return self.browse()
+        return self.search([
+            ('l10n_ve_exchange_invoice_id', 'in', self.ids),
+            ('l10n_ve_exchange_diff_entry', '=', True),
+            ('move_type', 'in', VENDOR_NOTE_TYPES),
+            ('state', '=', 'posted'),
+            ('correlative', '=', False),
+        ]).filtered('l10n_ve_exchange_correlative_pending')
+
+    def _l10n_ve_exchange_set_correlative(self, correlative):
+        """Asigna el número de control a esta nota de proveedor. Las validaciones de número repetido
+        son las de `l10n_ve_invoice` (`_check_correlative`)."""
+        self.ensure_one()
+        correlative = (correlative or '').strip()
+        if not correlative:
+            return
+        if not self.l10n_ve_exchange_correlative_pending:
+            raise UserError(_("%(note)s is not a vendor exchange difference note pending its control number.",
+                              note=self.display_name))
+        self.correlative = correlative
+
+    @api.model
+    def _l10n_ve_exchange_assign_new_note_correlative(self, invoices, correlative, after_move_id):
+        """El número de control cargado al pagar va a la nota de proveedor que creó ese pago (ids
+        posteriores a `after_move_id`). Si el pago creó más de una nota (varias cuotas), no se adivina:
+        quedan pendientes y se asignan desde la factura."""
+        correlative = (correlative or '').strip()
+        if not correlative:
+            return
+        notes = invoices._l10n_ve_exchange_pending_correlative_notes().filtered(
+            lambda note: note.id > after_move_id)
+        if len(notes) == 1:
+            notes._l10n_ve_exchange_set_correlative(correlative)
+
+    def action_l10n_ve_exchange_assign_correlative(self):
+        """Desde la nota: esa nota. Desde la factura de origen: todas sus notas pendientes."""
+        self.ensure_one()
+        notes = self if self.l10n_ve_exchange_correlative_pending else self._l10n_ve_exchange_pending_correlative_notes()
+        if not notes:
+            raise UserError(_("There are no exchange difference notes pending their control number."))
+        wizard = self.env['l10n_ve.exchange.note.correlative.wizard'].create({
+            'line_ids': [Command.create({'note_id': note.id}) for note in notes],
+        })
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _("Assign control number"),
+            'res_model': wizard._name,
+            'res_id': wizard.id,
+            'view_mode': 'form',
+            'views': [(False, 'form')],
+            'target': 'new',
+        }
 
     def _l10n_ve_allows_future_date(self):
         """Exchange difference notes are generated automatically from a
@@ -88,7 +219,7 @@ class AccountMove(models.Model):
         implementation: these notes are generated by the reconciliation (not
         typed by the user), so breaking it is what reverses them."""
         if self.filtered(
-            lambda m: m.l10n_ve_exchange_diff_entry and m.move_type in ('out_invoice', 'out_refund')
+            lambda m: m.l10n_ve_exchange_diff_entry and m.move_type in EXCHANGE_NOTE_TYPES
         ):
             raise UserError(_('You cannot reset to draft an exchange difference Debit/Credit Note.'))
         return super()._check_draftable()
@@ -98,7 +229,7 @@ class AccountMove(models.Model):
         issued by this module -- never a native Odoo generic entry tagged
         with `l10n_ve_exchange_diff_entry`."""
         return (
-            self.move_type == 'out_invoice'
+            self.move_type in ('out_invoice', 'in_invoice')
             and self.l10n_ve_exchange_diff_entry
             and not self.l10n_ve_exchange_original_id
             and not self.l10n_ve_exchange_is_credit_note
@@ -107,7 +238,7 @@ class AccountMove(models.Model):
     def _is_exchange_credit_note(self):
         """True if this document is an exchange difference Credit Note
         (issued directly, or as the reversal of our own Debit Note)."""
-        return self.move_type == 'out_refund' and (
+        return self.move_type in ('out_refund', 'in_refund') and (
             bool(self.l10n_ve_exchange_original_id) or bool(self.l10n_ve_exchange_is_credit_note)
         )
 
@@ -117,7 +248,7 @@ class AccountMove(models.Model):
         self.ensure_one()
         return bool(
             self.l10n_ve_exchange_diff_entry
-            and self.move_type in ('out_invoice', 'out_refund')
+            and self.move_type in EXCHANGE_NOTE_TYPES
         )
 
     def _get_all_reconciled_invoice_partials(self):
@@ -212,13 +343,13 @@ class AccountMove(models.Model):
             # podría romper esta misma lógica más adelante, de una forma
             # mucho más difícil de diagnosticar que un error acá mismo,
             # en el momento exacto en que se detecta la inconsistencia.
-            unexpected = flagged.filtered(lambda c: c.move_type not in ('entry', 'out_invoice', 'out_refund'))
+            unexpected = flagged.filtered(lambda c: c.move_type not in ('entry',) + EXCHANGE_NOTE_TYPES)
             if unexpected:
                 raise UserError(_(
                     "Internal consistency error: found %(count)s move(s) "
                     "tagged with 'l10n_ve_exchange_diff_entry' whose "
                     "move_type ('%(types)s') is neither one this module "
-                    "issues ('out_invoice'/'out_refund') nor the native "
+                    "issues (customer or vendor invoices/refunds) nor the native "
                     "generic entry it tags for traceability ('entry'). "
                     "This flag must never be set on any other document "
                     "type -- aborting instead of silently miscomputing "
@@ -226,7 +357,7 @@ class AccountMove(models.Model):
                     count=len(unexpected),
                     types=", ".join(sorted(set(unexpected.mapped('move_type')))),
                 ))
-            our_notes = flagged.filtered(lambda c: c.move_type in ('out_invoice', 'out_refund'))
+            our_notes = flagged.filtered(lambda c: c.move_type in EXCHANGE_NOTE_TYPES)
             if not our_notes:
                 continue
             remaining_types = set((counterparts - our_notes).mapped('move_type'))
@@ -274,9 +405,13 @@ class AccountMove(models.Model):
         # de una ND (sale `out_refund`, y sí matcheaba
         # `_is_exchange_credit_note()` porque esa NO excluye
         # `original_id`).
+        # ND de proveedor (`in_invoice`, TA-89944): también con la secuencia
+        # propia de diferencial de su diario de compras «Débito», igual que en
+        # clientes. Las NC de proveedor (`in_refund`) siguen con la numeración
+        # de NC nativa de su diario.
         exchange_moves = self.filtered(
             lambda m: m.l10n_ve_exchange_diff_entry
-            and m.move_type in ('out_invoice', 'out_refund')
+            and m.move_type in ('out_invoice', 'out_refund', 'in_invoice')
         )
         other_moves = self - exchange_moves
         if other_moves:
@@ -288,10 +423,16 @@ class AccountMove(models.Model):
                 continue
             if move.name and move.name != '/':
                 continue
+            if self._l10n_ve_skip_external():
+                # Rehearsal that may be rolled back: a sequence number taken now would be lost
+                # (`nextval` is not undone). The note is numbered in the real run.
+                move.name = 'PREVIEW/%s' % uuid.uuid4().hex[:12]
+                continue
 
+            is_debit_note = move.move_type in ('out_invoice', 'in_invoice')
             sequence = (
                 move.journal_id.l10n_ve_exchange_debit_note_sequence_id
-                if move.move_type == 'out_invoice'
+                if is_debit_note
                 else move.journal_id.refund_sequence_id
             )
 
@@ -363,7 +504,7 @@ class AccountMove(models.Model):
                     "invoices with the exchange difference Debit/Credit "
                     "Note mode enabled.",
                     journal=move.journal_id.display_name,
-                    kind=_("Debit Notes") if move.move_type == 'out_invoice' else _("Credit Notes"),
+                    kind=_("Debit Notes") if is_debit_note else _("Credit Notes"),
                     date=move.date,
                 ))
 
@@ -428,12 +569,20 @@ class AccountMove(models.Model):
         factura/pago. Vacío si el parcial no une una factura con un pago o no hay nota
         vigente. Lo usa `account.partial.reconcile.unlink()` para revertirlas."""
         related_moves = partial.debit_move_id.move_id | partial.credit_move_id.move_id
-        invoice = related_moves.filtered(
-            lambda m: m.move_type in ('out_invoice', 'out_refund')
-        )[:1]
-        payment = related_moves - invoice
-        if not invoice:
-            return self.browse()
+        candidates = related_moves.filtered(
+            lambda m: m.move_type in EXCHANGE_NOTE_TYPES and not m.l10n_ve_exchange_diff_entry
+        )
+        # Crossing two invoice-like documents (an invoice and a credit note), either one may
+        # be the note's invoice: on the vendor side the credit note is the debit of the
+        # payable, but the note is created with the bill as its invoice.
+        notes = self.browse()
+        for invoice in candidates:
+            notes |= self._l10n_ve_exchange_note_for_pair(partial, invoice, related_moves - invoice)
+        return notes
+
+    @api.model
+    def _l10n_ve_exchange_note_for_pair(self, partial, invoice, payment):
+        """Live notes of `partial` created with `invoice` as their invoice and `payment` as their payment."""
         invoice_lines = (partial.debit_move_id | partial.credit_move_id).filtered(
             lambda line: line.move_id == invoice
         )
@@ -526,6 +675,27 @@ class AccountMove(models.Model):
             default_values_list = [{} for _ in self]
 
         for move, default_values in zip(self, default_values_list):
+            if move.l10n_ve_exchange_diff_entry and move.move_type in ('in_invoice', 'in_refund'):
+                # Nota de proveedor (TA-89944): se enlaza a la original. Revertir
+                # una NC da una ND, que va al diario de compras «Débito», como
+                # toda ND de diferencial; revertir una ND da una NC en su mismo
+                # diario, que debe numerar aparte sus NC.
+                default_values.update({
+                    'l10n_ve_exchange_diff_entry': True,
+                    'l10n_ve_exchange_original_id': move.id,
+                })
+                if move.move_type == 'in_refund':
+                    default_values['journal_id'] = move.company_id._l10n_ve_exchange_check_debit_journal('vendor').id
+                elif not move.journal_id._l10n_ve_exchange_has_refund_sequence('vendor'):
+                    raise UserError(_(
+                        "Configure a dedicated 'Refund Sequence' (Credit "
+                        "Note sequence) on journal %(journal)s before "
+                        "reversing this exchange difference Debit Note "
+                        "-- the reversal must never be numbered with "
+                        "that journal's own main sequence.",
+                        journal=move.journal_id.display_name,
+                    ))
+                continue
             # SIN gate por `move.company_id.l10n_ve_exchange_use_nd_nc`
             # (el estado ACTUAL del toggle) -- ya se corrigió este mismo
             # patrón en `account.partial.reconcile.unlink()`
@@ -611,11 +781,7 @@ class AccountMove(models.Model):
                     # numerada con el diario de venta normal en vez del
                     # dedicado -- exactamente el bug que este bloque
                     # existe para evitar, solo que por una vía distinta.
-                    debit_journal = self.env['account.journal'].sudo().search([
-                        ('company_id', '=', move.company_id.id),
-                        ('is_debit', '=', True),
-                        ('type', '=', 'sale'),
-                    ], order='id', limit=1)
+                    debit_journal = move.company_id._l10n_ve_exchange_debit_journal('customer')
                     # Explícito acá, no confiar en que
                     # `_compute_name_by_sequence` lo atrape después: si
                     # no se redirige `journal_id`, la reversión hereda

@@ -61,6 +61,34 @@ class PosPaymentMethodCurrency(models.Model):
                     )
                 )
 
+    @api.constrains("payment_method_id", "currency_id", "cross_journal")
+    def _check_distinct_suspense_accounts(self):
+        """El cruce de un método de efectivo (``_is_cross_move_eligible``) va de
+        la cuenta transitoria de su diario a la del ``cross_journal`` de la
+        moneda. Si las dos son la misma, el dinero nunca pasa de un diario al
+        otro. El efectivo que se registra directo en el diario de su moneda
+        (``_get_foreign_cash_journal``) no se cruza y no se revisa.
+        """
+        for setting in self:
+            method = setting.payment_method_id
+            if (
+                not setting.cross_journal
+                or method.type != "cash"
+                or method._get_foreign_cash_journal(setting.currency_id)
+            ):
+                continue
+            account = method.journal_id.suspense_account_id
+            if account and account == setting.cross_journal.suspense_account_id:
+                raise ValidationError(_(
+                    "The journal %(journal)s and the cross journal %(cross_journal)s of the "
+                    "payment method %(method)s use the same suspense account %(account)s. Each "
+                    "journal must have its own suspense account.",
+                    journal=method.journal_id.display_name,
+                    cross_journal=setting.cross_journal.display_name,
+                    method=method.name,
+                    account=account.display_name,
+                ))
+
     @api.model
     def _load_pos_data_domain(self, data):
         return [("payment_method_id", "in", data["pos.payment.method"].ids)]
