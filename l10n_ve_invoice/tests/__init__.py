@@ -27,3 +27,4 @@ from . import test_vendor_correlative_branches
 from . import test_import_data_block_view
 from . import test_purchase_note_date_follows_rate
 from . import test_ti_17305_free_form_art25
+from . import test_ti_17381_free_form_dates
