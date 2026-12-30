@@ -251,7 +251,7 @@ class RetentionTestCommon(TransactionCase):
 
         self.partner_pnr_75 = self.env["res.partner"].create(
             {"name": "Cliente", 
-            "vat": "J123",
+            "vat": "123",
             "property_account_receivable_id": self.acc_receivable.id,
             "property_account_payable_id": self.acc_payable.id, 
             "taxpayer_type":"formal",
@@ -262,7 +262,7 @@ class RetentionTestCommon(TransactionCase):
 
         self.partner_pnr_100 = self.env["res.partner"].create(
             {"name": "Cliente", 
-            "vat": "J123",
+            "vat": "123",
             "property_account_receivable_id": self.acc_receivable.id,
             "property_account_payable_id": self.acc_payable.id, 
             "taxpayer_type":"formal",
@@ -273,7 +273,7 @@ class RetentionTestCommon(TransactionCase):
 
         self.partner_pnnr_100 = self.env["res.partner"].create(
             {"name": "Cliente", 
-            "vat": "J123",
+            "vat": "123",
             "property_account_receivable_id": self.acc_receivable.id,
             "property_account_payable_id": self.acc_payable.id, 
             "taxpayer_type":"formal",
@@ -284,7 +284,7 @@ class RetentionTestCommon(TransactionCase):
 
         self.partner_ordinary = self.env["res.partner"].create(
             {"name": "Cliente", 
-            "vat": "J123",
+            "vat": "123",
             "property_account_receivable_id": self.acc_receivable.id,
             "property_account_payable_id": self.acc_payable.id, 
             "taxpayer_type":"ordinary",
