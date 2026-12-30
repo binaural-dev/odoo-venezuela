@@ -1376,6 +1376,12 @@ msgid "You must pay the exact amount or record how the change will be given befo
 msgstr "Debe cobrar el monto exacto o marcar cómo se dará el vuelto antes de validar el pedido."
 
 #. module: l10n_ve_pos
+#. odoo-javascript
+#: code:addons/l10n_ve_pos/static/src/overrides/services/pos_store.js:0
+msgid "ordered %(requested)s, available %(available)s"
+msgstr "pedido %(requested)s, disponible %(available)s"
+
+#. module: l10n_ve_pos
 #. odoo-python
 #: code:addons/l10n_ve_pos/models/pos_session.py:0
 msgid "%(journal)s: default account"

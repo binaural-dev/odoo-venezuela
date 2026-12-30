@@ -848,6 +848,8 @@ Ni en 19 ni en 20 las llama ningún JS del PdV (son código heredado de 17). El 
 
 Con `amount_to_zero` activo en la caja, al pulsar "Pago" (o al validar con el pago rápido) el PdV DEBE (MUST) comparar la cantidad pedida por producto almacenable (suma de líneas positivas) contra el stock a mano de la ubicación origen de la caja (`pos.config.check_stock_availability`) y, si alguna la supera, mostrar "Stock insuficiente" con el detalle y no pasar a la pantalla de pago. Lo reservado por otras órdenes no reduce el stock a comparar.
 
+La cantidad que la caja puede vender DEBE (MUST) salir de `pos.config._get_stock_check_quantities`, que por defecto devuelve el stock a mano, y el aviso DEBE (MUST) llamarla «disponible». Un módulo puede cambiarla y recibir datos de la orden en el contexto que arma `PosStore._getStockCheckContext`, vacío por defecto (`binaural_stock_sale_pos` descuenta lo reservado por otras órdenes).
+
 #### Scenario: Stock a mano suficiente aunque esté reservado por otra orden
 
 - **WHEN** hay 8 a mano, otra orden confirmada reservó 7 y la orden del PdV lleva 7
@@ -856,7 +858,12 @@ Con `amount_to_zero` activo en la caja, al pulsar "Pago" (o al validar con el pa
 #### Scenario: Stock a mano insuficiente
 
 - **WHEN** hay 1 a mano y la orden del PdV lleva 7
-- **THEN** se muestra "Stock insuficiente" con "pedido 7, a mano 1" y no se abre la pantalla de pago ni se imprime en la MF
+- **THEN** se muestra "Stock insuficiente" con "pedido 7, disponible 1" y no se abre la pantalla de pago ni se imprime en la MF
+
+#### Scenario: Otro módulo define la cantidad disponible
+
+- **WHEN** un módulo devuelve en `_get_stock_check_quantities` 0 disponibles para un producto con 1 a mano y la orden lleva 1
+- **THEN** se muestra "Stock insuficiente" con "pedido 1, disponible 0" y no se abre la pantalla de pago
 
 #### Scenario: Check apagado o producto no almacenable
 
