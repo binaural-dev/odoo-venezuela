@@ -76,8 +76,3 @@ class ResCompany(models.Model):
         help="If enabled, an outgoing dispatch guide cannot be validated without "
         "driver name, driver ID number and vehicle plate.",
     )
-    show_unbilled_dispatch_guide_banner = fields.Boolean(
-        string="Show unbilled dispatch guides banner",
-        default=False,
-        help="If enabled, a top banner alerts users about unbilled dispatch guides.",
-    )

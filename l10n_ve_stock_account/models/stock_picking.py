@@ -1414,32 +1414,15 @@ class StockPicking(models.Model):
 
     def alert_views(self, company_ids_str):
         company_ids = [
-            int(cid)
-            for cid in re.split(r"[,-]", str(company_ids_str))
-            if cid.strip().isdigit()
+            int(cid) for cid in str(company_ids_str).split(",") if cid.strip().isdigit()
         ]
-        enabled_companies = (
-            self.env["res.company"]
-            .sudo()
-            .browse(company_ids)
-            .exists()
-            .filtered("show_unbilled_dispatch_guide_banner")
-        )
-        if not enabled_companies:
-            return ""
-
         domain = self._get_domain_for_return_picking()
-        domain.append(("company_id", "in", enabled_companies.ids))
+        domain.append(("company_id", "in", company_ids))
 
         pickings_combined = self.env["stock.picking"].sudo().search_count(domain)
 
         today = date.today()
-        reference_company = (
-            self.env.company
-            if self.env.company in enabled_companies
-            else enabled_companies[0]
-        )
-        taxpayer_type = reference_company.taxpayer_type
+        taxpayer_type = self.env.company.taxpayer_type
         result = today  # Valor por defecto
 
         if taxpayer_type == "special":

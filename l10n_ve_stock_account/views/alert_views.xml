@@ -8,8 +8,9 @@
       <t t-set="env" t-value="request.env(context=ctx)" />
       <t t-set="result" t-value="env['stock.picking'].sudo().alert_views(company_ids_str)"/>
 
-      <div t-if="result">
+      <div>
         <span id="oe_neutralize_banner"
+          t-if="result"
           t-attf-style="
                 text-align: center;
                 color: #FFFFFF;
