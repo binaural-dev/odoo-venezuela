@@ -46,3 +46,5 @@ from . import test_revalorize_alter_advance_wizard
 from . import test_revalorize_alter_matrix
 from . import test_payment_register_review_88008
 from . import test_advance_payment_readonly
+from . import test_purchase_order_igtf_suggested
+from . import test_sale_order_igtf_suggested
