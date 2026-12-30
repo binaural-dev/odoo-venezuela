@@ -104,6 +104,8 @@ export function toDriverOrder(payload) {
         },
         lines,
         payment_lines: payments,
+        // El driver solo lo usa en los modelos que lo necesitan (Tally 1140).
+        close_with_direct_payment: Boolean(payload.close_with_direct_payment),
         invoice_affected: payload.invoice_affected || null,
         // En backend no manejamos gaveta ni líneas de encabezado/pie de POS
         has_cashbox: false,

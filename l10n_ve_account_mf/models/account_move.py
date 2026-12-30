@@ -846,6 +846,38 @@ class AccountMoveInh(models.Model):
             last["amount"] = last_sign * currency.round(abs(last["amount"]) + igtf)
         return national + foreign
 
+    def _mf_close_with_direct_payment(self):
+        """El último pago en divisas puede ir como pago directo (`1XX`): la
+        máquina cobra todo lo que falte del documento, con su IGTF. El driver
+        solo lo hace en los modelos que lo necesitan (Tally 1140, ticket 17323).
+
+        Solo si lo que falta es de verdad de ese pago: documento pagado
+        completo y todos los pagos en divisas de diarios que cobran IGTF. Si
+        no, la máquina cobraría IGTF sobre el saldo, o uno que Odoo no tiene.
+        En compañías en Bs. `_mf_settle_payment_lines` ya separa el saldo e
+        impide imprimir con un diario sin IGTF."""
+        self.ensure_one()
+        payments = self.invoice_payments_widget
+        if not payments:
+            return False
+        names = [
+            payment["journal_name"]
+            for payment in payments["content"]
+            if not payment.get("is_exchange")
+        ]
+        Journal = self.env["account.journal"]
+        journals = [Journal.search([("name", "=", name)], limit=1) for name in names]
+        foreign = [
+            journal for journal in journals if self._mf_is_foreign_payment_code(journal.payment_method)
+        ]
+        if not foreign:
+            return False
+        if self.company_currency_id == self._mf_vef():
+            return True
+        return self.currency_id.is_zero(self.amount_residual) and all(
+            self._mf_journal_charges_igtf(journal) for journal in foreign
+        )
+
     def _mf_build_invoice_lines(self):
         """Construye las líneas de producto para la máquina fiscal.
 
@@ -993,6 +1025,7 @@ class AccountMoveInh(models.Model):
         payload = self._mf_build_base_payload()
         payload["invoice_lines"] = self._mf_build_invoice_lines()
         payload["payment_lines"] = self._mf_build_payment_lines()
+        payload["close_with_direct_payment"] = self._mf_close_with_direct_payment()
         return payload
 
     def print_out_invoice(self, values):
@@ -1039,6 +1072,7 @@ class AccountMoveInh(models.Model):
             return {"valid": False, "message": "La factura no tiene lineas"}
 
         payment_lines = []
+        close_with_direct_payment = False
 
         # En NC de POS, usar pagos reales de la orden para no perder la
         # separación por método fiscal (el widget puede agrupar). Buscar por
@@ -1072,6 +1106,7 @@ class AccountMoveInh(models.Model):
                 )
         else:
             payment_lines = self._mf_build_payment_lines(absolute=True)
+            close_with_direct_payment = self._mf_close_with_direct_payment()
 
         payload = self._mf_build_base_payload()
         payload["invoice_affected"] = {
@@ -1081,6 +1116,7 @@ class AccountMoveInh(models.Model):
         }
         payload["invoice_lines"] = self._mf_build_invoice_lines()
         payload["payment_lines"] = payment_lines
+        payload["close_with_direct_payment"] = close_with_direct_payment
         return payload
 
     def print_out_refund(self, values):
@@ -1114,6 +1150,7 @@ class AccountMoveInh(models.Model):
         }
         payload["invoice_lines"] = self._mf_build_invoice_lines()
         payload["payment_lines"] = self._mf_build_payment_lines()
+        payload["close_with_direct_payment"] = self._mf_close_with_direct_payment()
         return payload
 
     def print_debit_note(self, values):

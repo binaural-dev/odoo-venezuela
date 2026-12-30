@@ -168,6 +168,43 @@ class TestMfInvoiceCurrency(MfInvoiceCurrencyCommon):
             sum(p["amount"] for p in payments), abs(move.amount_total_signed), places=2
         )
 
+    # ---- Pago directo en divisas (Tally 1140) ------------------------------
+
+    def _other_company_currency(self):
+        """Compañía cuya moneda no es el Bs.: la rama de `_mf_vef`."""
+        return patch.object(
+            type(self.env["account.move"]), "_mf_vef", return_value=self.env["res.currency"]
+        )
+
+    def test_direct_close_with_a_foreign_payment(self):
+        move = self._invoice(self.usd, [(5, 2.32, self.tax_excluded, 0)])
+        self.assertFalse(move._mf_close_with_direct_payment())
+        self._pay(move, self.bank_usd)
+        charges, rate = self._igtf_journal()
+        with charges, rate:
+            payload = move.check_print_out_invoice()
+        self.assertTrue(payload["close_with_direct_payment"])
+
+    def test_no_direct_close_with_national_payments(self):
+        move = self._invoice(self.usd, [(5, 2.32, self.tax_excluded, 0)])
+        self._pay(move, self.bank_vef)
+        self.assertFalse(move.check_print_out_invoice()["close_with_direct_payment"])
+
+    def test_direct_close_in_a_company_in_other_currency(self):
+        """Sin el Bs. como moneda de la compañía nadie separa el saldo ni
+        revisa el diario: solo pagada completa y con diario IGTF."""
+        paid = self._invoice(self.usd, [(5, 2.32, self.tax_excluded, 0)])
+        self._pay(paid, self.bank_usd)
+        partial = self._invoice(self.usd, [(5, 2.32, self.tax_excluded, 0)])
+        self._pay(partial, self.bank_usd, amount=6.0)
+        charges, rate = self._igtf_journal()
+        with self._other_company_currency(), charges, rate:
+            self.assertTrue(paid._mf_close_with_direct_payment())
+            self.assertFalse(partial._mf_close_with_direct_payment())
+        charges, rate = self._igtf_journal(charges=False)
+        with self._other_company_currency(), charges, rate:
+            self.assertFalse(paid._mf_close_with_direct_payment())
+
     # ---- Saldo sin pagar ---------------------------------------------------
 
     def test_block_prints_only_paid_documents(self):
