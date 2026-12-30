@@ -514,7 +514,7 @@ class AccountMove(models.Model):
                 pricelist_is_foreign = (
                     pricelist_currency and pricelist_currency != move.company_id.currency_id
                 )
-                if not pricelist_is_foreign:
+                if not pricelist_is_foreign and not move._get_multi_currency_origin():
                     move.multi_currency_invoice = False
                     move.line_currency_id = False
 
@@ -587,6 +587,17 @@ class AccountMove(models.Model):
         )
         return pricelist_currency or self.company_id.foreign_currency_id
 
+    def _get_multi_currency_origin(self):
+        """Factura en dos monedas de la que nace esta NC/ND, o vacío.
+
+        ``copy_data`` le pasa a la nota la multi-moneda de su factura. Si allí
+        la activó un cobro en divisa, la nota no la puede justificar por sí
+        misma: no tiene ese cobro y su tarifa está en la moneda base.
+        """
+        self.ensure_one()
+        origin = self.reversed_entry_id or self.debit_origin_id
+        return origin.filtered("multi_currency_invoice")
+
     def _get_payment_driven_currency(self):
         """Primera moneda extranjera entre los pagos en divisa conciliados.
 
@@ -638,7 +649,8 @@ class AccountMove(models.Model):
 
     @api.depends('pricelist_id', 'pricelist_id.currency_id',
                  'company_id.currency_id', 'company_id.foreign_currency_id',
-                 'show_payment_box', 'invoice_payments_widget')
+                 'show_payment_box', 'invoice_payments_widget',
+                 'reversed_entry_id.multi_currency_invoice', 'debit_origin_id.multi_currency_invoice')
     def _compute_multi_currency_available(self):
         for move in self:
             pricelist_currency = move._get_pricelist_currency()
@@ -648,14 +660,21 @@ class AccountMove(models.Model):
             payment_driven = (
                 move.show_payment_box and move._has_usd_reconciled_payment()
             )
-            move.multi_currency_available = pricelist_foreign or payment_driven
+            move.multi_currency_available = (
+                pricelist_foreign or payment_driven or bool(move._get_multi_currency_origin())
+            )
 
     @api.depends('pricelist_id', 'pricelist_id.currency_id',
                  'company_id.currency_id', 'company_id.foreign_currency_id',
-                 'show_payment_box', 'invoice_payments_widget')
+                 'show_payment_box', 'invoice_payments_widget',
+                 'reversed_entry_id.multi_currency_invoice', 'debit_origin_id.multi_currency_invoice')
     def _compute_allowed_line_currency_ids(self):
         for move in self:
-            currencies = move.company_id.currency_id | move._get_pricelist_currency()
+            currencies = (
+                move.company_id.currency_id
+                | move._get_pricelist_currency()
+                | move._get_multi_currency_origin().line_currency_id
+            )
             if move.show_payment_box and move._has_usd_reconciled_payment():
                 payment_currency = move._get_payment_driven_currency()
                 if payment_currency:

@@ -284,6 +284,25 @@ Cuando la moneda de la compañía no es VEF, el payload de emisión de la factur
 - **WHEN** la moneda de la compañía es VEF
 - **THEN** los totales se toman de los campos no `foreign_*` y el payload no incluye el bloque `totalesOtraMoneda`
 
+### Requirement: Nota de crédito o débito de una factura en dos monedas
+
+Una nota de crédito o de débito DEBE (MUST) heredar de su factura la opción «Factura multimoneda» y la moneda de línea, y conservarlas aunque su propia tarifa esté en la moneda base y no tenga cobros. Es el caso de una factura con tarifa en bolívares y «Mostrar cuadro de pago», que pasa a dos monedas al cobrarla en divisa. Si la factura va en una sola moneda y la tarifa de la nota está en la moneda base, la opción DEBE (MUST) seguir bloqueada.
+
+#### Scenario: Nota de una factura en bolívares cobrada en divisa
+
+- **WHEN** se crea la nota de crédito o de débito de una factura con tarifa en bolívares, «Mostrar cuadro de pago» y un cobro en dólares
+- **THEN** la nota se crea en dos monedas, con el dólar como moneda de línea, y las conserva al abrirla
+
+#### Scenario: Reversión con factura nueva
+
+- **WHEN** se usa «Revertir y crear factura» sobre esa factura, lo que rompe la conciliación con su cobro
+- **THEN** la nota de crédito se publica y conserva las dos monedas
+
+#### Scenario: Nota de una factura en una sola moneda
+
+- **WHEN** se activa «Factura multimoneda» en la nota de una factura en bolívares que va en una sola moneda
+- **THEN** se rechaza, porque no hay segunda moneda que informar
+
 ### Requirement: Emisión digital de comprobantes de retención IVA e ISLR
 
 Al publicar un comprobante de retención elegible en el flujo automático, o al usar el botón manual, el sistema DEBE (MUST) únicamente encolarlo; la emisión real contra `/Emision` ocurre exclusivamente en el cron de la cola. El método `generate_document_digital` de `account.retention` sigue construyendo el tipo de documento (`05` IVA / `06` ISLR) y delegando en `tfhka.retention.service.send_retention`, que arma sujeto retenido, totales y detalle por línea exactamente igual que antes: `totalBaseImponible` es `total_invoice_amount` y `tipoComprobante` queda vacío cuando hay `total_iva_amount` y en `"1"` cuando no lo hay; para el tipo `05` se envían `totalRetenido` (`total_retention_amount`) y `totalIVA` (`total_iva_amount`), mientras que para cualquier otro tipo se envía `TotalISRL` tomado también de **`total_iva_amount`** (no del total retenido). En el detalle, `numeroDocumento` es el `sequence_number` de la factura, `numeroControl` su `correlative`, `montoTotal`/`baseImponible`/`retenido` los montos de la línea y `moneda` el nombre de la moneda de la compañía; para `05` se agregan `montoIVA` (`iva_amount`), `porcentaje` (`aliquot` de la línea) y `retenidoIVA` (`related_percentage_tax_base`, el porcentaje del tipo de retención), y para `06` el `CodigoConcepto` rellenado a 3 dígitos tomado del campo `code` de la línea (relacionado a las líneas del concepto de pago, sin filtrar por tipo de persona, a diferencia del reporte XLSM) más `porcentaje` (`related_percentage_fees`). Tras el éxito el cron DEBE (MUST) marcar `is_digitalized`, guardar el `numeroControl` en `control_number_tfhka` y registrar mensaje en el chatter; una retención ya digitalizada DEBE (MUST) rechazarse con error al intentar reenviarla, salvo que la compañía tenga `invoice_digital_tfhka` desactivado, caso en el que el método retorna sin validar nada.
