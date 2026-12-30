@@ -18,6 +18,10 @@
 - [x] 3.3 PdV: comprobar en la máquina si ocurre lo mismo (sí: MF 747 y 748)
 - [x] 3.4 PdV: se corrige en este ticket, en `ti-17390-pdv-iva-incluido-cantidades-grandes`
 
+## 4. Impresión desde la lista
+
+- [x] 4.1 Acción «Imprimir en máquina fiscal» con pruebas Hoot; usada en la máquina para las MF 741 a 746
+
 ## Fuera de este cambio
 
 Compañías en USD: odoo-venezuela#1782 ya está en 19.0, pero falta aplicarle la regla y comprobarla en papel.

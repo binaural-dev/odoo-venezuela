@@ -280,6 +280,20 @@ En una compañía cuya moneda alterna es el Bs (por ejemplo, en USD) con `invoic
 - **WHEN** la misma factura tiene 10 % de descuento
 - **THEN** se redondea el precio neto (8.571,25) y el total es 8.571.250,00
 
+### Requirement: Imprimir varias facturas desde la lista
+
+El menú Acciones de la lista de `account.move` DEBE (MUST) ofrecer «Imprimir en máquina fiscal», que imprime uno por uno, por orden de creación, los documentos seleccionados publicados, con impresión fiscal y sin número fiscal; los demás se omiten y se avisa cuántos son. Usa los mismos métodos de validación y guardado que los botones del formulario. Si Odoo no deja imprimir un documento, sigue con el próximo; si falla la máquina o no se guarda el número fiscal, DEBE (MUST) detenerse.
+
+#### Scenario: Selección con una factura ya impresa
+
+- **WHEN** se seleccionan tres facturas publicadas y una ya tiene número fiscal
+- **THEN** se imprimen las otras dos y se avisa que se omite una
+
+#### Scenario: Falla la máquina
+
+- **WHEN** la máquina falla al imprimir la primera de tres facturas
+- **THEN** no se imprimen las siguientes y el fallo queda registrado en el chatter de la primera
+
 ### Requirement: Coexistencia con l10n_ve_pos_mf
 
 Los campos compartidos DEBEN (MUST) definirse con los mismos nombres y semántica que en `l10n_ve_pos_mf` — `mf_invoice_number`, `mf_serial`, `mf_reportz` en `account.move` y `fiscal_code` (Integer, default 0) en `account.tax` — para que Odoo fusione las definiciones cuando ambos módulos están instalados, y `l10n_ve_pos_mf` encadena su override de `report_z` sobre esta implementación vía `super`.

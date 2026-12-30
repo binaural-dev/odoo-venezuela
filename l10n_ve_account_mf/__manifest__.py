@@ -32,6 +32,9 @@
         "web.assets_backend": [
             "l10n_ve_account_mf/static/src/backend/*.js",
         ],
+        "web.assets_unit_tests": [
+            "l10n_ve_account_mf/static/tests/unit/**/*",
+        ],
     },
     "images": ["static/description/icon.png"],
     "installable": True,

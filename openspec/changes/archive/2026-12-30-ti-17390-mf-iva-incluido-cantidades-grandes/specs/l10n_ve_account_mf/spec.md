@@ -1,3 +1,19 @@
+## ADDED Requirements
+
+### Requirement: Imprimir varias facturas desde la lista
+
+El menú Acciones de la lista de `account.move` DEBE (MUST) ofrecer «Imprimir en máquina fiscal», que imprime uno por uno, por orden de creación, los documentos seleccionados publicados, con impresión fiscal y sin número fiscal; los demás se omiten y se avisa cuántos son. Usa los mismos métodos de validación y guardado que los botones del formulario. Si Odoo no deja imprimir un documento, sigue con el próximo; si falla la máquina o no se guarda el número fiscal, DEBE (MUST) detenerse.
+
+#### Scenario: Selección con una factura ya impresa
+
+- **WHEN** se seleccionan tres facturas publicadas y una ya tiene número fiscal
+- **THEN** se imprimen las otras dos y se avisa que se omite una
+
+#### Scenario: Falla la máquina
+
+- **WHEN** la máquina falla al imprimir la primera de tres facturas
+- **THEN** no se imprimen las siguientes y el fallo queda registrado en el chatter de la primera
+
 ## MODIFIED Requirements
 
 ### Requirement: Montos en Bs iguales a lo que imprime la máquina fiscal

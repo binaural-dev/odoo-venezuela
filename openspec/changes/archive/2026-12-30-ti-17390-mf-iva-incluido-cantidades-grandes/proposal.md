@@ -6,6 +6,7 @@ Con el IVA incluido en el precio y cantidades grandes, el total que imprime la m
 
 - `l10n_ve_account_mf`: `_mf_compute_unit_groups` calcula la base de cada ítem con IVA incluido como round(unitario ÷ (1 + tasa), 4) × cantidad. El resto del cálculo es el mismo: la base de la alícuota se redondea una vez y el IVA sale por diferencia con el total del documento.
 - Pruebas: `mf_simulate` aplica la misma regla y reemplaza las copias que tenían dos archivos; `test_mf_printed_amounts` compara contra los montos impresos, escritos como valores fijos.
+- «Imprimir en máquina fiscal» en el menú Acciones de la lista de facturas: imprime una por una las seleccionadas que estén publicadas y sin número fiscal.
 - Versión 19.0.1.4.3. Sin migración: las facturas publicadas no se recalculan.
 
 ## Impact
