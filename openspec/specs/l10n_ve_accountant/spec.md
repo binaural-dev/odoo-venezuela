@@ -1588,4 +1588,7 @@ When a company currency payment covers everything a foreign currency invoice owe
 - **GIVEN** a USD invoice of 4.00 that owes 3,791.06 in VEF at rate 950.0484
 - **WHEN** 3,791.06 VEF are paid at that rate
 - **THEN** the invoice is paid, with no residual in VEF nor in USD
-- **AND** no exchange difference in VEF or USD is posted
+- **AND** no exchange difference is posted in company currency nor in the invoice currency
+- **AND** an exchange entry that only moves the alternate currency MAY be posted, to close the
+  difference between the alternate amount of the invoice (4.00) and the one of the payment (3.99),
+  even when the alternate currency is also the invoice currency
