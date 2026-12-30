@@ -104,6 +104,30 @@ Al publicar una factura de cliente, nota de débito o nota de crédito elegible 
 - **WHEN** se publica una factura con `invoice_digital_tfhka` desactivado
 - **THEN** no se encola ningún documento y nada se emite
 
+### Requirement: Envío manual de la nota de crédito de una factura no digitalizada
+
+El formulario de `account.move` DEBE (MUST) mostrar el botón de nota de crédito digital en toda nota de crédito de cliente publicada, sin digitalizar, con factura original y en un diario con `digital_invoice`, cuando la compañía tiene `invoice_digital_tfhka` activo. No DEBE (MUST NOT) depender de que la factura original esté digitalizada: en modo «digitalización con pago» ese botón es la única entrada de la nota a la cola. El documento enviado DEBE (MUST) informar el número y la fecha de la factura original.
+
+#### Scenario: Factura original en un diario no digital
+
+- **WHEN** se publica en un diario digital la nota de crédito de una factura de un diario no digital, con «digitalización con pago» y facturación mixta activas, y se pulsa el botón
+- **THEN** la nota entra en la cola y se emite como tipo `02` con el número y la fecha de la factura original, y la factura original sigue sin digitalizar
+
+#### Scenario: Factura original en un diario digital, sin enviar
+
+- **WHEN** se publica la nota de crédito de una factura de un diario digital que todavía no se ha enviado
+- **THEN** la nota muestra su botón de envío
+
+#### Scenario: Nota de crédito sin factura original
+
+- **WHEN** se publica en un diario digital una nota de crédito que no revierte ninguna factura
+- **THEN** no aparece ningún botón de envío, porque no hay documento afectado que informar
+
+#### Scenario: Factura que revierte una nota de crédito
+
+- **WHEN** se publica en un diario digital una factura que revierte una nota de crédito
+- **THEN** no aparece el botón de nota de crédito
+
 ### Requirement: Validación de secuencia Odoo contra TFHKA en facturas
 
 Antes de emitir una factura el sistema DEBE (MUST) consultar siempre `/ConsultaNumeraciones` y `/UltimoDocumento` (ambas llamadas se hacen con independencia de `sequence_validation_tfhka`) y calcular el siguiente número como `numeroDocumento + 1`; el flag `sequence_validation_tfhka` solo condiciona el error: con el flag activo, si ese siguiente número difiere del `sequence_number` de la factura en Odoo DEBE (MUST) lanzarse un `UserError`, y con el flag desactivado la emisión continúa usando el número calculado por TFHKA. Si la compañía tiene `group_sales_invoicing_series` y el diario tiene `series_correlative_sequence_id`, la serie enviada es el prefijo de la secuencia del diario depurado de caracteres no alfanuméricos, y si esa secuencia no tiene prefijo DEBE (MUST) lanzarse un error de serie no configurada.

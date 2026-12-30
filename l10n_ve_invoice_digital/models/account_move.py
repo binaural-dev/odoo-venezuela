@@ -812,9 +812,12 @@ class AccountMove(models.Model):
             ):
                 continue
 
+            # La factura original puede no estar en The Factory: la imprenta
+            # acepta la NC igual, y en modo "digitalización con pago" este
+            # botón es la única forma de enviarla.
             if (
-                record.reversed_entry_id
-                and record.reversed_entry_id.is_digitalized
+                record.move_type == "out_refund"
+                and record.reversed_entry_id
             ):
                 record.show_digital_credit_note = False
 
