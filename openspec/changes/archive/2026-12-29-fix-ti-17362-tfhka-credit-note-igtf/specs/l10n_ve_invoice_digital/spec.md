@@ -2,7 +2,7 @@
 
 ### Requirement: Nota de crédito total con el IGTF y las formas de pago de la factura
 
-Una nota de crédito de cliente que revierte una factura por el mismo total y en la misma moneda DEBE (MUST) emitirse con la base y el importe de IGTF, el total a pagar y las formas de pago (`formasPago`) que informó esa factura, en `totales` y en `totalesOtraMoneda`, aunque la tasa del día sea otra. Los valores DEBEN (MUST) salir de lo último que se envió a The Factory HKA para la factura (`tfhka.api.log`), porque su cobro o su conciliación pueden cambiar después de emitida. Si la factura no se ha enviado o su historial ya se purgó, DEBEN (MUST) salir de los pagos conciliados con ella y de su «Mostrar cuadro de pago», sin contar lo conciliado en diarios sin código de forma de pago, como una retención. Una nota de crédito parcial no lleva IGTF y conserva sus propias formas de pago.
+Una nota de crédito de cliente que revierte una factura por el mismo total y en la misma moneda DEBE (MUST) emitirse con la base y el importe de IGTF, el total a pagar y las formas de pago (`formasPago`) que informó esa factura, en `totales` y en `totalesOtraMoneda`, aunque la tasa del día sea otra. Los valores DEBEN (MUST) salir de lo último que se envió a The Factory HKA para la factura (`tfhka.api.log`), porque su cobro o su conciliación pueden cambiar después de emitida. Si la factura no se ha enviado o su historial ya se purgó, DEBEN (MUST) salir de los pagos conciliados con ella y de su «Mostrar cuadro de pago», sin contar lo que no es un cobro y no tiene código de forma de pago, como una retención. Un cobro sin código NO DEBE (MUST NOT) omitirse: DEBE (MUST) dejar la nota en error de datos, igual que a la factura. Una nota de crédito parcial no lleva IGTF y conserva sus propias formas de pago.
 
 #### Scenario: Devolución total de una factura cobrada en divisas
 
@@ -28,6 +28,16 @@ Una nota de crédito de cliente que revierte una factura por el mismo total y en
 
 - **WHEN** la factura sin historial tiene conciliada una retención cuyo diario no tiene código de forma de pago
 - **THEN** la nota se emite sin informar la retención como forma de pago
+
+#### Scenario: Cobro sin código en una factura sin historial de envío
+
+- **WHEN** la factura sin historial tiene un cobro cuyo diario de banco no tiene código de forma de pago
+- **THEN** la nota queda en error de datos, sin llamar a TFHKA
+
+#### Scenario: Factura rechazada y vuelta a enviar
+
+- **WHEN** TFHKA rechazó el primer envío de la factura y aceptó el segundo, ya cobrada en divisas
+- **THEN** la nota informa los valores del segundo
 
 #### Scenario: Devolución parcial
 

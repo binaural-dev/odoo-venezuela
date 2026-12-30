@@ -745,8 +745,8 @@ class TfhkaDocumentService(models.AbstractModel):
         if not invoice.is_digitalized:
             return {}
         # El último envío: después de emitida, una factura no se reenvía. No se
-        # filtra por ``success`` porque la respuesta pudo perderse y la factura
-        # quedar registrada al consultar a TFHKA.
+        # filtra por ``success``: si la respuesta se perdió, la factura queda
+        # registrada al consultar a TFHKA y su envío sigue marcado como fallido.
         log = self.env["tfhka.api.log"].sudo().search(
             [
                 ("res_model", "=", invoice._name),
@@ -796,11 +796,9 @@ class TfhkaDocumentService(models.AbstractModel):
             if header:
                 payment_forms = (header.get("totales") or {}).get("formasPago")
             else:
-                # A la factura se le pudo conciliar después algo que no es un
-                # cobro (p. ej. una retención), cuyo diario no tiene código.
-                payment_forms = origin.show_payment_box and [
-                    payment for payment in self._prepare_payments(origin, ctx) or [] if payment["forma"]
-                ]
+                payment_forms = origin.show_payment_box and self._prepare_payments(
+                    origin, ctx, skip_uncoded_non_collections=True
+                )
             if payment_forms:
                 return payment_forms
         return self._prepare_payments(invoice, ctx) if invoice.show_payment_box else False
@@ -1220,7 +1218,20 @@ class TfhkaDocumentService(models.AbstractModel):
             else:
                 return "Inmediato"
 
-    def _prepare_payments(self, invoice, ctx=None):
+    def _is_collection(self, payment, entry):
+        """Si lo conciliado con la factura es dinero que entró. Una retención
+        no lo es: llega como un pago con ``is_retention`` o como un asiento de
+        un diario que no es de banco ni de caja."""
+        if payment:
+            return not payment.is_retention
+        return entry.journal_id.type in ("bank", "cash", "credit")
+
+    def _prepare_payments(self, invoice, ctx=None, skip_uncoded_non_collections=False):
+        """Bloque ``formasPago`` con lo conciliado con ``invoice``.
+
+        ``skip_uncoded_non_collections`` omite lo que no es un cobro y no
+        tiene código de forma de pago. Lo usa la NC total de una factura sin
+        historial: después de enviarla se le pudo conciliar una retención."""
         ctx = ctx or self._get_currency_context(invoice)
         try:
             payment_data = []
@@ -1240,6 +1251,7 @@ class TfhkaDocumentService(models.AbstractModel):
                             continue
 
                         payment = self._get_payment(item.get('account_payment_id'))
+                        entry = self.env['account.move']
 
                         if payment:
                             payment_info = self._build_payment_info(record, payment, ctx)
@@ -1257,6 +1269,12 @@ class TfhkaDocumentService(models.AbstractModel):
                                 record, entry, item
                             )
 
+                        if (
+                            skip_uncoded_non_collections
+                            and not payment_info["forma"]
+                            and not self._is_collection(payment, entry)
+                        ):
+                            continue
                         payment_data.append(payment_info)
                     return payment_data
             return False

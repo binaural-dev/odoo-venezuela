@@ -229,6 +229,47 @@ class TestCreditNoteIgtf(CurrencyFixtureCommon):
 
         self.assertNotIn("formasPago", self._send(self._credit_note(invoice))["totales"])
 
+    def test_without_api_log_a_payment_without_code_is_not_hidden(self):
+        """Un cobro cuyo diario no tiene código no se omite: la nota queda en
+        error de datos, igual que quedaría la factura."""
+        invoice = self._new_invoice()
+        self._pay(invoice, amount=51.5)
+        self._pay(invoice, currency=self.vef)
+        self.assertFalse(self.bank["VEF"].payment_method_code)
+
+        credit = self._credit_note(invoice)
+        credit._tfhka_enqueue_digitalization()
+        with patch(transient.POST, self.tfhka):
+            credit._tfhka_process_digitalization()
+        self.assertEqual(credit.tfhka_digitalization_state, "data_error")
+        self.assertFalse(self.tfhka.headers)
+
+    def test_without_api_log_skips_a_retention_payment(self):
+        """La retención que registra la localización es un pago (``is_retention``)."""
+        invoice = self._new_invoice()
+        self._pay(invoice, amount=51.5)
+        self._pay(invoice, currency=self.vef)
+        retention = self.env["account.payment"].search([("journal_id", "=", self.bank["VEF"].id)], limit=1)
+        # Solo la marca: el comprobante de retención no interviene aquí.
+        self.env.cr.execute("UPDATE account_payment SET is_retention = true WHERE id = %s", [retention.id])
+        retention.invalidate_recordset(["is_retention"])
+
+        totals = self._send(self._credit_note(invoice))["totales"]
+        self.assertEqual([payment["forma"] for payment in totals["formasPago"]], ["20"])
+
+    def test_invoice_sent_again_after_a_rejection(self):
+        """Cuenta el envío que aceptó la imprenta, no el que rechazó."""
+        invoice = self._new_invoice()
+        self.tfhka.emision = [transient._response(200, {"codigo": "203", "mensaje": "Rechazada"})]
+        invoice._tfhka_enqueue_digitalization()
+        with patch(transient.POST, self.tfhka):
+            invoice._tfhka_process_digitalization()
+        self._pay(invoice)
+        sent = self._send(invoice)["totales"]
+        self.assertEqual(sent["totalIGTF"], "139.2")
+
+        self.assertEqual(self._send(self._credit_note(invoice))["totales"], sent)
+
     def test_unsent_invoice_without_payment_box(self):
         invoice = self._new_invoice(show_payment_box=False)
         self._pay(invoice)
