@@ -62,6 +62,12 @@ class AccountMoveInh(models.Model):
 
         Llamado desde el frontend tras imprimir el Reporte Z (I0Z) y leer S1.
         """
+        parent = super()
+        if hasattr(parent, "report_z"):
+            # l10n_ve_pos_mf cargó antes: hace esto mismo y además marca las
+            # órdenes del PdV, que sin esta llamada quedarían sin su Z.
+            return parent.report_z(serial, response)
+
         data = response.get("data", False)
 
         if not response.get("valid", False):

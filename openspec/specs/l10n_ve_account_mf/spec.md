@@ -296,7 +296,7 @@ El menú Acciones de la lista de `account.move` DEBE (MUST) ofrecer «Imprimir e
 
 ### Requirement: Coexistencia con l10n_ve_pos_mf
 
-Los campos compartidos DEBEN (MUST) definirse con los mismos nombres y semántica que en `l10n_ve_pos_mf` — `mf_invoice_number`, `mf_serial`, `mf_reportz` en `account.move` y `fiscal_code` (Integer, default 0) en `account.tax` — para que Odoo fusione las definiciones cuando ambos módulos están instalados, y `l10n_ve_pos_mf` encadena su override de `report_z` sobre esta implementación vía `super`.
+Los campos compartidos DEBEN (MUST) definirse con los mismos nombres y semántica que en `l10n_ve_pos_mf` — `mf_invoice_number`, `mf_serial`, `mf_reportz` en `account.move` y `fiscal_code` (Integer, default 0) en `account.tax` — para que Odoo fusione las definiciones cuando ambos módulos están instalados, y los dos módulos encadenan `report_z` vía `super`, sin importar cuál cargue primero: ninguno depende del otro.
 
 #### Scenario: Ambos módulos instalados
 
