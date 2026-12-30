@@ -16,4 +16,5 @@ La imprenta sí acepta esa nota: en el staging de 20.0 se envió llamando la acc
 - **Usuarios**: también verán el botón las notas publicadas antes de activar la facturación digital si su diario pasó a ser digital, igual que ya ocurre con las facturas.
 - **Número de la factura original**: es el de Odoo, sin prefijo ni año. Si la factura es de un diario no digital, puede coincidir con el de otra factura que sí está en la imprenta. Si es de un diario digital y se envía después de su nota, puede recibir otro número.
 - **Modo sin pago**: el botón también aparece si la nota quedó sin entrar en la cola; ahí no hay validación de secuencia previa.
-- **Fuera de alcance**: la nota de débito, que tiene la misma condición, y el monto de la factura original (`montoFacturaAfectada`), que ya se informaba con un IGTF sugerido del 3 % aunque la factura no se hubiera cobrado en divisas.
+- **Fuera de alcance**: la nota de débito, que tiene la misma condición.
+- **Monto de la factura original**: el IGTF sugerido del 3 % que inflaba `montoFacturaAfectada` se corrige en el change `2026-12-29-fix-ta-90430-tfhka-affected-amount-igtf`, en un commit aparte de esta misma rama para poder llevarlo en otro ticket.
