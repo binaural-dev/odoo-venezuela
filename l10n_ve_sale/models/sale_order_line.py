@@ -1,5 +1,4 @@
 from odoo import api, fields, models, _
-from odoo.tools import float_round
 import logging
 
 _logger = logging.getLogger(__name__)
@@ -19,7 +18,7 @@ class SaleOrderLine(models.Model):
     foreign_price = fields.Float(
         help="Foreign Price of the line",
         compute="_compute_foreign_price",
-        digits="Foreign Product Price",
+        min_display_digits="Foreign Product Price",
         store=True,
     )
     foreign_subtotal = fields.Monetary(
@@ -84,7 +83,6 @@ class SaleOrderLine(models.Model):
     )
     def _compute_foreign_price(self):
         for line in self:
-
             # foreign_rate_date es la fecha de la que salio la tasa de la orden
             # y sobrevive a que el core reescriba date_order al confirmar. Sin
             # esto la linea se recalculaba con la fecha de confirmacion aunque
@@ -93,66 +91,19 @@ class SaleOrderLine(models.Model):
                 line.order_id.foreign_rate_date
                 or fields.Date.context_today(line, line.order_id.date_order)
             )
-
-            company_currency = line.company_id.currency_id
-            foreign_currency = line.company_id.foreign_currency_id
             line_currency = line.currency_id or line.order_id.currency_id or line.company_id.currency_id
-
-            if not line_currency or not foreign_currency:
-                line.foreign_price = 0.0
-                continue
-
-            if line_currency.id == foreign_currency.id:
-                line.foreign_price = line.price_unit
-                continue
-
-            # round=False + redondeo a la precision del campo: _convert()
-            # redondea por defecto a los decimales de la moneda destino
-            # (USD = 2), pero foreign_price usa "Foreign Product Price",
-            # cuya precision es configurable.
-            # Sin esto un precio unitario pequeño se pierde al convertir, y
-            # el valor de la orden no coincide con el de la factura que sale
-            # de ella (account.move.line usa el mismo criterio).
-            precision = self.env["decimal.precision"].precision_get(
-                "Foreign Product Price"
-            )
-            line.foreign_price = float_round(
-                line_currency._convert(
-                    line.price_unit,
-                    foreign_currency,
-                    line.company_id,
-                    order_date,
-                    round=False,
-                ),
-                precision_digits=precision,
+            line.foreign_price = line_currency._l10n_ve_foreign_price(
+                line.price_unit, line.company_id, order_date
             )
 
     @api.depends("product_uom_qty", "foreign_price", "discount", "tax_ids")
     def _compute_foreign_subtotal(self):
-        """Subtotal en moneda alterna.
-
-        Mismo criterio que account.move.line: cuando hay impuestos se pasa por
-        compute_all para que el subtotal sea la base real (descuenta el
-        impuesto si va incluido en el precio) y quede redondeado a la moneda
-        alterna. Sin impuestos es la multiplicacion directa.
-        """
+        """Subtotal en moneda alterna (ver account.tax._l10n_ve_foreign_amounts)."""
         for line in self:
-            line_discount_price_unit = line.foreign_price * (
-                1 - (line.discount / 100.0)
-            )
-            foreign_subtotal = line_discount_price_unit * line.product_uom_qty
-
-            if line.tax_ids:
-                taxes_res = line.tax_ids.compute_all(
-                    line_discount_price_unit,
-                    quantity=line.product_uom_qty,
-                    currency=line.foreign_currency_id,
-                    product=line.product_id,
-                    partner=line.order_id.partner_id,
-                )
-                line.foreign_subtotal = taxes_res["total_excluded"]
-            else:
-                line.foreign_subtotal = foreign_subtotal
+            line.foreign_subtotal = line.tax_ids._l10n_ve_foreign_amounts(
+                line.foreign_price, line.product_uom_qty, line.discount, line.foreign_currency_id,
+                product=line.product_id, partner=line.order_id.partner_id,
+            )[0]
 
     
     def _prepare_foreign_base_line_for_taxes_computation(self):

@@ -133,24 +133,6 @@ class AccountMoveLine(models.Model):
         """
         fixed_lines = self.filtered(lambda l: l._uses_discount_fixed())
         for line in fixed_lines:
-            exact_discount = line._get_exact_discount_percentage()
-            line_discount_price_unit = line.foreign_price * (
-                1 - (exact_discount / 100.0)
-            )
-            foreign_subtotal = line_discount_price_unit * line.quantity
-
-            if line.tax_ids:
-                taxes_res = line.tax_ids.compute_all(
-                    line_discount_price_unit,
-                    quantity=line.quantity,
-                    currency=line.foreign_currency_id,
-                    product=line.product_id,
-                    partner=line.partner_id,
-                    is_refund=line.is_refund,
-                )
-                line.foreign_subtotal = taxes_res["total_excluded"]
-                line.foreign_price_total = taxes_res["total_included"]
-            else:
-                line.foreign_price_total = line.foreign_subtotal = foreign_subtotal
+            line._set_foreign_amounts(line._get_exact_discount_percentage())
 
         return super(AccountMoveLine, self - fixed_lines)._compute_foreign_subtotal()
