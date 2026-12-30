@@ -716,6 +716,11 @@ menos un contacto que la permita cuando la compañía lo valida. En un lote la
 elección vale para todas las facturas; a los contactos que no permiten la nota
 se les registra el asiento.
 
+La elección SHALL mostrarse solo si hay diferencial en Bs (moneda de la
+compañía): la nota solo registra el monto en Bs. Un diferencial solo en moneda
+alterna (por ejemplo, el pago en Bs no indexado) SHALL registrarse siempre con
+el asiento de diferencial alterno, sin ofrecer la nota.
+
 #### Scenario: Sin diferencial no se pide nada
 
 - **WHEN** el pago o el cruce no deja diferencia en cambio
@@ -737,6 +742,13 @@ se les registra el asiento.
 
 - **GIVEN** la compañía valida que el contacto permita la nota y el contacto no la permite
 - **THEN** la opción de nota no está disponible y se usa el asiento contable
+
+#### Scenario: Diferencial solo en moneda alterna
+
+- **GIVEN** la nota es el valor por defecto de la compañía
+- **WHEN** un pago en Bs no indexado de una factura en USD deja solo diferencial alterno
+- **THEN** la revisión muestra el diferencial con «Asiento contable» y no muestra «Registrar diferencial como»
+- **AND** se crea el asiento de diferencial alterno y ninguna nota
 
 ### Requirement: Fecha de la nota de diferencial
 

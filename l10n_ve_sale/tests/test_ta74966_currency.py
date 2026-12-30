@@ -7,7 +7,6 @@ from datetime import timedelta
 import logging
 
 from odoo import fields
-from odoo.tools import float_round
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
 
@@ -281,25 +280,108 @@ class TestTa74966Currency(TransactionCase):
 
     # ── precision ────────────────────────────────────────────────────
 
-    def test_08_foreign_price_keeps_field_precision(self):
-        """foreign_price se redondea a "Foreign Product Price", cuya precision
-        es configurable, y no a los decimales de la moneda destino.
+    def test_08_foreign_price_does_not_depend_on_field_precision(self):
+        """foreign_price guarda la conversion completa, igual que price_unit
+        en Odoo 19: "Foreign Product Price" solo fija los decimales que se
+        muestran (ticket 16962).
 
-        REVERSION: con el redondeo por defecto de _convert(), 0,0567 VES / 50
-        = 0,001134 USD se guardaria como 0,00, y el valor de la orden dejaria
-        de coincidir con el de la factura que salga de ella.
+        REVERSION: si se vuelve a redondear a "Foreign Product Price", con la
+        precision en 2 el precio 0,0567 VES / 50 = 0,001134 USD se guardaria
+        como 0,00 y el subtotal alterno de la orden se iria a cero.
         """
-        precision = self.env["decimal.precision"].precision_get(
-            "Foreign Product Price"
-        )
-        self.assertGreater(precision, 2)
+        self.env.ref("l10n_ve_accountant.alternative_price_product").digits = 2
+        self.env.registry.clear_cache()
 
         order = self._create_order(price_unit=0.0567)
-        # Esperado segun la precision configurada, no un valor con decimales fijos
-        expected = float_round(0.0567 / 50.0, precision_digits=precision)
         self.assertAlmostEqual(
-            order.order_line.foreign_price, expected, places=precision,
-            msg=f"foreign_price perdio precision: "
-                f"{order.order_line.foreign_price} (esperado {expected})"
+            order.order_line.foreign_price, 0.0567 / 50.0, places=10,
+            msg=f"foreign_price se redondeo a la precision: "
+                f"{order.order_line.foreign_price}"
         )
         self.assertNotEqual(order.order_line.foreign_price, 0.0)
+
+    def test_09_price_included_order_base_matches_its_invoice(self):
+        """Con el impuesto incluido en el precio, la base alterna de la orden
+        es la misma que la de la factura que sale de ella (ticket 16962).
+
+        REVERSION: si el resumen alterno de la orden se deja al motor del
+        nucleo, redondea primero el impuesto y saca la base por diferencia:
+        la orden muestra 0,35 + 0,06 y la factura 0,36 + 0,05 (total 0,41 en
+        ambas).
+        """
+        self._set_rate(self.usd, self.today, 849.564)
+        tax = self.env["account.tax"].create({
+            "name": "IVA 16 incluido 16962",
+            "amount": 16.0,
+            "amount_type": "percent",
+            "type_tax_use": "sale",
+            "price_include_override": "tax_included",
+            "company_id": self.company.id,
+        })
+        order = self.env["sale.order"].create({
+            "partner_id": self.partner.id,
+            "pricelist_id": self._pricelist(self.ves).id,
+            "company_id": self.company.id,
+            "order_line": [(0, 0, {
+                "product_id": self.product.id,
+                "product_uom_qty": 3.5,
+                "price_unit": 100.0,
+                "tax_ids": [(6, 0, tax.ids)],
+            })],
+        })
+        order.action_confirm()
+        invoice = order._create_invoices()
+        invoice.action_post()
+
+        products = invoice.line_ids.filtered(lambda l: l.display_type == "product")
+        receivable = invoice.line_ids.filtered(lambda l: l.display_type == "payment_term")
+        invoice_base = abs(sum(products.mapped("foreign_balance")))
+        invoice_total = abs(sum(receivable.mapped("foreign_balance")))
+        self.assertAlmostEqual(invoice_base, 0.36, places=2)
+        self.assertAlmostEqual(
+            order.foreign_untaxed_total, invoice_base, places=2,
+            msg=f"Base alterna de la orden {order.foreign_untaxed_total} "
+                f"distinta de la de su factura {invoice_base}"
+        )
+        self.assertAlmostEqual(order.foreign_total_billed, invoice_total, places=2)
+
+    def test_10_price_included_usd_order_native_amounts_match_its_invoice(self):
+        """Orden en USD con el impuesto incluido en el precio: base e impuesto
+        de la orden iguales a los de su factura, que usa base = total / 1,16
+        redondeada e impuesto = total - base (ticket 16962).
+
+        REVERSION: con el calculo del nucleo (impuesto redondeado primero y
+        base por diferencia) la orden da 0,35 + 0,06 y la factura 0,36 + 0,05.
+        """
+        self._set_rate(self.usd, self.today, 849.564)
+        tax = self.env["account.tax"].create({
+            "name": "IVA 16 incluido USD 16962",
+            "amount": 16.0,
+            "amount_type": "percent",
+            "type_tax_use": "sale",
+            "price_include_override": "tax_included",
+            "company_id": self.company.id,
+        })
+        order = self.env["sale.order"].create({
+            "partner_id": self.partner.id,
+            "pricelist_id": self._pricelist(self.usd).id,
+            "company_id": self.company.id,
+            "order_line": [(0, 0, {
+                "product_id": self.product.id,
+                "product_uom_qty": 3.5,
+                "price_unit": 100.0 / 849.564,
+                "tax_ids": [(6, 0, tax.ids)],
+            })],
+        })
+        self.assertAlmostEqual(order.amount_untaxed, 0.36, places=2)
+        self.assertAlmostEqual(order.amount_tax, 0.05, places=2)
+        self.assertAlmostEqual(order.amount_total, 0.41, places=2)
+        order.action_confirm()
+        invoice = order._create_invoices()
+        invoice.action_post()
+        self.assertAlmostEqual(order.amount_untaxed, invoice.amount_untaxed, places=2)
+        self.assertAlmostEqual(order.amount_tax, invoice.amount_tax, places=2)
+        self.assertAlmostEqual(
+            order.tax_totals["base_amount_currency"],
+            invoice.tax_totals["base_amount_currency"], places=2,
+        )

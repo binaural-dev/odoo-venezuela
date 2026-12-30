@@ -110,6 +110,12 @@ class AccountRetention(models.Model):
         help="Date of issuance of the withholding voucher by the external party.",
         default=fields.Date.context_today,
     )
+    confirmation_datetime = fields.Datetime(
+        "Confirmation Date and Time",
+        readonly=True,
+        copy=False,
+        help="Moment in which the retention was confirmed (state changed to Issued).",
+    )
     date_accounting = fields.Date(
         "Accounting Date",
         default=fields.Date.context_today,
@@ -525,8 +531,26 @@ class AccountRetention(models.Model):
                 moves = retention.retention_line_ids.mapped("move_id")
                 if any(m.state != "posted" for m in moves):
                     raise UserError(_("You cannot create retentions for a draft or cancelled invoice."))
-        res._set_sequence()
+        # The automatic ISLR retention is numbered only after its lines with
+        # nothing to withhold are discarded, to leave no gap in the correlative.
+        if not self.env.context.get("skip_retention_sequence"):
+            res.filtered(lambda r: not r._has_nothing_to_withhold())._set_sequence()
         return res
+
+    def _has_nothing_to_withhold(self):
+        """A supplier ISLR retention at zero cannot be confirmed, so it must
+        not take a voucher number yet; it gets one when confirmed."""
+        self.ensure_one()
+        return (
+            self.type_retention == "islr"
+            and self.type in ("in_invoice", "in_refund", "in_debit")
+            # Without lines there is no calculation yet (e.g. a duplicate).
+            and bool(self.retention_line_ids)
+            and all(
+                self.company_currency_id.is_zero(line.retention_amount)
+                for line in self.retention_line_ids
+            )
+        )
 
     def write(self, vals):
         res = super().write(vals)
@@ -551,7 +575,7 @@ class AccountRetention(models.Model):
 
     def action_draft(self):
         self.ensure_one()
-        self.write({"state": "draft"})
+        self.write({"state": "draft", "confirmation_datetime": False})
         if self.payment_ids:
             self._unreconcile_and_draft_payments(self.payment_ids)
 
@@ -657,7 +681,29 @@ class AccountRetention(models.Model):
                 self.set_voucher_number_in_invoice(move_ids, retention)
 
         self._reconcile_all_payments()
-        self.write({"state": "emitted"})
+        self.write({"state": "emitted", "confirmation_datetime": fields.Datetime.now()})
+
+    def _get_confirmation_timezone(self):
+        """Timezone used to print the confirmation moment: the retention
+        company's one, or Caracas when the company has none."""
+        self.ensure_one()
+        return self.company_id.partner_id.tz or "America/Caracas"
+
+    def _get_confirmation_datetime_display(self):
+        """Confirmation moment as DD/MM/YYYY HH:MM:SS in the company timezone.
+
+        It does not depend on the user who prints it. Empty unless the
+        retention is issued and has a confirmation moment (retentions
+        confirmed before the field existed have none).
+        """
+        self.ensure_one()
+        if self.state != "emitted" or not self.confirmation_datetime:
+            return ""
+        local = fields.Datetime.context_timestamp(
+            self.with_context(tz=self._get_confirmation_timezone()),
+            self.confirmation_datetime,
+        )
+        return local.strftime("%d/%m/%Y %H:%M:%S")
 
     def _check_duplicate_retention_lines(self):
         """

@@ -127,16 +127,11 @@ class TestDonationStockPicking(TestDonationCommon):
         for fname in ("is_donation", "sale_id", "picking_type_code"):
             self.assertEqual(len(arch.xpath(f"//field[@name='{fname}']")), 1, fname)
 
-    def test_create_invoice_button_is_hidden_on_a_donation_without_sale(self):
-        """The 'Create Invoice' button would issue a regular fiscal invoice
-        to the beneficiary of a donation delivery."""
+    def test_create_invoice_button_is_shown_on_a_done_donation_without_sale(self):
+        """The button issues the document of the inventory withdrawal (task
+        88341): it is offered on a done donation delivery until it is created."""
         picking = self._create_donation_picking(partner=self.partner, validate=True)
         self.assertEqual(picking.state, "done")
-        self.assertFalse(picking.show_create_invoice)
-
-        # Control: the same done delivery, if it were not a donation, would
-        # offer the button.
-        picking.is_donation = False
         self.assertTrue(picking.show_create_invoice)
 
     # ── button_validate ──

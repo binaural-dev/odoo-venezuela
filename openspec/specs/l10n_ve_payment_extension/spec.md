@@ -22,7 +22,7 @@ El comprobante `account.retention` DEBE (MUST) tener un tipo de retención (`typ
 
 ### Requirement: Numeración automática de comprobantes
 
-En `create` el sistema DEBE (MUST) ejecutar `_set_sequence` sobre todo comprobante sin `number` —sin distinguir tipo ni flujo, por lo que también numera los comprobantes de cliente— asignando un correlativo con formato `AAAAMM` (año y mes de `date_accounting`) seguido del siguiente valor de la secuencia de la compañía activa (o de su empresa matriz, según el requisito «Correlativo de retenciones compartido con la empresa matriz»): `retention.iva.control.number` con padding 8 para IVA (resultando 14 dígitos) y `retention.islr.control.number` con padding 5 para ISLR; el correlativo se guarda en `number` y `name`. Además, `action_post` vuelve a invocar `_set_sequence` solo para los comprobantes de proveedor (`in_invoice`, `in_refund`, `in_debit`). La secuencia se crea automáticamente si no existe, pero para municipal la búsqueda usa el código `retention.municipal.control.number` mientras la creación registra la secuencia con el código `retention.iva.control.number` y padding 5, por lo que la búsqueda nunca la reencuentra y cada numeración municipal crea una secuencia nueva que arranca de su primer valor.
+En `create` el sistema DEBE (MUST) ejecutar `_set_sequence` sobre todo comprobante sin `number` —sin distinguir tipo ni flujo, por lo que también numera los comprobantes de cliente— asignando un correlativo con formato `AAAAMM` (año y mes de `date_accounting`) seguido del siguiente valor de la secuencia de la compañía activa (o de su empresa matriz, según el requisito «Correlativo de retenciones compartido con la empresa matriz»): `retention.iva.control.number` con padding 8 para IVA (resultando 14 dígitos) y `retention.islr.control.number` con padding 5 para ISLR; el correlativo se guarda en `number` y `name`. La excepción en `create` es la retención ISLR de proveedor cuyas líneas están todas en 0, que NO DEBE (MUST NOT) tomar número hasta que se emita; la retención ISLR automática de proveedor se numera después de descartar las líneas sin monto. Además, `action_post` vuelve a invocar `_set_sequence` solo para los comprobantes de proveedor (`in_invoice`, `in_refund`, `in_debit`). La secuencia se crea automáticamente si no existe, pero para municipal la búsqueda usa el código `retention.municipal.control.number` mientras la creación registra la secuencia con el código `retention.iva.control.number` y padding 5, por lo que la búsqueda nunca la reencuentra y cada numeración municipal crea una secuencia nueva que arranca de su primer valor.
 
 #### Scenario: Comprobante IVA de proveedor sin número
 
@@ -33,6 +33,11 @@ En `create` el sistema DEBE (MUST) ejecutar `_set_sequence` sobre todo comproban
 
 - **WHEN** se crea por código un comprobante de tipo cliente sin `number`
 - **THEN** también recibe el correlativo `AAAAMM` + secuencia, porque `_set_sequence` en `create` no filtra por tipo
+
+#### Scenario: Retención ISLR de proveedor sin monto
+
+- **WHEN** se guarda en borrador una retención ISLR de proveedor con todas sus líneas en 0
+- **THEN** queda sin `number` y el correlativo no avanza
 
 #### Scenario: Numeración municipal repetida
 
@@ -169,7 +174,7 @@ Al asignar un concepto de pago a una línea ISLR, el sistema DEBE (MUST) tomar l
 
 ### Requirement: Fórmula de retención ISLR con tarifa simple
 
-Para tarifas sin tasa acumulada (y también cuando la tarifa es acumulada pero no se resolvió un valor de unidad tributaria), `_compute_retention_amount` DEBE (MUST) calcular `|base × (% base imponible / 100) × (% tarifa / 100) − sustraendo|` usando `invoice_amount` para `retention_amount` y `foreign_invoice_amount` para `foreign_retention_amount`. `foreign_retention_amount` se obtiene **siempre** pasando ese resultado por `_convert` desde la moneda de la compañía hacia la moneda alterna a la fecha contable del asiento (`move_id.date`, no `invoice_date`), sea la moneda base VEF o no; y cuando la moneda base de la compañía no es VEF también `retention_amount` se entrega convertido con ese mismo `_convert`. En consecuencia el resultado aritmético directo solo se observa en `retention_amount` de compañías con base VEF.
+Para tarifas sin tasa acumulada (y también cuando la tarifa es acumulada pero no se resolvió un valor de unidad tributaria), `_compute_retention_amount` DEBE (MUST) calcular `base × (% base imponible / 100) × (% tarifa / 100) − sustraendo` usando `invoice_amount` para `retention_amount` y `foreign_invoice_amount` para `foreign_retention_amount`. En compañías con base VEF `retention_amount` DEBE (MUST) ser 0 cuando ese resultado es negativo; `foreign_retention_amount`, y `retention_amount` en las demás compañías, toman su valor absoluto. `foreign_retention_amount` se obtiene **siempre** pasando ese resultado por `_convert` desde la moneda de la compañía hacia la moneda alterna a la fecha contable del asiento (`move_id.date`, no `invoice_date`), sea la moneda base VEF o no; y cuando la moneda base de la compañía no es VEF también `retention_amount` se entrega convertido con ese mismo `_convert`. En consecuencia el resultado aritmético directo solo se observa en `retention_amount` de compañías con base VEF.
 
 #### Scenario: Persona jurídica con tarifa porcentual en compañía con base VEF
 
@@ -184,7 +189,7 @@ Para tarifas sin tasa acumulada (y también cuando la tarifa es acumulada pero n
 #### Scenario: Tarifa con sustraendo
 
 - **WHEN** la tarifa aplica sustraendo y el resultado de base × porcentajes es menor que el sustraendo
-- **THEN** el monto retenido es el valor absoluto de la diferencia
+- **THEN** en una compañía con base VEF el monto retenido es 0
 
 #### Scenario: Tarifa acumulada sin valor de unidad tributaria resuelto
 
@@ -193,7 +198,7 @@ Para tarifas sin tasa acumulada (y también cuando la tarifa es acumulada pero n
 
 ### Requirement: Fórmula de retención ISLR con tarifa acumulada por tramos en UT
 
-Para tarifas con `accumulated_rate`, la selección del tramo (`_compute_related_fields`) DEBE (MUST): (1) determinar el inicio del ejercicio fiscal con `fiscalyear_last_day`/`fiscalyear_last_month` de la compañía y buscar las facturas publicadas del mismo partner, de la misma compañía, con `move_type` igual al **tipo del comprobante** (`retention_id.type`) y fecha entre el inicio del ejercicio y la fecha de la factura actual, conservando solo las que ya tienen líneas de retención ISLR; (2) acumular su base: si la moneda de la compañía es exactamente USD se suman las bases por grupo de `groups_by_foreign_subtotal` de esas facturas más la actual, y en cualquier otro caso se suman los `amount_untaxed` de las anteriores junto con el de la factura actual; (3) dividir ese total entre el valor de la UT de la tarifa (`tax_unit_ids.value`, un Many2one) y multiplicarlo por `percentage_tax_base / 100`; y (4) elegir, sobre los tramos ordenados por `start`, el primero cuyo rango `start`–`stop` contenga ese valor, tratando `stop = 0` como tramo infinito (aplica si el valor es mayor o igual a `start`), tomando su porcentaje y un sustraendo igual a `subtract_ut × valor UT`. Si ningún tramo coincide, el sistema DEBE (MUST) dejar en cero `related_pay_from`, `related_percentage_tax_base`, `related_percentage_fees`, `related_amount_subtract_fees` y `foreign_currency_rate` sin lanzar error, con lo que la retención resulta 0. Una tarifa acumulada sin unidad tributaria DEBE (MUST) lanzar un error al computar estos campos. El monto retenido (`_compute_retention_amount`) se calcula sobre la base de la **propia línea** (no sobre la acumulada): base en UT redondeada, por el porcentaje de base imponible, por el porcentaje del tramo, menos el sustraendo expresado en UT, todo multiplicado de vuelta por el valor de la UT y en valor absoluto; se usa `invoice_amount` en compañías con base VEF y `foreign_invoice_amount` en las demás, y el importe de la otra moneda se obtiene con `_convert` a la fecha del asiento.
+Para tarifas con `accumulated_rate`, la selección del tramo (`_compute_related_fields`) DEBE (MUST): (1) determinar el inicio del ejercicio fiscal con `fiscalyear_last_day`/`fiscalyear_last_month` de la compañía y buscar las facturas publicadas del mismo partner, de la misma compañía, con `move_type` igual al **tipo del comprobante** (`retention_id.type`) y fecha entre el inicio del ejercicio y la fecha de la factura actual, conservando solo las que ya tienen líneas de retención ISLR; (2) acumular su base: si la moneda de la compañía es exactamente USD se suman las bases por grupo de `groups_by_foreign_subtotal` de esas facturas más la actual, y en cualquier otro caso se suman los `amount_untaxed` de las anteriores junto con el de la factura actual; (3) dividir ese total entre el valor de la UT de la tarifa (`tax_unit_ids.value`, un Many2one) y multiplicarlo por `percentage_tax_base / 100`; y (4) elegir, sobre los tramos ordenados por `start`, el primero cuyo rango `start`–`stop` contenga ese valor, tratando `stop = 0` como tramo infinito (aplica si el valor es mayor o igual a `start`), tomando su porcentaje y un sustraendo igual a `subtract_ut × valor UT`. Si ningún tramo coincide, el sistema DEBE (MUST) dejar en cero `related_pay_from`, `related_percentage_tax_base`, `related_percentage_fees`, `related_amount_subtract_fees` y `foreign_currency_rate` sin lanzar error, con lo que la retención resulta 0. Una tarifa acumulada sin unidad tributaria DEBE (MUST) lanzar un error al computar estos campos. El monto retenido (`_compute_retention_amount`) se calcula sobre la base de la **propia línea** (no sobre la acumulada): base en UT redondeada, por el porcentaje de base imponible, por el porcentaje del tramo, menos el sustraendo expresado en UT, todo multiplicado de vuelta por el valor de la UT; en compañías con base VEF un resultado negativo da 0 y en las demás se toma el valor absoluto. Se usa `invoice_amount` en compañías con base VEF y `foreign_invoice_amount` en las demás, y el importe de la otra moneda se obtiene con `_convert` a la fecha del asiento.
 
 #### Scenario: Base acumulada dentro de un tramo intermedio
 
@@ -272,6 +277,30 @@ El modelo `tax.unit` (extendido con `available_date` obligatoria) DEBE (MUST): i
 
 - **WHEN** se intenta modificar un campo distinto de `status` en una unidad tributaria inactiva
 - **THEN** se lanza un error indicando que no se puede editar una unidad tributaria inactiva
+
+### Requirement: Retención ISLR de proveedor sin monto por el sustraendo
+
+`_discard_zero_islr_lines` DEBE (MUST) quitar las líneas cuyo monto retenido es 0 y cuyo cálculo antes del sustraendo (base × % base imponible × % tarifa) no lo es. Se aplica en la generación automática, en la resincronización y en el asistente por lotes, solo en documentos `in_invoice` e `in_refund`. Un 0 por otra causa (por ejemplo, un concepto sin línea para el tipo de persona) NO DEBE (MUST NOT) descartarse. Cuando no queda ninguna línea, la retención que ya tiene número se anula y la nueva se elimina. La factura que se queda sin retención recibe una nota en su historial.
+
+#### Scenario: Factura nueva sin nada que retener
+
+- **WHEN** se publica una factura de proveedor cuyo sustraendo cubre el cálculo
+- **THEN** la factura queda publicada, sin retención, sin número de comprobante y con la nota
+
+#### Scenario: Factura republicada sin nada que retener
+
+- **WHEN** una factura con retención emitida se pasa a borrador, se reduce hasta que el sustraendo cubre el cálculo y se publica
+- **THEN** la retención y su pago se anulan y la factura queda publicada sin número de comprobante
+
+#### Scenario: Solo algunos conceptos sin monto
+
+- **WHEN** una retención tiene líneas con monto y líneas cubiertas por el sustraendo
+- **THEN** se quitan las segundas y las demás se conservan
+
+#### Scenario: Concepto sin tarifa para el tipo de persona
+
+- **WHEN** se publica una factura cuyo concepto no tiene línea para el tipo de persona del proveedor y la retención debe emitirse
+- **THEN** se lanza el error de retención con monto 0
 
 ### Requirement: Disponibilidad de retención ISLR en la factura
 
@@ -566,7 +595,7 @@ Para comprobantes marcados `is_third_party_retention`, el sistema DEBE (MUST) im
 
 ### Requirement: Generación masiva de retenciones ISLR
 
-El wizard `batch.retentions.wizard` DEBE (MUST) separar las facturas seleccionadas en válidas (`is_isrl_retention_available`, sin retención ISLR emitida, `count_islr_retention = 0` y estado `posted`) e inválidas —a las inválidas les apaga la marca `post_retention`— y generar retenciones **siempre de tipo ISLR** en `create_muti_retencion` (el campo `type_retention` del wizard solo alimenta el nombre mostrado, no el tipo creado): una por factura, o una por partner agrupando sus facturas si `group_retentions` está activo. Las facturas válidas sin conceptos de pago se omiten en silencio. En el modo por factura, la retención se emite cuando `create_retentions_of_suppliers_in_draft` está desactivado, el `move_type` es de proveedor (`in_invoice`, `in_refund`, `in_debit`) y la línea tiene `post_retention`; en el modo agrupado, la condición de emisión consulta `post_retention` sobre el `account.move` de referencia —campo que no existe en `account.move`, solo en las líneas del wizard— por lo que el intento de emisión automática agrupada falla con un error de atributo. En ambos modos el número del comprobante se escribe en `islr_voucher_number` de las facturas. Si no hay facturas válidas DEBE (MUST) lanzar un error.
+El wizard `batch.retentions.wizard` DEBE (MUST) separar las facturas seleccionadas en válidas (`is_isrl_retention_available`, sin retención ISLR emitida, `count_islr_retention = 0` y estado `posted`) e inválidas —a las inválidas les apaga la marca `post_retention`— y generar retenciones **siempre de tipo ISLR** en `create_muti_retencion` (el campo `type_retention` del wizard solo alimenta el nombre mostrado, no el tipo creado): una por factura, o una por partner agrupando sus facturas si `group_retentions` está activo. Las facturas válidas sin conceptos de pago se omiten en silencio. En el modo por factura, la retención se emite cuando `create_retentions_of_suppliers_in_draft` está desactivado, el `move_type` es de proveedor (`in_invoice`, `in_refund`, `in_debit`) y la línea tiene `post_retention`; en el modo agrupado se emite con las mismas condiciones sobre la factura de referencia y cuando alguna línea del proveedor tiene `post_retention`. En ambos modos las facturas sin nada que retener por el sustraendo se omiten sin abortar el lote. En ambos modos el número del comprobante se escribe en `islr_voucher_number` de las facturas. Si no hay facturas válidas DEBE (MUST) lanzar un error.
 
 #### Scenario: Lote sin facturas válidas
 
@@ -581,7 +610,12 @@ El wizard `batch.retentions.wizard` DEBE (MUST) separar las facturas seleccionad
 #### Scenario: Lote agrupado con emisión automática
 
 - **WHEN** en el modo agrupado alguna línea tiene `post_retention` y la compañía no crea retenciones en borrador para una factura de proveedor
-- **THEN** la ejecución falla al evaluar `post_retention` sobre la factura de referencia, que no expone ese campo
+- **THEN** el comprobante agrupado se emite
+
+#### Scenario: Lote con una factura sin nada que retener
+
+- **WHEN** el lote incluye una factura cuyo sustraendo cubre el cálculo
+- **THEN** las demás generan su retención y esa queda sin comprobante y con la nota
 
 #### Scenario: Factura válida sin conceptos de pago
 
@@ -897,6 +931,8 @@ En acciones automatizadas/cron (`automated_action`/`cron_id` en el contexto) el 
 
 El módulo DEBE (MUST) extender `wizard.accounting.reports` para que las retenciones de IVA emitidas (`account.retention` en estado `emitted`, tipo `iva`) se seleccionen para las compañías del alcance del libro (`report_company_ids`) y no solo para la compañía activa, de modo que el libro consolidado incluya las retenciones de la matriz y de sus sucursales del mismo RIF y que el total de retenciones del resumen se calcule sobre ese mismo conjunto.
 
+Las facturas traídas por sus retenciones y las líneas RET del libro de ventas DEBEN (MUST) pasar por `_filter_retention_moves()`, para que un módulo que segmente los libros por flujo (Estándar / Operativo) también segmente las retenciones.
+
 #### Scenario: Retención de una sucursal en el libro consolidado
 
 - **WHEN** se genera el libro de ventas con alcance consolidado y una sucursal tiene una retención de IVA emitida en el período
@@ -906,6 +942,11 @@ El módulo DEBE (MUST) extender `wizard.accounting.reports` para que las retenci
 
 - **WHEN** el alcance es `main` y la retención pertenece a una sucursal
 - **THEN** la retención no aparece en el libro
+
+#### Scenario: Módulo que segmenta el libro excluye la factura retenida
+
+- **WHEN** se genera el libro y el hook excluye una factura con retención de IVA emitida en el período
+- **THEN** la factura, su fila RET y su monto no aparecen en el libro ni en el total de retenciones
 
 ### Requirement: Fechas por defecto de los wizards y respaldo de la línea de retención
 
@@ -1139,6 +1180,21 @@ tipo de persona de la sucursal es el de su raíz.
 - **WHEN** se generan las retenciones ISLR de cliente de los dos flujos
 - **THEN** el monto retenido queda en 0 (control del bug original)
 
+### Requirement: Lectura de actividades económicas para todo usuario interno
+
+La ficha del producto muestra las actividades económicas (`ciu_ids`) a cualquier usuario, por lo que todo usuario interno (`base.group_user`) DEBE (MUST) poder leer `economic.activity`, sin necesitar un grupo de configuración fiscal. Crear, modificar y eliminar actividades económicas DEBE (MUST) seguir reservado a los grupos de configuración fiscal de soporte (sin eliminar) y al administrador contable.
+
+#### Scenario: Ficha de producto sin grupos fiscales
+
+- **GIVEN** un usuario interno de facturación, inventario, ventas o punto de venta sin grupos de configuración fiscal
+- **WHEN** abre la ficha de un producto, con o sin actividad económica asignada
+- **THEN** la ficha abre sin error de acceso
+
+#### Scenario: Edición de una actividad económica sin grupos fiscales
+
+- **GIVEN** un usuario interno sin grupos de configuración fiscal
+- **WHEN** intenta crear, modificar o eliminar una actividad económica
+- **THEN** el sistema lo rechaza con un error de acceso
 ### Requirement: Configuración de las retenciones de entes públicos
 
 La compañía DEBE (MUST) tener diarios de retención de Timbre Fiscal 1x1000 y de Responsabilidad Social para clientes (`stamp_customer_retention_journal_id`, `social_resp_customer_retention_journal_id`), editables en Ajustes como los de IVA, ISLR y municipal. El lado proveedor (la compañía como ente que retiene) no existe todavía: no hay diarios de proveedor para estos tipos y el comprobante es siempre de clientes. Estos diarios DEBEN (MUST) ser de tipo banco y estar marcados como diario de retención de entes públicos (`is_public_entity_retention`, visible solo en diarios de tipo banco): los campos de diario de clientes de ambos tipos solo ofrecen esos diarios, y solo en ellos la cuenta del diario puede ser de gasto, porque lo retenido es un costo para la compañía. La cuenta que recibe el gasto es la del método de pago entrante del diario, que toma la cuenta del diario. Emitir una retención con un diario sin métodos de pago del sentido del pago (por ejemplo, uno de tipo varios) DEBE (MUST) lanzar un `UserError` que indique que el diario debe ser de tipo banco. La compañía DEBE (MUST) tener además los valores por defecto `stamp_default_rate` (tasa por mil, 1,00 por defecto), `stamp_default_base` (base del timbre: `base_minus_advance` por defecto, `advance`, `base` o `total`) y `social_resp_default_rate` (3,00 % por defecto). La tasa del timbre DEBE (MUST) ser mayor que 0 y como máximo 1 por mil, y el porcentaje de Responsabilidad Social DEBE (MUST) estar entre 1 % y 5 %. Emitir o crear desde la factura una retención de estos tipos sin su diario de clientes DEBE (MUST) lanzar un `UserError`.
