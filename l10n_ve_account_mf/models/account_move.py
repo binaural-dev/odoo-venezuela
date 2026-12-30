@@ -15,6 +15,9 @@ _logger = logging.getLogger(__name__)
 MF_UNIT_GROUPS_CACHE = "l10n_ve_account_mf.unit_groups"
 MF_UNIT_GROUPS_CACHE_SIZE = 256
 MF_UNIT_GROUPS_VERSION = "l10n_ve_account_mf.unit_groups_version"
+# Decimales con que la MF redondea la base de cada unidad cuando el precio trae
+# el IVA incluido (confirmado en papel: MF 735 a 740, tests/mf_fisica).
+MF_UNIT_BASE_DIGITS = 4
 # Campos del documento que no cambian los grupos de la MF: al escribirlos no
 # se mueve el contador.
 MF_MOVE_NEUTRAL_FIELDS = frozenset(
@@ -59,6 +62,12 @@ class AccountMoveInh(models.Model):
 
         Llamado desde el frontend tras imprimir el Reporte Z (I0Z) y leer S1.
         """
+        parent = super()
+        if hasattr(parent, "report_z"):
+            # l10n_ve_pos_mf cargó antes: hace esto mismo y además marca las
+            # órdenes del PdV, que sin esta llamada quedarían sin su Z.
+            return parent.report_z(serial, response)
+
         data = response.get("data", False)
 
         if not response.get("valid", False):
@@ -225,8 +234,10 @@ class AccountMoveInh(models.Model):
           3.504,65 (ticket 636: MF 9.028,50, Odoo 9.028,51);
         - con IVA incluido y cantidades fraccionarias, el total (ticket 631 en
           incluido: MF 62.807,05, Odoo 62.807,06);
-        - con IVA incluido, la base y el IVA de la alícuota (MF-17: base
-          round(4.260 ÷ 1,16) = 3.672,41 e IVA 587,59; Odoo 3.672,42 y 587,58).
+        - con IVA incluido, la base y el IVA de la alícuota (MF-17: 3.672,41 y
+          587,59; Odoo 3.672,42 y 587,58);
+        - con IVA incluido y cantidades grandes, también el total (MF 735:
+          1.000 × 4,26 son 4.259,98; Odoo 4.260,00).
         """
         self.ensure_one()
         vef = self._mf_vef()
@@ -304,8 +315,11 @@ class AccountMoveInh(models.Model):
           los ítems de cada alícuota sin redondear nada por línea.
         - Excluido: la base es esa suma; se redondea el IVA
           (round(base × tasa)) y el total sale por suma.
-        - Incluido: la suma es el total de la alícuota; se redondea la base
-          (round(total ÷ (1 + tasa))) y el IVA sale por diferencia.
+        - Incluido: la MF le quita el IVA a cada unidad y redondea esa base a
+          4 decimales (`MF_UNIT_BASE_DIGITS`): 4,26 al 16 % son 3,6724, y 1.000
+          unidades 3.672,40 + 587,58 = 4.259,98, no 4.260,00 (MF 735). La base
+          de la alícuota es la suma de base por unidad × cantidad; se redondea
+          una vez, y el IVA sale por diferencia con el total.
         - El total del documento es la suma exacta redondeada una vez (ticket
           631: IVA G 7.424,81 + R 826,74, total 71.058,60, no 71.058,61).
 
@@ -407,29 +421,45 @@ class AccountMoveInh(models.Model):
         `lines` (`_mf_product_lines`)."""
         self.ensure_one()
         cc = self.company_currency_id
+        # {impuesto: [(línea, base exacta, total exacto)]}; en excluido el total
+        # del ítem no se usa y es la misma base.
         entries_by_tax = {}
         for line in lines:
             tax = line.tax_ids
             if len(tax) > 1 or (tax and (tax.amount_type != "percent" or tax.include_base_amount)):
                 return None
-            exact = float_round(
-                self._mf_company_unit_price(line) * line.quantity, precision_digits=6
-            )
-            entries_by_tax.setdefault(tax, []).append((line, exact))
+            price = self._mf_company_unit_price(line)
+            rate = tax.amount / 100.0 if tax else 0.0
+            if tax.price_include and rate:
+                unit_base = float_round(price / (1 + rate), precision_digits=MF_UNIT_BASE_DIGITS)
+                item_base = float_round(unit_base * line.quantity, precision_digits=8)
+                item_total = float_round(item_base * (1 + rate), precision_digits=8)
+            else:
+                item_base = item_total = float_round(price * line.quantity, precision_digits=6)
+            entries_by_tax.setdefault(tax, []).append((line, item_base, item_total))
         if not entries_by_tax:
             return {}
 
         taxes = list(entries_by_tax)
         info = {}
         for tax in taxes:
-            total = float_round(sum(x for _line, x in entries_by_tax[tax]), precision_digits=6)
+            exact_base = float_round(
+                sum(item_base for _line, item_base, _total in entries_by_tax[tax]),
+                precision_digits=8,
+            )
             rate = tax.amount / 100.0 if tax else 0.0
             included = bool(tax.price_include and rate)
             if included:
-                base = cc.round(total / (1 + rate))
+                total = float_round(exact_base * (1 + rate), precision_digits=8)
+                base = cc.round(exact_base)
                 info[tax] = {"rate": rate, "included": True, "base": base, "free": total - base}
             else:
-                info[tax] = {"rate": rate, "included": False, "vat": cc.round(total * rate), "free": total}
+                info[tax] = {
+                    "rate": rate,
+                    "included": False,
+                    "vat": cc.round(exact_base * rate),
+                    "free": exact_base,
+                }
         doc_total = cc.round(
             sum(
                 values["base"] + values["free"] if values["included"] else values["free"] + values["vat"]
@@ -450,20 +480,20 @@ class AccountMoveInh(models.Model):
             entries = entries_by_tax[tax]
             if values["included"]:
                 base, vat = values["base"], free_amount
-                bases = self._mf_round_to_total([x / (1 + rate) for _l, x in entries], base, cc)
+                bases = self._mf_round_to_total([x for _l, x, _t in entries], base, cc)
                 vats = self._mf_round_to_total(
-                    [x - b for (_l, x), b in zip(entries, bases, strict=True)], vat, cc
+                    [t - b for (_l, _x, t), b in zip(entries, bases, strict=True)], vat, cc
                 )
             else:
                 base, vat = free_amount, values["vat"]
-                bases = self._mf_round_to_total([x for _l, x in entries], base, cc)
+                bases = self._mf_round_to_total([x for _l, x, _t in entries], base, cc)
                 vats = self._mf_round_to_total([b * rate for b in bases], vat, cc)
             groups[tax] = {
                 "base": base,
                 "vat": vat,
                 "lines": [
                     (line, line_base, line_vat)
-                    for (line, _x), line_base, line_vat in zip(entries, bases, vats, strict=True)
+                    for (line, _x, _t), line_base, line_vat in zip(entries, bases, vats, strict=True)
                 ],
             }
         return groups

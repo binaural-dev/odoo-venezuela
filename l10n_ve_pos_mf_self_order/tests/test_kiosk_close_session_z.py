@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 from werkzeug.exceptions import Unauthorized
 
-from odoo import Command
+from odoo import Command, fields
 from odoo.exceptions import UserError
 from odoo.tests import HttpCase, TransactionCase, tagged
 
@@ -53,6 +53,15 @@ class TestKioskCloseSessionZ(TransactionCase):
         if vef and not vef.active:
             vef.active = True
         cls.company.write({"foreign_currency_id": vef.id})
+        # Sin la tasa del día la caja no abre (l10n_ve_pos).
+        cls.env["res.currency.rate"].create(
+            {
+                "name": fields.Date.context_today(cls.env.user),
+                "currency_id": vef.id,
+                "company_id": cls.company.id,
+                "rate": 40.0,
+            }
+        )
         admin = cls.env.ref("base.user_admin")
         admin.company_ids |= cls.company
 

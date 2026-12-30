@@ -74,8 +74,8 @@ Lo que se imprimió en la MF física, con sus tickets y lo que se aprendió, est
 
 OK en todas las facturas, salvo MF-04 y MF-10. La simulación usa: ítem =
 unitario de 2 decimales × cantidad sin redondear; suma exacta por alícuota; en
-excluido se redondea el IVA, en incluido la base; el total es la suma exacta
-redondeada una vez; se saltan los ítems con precio ≤ 0, como el driver.
+excluido se redondea el IVA, en incluido la base de cada unidad va a 4
+decimales (lección 5 de `RESULTADOS.md`); el total es la suma exacta redondeada una vez; se saltan los ítems con precio ≤ 0, como el driver.
 
 ## Fuera de alcance
 

@@ -9,32 +9,36 @@ RATE = 803.34  # Bs por USD
 MF_RATES = {0: 0.0, 1: 0.16, 2: 0.08, 3: 0.31}
 
 
-def mf_simulate(payload, included):
+def mf_simulate(payload, included, skip_non_positive=True):
     """Lo que imprime la MF TFHKA con ese payload (handoff de cálculos de la
     MF, verificado con máquinas reales): cada ítem es unitario (2 decimales) ×
     cantidad SIN redondear y la suma de cada alícuota no se redondea por
-    línea. Excluido: IVA = round(base × tasa), total por suma. Incluido: base
-    = round(total ÷ (1 + tasa)), IVA por diferencia. El total del documento es
-    la suma exacta redondeada una vez. El driver salta los ítems sin precio.
+    línea. Excluido: IVA = round(base × tasa), total por suma. Incluido: la MF
+    le quita el IVA a cada unidad y redondea esa base a 4 decimales; la base de
+    la alícuota es la suma de base por unidad × cantidad, el IVA es esa suma ×
+    tasa y los dos se redondean al imprimir. El total del documento es la suma
+    exacta redondeada una vez. El driver salta los ítems sin precio
+    (`skip_non_positive`). Los montos de los papeles están como valores fijos
+    en `test_mf_printed_amounts`.
     ({código fiscal: (base impresa, IVA impreso)}, total)."""
-    sums = {}
+    bases = {}
     for item in payload:
         price = float_round(item["price_unit"], precision_digits=2)
-        if price <= 0:
+        if skip_non_positive and price <= 0:
             continue
-        sums[item["tax"]] = sums.get(item["tax"], 0.0) + price * item["quantity"]
-    printed, exact_total = {}, 0.0
-    for code, amount in sums.items():
-        amount = float_round(amount, precision_digits=6)
-        rate = MF_RATES[code]
+        rate = MF_RATES[item["tax"]]
         if included and rate:
-            base = float_round(amount / (1 + rate), precision_digits=2)
-            printed[code] = (base, float_round(amount - base, precision_digits=2))
-            exact_total += amount
-        else:
-            vat = float_round(amount * rate, precision_digits=2)
-            printed[code] = (float_round(amount, precision_digits=2), vat)
-            exact_total += amount + vat
+            price = float_round(price / (1 + rate), precision_digits=4)
+        bases[item["tax"]] = bases.get(item["tax"], 0.0) + price * item["quantity"]
+    printed, exact_total = {}, 0.0
+    for code, base in bases.items():
+        base = float_round(base, precision_digits=8)
+        vat = float_round(base * MF_RATES[code], precision_digits=8)
+        printed[code] = (
+            float_round(base, precision_digits=2),
+            float_round(vat, precision_digits=2),
+        )
+        exact_total += base + (vat if included else printed[code][1])
     return printed, float_round(exact_total, precision_digits=2)
 
 

@@ -3,7 +3,7 @@
     "summary": "Impresión de facturas, notas de crédito y notas de débito en "
     "impresoras fiscales The Factory HKA vía Web Serial API desde "
     "Contabilidad/Facturación.",
-    "version": "19.0.1.4.2",
+    "version": "19.0.1.4.3",
     "category": "Accounting",
     "license": "LGPL-3",
     "author": "Binaural",
@@ -31,6 +31,9 @@
     "assets": {
         "web.assets_backend": [
             "l10n_ve_account_mf/static/src/backend/*.js",
+        ],
+        "web.assets_unit_tests": [
+            "l10n_ve_account_mf/static/tests/unit/**/*",
         ],
     },
     "images": ["static/description/icon.png"],

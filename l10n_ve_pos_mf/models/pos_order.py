@@ -4,6 +4,8 @@ import pytz
 
 import logging
 
+from .account_tax import MF_UNIT_BASE_KEY
+
 _logger = logging.getLogger(__name__)
 
 
@@ -64,6 +66,32 @@ class PosOrderInherit(models.Model):
             if field_name not in fields_list:
                 fields_list.append(field_name)
         return fields_list
+
+    def _prepare_tax_base_line_values(self):
+        """Para la factura, las líneas base salen con los montos de la MF ya
+        fijados: `_get_invoice_lines_values` los deja en la línea de factura."""
+        if not self.env.context.get("invoicing"):
+            return super()._prepare_tax_base_line_values()
+        result = []
+        for order in self:
+            base_lines = super(PosOrderInherit, order)._prepare_tax_base_line_values()
+            self.env["account.tax"]._mf_set_unit_amounts(base_lines, order.company_id)
+            result.extend(base_lines)
+        return result
+
+    @api.model
+    def _get_invoice_lines_values(self, line_values, pos_line, move_type):
+        """La línea de factura de una orden valorada como la MF lleva la marca en
+        `extra_tax_data`, junto a los montos fijos que exporta el core: así la
+        factura suma lo mismo que la orden, el pago y el papel."""
+        res = super()._get_invoice_lines_values(line_values, pos_line, move_type)
+        if (
+            line_values.get(MF_UNIT_BASE_KEY)
+            and line_values["manual_total_excluded"] is not None
+            and "extra_tax_data" in res
+        ):
+            res["extra_tax_data"] = {**(res["extra_tax_data"] or {}), MF_UNIT_BASE_KEY: True}
+        return res
 
     def _prepare_invoice_vals(self):
         self.ensure_one()
