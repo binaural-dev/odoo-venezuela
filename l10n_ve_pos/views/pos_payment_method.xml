@@ -11,9 +11,12 @@
             </xpath>
 
             <xpath expr="//field[@name='receivable_account_id']" position="after">
-                <field name="cross_account_journal" required="is_foreign_currency"
+                <field name="pos_use_cross_moves" invisible="1"/>
+                <field name="cross_account_journal"
+                       required="pos_use_cross_moves and (is_foreign_currency or tender_currency_id)"
                        invisible="not is_foreign_currency and not tender_currency_id"/>
-                <field name="cross_journal" required="is_foreign_currency"
+                <field name="cross_journal"
+                       required="pos_use_cross_moves and (is_foreign_currency or tender_currency_id)"
                        invisible="not is_foreign_currency and not tender_currency_id"/>
             </xpath>
         </field>

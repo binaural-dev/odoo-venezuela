@@ -23,9 +23,19 @@ class PosPaymentMethod(models.Model):
 
     cross_journal = fields.Many2one("account.journal", domain=[("type", "in", ("bank", "cash"))])
 
-    @api.constrains("is_foreign_currency", "cross_account_journal", "cross_journal")
+    pos_use_cross_moves = fields.Boolean(related="company_id.pos_use_cross_moves")
+
+    def _check_cross_move_configuration(self):
+        """Todo lo que el cruce exige a los métodos de pago. Cada validación
+        solo aplica si la compañía del método usa los cruces
+        (``res.company.pos_use_cross_moves``)."""
+        self._check_foreign_currency_cross_journals()
+        self._check_tender_currency_cross_journals()
+        self._check_distinct_suspense_accounts()
+
+    @api.constrains("is_foreign_currency", "cross_account_journal", "cross_journal", "company_id")
     def _check_foreign_currency_cross_journals(self):
-        for method in self.filtered("is_foreign_currency"):
+        for method in self.filtered(lambda m: m.pos_use_cross_moves and m.is_foreign_currency):
             if not (method.cross_account_journal and method.cross_journal):
                 raise ValidationError(_(
                     "The foreign currency payment method %(method)s requires a Cross Journal "
@@ -34,17 +44,13 @@ class PosPaymentMethod(models.Model):
                 ))
 
     @api.constrains(
-        "tender_currency_id", "is_foreign_currency", "journal_id", "cross_journal",
-        "cross_account_journal", "company_id", "config_ids",
+        "tender_currency_id", "is_foreign_currency", "journal_id", "company_id", "config_ids",
     )
     def _check_tender_currency(self):
         """Un método en una tercera moneda no es el de la moneda de la
         compañía ni un método ``is_foreign_currency`` (el de la alterna, que
-        tiene su propio flujo). Sus dos diarios de cruce son obligatorios: su
-        diario es el transitorio en la moneda de la caja y los euros solo
-        llegan a la caja real con el cruce (``_is_cross_move_eligible`` omite en
-        silencio un método sin ellos). Su diario real (``cross_journal``) lleva
-        esa moneda, porque el cruce le pone ``amount_currency`` en ella.
+        tiene su propio flujo). Vale se usen o no los cruces; lo que piden ellos
+        está en ``_check_tender_currency_cross_journals``.
 
         Lo que depende de la caja (su moneda, la alterna) lo valida cada caja
         del método (``pos.config._get_tender_currency_error``).
@@ -68,6 +74,20 @@ class PosPaymentMethod(models.Model):
                     "tender currency.",
                     method=method.name,
                 ))
+            for config in method.config_ids:
+                config._check_tender_currency_methods(method)
+
+    @api.constrains("tender_currency_id", "cross_journal", "cross_account_journal", "company_id")
+    def _check_tender_currency_cross_journals(self):
+        """Con los cruces activos, los dos diarios de cruce de un método en una
+        tercera moneda son obligatorios: su diario es el transitorio en la moneda
+        de la caja y los euros solo llegan a la caja real con el cruce
+        (``_is_cross_move_eligible`` omite en silencio un método sin ellos). Su
+        diario real (``cross_journal``) lleva esa moneda, porque el cruce le pone
+        ``amount_currency`` en ella.
+        """
+        for method in self.filtered(lambda m: m.pos_use_cross_moves and m.tender_currency_id):
+            currency = method.tender_currency_id
             if not (method.cross_journal and method.cross_account_journal):
                 raise ValidationError(_(
                     "The payment method %(method)s is collected in %(currency)s: set its Cross "
@@ -83,19 +103,22 @@ class PosPaymentMethod(models.Model):
                     method=method.name,
                     currency=currency.name,
                 ))
-            for config in method.config_ids:
-                config._check_tender_currency_methods(method)
 
-    @api.constrains("is_foreign_currency", "tender_currency_id", "journal_id", "cross_journal")
+    @api.constrains(
+        "is_foreign_currency", "tender_currency_id", "journal_id", "cross_journal", "company_id",
+    )
     def _check_distinct_suspense_accounts(self):
         """Un método en moneda alterna (``is_foreign_currency``) o con tercera
         moneda de cobro (``tender_currency_id``) mueve el dinero de su diario
         transitorio (``journal_id``) al real (``cross_journal``) con el
         asiento de cruce. Si los dos diarios comparten la cuenta transitoria, el
         cruce queda en la misma cuenta y el dinero nunca pasa de un diario al
-        otro, así que cada uno debe tener la suya.
+        otro, así que cada uno debe tener la suya. Sin los cruces
+        (``pos_use_cross_moves``) no se exige.
         """
-        for method in self.filtered(lambda m: m.is_foreign_currency or m.tender_currency_id):
+        for method in self.filtered(
+            lambda m: m.pos_use_cross_moves and (m.is_foreign_currency or m.tender_currency_id)
+        ):
             account = method.journal_id.suspense_account_id
             if account and account == method.cross_journal.suspense_account_id:
                 raise ValidationError(_(

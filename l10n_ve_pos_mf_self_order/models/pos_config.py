@@ -1,8 +1,21 @@
-from odoo import api, models
+from odoo import api, fields, models
 
 
 class PosConfig(models.Model):
     _inherit = "pos.config"
+
+    # Se apaga solo en un kiosco sin máquina fiscal: no hay dónde volver a
+    # encenderlo en una caja, así que un kiosco que pasa a caja lo recupera.
+    access_button_mf = fields.Boolean(
+        compute="_compute_access_button_mf", store=True, readonly=False
+    )
+
+    @api.depends("self_ordering_mode")
+    def _compute_access_button_mf(self):
+        for config in self:
+            config.access_button_mf = (
+                config.self_ordering_mode != "kiosk" or config.access_button_mf
+            )
 
     @api.model
     def _load_pos_self_data_fields(self, pos_config_id):
