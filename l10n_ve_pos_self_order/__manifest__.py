@@ -5,7 +5,7 @@
     "author": "Binauraldev",
     "website": "https://binauraldev.com/",
     "category": "Point of Sale",
-    "version": "20.0.1.0.0",
+    "version": "20.0.1.0.1",
     "depends": [
         "l10n_ve_pos",
         "l10n_ve_location",

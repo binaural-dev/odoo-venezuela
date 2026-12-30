@@ -50,32 +50,52 @@ class TestPosSessionAccountingBase(TransactionCase):
     alternate currency difference without them.
     """
 
+    # Company and foreign currency of the fixture, by name: by default the
+    # company in USD with VEF as foreign currency. A subclass can swap them
+    # (the real setup, a company in Bs with USD as foreign currency).
+    company_currency_name = "USD"
+    foreign_currency_name = "VEF"
+    # Whether the journals and the POS config work in the alternate currency
+    # (default) or in the company currency (a company in Bs, as in production).
+    sales_in_foreign = True
+
+    @classmethod
+    def _journal_currency_id(cls):
+        """Currency of the journals and the POS config: the alternate one, or
+        none (the company currency) when ``sales_in_foreign`` is off."""
+        return cls.foreign_currency.id if cls.sales_in_foreign else False
+
+    @classmethod
+    def _get_fixture_currency(cls, name):
+        currency = (
+            cls.env["res.currency"]
+            .with_context(active_test=False)
+            .search([("name", "=", name)], limit=1)
+        )
+        if currency and not currency.active:
+            currency.active = True
+        return currency
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        usd = cls.env.ref("base.USD")
+        company_currency = cls._get_fixture_currency(cls.company_currency_name)
         cls.company = cls.env["res.company"].create(
             {
                 "name": "Test VE Slice C Co",
-                "currency_id": usd.id,
+                "currency_id": company_currency.id,
                 "country_id": cls.env.ref("base.ve").id,
             }
         )
 
-
-        vef = (
-            cls.env["res.currency"]
-            .with_context(active_test=False)
-            .search([("name", "=", "VEF")], limit=1)
-        )
-        if vef and not vef.active:
-            vef.active = True
-        cls.foreign_currency = vef
+        cls.foreign_currency = cls._get_fixture_currency(cls.foreign_currency_name)
         cls.company.write({"foreign_currency_id": cls.foreign_currency.id})
-        # The fixture runs the register in the company's foreign currency (VEF)
-        # and takes payments in the company currency (USD): that is a foreign
-        # currency for the order, whatever the names.
-        cls.payment_currency = usd
+        # The register works in the alternate currency (``sales_in_foreign``) or
+        # in the company currency, and takes payments in the other one: that is
+        # a foreign currency for the order, whatever the names.
+        cls.payment_currency = (
+            company_currency if cls.sales_in_foreign else cls.foreign_currency
+        )
 
         Account = cls.env["account.account"]
         cls.account_receivable = Account.create(
@@ -176,7 +196,7 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "cash",
                 "code": "CSC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
                 "default_account_id": cls.account_cash.id,
             }
         )
@@ -186,7 +206,7 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "cash",
                 "code": "SCC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
                 "default_account_id": cls.account_cash.id,
             }
         )
@@ -224,7 +244,7 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "bank",
                 "code": "BJC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
                 "default_account_id": cls.account_bank.id,
                 "inbound_payment_method_line_ids": [
                     (
@@ -342,7 +362,7 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "sale",
                 "code": "SJC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
             }
         )
         cls.invoice_journal = cls.env["account.journal"].create(
@@ -351,7 +371,7 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "sale",
                 "code": "IJC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
             }
         )
         cls.config = cls.env["pos.config"].create(
@@ -359,7 +379,7 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "name": "C Config",
                 "company_id": cls.company.id,
                 "default_partner_id": cls.company.partner_id.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
                 "closing_journal_id": cls.sale_journal.id,
                 "journal_id": cls.invoice_journal.id,
                 "payment_method_ids": [

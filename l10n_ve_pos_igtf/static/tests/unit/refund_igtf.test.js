@@ -1,9 +1,12 @@
 import { describe, expect, test } from "@odoo/hoot";
+import { allowTranslations } from "@web/../tests/web_test_helpers";
 import { roundPrecision } from "@web/core/utils/numbers";
 import { PosOrder } from "@point_of_sale/app/models/pos_order";
 import { PosPayment } from "@point_of_sale/app/models/pos_payment";
+import OrderPaymentValidation from "@point_of_sale/app/utils/order_payment_validation";
 import "@l10n_ve_pos/overrides/models/payment_model";
 import "@l10n_ve_pos_igtf/app/overrides/models/order_model";
+import "@l10n_ve_pos_igtf/app/overrides/order_payment_validation";
 import "@l10n_ve_pos_igtf/app/overrides/models/payment_model";
 import { makeCurrency } from "@l10n_ve_pos/../tests/unit/utils";
 
@@ -24,6 +27,7 @@ function makeRefund(lineAmounts, origin, payments = []) {
         isRefund: true,
         to_invoice: true,
         igtf_amount: 0,
+        company_igtf_amount: 0,
         totalDue: total,
         orderIsRounded: false,
         currency: { decimal_places: 2 },
@@ -50,6 +54,10 @@ function makeRefund(lineAmounts, origin, payments = []) {
     };
     for (const name of [
         "_igtfRoundLocal",
+        "_igtfRoundCompany",
+        "_igtfLineAmounts",
+        "_igtfLineAmount",
+        "_igtfFullInvoiceAmount",
         "_igtfToForeign",
         "_igtfBaseState",
         "_igtfRefundShare",
@@ -74,6 +82,7 @@ function makePayment(order, amount, extra = {}) {
         amount_currency: 0,
         igtf_amount: 0,
         foreign_igtf_amount: 0,
+        company_igtf_amount: 0,
         appliesIgtf: false,
         usesAlternateEngine: true,
         currency: makeCurrency(0.01),
@@ -83,6 +92,7 @@ function makePayment(order, amount, extra = {}) {
         "set_include_igtf",
         "set_igtf_amount",
         "set_foreign_igtf_amount",
+        "set_company_igtf_amount",
         "set_foreign_amount",
         "_localToPaymentCurrency",
         "_paymentCurrencyToLocal",
@@ -224,5 +234,107 @@ describe("l10n_ve_pos_igtf: IGTF de un reembolso", () => {
         order.update_igtf();
 
         expect(order.igtf_amount).toBe(-30);
+    });
+});
+
+describe("l10n_ve_pos_igtf: IGTF en Bs. del reembolso (tarea 88203)", () => {
+    test("reparte el IGTF en Bs. de la venta a la línea y a la orden", () => {
+        // Venta $ 237,63 con IGTF $ 7,13 = 6.589,62 Bs. (calculado en Bs.).
+        const order = makeRefund([-237.63], {
+            amount_total: 237.63,
+            igtf_amount: 7.13,
+            bi_igtf: 237.63,
+            foreign_igtf_amount: 0.01,
+            company_igtf_amount: 6589.62,
+        });
+        const usd = makePayment(order, -244.76, { appliesIgtf: true });
+
+        order.update_igtf();
+
+        expect(order.igtf_amount).toBe(-7.13);
+        expect(order.company_igtf_amount).toBe(-6589.62);
+        expect(usd.company_igtf_amount).toBe(-6589.62);
+    });
+
+    test("parcial: prorratea el IGTF en Bs. como el IGTF de la caja", () => {
+        // Se devuelve la mitad de la venta (100 de 200): IGTF 3 y 2.772,90 Bs.
+        const order = makeRefund([-100], {
+            amount_total: 200,
+            igtf_amount: 6,
+            bi_igtf: 200,
+            foreign_igtf_amount: 0.01,
+            company_igtf_amount: 5545.8,
+        });
+        const usd = makePayment(order, -103, { appliesIgtf: true });
+
+        order.update_igtf();
+
+        expect(order.igtf_amount).toBe(-3);
+        expect(order.company_igtf_amount).toBe(-2772.9);
+        expect(usd.company_igtf_amount).toBe(-2772.9);
+    });
+
+    test("venta sin IGTF en Bs. guardado (órdenes viejas): queda en 0", () => {
+        const order = makeRefund([-100], {
+            amount_total: 100,
+            igtf_amount: 3,
+            bi_igtf: 100,
+            foreign_igtf_amount: 0.01,
+        });
+        const usd = makePayment(order, -103, { appliesIgtf: true });
+
+        order.update_igtf();
+
+        expect(order.igtf_amount).toBe(-3);
+        expect(order.company_igtf_amount).toBe(0);
+        expect(usd.company_igtf_amount).toBe(0);
+    });
+});
+
+describe("l10n_ve_pos_igtf: orden validada y reembolso sin datos", () => {
+    test("una venta finalizada con IGTF no se recalcula si los pagos cambian de orden", () => {
+        // Venta: Efectivo $ para la base (apply_igtf) y Efectivo Bs. para el IGTF.
+        const order = makeRefund([100], {});
+        order.isRefund = false;
+        order.refund_igtf_data = undefined;
+        order.finalized = false;
+        const usd = makePayment(order, 100, { appliesIgtf: true });
+        const bs = makePayment(order, 3);
+        order.update_igtf();
+        expect(order.igtf_amount).toBe(3);
+
+        // Se valida y el servidor actualiza la orden: pagos en otro orden.
+        order.finalized = true;
+        order.payment_ids = [bs, usd];
+        order.update_igtf();
+
+        expect(order.igtf_amount).toBe(3);
+        expect(order.bi_igtf).toBe(100);
+        expect(usd.igtf_amount).toBe(3);
+    });
+
+    test("sin datos del IGTF cobrado, la validación reintenta y no valida", async () => {
+        allowTranslations();
+        const order = makeRefund([-11.95], {});
+        order.refund_igtf_data = null;
+        let retries = 0;
+        const dialogs = [];
+        const validation = Object.create(OrderPaymentValidation.prototype, {
+            order: { value: order },
+            pos: {
+                value: {
+                    loadRefundIgtf: async () => {
+                        retries += 1;
+                        return false;
+                    },
+                    dialog: { add: (component, props) => dialogs.push(props) },
+                },
+            },
+        });
+
+        expect(await validation.isOrderValid(false)).toBe(false);
+        expect(retries).toBe(1);
+        expect(dialogs.length).toBe(1);
+        expect(String(dialogs[0].title)).toBe("IGTF unavailable");
     });
 });

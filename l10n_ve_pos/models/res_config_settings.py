@@ -34,3 +34,6 @@ class ResConfigSettings(models.TransientModel):
     allow_product_creation_in_pos = fields.Boolean(
         related="pos_config_id.allow_product_creation_in_pos", readonly=False
     )
+    pos_require_zero_change = fields.Boolean(
+        related="pos_config_id.require_zero_change", readonly=False
+    )

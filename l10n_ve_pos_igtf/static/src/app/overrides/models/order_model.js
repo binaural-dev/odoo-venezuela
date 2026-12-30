@@ -12,10 +12,18 @@ const _coreRemainingDue = Object.getOwnPropertyDescriptor(
 patch(PosOrder.prototype, {
   setup(_defaultObj, options) {
     super.setup(...arguments);
-    this.igtf_amount = 0;
-    this.foreign_igtf_amount = 0;
-    this.bi_igtf = 0;
-    this.foreign_bi_igtf = 0;
+    // `setup()` también corre en cada ACTUALIZACIÓN del registro desde el
+    // servidor: los montos IGTF ya calculados no se reinician, solo se
+    // inicializan si no existen.
+    this.igtf_amount ??= 0;
+    this.foreign_igtf_amount ??= 0;
+    this.bi_igtf ??= 0;
+    this.foreign_bi_igtf ??= 0;
+    // IGTF en la moneda de la compañía (Bs.), solo en cajas de otra moneda
+    // (tarea 88203). 0 = «no calculado en Bs.»: el servidor convierte.
+    this.company_igtf_amount ??= 0;
+    this._igtfComputed ??= false;
+    this.refund_igtf_data ??= null;
     this.update_igtf();
   },
   // Único punto de entrega de los campos IGTF al backend.
@@ -33,6 +41,7 @@ patch(PosOrder.prototype, {
     const data = super.serializeForORM(opts);
     data["igtf_amount"] = this.igtf_amount || 0;
     data["bi_igtf"] = this.bi_igtf || 0;
+    data["company_igtf_amount"] = this.company_igtf_amount || 0;
 
     const paymentsByUuid = new Map(
       this.get_paymentlines().map((payment) => [payment.uuid, payment])
@@ -46,6 +55,7 @@ patch(PosOrder.prototype, {
       vals["include_igtf"] = Boolean(payment.include_igtf);
       vals["igtf_amount"] = payment.igtf_amount || 0;
       vals["foreign_igtf_amount"] = payment.foreign_igtf_amount || 0;
+      vals["company_igtf_amount"] = payment.company_igtf_amount || 0;
     }
     return data;
   },
@@ -66,6 +76,14 @@ patch(PosOrder.prototype, {
     }
     return this.currency.round(amount);
   },
+  // Redondeo en la moneda de la COMPAÑÍA (Bs.), para el IGTF en Bs. de las
+  // cajas de otra moneda. Sin moneda de compañía disponible, el local.
+  _igtfRoundCompany(amount) {
+    const currency = this.company?.currency_id;
+    return typeof currency?.round === "function"
+      ? currency.round(amount)
+      : this._igtfRoundLocal(amount);
+  },
   // Recorre las líneas de pago en orden y rastrea, en moneda principal, qué
   // porción de cada línea cubre BASE de la factura y qué porción paga deuda
   // IGTF ya generada. Reglas de negocio:
@@ -81,6 +99,10 @@ patch(PosOrder.prototype, {
   // A refund does not generate IGTF from its payment lines: it gives back the
   // IGTF of the sale (_igtfRefundShare), which starts as IGTF debt, and its
   // lines cover the base first and then that debt, whatever their method.
+  //
+  // Cajas de otra moneda (tarea 88203): el IGTF de cada línea sale de
+  // _igtfLineAmounts, que lo calcula en Bs. como la máquina fiscal; cada línea
+  // lleva también ese IGTF en Bs. (`companyIgtf`, 0 si no se calculó en Bs.).
   _igtfBaseState(excludeLine = null) {
     const total = this.get_total_without_igtf();
     // Trabajamos en espacio normalizado por signo (montos de pago positivos)
@@ -98,14 +120,17 @@ patch(PosOrder.prototype, {
       const isIgtf = payment.appliesIgtf && !refundShare;
       const isChange = amt < 0;
       if (isChange || floatIsZero(amt, this.currency.decimal_places)) {
-        lines.push({ payment, base: 0, newIgtf: 0, isChange, isIgtf });
+        lines.push({ payment, base: 0, newIgtf: 0, companyIgtf: 0, isChange, isIgtf });
         continue;
       }
       const base = amt < remainingBase ? amt : remainingBase;
       remainingBase = this._igtfRoundLocal(remainingBase - base);
       let newIgtf = 0;
+      let companyIgtf = 0;
       if (isIgtf) {
-        newIgtf = this.compute_igtf_amount(base);
+        const lineIgtf = this._igtfLineAmounts(payment, base, excludeLine);
+        newIgtf = lineIgtf.local;
+        companyIgtf = lineIgtf.company;
         unpaidIgtf = this._igtfRoundLocal(unpaidIgtf + newIgtf);
       }
       const excess = this._igtfRoundLocal(amt - base);
@@ -114,20 +139,31 @@ patch(PosOrder.prototype, {
           ? this._igtfRoundLocal(unpaidIgtf - excess)
           : 0;
       }
-      lines.push({ payment, base, newIgtf, isChange, isIgtf });
+      lines.push({ payment, base, newIgtf, companyIgtf, isChange, isIgtf });
     }
     return { sign, remainingBase, unpaidIgtf, lines };
   },
   update_igtf() {
+    // Una orden ya validada y calculada no se recalcula: al actualizarse desde
+    // el servidor los pagos pueden volver en otro orden (el de Bs. primero) y
+    // el cálculo por pagos daría otro IGTF (3% de base - IGTF), con un
+    // «Change» negativo en banner y recibo. La primera vez (p. ej. una orden
+    // cargada tras recargar la página) sí se calcula.
+    if (this.finalized && this._igtfComputed) {
+      return this.igtf_amount;
+    }
+    this._igtfComputed = true;
     const paymentlines = this.get_paymentlines();
 
     this.igtf_amount = 0;
     this.foreign_igtf_amount = 0;
     this.bi_igtf = 0;
     this.foreign_bi_igtf = 0;
+    this.company_igtf_amount = 0;
 
     paymentlines.forEach((payment) => {
       payment.set_include_igtf(false);
+      payment.set_company_igtf_amount(0);
       payment.set_igtf_amount(0);
       payment.set_foreign_igtf_amount(0);
     });
@@ -144,22 +180,26 @@ patch(PosOrder.prototype, {
     const { sign, lines } = this._igtfBaseState();
     let totalIgtf = 0;
     let totalBase = 0;
+    let totalCompanyIgtf = 0;
 
-    for (const { payment, base, newIgtf, isChange, isIgtf } of lines) {
+    for (const { payment, base, newIgtf, companyIgtf, isChange, isIgtf } of lines) {
       if (!isIgtf || isChange) {
         continue;
       }
       payment.set_include_igtf(true);
       payment.set_igtf_amount(sign * newIgtf);
       payment.set_foreign_igtf_amount(this._igtfToForeign(sign * newIgtf));
+      payment.set_company_igtf_amount(sign * companyIgtf);
       totalIgtf += newIgtf;
       totalBase += base;
+      totalCompanyIgtf += companyIgtf;
     }
 
     this.igtf_amount = this._igtfRoundLocal(sign * totalIgtf);
     this.foreign_igtf_amount = this._igtfToForeign(this.igtf_amount);
     this.bi_igtf = this._igtfRoundLocal(sign * totalBase);
     this.foreign_bi_igtf = this._igtfToForeign(this.bi_igtf);
+    this.company_igtf_amount = this._igtfRoundCompany(sign * totalCompanyIgtf);
     return this.igtf_amount;
   },
   /**
@@ -173,7 +213,9 @@ patch(PosOrder.prototype, {
    * still to give back of each one. The refund takes of each original order
    * the share of that total it refunds, and its whole remainder when it
    * refunds everything that is left. Its total is split among its original
-   * orders in proportion to their lines.
+   * orders in proportion to their lines. Where the box does not work in the
+   * currency of the company, the IGTF in it (``company_igtf_amount``) is given
+   * back in the same proportion.
    */
   _igtfRefundShare() {
     const data = this.isRefund ? this.refund_igtf_data : null;
@@ -194,6 +236,8 @@ patch(PosOrder.prototype, {
     let igtf = 0;
     let base = 0;
     let foreignIgtf = 0;
+    let companyIgtf = 0;
+    let companyKnown = true;
     for (const [originId, linesAmount] of amountByOrigin) {
       const origin = data[originId];
       if (!origin || !(origin.amount_total > 0) || !linesTotal) {
@@ -208,6 +252,10 @@ patch(PosOrder.prototype, {
       igtf += this._igtfRoundLocal(origin.igtf_amount * ratio);
       base += this._igtfRoundLocal(origin.bi_igtf * ratio);
       foreignIgtf += origin.foreign_igtf_amount * ratio;
+      if (origin.igtf_amount && !origin.company_igtf_amount) {
+        companyKnown = false;
+      }
+      companyIgtf += this._igtfRoundCompany((origin.company_igtf_amount || 0) * ratio);
     }
     return {
       igtf: this._igtfRoundLocal(igtf),
@@ -215,6 +263,9 @@ patch(PosOrder.prototype, {
       foreignIgtf: typeof this.roundForeignMoney === "function"
         ? this.roundForeignMoney(foreignIgtf)
         : foreignIgtf,
+      // IGTF in the currency of the company (task 88203): null when a sale
+      // has IGTF but not its amount in it (older sales); the server converts.
+      companyIgtf: companyKnown ? this._igtfRoundCompany(companyIgtf) : null,
     };
   },
   /**
@@ -230,6 +281,7 @@ patch(PosOrder.prototype, {
       (a, b) => Number(Boolean(b.appliesIgtf)) - Number(Boolean(a.appliesIgtf))
     );
     let pending = share.igtf;
+    let pendingCompany = share.companyIgtf || 0;
     for (const payment of ordered) {
       const amt = this._igtfRoundLocal(sign * (payment.amount || 0));
       if (pending <= 0 || amt <= 0) {
@@ -241,6 +293,15 @@ patch(PosOrder.prototype, {
         continue;
       }
       pending = this._igtfRoundLocal(pending - take);
+      const companyTake =
+        pending <= 0
+          ? pendingCompany
+          : Math.min(
+              this._igtfRoundCompany(((share.companyIgtf || 0) * take) / share.igtf),
+              pendingCompany
+            );
+      pendingCompany = this._igtfRoundCompany(pendingCompany - companyTake);
+      payment.set_company_igtf_amount(sign * companyTake);
       const foreignTake = share.igtf ? (share.foreignIgtf * take) / share.igtf : 0;
       payment.set_include_igtf(true);
       payment.set_igtf_amount(sign * take);
@@ -254,11 +315,51 @@ patch(PosOrder.prototype, {
     this.foreign_igtf_amount = sign * share.foreignIgtf;
     this.bi_igtf = this._igtfRoundLocal(sign * share.base);
     this.foreign_bi_igtf = this._igtfToForeign(this.bi_igtf);
+    this.company_igtf_amount = share.companyIgtf ? sign * share.companyIgtf : 0;
     return this.igtf_amount;
   },
   hasRefundIgtf() {
     const share = this.to_invoice ? this._igtfRefundShare() : null;
     return Boolean(share && share.igtf);
+  },
+  // IGTF que genera una línea de pago por la base que cubre. Único punto del
+  // cálculo por línea: lo usan _igtfBaseState y, para la línea que se está
+  // tecleando, el ajuste de payment_model.js (dueWithOwnIgtf), que así espera
+  // exactamente el IGTF que update_igtf generará.
+  //
+  // `excludeLine` es la línea que se deja fuera del estado de la orden: la que
+  // excluye _igtfBaseState o, al teclear, la propia línea.
+  _igtfLineAmount(payment, base, excludeLine = null) {
+    return this._igtfLineAmounts(payment, base, excludeLine).local;
+  },
+  // El mismo IGTF de la línea en la moneda de la caja (`local`) y en la de la
+  // compañía (`company`; 0 = no calculado en Bs.: el servidor convierte).
+  // `payment` null = sin línea: la factura completa del panel.
+  //
+  // Cajas de otra moneda (tarea 88203): el IGTF se calcula en Bs., como la
+  // máquina fiscal, y el de la caja se deriva de él. Ese cálculo lo define
+  // otro módulo (`_getCompanyIgtfForPayment`, binaural_pos_multicurrency, que
+  // no depende de este), así que solo se consulta si existe; definirlo aquí y
+  // sobrescribirlo allá dependería del orden de carga de los parches. Recibe
+  // la línea, la excluida y la base que cubre en la caja, y devuelve
+  // {local, company} o null; sin él, el 3% de siempre en la moneda de la caja.
+  _igtfLineAmounts(payment, base, excludeLine = null) {
+    const provided =
+      typeof this._getCompanyIgtfForPayment === "function"
+        ? this._getCompanyIgtfForPayment(payment, excludeLine, base)
+        : null;
+    if (provided) {
+      return { local: provided.local, company: provided.company || 0 };
+    }
+    return { local: this.compute_igtf_amount(base), company: 0 };
+  },
+  // IGTF de la factura completa pagada con un método apply_igtf, para el
+  // renglón «TOTAL a Pagar con IGTF»: el mismo cálculo por línea que
+  // update_igtf (_igtfLineAmounts, sin línea). En una caja de otra moneda
+  // (tarea 88203) sale de los Bs., así que el panel muestra el IGTF que se
+  // generará; sin el gancho, el 3 % de siempre.
+  _igtfFullInvoiceAmount(total) {
+    return total > 0 ? this._igtfLineAmount(null, total) : this.compute_igtf_amount(total);
   },
   compute_igtf_amount(amount) {
     return this._igtfRoundLocal(amount * (this.config.igtf_percentage / 100));
@@ -295,7 +396,7 @@ patch(PosOrder.prototype, {
       const sign = total < 0 ? -1 : 1;
       return this._igtfRoundLocal(total + sign * refundShare.igtf);
     }
-    return this._igtfRoundLocal(total + this.compute_igtf_amount(total));
+    return this._igtfRoundLocal(total + this._igtfFullInvoiceAmount(total));
   },
 
   // Lado foráneo de get_total_with_igtf(): valor de referencia FIJO para el
@@ -303,7 +404,8 @@ patch(PosOrder.prototype, {
   // foránea. Espejo exacto de get_total_with_igtf() (factura completa + 3% de
   // esa factura completa), derivado con conversiones SIMPLES: el total foráneo
   // sale de get_foreign_total_with_tax() (que ya respeta la tasa histórica en
-  // reembolsos) y el IGTF foráneo de _igtfToForeign(3% del total local). Se
+  // reembolsos) y el IGTF foráneo de la conversión de la orden (3% del total
+  // local; en un reembolso, el IGTF devuelto ya convertido). Se
   // suman las dos partes foráneas ya convertidas en vez de convertir la suma
   // local, para no introducir drift de redondeo (misma regla que
   // get_foreign_total_paid_with_igtf).
@@ -316,7 +418,9 @@ patch(PosOrder.prototype, {
     const localTotal = this.get_total_without_igtf();
     const foreignIgtf = refundShare
       ? (localTotal < 0 ? -1 : 1) * refundShare.foreignIgtf
-      : this._igtfToForeign(this.compute_igtf_amount(localTotal));
+      : typeof this._convertOrderAmount === "function"
+        ? this._convertOrderAmount(this._igtfFullInvoiceAmount(localTotal))
+        : this._igtfToForeign(this._igtfFullInvoiceAmount(localTotal));
     const total = foreignTotal + foreignIgtf;
     return typeof this.roundForeignMoney === "function"
       ? this.roundForeignMoney(total)

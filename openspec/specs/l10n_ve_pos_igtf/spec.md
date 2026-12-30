@@ -86,6 +86,18 @@ El resultado se acumula en `igtf_amount`/`bi_igtf` de la orden (con signo, negat
 - **WHEN** parte de la base se paga en bolívares y el resto en una moneda con «Aplicar IGTF»
 - **THEN** solo la porción de base cubierta por la línea que aplica IGTF genera recargo
 
+#### Scenario: Venta validada que se actualiza desde el servidor
+
+- **GIVEN** una venta mixta validada (Efectivo $ para la base y Efectivo Bs. para el IGTF) con su IGTF ya calculado
+- **WHEN** el servidor la actualiza y los pagos vuelven con el de Bs. primero
+- **THEN** el IGTF de la orden y de los pagos no cambia
+- **AND** el banner y el recibo no muestran un «Change» negativo
+
+#### Scenario: Reembolso con IGTF fijo
+
+- **WHEN** la orden es un reembolso con datos de la original y se paga con un método sin `apply_igtf`
+- **THEN** `igtf_amount` y `bi_igtf` de la orden son los de la original (con signo negativo) y la línea de pago lleva `include_igtf` con su parte del IGTF
+
 ### Requirement: Reseteo previo y guarda de orden a facturar
 
 `update_igtf()` DEBE (MUST) empezar SIEMPRE poniendo en cero los cuatro montos de la orden (`igtf_amount`, `foreign_igtf_amount`, `bi_igtf`, `foreign_bi_igtf`) y llamando `set_include_igtf(false)`, `set_igtf_amount(0)` y `set_foreign_igtf_amount(0)` en TODAS las líneas de pago, antes de cualquier cálculo; y solo después, si la orden no tiene `to_invoice` activo, salir devolviendo `igtf_amount` en 0 sin recorrer las líneas.
@@ -131,6 +143,12 @@ Con esa precarga, cobrar una factura completa con una línea que aplica IGTF dej
 
 - **WHEN** una línea absorbe parte de la deuda IGTF y su propia base genera nuevo recargo
 - **THEN** `remainingDue` refleja solo la deuda pendiente real, no la deuda IGTF total acumulada
+
+#### Scenario: Primera línea de un reembolso
+
+- **GIVEN** un reembolso de base 11,95 con IGTF fijo 0,36
+- **WHEN** se agrega la primera línea de pago con Efectivo Bs.
+- **THEN** se precarga -12,31 y `remainingDue` queda en 0 sin vuelto
 
 ### Requirement: El vuelto respeta el total efectivo con IGTF
 
@@ -221,6 +239,8 @@ La sincronización DEBE (MUST) enviar `igtf_amount` y `bi_igtf` de la orden en `
 
 El backend DEBE (MUST) validar el pago contra el total efectivo `amount_total + igtf_amount` (`_get_total_with_igtf`, redondeado con la moneda de la orden; `igtf_amount` es firmado, así que sirve igual para notas de crédito): `action_pos_order_paid` replica la comparación inline del core sustituyendo el total por el total con IGTF (con las mismas tolerancias de cash rounding) y termina escribiendo `state = "paid"`. `_is_pos_order_paid` — el que usa el asistente de pago desde backend — aplica el mismo total pero por la vía del core: lo pasa por `_get_rounded_amount` y CONSERVA la rama especial de reembolso, en la que si `refunded_order_id.amount_total + total_con_igtf` es cero el objetivo pasa a ser `-refunded_order_id.amount_paid` (el IGTF entra ahí solo indirectamente, por lo que se cobró en la orden original). Ambos métodos delegan íntegramente en el comportamiento nativo cuando `currency_id.is_zero(igtf_amount)`.
 
+Además, para órdenes de reembolso, `action_pos_order_paid` DEBE (MUST) lanzar un `ValidationError` si |`igtf_amount`| supera la suma del IGTF pendiente de sus órdenes originales (IGTF cobrado menos el ya reembolsado en órdenes validadas, sin contar la propia orden) más la tolerancia de redondeo de la moneda. Solo se controla el tope, no la igualdad.
+
 #### Scenario: Pago que no cubre el IGTF
 
 - **WHEN** una orden con IGTF generado se intenta marcar pagada cubriendo solo `amount_total`
@@ -235,6 +255,11 @@ El backend DEBE (MUST) validar el pago contra el total efectivo `amount_total + 
 
 - **WHEN** la orden no generó IGTF
 - **THEN** la validación de pago es exactamente la nativa (vía `super()`)
+
+#### Scenario: Reembolso con más IGTF del cobrado
+
+- **WHEN** un reembolso trae un IGTF mayor que el pendiente de su orden original más la tolerancia
+- **THEN** se lanza un `ValidationError` y la orden no se marca pagada
 
 ### Requirement: El IGTF nunca entra en el total de la factura, solo en el monto pagado
 
@@ -289,6 +314,19 @@ En un reembolso el asiento va invertido y revierte el IGTF. Los cobros sin IGTF 
 - **WHEN** se factura un reembolso que devuelve IGTF
 - **THEN** el asiento de IGTF debita la cuenta IGTF y acredita la cuenta por cobrar, y la nota de crédito queda pagada
 
+#### Scenario: Venta en la caja USD (tarea 88204)
+
+- **GIVEN** una compañía en Bs. con la caja en USD y un pago de 103 $ con IGTF de 3 $
+- **WHEN** se genera el asiento del pago
+- **THEN** la línea de IGTF lleva 3 × tasa en Bs. y la del cliente 100 × tasa
+- **AND** el asiento cuadra
+
+#### Scenario: Reembolso en la caja USD
+
+- **GIVEN** un pago de reembolso de -103 $ con IGTF de -3 $ en la caja USD
+- **WHEN** se genera el asiento del pago
+- **THEN** la cuenta de IGTF por pagar se debita por 3 × tasa en Bs. y la del cliente por 100 × tasa
+
 ### Requirement: Panel de estado de pago con desglose IGTF
 
 Cuando alguna línea de pago aplica IGTF, o el reembolso devuelve IGTF de su venta, el panel de estado de la pantalla de pago DEBE (MUST) mostrar la base imponible (`bi_igtf`), el IGTF generado, su equivalente foráneo y el renglón fijo "TOTAL a Pagar con IGTF" (en bolívares y en moneda alterna) calculado como total de factura más el porcentaje sobre la factura COMPLETA (`get_total_with_igtf`, valor de referencia que no varía con lo pagado); en un reembolso, su total más el IGTF que devuelve. Además, cada línea de pago con `include_igtf` muestra su recargo en formato "local / foráneo".
@@ -316,3 +354,176 @@ La pantalla final del pago (la nativa de 20) DEBE (MUST) mostrar como monto cobr
 
 - **WHEN** la orden no generó IGTF
 - **THEN** la pantalla muestra exactamente los totales que mostraba sin este módulo
+
+### Requirement: Reembolso devuelve el IGTF cobrado en la orden original
+
+Un reembolso del PdV DEBE (MUST) devolver el IGTF cobrado en la orden original, sin importar con qué métodos de
+pago se reembolse. `pos.order.get_refund_igtf(order_ids)` DEBE (MUST) devolver, por orden original, su total,
+IGTF y base IGTF, y lo ya reembolsado de cada uno, en valores positivos y en la moneda de la orden. El PdV DEBE
+(MUST) usar ese IGTF como fijo, pidiéndolo al montar la pantalla de pago después de asegurar la carga de la
+orden original (`ensureRefundedOrderLoaded`): lo prorratea por monto en reembolsos parciales y lo reparte entre las líneas de
+pago para el asiento. Una orden original sin IGTF NO DEBE (MUST NOT) generar IGTF al reembolsarse. El backend
+DEBE (MUST) rechazar un reembolso cuyo IGTF supere el pendiente de sus órdenes originales más la tolerancia de
+redondeo de la moneda, sin exigir igualdad.
+
+#### Scenario: Reembolso con un método sin IGTF (tarea 88206)
+
+- **GIVEN** una orden pagada en Efectivo $ con IGTF, de base 11,95 e IGTF 0,36
+- **WHEN** se reembolsa completa con Efectivo Bs.
+- **THEN** el PdV precarga -12,31, muestra el desglose IGTF y la nota de crédito queda con IGTF 0,36
+- **AND** la cuenta de IGTF por pagar se revierte
+
+#### Scenario: Replicar pagos con Bs. primero (tarea 88207)
+
+- **GIVEN** una venta de Efectivo $ 70,50 con IGTF 2,12 saldado con Efectivo Bs.
+- **WHEN** se reembolsa replicando los pagos y la línea de Efectivo Bs. (-2,12) va primero
+- **THEN** el IGTF devuelto es 2,12, no 2,05
+- **AND** no queda «Cambio foráneo» de 0,07
+
+#### Scenario: Original sin IGTF reembolsada en divisas (escenario 2-B)
+
+- **GIVEN** una orden pagada en Bs., sin IGTF
+- **WHEN** se reembolsa con un método `apply_igtf` en $
+- **THEN** el IGTF del reembolso es 0 y ninguna línea lleva `include_igtf`
+
+#### Scenario: Orden mixta
+
+- **GIVEN** una orden pagada con $40 con IGTF y $60 en Bs.
+- **WHEN** se reembolsa completa
+- **THEN** se devuelve solo el IGTF de los $40
+
+#### Scenario: Reembolso parcial prorrateado por monto
+
+- **GIVEN** una orden de 27,61 con 3 productos iguales e IGTF 0,60
+- **WHEN** se reembolsa un producto
+- **THEN** el IGTF devuelto es 0,20, con la base IGTF prorrateada igual
+
+#### Scenario: El último parcial toma el resto
+
+- **GIVEN** una orden con reembolsos parciales validados que suman parte del IGTF
+- **WHEN** el reembolso agota el total pendiente de la orden
+- **THEN** devuelve exactamente el IGTF pendiente, sin deriva de redondeo
+
+#### Scenario: Tope en el backend
+
+- **WHEN** se intenta marcar pagado un reembolso cuyo |IGTF| supera el pendiente más la tolerancia
+- **THEN** se lanza un `ValidationError` (mensaje en inglés, traducido en `es_VE.po`)
+- **AND** un IGTF menor o igual al pendiente no se bloquea
+
+#### Scenario: Cambio con total neto positivo
+
+- **GIVEN** una orden de reembolso con productos nuevos que superan lo devuelto (total neto positivo)
+- **WHEN** se registran los pagos
+- **THEN** el IGTF se calcula como siempre, con los pagos, y el tope del backend no se aplica
+
+#### Scenario: Cambio con total neto positivo cuenta lo prorrateado de la original
+
+- **GIVEN** un cambio con total neto positivo ya validado que devolvió parte de una orden con IGTF
+- **WHEN** se calcula lo ya devuelto de esa orden en `get_refund_igtf`
+- **THEN** el cambio aporta la parte prorrateada del IGTF y la base de la ORIGINAL (por monto devuelto), no su propio
+  `igtf_amount`
+- **AND** un reembolso posterior no devuelve de más
+
+#### Scenario: Sin datos del servidor al validar
+
+- **GIVEN** un reembolso con líneas reembolsadas cuyo IGTF cobrado no se pudo cargar
+- **WHEN** el cajero valida el pago
+- **THEN** el PdV reintenta la carga y, si sigue sin datos, muestra un aviso y no valida
+- **AND** el cálculo con los pagos del reembolso solo se usa mientras se arma la orden
+
+#### Scenario: Los datos del reembolso sobreviven a la sincronización
+
+- **GIVEN** un reembolso con los datos de `get_refund_igtf` cargados
+- **WHEN** la orden se sincroniza y el servidor actualiza el registro (se vuelve a ejecutar `setup()`)
+- **THEN** `refund_igtf_data` se conserva y el IGTF sigue fijo, sin caer al cálculo por pagos
+- **AND** el recibo no muestra un «Change» igual al IGTF
+
+#### Scenario: NC del PdV en estado reversed
+
+- **GIVEN** la nota de crédito de un reembolso del PdV, con `reversed_entry_id`, que el core deja en `payment_state = 'reversed'` aunque se salda con el asiento de pago con IGTF
+- **WHEN** se recomputa `compute_bi_igtf`
+- **THEN** `_igtf_base_is_computable()` devuelve verdadero y la NC queda con la base y el tope del IGTF del asiento conciliado
+- **AND** una NC que no es del PdV en el mismo estado no se calcula
+
+#### Scenario: Todo el IGTF en una línea
+
+- **GIVEN** un reembolso con varias líneas de pago
+- **WHEN** se reparte el IGTF fijo
+- **THEN** va entero a la primera línea `apply_igtf` cuyo monto lo supere, si no a la de mayor monto que lo supere
+- **AND** solo si ninguna lo supera se reparte proporcional al monto, cada parte menor que su línea
+
+#### Scenario: Alterna del IGTF en reembolso
+
+- **WHEN** se fija el IGTF de un reembolso
+- **THEN** su equivalente alterno, en la orden y en cada línea, usa la misma conversión que los pagos del reembolso
+  (tasa de la venta original)
+
+### Requirement: IGTF de la caja en otra moneda calculado desde los Bs.
+
+En una caja cuya moneda NO es la de la compañía, el IGTF de cada pago en divisa DEBE (MUST) calcularse en la
+moneda de la compañía sobre los Bs. de la porción de base que cubre ese pago (el mismo monto que recibe la máquina
+fiscal), y el IGTF en la moneda de la caja DEBE (MUST) derivarse de él. `l10n_ve_pos_igtf` DEBE (MUST) consultar
+ese cálculo por `_getCompanyIgtfForPayment(payment, excludeLine, base)` solo si el método existe, desde el
+único cálculo por línea (`_igtfLineAmounts`, del que sale `_igtfLineAmount`), y guardar el IGTF en Bs. en
+`company_igtf_amount` de la línea y de la orden. El total con IGTF tecleado en una línea (`dueWithOwnIgtf`) DEBE
+(MUST) consultarlo con la propia línea como `excludeLine`, para esperar el mismo IGTF que `update_igtf` generará.
+El renglón «TOTAL a Pagar con IGTF» (`get_total_with_igtf`, `get_foreign_total_with_igtf`) DEBE (MUST) consultarlo
+sin línea (`payment` null) con la factura completa como base. Sin ese método, o con resultado nulo, el cálculo NO
+DEBE (MUST NOT) cambiar. La caja en la moneda de la compañía NO DEBE (MUST NOT) cambiar.
+
+#### Scenario: Orden de $ 237,63 pagada en divisa
+
+- **GIVEN** una caja USD con la compañía en Bs., orden de $ 237,63 (219.654,10 Bs.) a 924,3534
+- **WHEN** se paga con Efectivo $ y el gancho devuelve local 7,13 y company 6.589,62
+- **THEN** la línea lleva `igtf_amount` 7,13 y `company_igtf_amount` 6.589,62, igual que la orden
+
+#### Scenario: Total del panel desde los Bs.
+
+- **GIVEN** una orden de $ 10,50 en la caja USD (3 % en la caja: $ 0,32) y el gancho devuelve local 0,31
+- **THEN** «TOTAL a Pagar con IGTF» muestra $ 10,81, el total que se cobrará
+
+#### Scenario: Sin el gancho
+
+- **GIVEN** que `_getCompanyIgtfForPayment` no existe, o devuelve null
+- **WHEN** se actualiza el IGTF
+- **THEN** el IGTF es el 3 % de la base cubierta y `company_igtf_amount` queda en 0
+
+### Requirement: Asiento con el IGTF en Bs. de la caja en otra moneda
+
+El IGTF del pago (`igtf_amount`) DEBE (MUST) convertirse a la moneda de la compañía con la tasa del pago. Si
+`company_igtf_amount` no es 0 y la moneda del pago no es la de la compañía, la línea del IGTF DEBE (MUST) usar ese
+monto en la moneda de la compañía y la cuenta por cobrar el resto, con el mismo signo. Con 0 se convierte como
+siempre.
+
+#### Scenario: Asiento con el IGTF calculado en Bs.
+
+- **GIVEN** un pago de $ 103 con `company_igtf_amount` 2.773,06 en una caja USD
+- **WHEN** se crea el asiento de pago
+- **THEN** el crédito del IGTF es 2.773,06 y el de la CxC es 103 × tasa − 2.773,06
+- **AND** el asiento cuadra
+
+#### Scenario: Orden sin IGTF en Bs.
+
+- **GIVEN** un pago con `company_igtf_amount` 0
+- **WHEN** se crea el asiento
+- **THEN** el IGTF es `igtf_amount` × tasa, como antes
+
+### Requirement: Reembolso devuelve el IGTF en Bs. cobrado en la orden original
+
+Además del IGTF en la moneda de la caja, `get_refund_igtf` DEBE (MUST) devolver `company_igtf_amount` y
+`refunded_company_igtf_amount` (Bs., positivos; 0 si la venta no lo guardó). El PdV DEBE (MUST) repartir el IGTF
+en Bs. prorrateado entre las líneas de pago del reembolso y fijar `company_igtf_amount` de la orden; si alguna
+original tiene IGTF sin su monto en Bs., `company_igtf_amount` DEBE (MUST) quedar en 0.
+
+#### Scenario: Reembolso total de una venta con IGTF en Bs.
+
+- **GIVEN** una venta con IGTF $ 7,13 y 6.589,62 Bs.
+- **WHEN** se reembolsa completa
+- **THEN** la orden y la línea llevan `company_igtf_amount` -6.589,62
+
+#### Scenario: Venta anterior sin IGTF en Bs.
+
+- **GIVEN** una venta con IGTF pero `company_igtf_amount` 0
+- **WHEN** se reembolsa
+- **THEN** `company_igtf_amount` del reembolso es 0 y el asiento convierte como antes
+
