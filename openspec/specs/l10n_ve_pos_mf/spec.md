@@ -340,7 +340,12 @@ La pantalla de pedidos DEBE (MUST) ofrecer el filtro "Pendientes por facturar" (
 
 ### Requirement: Impresión de un pedido pendiente
 
-El botón "Imprimir pedido pendiente" DEBE (MUST) mostrarse solo para el pedido sincronizado seleccionado sin `mf_invoice_number`, exigir un driver conectado, resolver antes los pedidos por verificar y no imprimir un pedido por verificar. Reutiliza el flujo de la validación (`get_data_invoice`, `_convertOrderForDriver`, comando según el tipo); tras imprimir DEBE (MUST) persistir los datos con `write_mf_invoice_data` y navegar al recibo. Un error se muestra sin persistir datos fiscales.
+El botón "Imprimir pedido pendiente" DEBE (MUST) mostrarse solo para el pedido sincronizado seleccionado sin `mf_invoice_number`, exigir un driver conectado, resolver antes los pedidos por verificar y no imprimir un pedido por verificar. Reutiliza el flujo de la validación (`get_data_invoice`, `_convertOrderForDriver`, comando según el tipo); tras imprimir DEBE (MUST) persistir los datos con `write_mf_invoice_data` y navegar al recibo. Un error se muestra sin persistir datos fiscales. Si el driver no pudo saber si la máquina emitió el documento, el pedido DEBE (MUST) quedar por verificar también en el servidor (`mf_set_print_verification`), además de la cola local.
+
+#### Scenario: Pedido sin número fiscal seleccionado
+
+- **WHEN** el cajero selecciona en la pantalla de pedidos un pedido sincronizado sin número fiscal
+- **THEN** la pantalla muestra el detalle del pedido con el botón "Imprimir pedido pendiente", o "Verificar impresión" si está por verificar, y permite reembolsarlo
 
 #### Scenario: Pedido pendiente impreso
 
@@ -355,7 +360,17 @@ El botón "Imprimir pedido pendiente" DEBE (MUST) mostrarse solo para el pedido 
 #### Scenario: Error de impresión
 
 - **WHEN** el driver devuelve error al imprimir el pedido pendiente
-- **THEN** se muestra el diálogo con el error y no se persiste ningún dato fiscal; si el resultado es desconocido, el pedido queda por verificar
+- **THEN** se muestra el diálogo con el error y no se persiste ningún dato fiscal
+
+#### Scenario: La máquina no responde al imprimir el pedido pendiente
+
+- **WHEN** el driver devuelve `printed: null` con su verificación
+- **THEN** el pedido queda en la cola local y en el servidor con `mf_print_verification`, sin número fiscal
+
+#### Scenario: El pedido se resolvió antes de imprimir
+
+- **WHEN** al resolver los pedidos por verificar el pedido seleccionado recibe su número fiscal
+- **THEN** no se envía nada a la máquina ni se muestra un error
 
 ### Requirement: Persistencia y propagación de los datos fiscales del pedido
 
