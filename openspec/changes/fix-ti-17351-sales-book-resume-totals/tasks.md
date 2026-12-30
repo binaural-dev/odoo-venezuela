@@ -2,7 +2,7 @@
 
 - [x] 1.1 `l10n_ve_invoice/wizard/accounting_reports.py`: `generate_book_resume` suma cada total desde el
       inicio de su sección
-- [x] 1.2 `l10n_ve_invoice/__manifest__.py`: versión 19.0.1.0.38
+- [x] 1.2 `l10n_ve_invoice/__manifest__.py`: versión 19.0.1.0.41
 
 ## 2. Pruebas
 

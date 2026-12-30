@@ -79,6 +79,9 @@ class WizardAccountingReportsBinauralInvoice(models.TransientModel):
         "res.company",
         string="Companies in the report",
         compute="_compute_report_company_ids",
+        # The branches in the book need not be ticked in the company switcher:
+        # without sudo, assigning them raises an AccessError on res.company.
+        compute_sudo=True,
     )
 
     @api.model
@@ -110,17 +113,35 @@ class WizardAccountingReportsBinauralInvoice(models.TransientModel):
             if not company:
                 wizard.report_company_ids = False
                 continue
-            scope = wizard.branch_scope if wizard.has_branches else "main"
-            if scope == "all":
-                companies = company | self._get_same_vat_branches(company)
-            elif scope == "branch" and wizard.branch_company_id:
-                companies = wizard.branch_company_id
-            else:
-                companies = company
             # Only the companies the user can actually access: the book can
             # be generated with a superuser environment (download controller).
             user = wizard.create_uid or self.env.user
-            wizard.report_company_ids = companies & user.sudo().company_ids
+            wizard.report_company_ids = wizard._get_scope_companies() & user.sudo().company_ids
+
+    def _get_scope_companies(self):
+        """Companies the selected scope asks for, whether or not the user can
+        access them."""
+        self.ensure_one()
+        company = self.company_id
+        scope = self.branch_scope if self.has_branches else "main"
+        if scope == "all":
+            return company | self._get_same_vat_branches(company)
+        if scope == "branch" and self.branch_company_id:
+            return self.branch_company_id
+        return company
+
+    def _check_report_companies_access(self):
+        """A book missing a company the user cannot access would be filed as
+        complete, so it is not generated."""
+        self.ensure_one()
+        missing = self._get_scope_companies().sudo() - self.env.user.sudo().company_ids
+        if missing:
+            raise UserError(
+                _(
+                    "The book cannot be generated because you do not have access to: %s",
+                    ", ".join(missing.mapped("name")),
+                )
+            )
 
     @api.constrains("branch_scope", "branch_company_id", "company_id")
     def _check_branch_company(self):
@@ -843,7 +864,16 @@ class WizardAccountingReportsBinauralInvoice(models.TransientModel):
             search_domain += [("correlative", "not in", ['/', False])]
         return search_domain
 
+    def _with_report_companies(self):
+        """Activate the companies of the book, so record rules do not hide the
+        documents of the ones not ticked in the company switcher."""
+        self.ensure_one()
+        company_ids = self.env.companies.ids + self.report_company_ids.ids
+        return self.with_context(allowed_company_ids=list(dict.fromkeys(company_ids)))
+
     def generate_report(self):
+        self._check_report_companies_access()
+        self = self._with_report_companies()
         is_sale = self.report == "sale"
 
         if is_sale:

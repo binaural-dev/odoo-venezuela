@@ -16,7 +16,7 @@ terceros da 18.230,00.
 
 ## Impact
 
-- **Módulo tocado:** `l10n_ve_invoice` (19.0.1.0.37 → 19.0.1.0.38).
+- **Módulo tocado:** `l10n_ve_invoice` (19.0.1.0.40 → 19.0.1.0.41).
 - **Usuarios:** nada cambia solo con este módulo. La marca la pone `binaural_third_party_invoice`
   19.0.1.0.15, de `integra-addons` (mismo ticket). Los dos se despliegan juntos; este se fusiona primero.
 - **Libro de compras y total propio de ventas:** conservan su fórmula.

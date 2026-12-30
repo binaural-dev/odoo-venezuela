@@ -15,7 +15,7 @@ class ResConfigSettings(models.TransientModel):
         related="company_id.pos_show_free_qty_on_warehouse", readonly=False
     )
     amount_to_zero = fields.Boolean(
-        related="pos_config_id.amount_to_zero", readonly=False
+        related="company_id.pos_amount_to_zero", readonly=False
     )
     pos_show_just_products_with_available_qty = fields.Boolean(
         related="company_id.pos_show_just_products_with_available_qty", readonly=False
@@ -25,14 +25,20 @@ class ResConfigSettings(models.TransientModel):
     pos_unreconcile_moves = fields.Boolean(
         related="company_id.pos_unreconcile_moves", readonly=False
     )
+    pos_use_cross_moves = fields.Boolean(
+        related="company_id.pos_use_cross_moves", readonly=False
+    )
+    pos_post_cross_moves = fields.Boolean(
+        related="company_id.pos_post_cross_moves", readonly=False
+    )
     activate_barcode_strict_mode = fields.Boolean(
-        related="pos_config_id.activate_barcode_strict_mode", readonly=False
+        related="company_id.pos_activate_barcode_strict_mode", readonly=False
     )
     sell_kit_from_another_store = fields.Boolean(
-        related="pos_config_id.sell_kit_from_another_store", readonly=False
+        related="company_id.pos_sell_kit_from_another_store", readonly=False
     )
     allow_product_creation_in_pos = fields.Boolean(
-        related="pos_config_id.allow_product_creation_in_pos", readonly=False
+        related="company_id.pos_allow_product_creation", readonly=False
     )
     pos_require_zero_change = fields.Boolean(
         related="pos_config_id.require_zero_change", readonly=False

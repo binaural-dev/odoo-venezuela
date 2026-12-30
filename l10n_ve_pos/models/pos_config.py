@@ -37,20 +37,20 @@ class PosConfig(models.Model):
         "the currency has a rate of the day.",
     )
     pos_show_free_qty = fields.Boolean(related="company_id.pos_show_free_qty")
-    sell_kit_from_another_store = fields.Boolean(default=False)
+    sell_kit_from_another_store = fields.Boolean(
+        related="company_id.pos_sell_kit_from_another_store"
+    )
     pos_show_just_products_with_available_qty = fields.Boolean(
         related="company_id.pos_show_just_products_with_available_qty"
     )
     pos_search_cne = fields.Boolean(related="company_id.pos_search_cne")
-    amount_to_zero = fields.Boolean("Amount to zero")
+    amount_to_zero = fields.Boolean(related="company_id.pos_amount_to_zero")
     activate_barcode_strict_mode = fields.Boolean(
-        help="Activate product entry with barcode in strict mode"
+        related="company_id.pos_activate_barcode_strict_mode"
     )
     validate_phone_in_pos = fields.Boolean(default=False)
     allow_product_creation_in_pos = fields.Boolean(
-        "Allow product creation",
-        default=False,
-        help="Allow creating products from the PoS screen",
+        related="company_id.pos_allow_product_creation"
     )
     require_zero_change = fields.Boolean(
         string="Require Zero Change to Validate",
@@ -409,8 +409,8 @@ class PosConfig(models.Model):
         Same idea as the native ``_check_profit_loss_cash_journal``: a
         foreign-currency method with both cross journals set will need the
         accounts listed by ``pos.session._get_cross_move_missing_accounts``
-        (on opening, with the foreign cash drawer's opening difference, and on
-        closing). Without them the cross move used to be built with a NULL
+        (on closing, and on each cash in/out of a ``binaural_pos_close``
+        drawer). Without them the cross move used to be built with a NULL
         ``account_id`` and the opening crashed on
         ``account_move_line_check_accountable_required_fields``.
         """
