@@ -104,6 +104,30 @@ Al publicar una factura de cliente, nota de débito o nota de crédito elegible 
 - **WHEN** se publica una factura con `invoice_digital_tfhka` desactivado
 - **THEN** no se encola ningún documento y nada se emite
 
+### Requirement: Envío manual de la nota de crédito de una factura no digitalizada
+
+El formulario de `account.move` DEBE (MUST) mostrar el botón de nota de crédito digital en toda nota de crédito de cliente publicada, sin digitalizar, con factura original y en un diario con `digital_invoice`, cuando la compañía tiene `invoice_digital_tfhka` activo. No DEBE (MUST NOT) depender de que la factura original esté digitalizada: en modo «digitalización con pago» ese botón es la única entrada de la nota a la cola. El documento enviado DEBE (MUST) informar el número y la fecha de la factura original.
+
+#### Scenario: Factura original en un diario no digital
+
+- **WHEN** se publica en un diario digital la nota de crédito de una factura de un diario no digital, con «digitalización con pago» y facturación mixta activas, y se pulsa el botón
+- **THEN** la nota entra en la cola y se emite como tipo `02` con el número y la fecha de la factura original, y la factura original sigue sin digitalizar
+
+#### Scenario: Factura original en un diario digital, sin enviar
+
+- **WHEN** se publica la nota de crédito de una factura de un diario digital que todavía no se ha enviado
+- **THEN** la nota muestra su botón de envío
+
+#### Scenario: Nota de crédito sin factura original
+
+- **WHEN** se publica en un diario digital una nota de crédito que no revierte ninguna factura
+- **THEN** no aparece ningún botón de envío, porque no hay documento afectado que informar
+
+#### Scenario: Factura que revierte una nota de crédito
+
+- **WHEN** se publica en un diario digital una factura que revierte una nota de crédito
+- **THEN** no aparece el botón de nota de crédito
+
 ### Requirement: Validación de secuencia Odoo contra TFHKA en facturas
 
 Antes de emitir una factura el sistema DEBE (MUST) consultar siempre `/ConsultaNumeraciones` y `/UltimoDocumento` (ambas llamadas se hacen con independencia de `sequence_validation_tfhka`) y calcular el siguiente número como `numeroDocumento + 1`; el flag `sequence_validation_tfhka` solo condiciona el error: con el flag activo, si ese siguiente número difiere del `sequence_number` de la factura en Odoo DEBE (MUST) lanzarse un `UserError`, y con el flag desactivado la emisión continúa usando el número calculado por TFHKA. Si la compañía tiene `group_sales_invoicing_series` y el diario tiene `series_correlative_sequence_id`, la serie enviada es el prefijo de la secuencia del diario depurado de caracteres no alfanuméricos, y si esa secuencia no tiene prefijo DEBE (MUST) lanzarse un error de serie no configurada.
@@ -159,6 +183,25 @@ Para construir el bloque del comprador o sujeto retenido, el sistema DEBE (MUST)
 
 - **WHEN** se intenta digitalizar un documento cuyo contacto no tiene `vat`
 - **THEN** se lanza un `UserError` indicando que el campo NIF no puede estar vacío para la digitalización
+
+### Requirement: Monto de la factura afectada en notas de crédito y débito
+
+Al digitalizar una nota de crédito o de débito, `montoFacturaAfectada` DEBE (MUST) ser el total de la factura afectada, expresado en la moneda del documento. Solo si la factura afectada tiene IGTF cobrado (`tax_totals["igtf"]["apply_igtf"]`) DEBE (MUST) enviarse su total con IGTF (`amount_total_igtf`, o `foreign_amount_total_igtf` cuando el documento va en la moneda de la compañía), que es lo que pagó el cliente. NO DEBE (MUST NOT) sumarse el IGTF sugerido que `l10n_ve_igtf` publica para una factura sin pagos en divisa.
+
+#### Scenario: Factura afectada sin IGTF
+
+- **WHEN** se digitaliza una NC o una ND de una factura de 11.043,20 sin IGTF cobrado
+- **THEN** `montoFacturaAfectada` es `11043.2`, no `11374.5` (el total con un 3 % de IGTF sugerido)
+
+#### Scenario: Factura afectada con IGTF cobrado
+
+- **WHEN** la factura afectada se pagó en divisa y tiene IGTF cobrado
+- **THEN** `montoFacturaAfectada` es su total con IGTF
+
+#### Scenario: Documento en otra moneda que la compañía
+
+- **WHEN** la NC o la ND va en una moneda distinta de la de la compañía
+- **THEN** se aplica la misma regla con `amount_total` / `amount_total_igtf`, convertidos a la moneda del documento si la factura afectada está en otra
 
 ### Requirement: Fecha de vencimiento no anterior a la fecha de digitalización
 

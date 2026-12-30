@@ -7,6 +7,7 @@ from unittest.mock import patch, MagicMock
 from datetime import datetime, timedelta
 import logging
 import requests
+from types import SimpleNamespace
 from odoo.addons.l10n_ve_invoice.tests.common import ForeignRateTransactionCase
 
 from .common import make_compute_rate_tolerant, seed_today_vef_rate
@@ -2485,6 +2486,83 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
         debit._compute_invisible_check()
         self.assertFalse(debit.show_digital_debit_note)
 
+    def test_157_credit_note_button_when_origin_is_not_sent(self):
+        """Ticket 17363: la factura original está en un diario digital, sin enviar."""
+        self.journal.digital_invoice = True
+        self.company.digitalization_with_payment_tfhka = True
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            post_context={"move_action_post_alert": True},
+        )
+        credit = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            move_type="out_refund",
+            reversed_entry_id=inv,
+            post_context={"move_action_post_alert": True},
+        )
+        self.assertFalse(inv.is_digitalized)
+        self.assertFalse(credit.show_digital_credit_note)
+        self.assertTrue(credit.show_digital_invoice)
+        self.assertTrue(credit.show_digital_debit_note)
+
+    @patch('odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient._request', side_effect=mock_api)
+    def test_158_credit_note_of_non_digital_journal_is_sent(self, mock_call):
+        """Ticket 17363: la original está en un diario no digital y nunca irá a la imprenta."""
+        self.company.write({
+            "digitalization_with_payment_tfhka": True,
+            "mix_invoicing_tfhka": True,
+        })
+        inv = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            post_context={"move_action_post_alert": True},
+        )
+        self.journal = self.journal.copy({"name": "Diario digital", "code": "DIGNC", "digital_invoice": True})
+        credit = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            move_type="out_refund",
+            reversed_entry_id=inv,
+            post_context={"move_action_post_alert": True},
+        )
+        self.assertFalse(inv.journal_id.digital_invoice)
+        self.assertFalse(credit.show_digital_credit_note)
+
+        credit.action_tfhka_generate_digital()
+        self.assertEqual(credit.tfhka_digitalization_state, "queued")
+        credit._tfhka_process_digitalization()
+
+        self.assertEqual(credit.tfhka_digitalization_state, "success", credit.tfhka_digitalization_error)
+        self.assertTrue(credit.show_digital_credit_note)
+        self.assertFalse(inv.is_digitalized)
+        emitted = [call.args[2] for call in mock_call.call_args_list if call.args[1] == "emision"]
+        self.assertEqual(len(emitted), 1)
+        identification = emitted[0]["documentoElectronico"]["encabezado"]["identificacionDocumento"]
+        self.assertEqual(identification["tipoDocumento"], "02")
+        self.assertEqual(identification["numeroFacturaAfectada"], str(inv.sequence_number))
+        self.assertEqual(identification["fechaFacturaAfectada"], inv.invoice_date.strftime("%d/%m/%Y"))
+
+    def test_159_credit_note_without_origin_has_no_button(self):
+        """Sin factura original no hay tipo de documento que enviar."""
+        self.journal.digital_invoice = True
+        credit = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}],
+            move_type="out_refund",
+            post_context={"move_action_post_alert": True},
+        )
+        self.assertTrue(credit.show_digital_credit_note)
+        self.assertTrue(credit.show_digital_invoice)
+
+    def test_159b_invoice_that_reverses_a_credit_note_has_no_credit_note_button(self):
+        self.journal.digital_invoice = True
+        products = [{"product_id": self.product.id, "price_unit": 1, "tax_ids": [self.tax_iva16.id]}]
+        credit = self._create_invoice(
+            products=products, move_type="out_refund", post_context={"move_action_post_alert": True},
+        )
+        invoice = self._create_invoice(products=products, do_post=False)
+        invoice.reversed_entry_id = credit
+        invoice.with_context(move_action_post_alert=True).action_post()
+        self.assertEqual(invoice.state, "posted")
+        self.assertTrue(invoice.show_digital_credit_note)
+
     # ------------------------------------------------------------------
     # Cobertura adicional: ir_module_module.py (guard de desinstalación)
     # ------------------------------------------------------------------
@@ -2757,14 +2835,12 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
             currency_id=self.currency_vef.id,
             foreign_currency_id=self.currency_usd.id,
         )
-        # montoFacturaAfectada es el total CON IGTF del documento afectado (lo
-        # que el cliente pago realmente), no amount_total. Con el documento en
-        # la moneda de la compañia se lee de foreign_amount_total_igtf, que es
-        # donde l10n_ve_igtf publica el total en moneda de la compañia.
-        affected_total = (inv.tax_totals or {}).get("foreign_amount_total_igtf")
-        if affected_total is None:
-            affected_total = inv.amount_total_signed
-        expected_affected = str(round(abs(affected_total), 2))
+        # Tarea 90430: la factura afectada no tiene IGTF cobrado, así que
+        # montoFacturaAfectada es su total (en la moneda de la compañía), no
+        # el total con el IGTF sugerido que l10n_ve_igtf publica igual en
+        # foreign_amount_total_igtf (3 % más).
+        self.assertFalse(((inv.tax_totals or {}).get("igtf") or {}).get("apply_igtf"))
+        expected_affected = str(round(abs(inv.amount_total_signed), 2))
 
         ident_debit = self.env['tfhka.document.service']._prepare_identification(debit, "03", "144", "B")
         self.assertTrue(ident_debit["serieFacturaAfectada"])
@@ -2773,6 +2849,70 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
         ident_credit = self.env['tfhka.document.service']._prepare_identification(credit, "02", "145", "B")
         self.assertTrue(ident_credit["serieFacturaAfectada"])
         self.assertEqual(ident_credit["montoFacturaAfectada"], expected_affected)
+
+    def _fake_affected_document(self, tax_totals, currency, amount_total, amount_total_signed):
+        return SimpleNamespace(
+            tax_totals=tax_totals,
+            currency_id=currency,
+            company_id=SimpleNamespace(currency_id=self.company.currency_id),
+            amount_total=amount_total,
+            amount_total_signed=amount_total_signed,
+        )
+
+    def _affected_tax_totals(self, apply_igtf):
+        # Lo que publica l10n_ve_igtf: el total con IGTF existe siempre; sin
+        # IGTF cobrado (apply_igtf False) lleva un IGTF sugerido del 3 %.
+        return {
+            "igtf": {"apply_igtf": apply_igtf},
+            "amount_total_igtf": 11374.50,
+            "foreign_amount_total_igtf": 11374.50,
+        }
+
+    def test_169b_affected_amount_without_igtf_is_invoice_total(self):
+        # Tarea 90430 (HT-04): NC y ND de una factura de 11.043,20 sin IGTF
+        # mandaban 11.374,50 (11.043,20 x 1,03).
+        service = self.env['tfhka.document.service']
+        company_currency = self.company.currency_id
+        other_currency = self.currency_usd if company_currency != self.currency_usd else self.currency_vef
+
+        same = self._fake_affected_document(
+            self._affected_tax_totals(False), company_currency, 11043.20, 11043.20
+        )
+        self.assertEqual(
+            service._get_affected_document_amount(same, {"document_currency": company_currency}),
+            "11043.2",
+        )
+
+        foreign = self._fake_affected_document(
+            self._affected_tax_totals(False), other_currency, 11043.20, 11043.20
+        )
+        self.assertEqual(
+            service._get_affected_document_amount(foreign, {"document_currency": other_currency}),
+            "11043.2",
+        )
+
+    def test_169c_affected_amount_with_igtf_keeps_igtf_total(self):
+        # Con IGTF cobrado se mantiene el total con IGTF: es lo que pagó el
+        # cliente.
+        service = self.env['tfhka.document.service']
+        company_currency = self.company.currency_id
+        other_currency = self.currency_usd if company_currency != self.currency_usd else self.currency_vef
+
+        same = self._fake_affected_document(
+            self._affected_tax_totals(True), company_currency, 11043.20, 11043.20
+        )
+        self.assertEqual(
+            service._get_affected_document_amount(same, {"document_currency": company_currency}),
+            "11374.5",
+        )
+
+        foreign = self._fake_affected_document(
+            self._affected_tax_totals(True), other_currency, 11043.20, 11043.20
+        )
+        self.assertEqual(
+            service._get_affected_document_amount(foreign, {"document_currency": other_currency}),
+            "11374.5",
+        )
 
     def test_170_prepare_identification_credit_note_ref_with_comma(self):
         inv = self._create_invoice(
