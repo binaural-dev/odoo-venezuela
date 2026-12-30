@@ -1519,25 +1519,3 @@ msgstr "Número de transporte"
 #: model:ir.model.fields,field_description:l10n_ve_stock_account.field_stock_picking__transport_vehicle_type
 msgid "Vehicle Type"
 msgstr "Tipo de vehículo"
-
-#. module: l10n_ve_stock_account
-#: model:ir.model.fields,field_description:l10n_ve_stock_account.field_res_company__show_unbilled_dispatch_guide_banner
-#: model:ir.model.fields,field_description:l10n_ve_stock_account.field_res_config_settings__show_unbilled_dispatch_guide_banner
-msgid "Show unbilled dispatch guides banner"
-msgstr "Mostrar cintillo de guías de despacho sin facturar"
-
-#. module: l10n_ve_stock_account
-#: model:ir.model.fields,help:l10n_ve_stock_account.field_res_company__show_unbilled_dispatch_guide_banner
-#: model:ir.model.fields,help:l10n_ve_stock_account.field_res_config_settings__show_unbilled_dispatch_guide_banner
-msgid "If enabled, a top banner alerts users about unbilled dispatch guides."
-msgstr ""
-"Si está activado, un cintillo superior alerta a los usuarios sobre las guías "
-"de despacho sin facturar."
-
-#. module: l10n_ve_stock_account
-#: model_terms:ir.ui.view,arch_db:l10n_ve_stock_account.l10n_ve_stock_inherit_l10n_ve_stock_account
-msgid ""
-"If checked, a top banner will alert users about unbilled dispatch guides."
-msgstr ""
-"Si está marcado, un cintillo superior alertará a los usuarios sobre las guías "
-"de despacho sin facturar."
