@@ -6,6 +6,9 @@ from odoo.exceptions import UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
 
+# Campo de ``infoAdicional`` donde TFHKA imprime el texto libre del usuario.
+TFHKA_ADDITIONAL_INFO_FIELD = "Observaciones"
+
 
 class TfhkaDocumentService(models.AbstractModel):
     """Arma y envía los documentos de venta (factura/NC/ND) a TFHKA.
@@ -698,12 +701,22 @@ class TfhkaDocumentService(models.AbstractModel):
         return payment_info
 
     def _prepare_additional_information(self, invoice):
-        additional_information = []
-        # for record in invoice:
-        #     if record.guide_number:
-        #         additional_information.append({
-        #             "campo": "numeroGuia",
-        #             "valor": str(record.guide_number),
-        #         })
+        """Prepara la sección ``infoAdicional`` del documento.
 
-        return additional_information
+        Cuando ``tfhka_additional_info`` tiene contenido, envía un registro
+        propio con campo ``Observaciones``: la plantilla estándar de TFHKA solo
+        imprime registros propios de ``infoAdicional`` (Condicion, Info1, Info2,
+        Observaciones, Formato) y usa ``*`` como salto de línea, por lo que los
+        saltos de línea del texto se traducen a ``*``. El texto antes de ``:``
+        sale en negrita por comportamiento de la plantilla. Si el texto está
+        vacío (o solo espacios), retorna ``[]`` para no enviar el nodo vacío.
+        """
+        text = (invoice.tfhka_additional_info or "").strip()
+        if not text:
+            return []
+        return [
+            {
+                "campo": TFHKA_ADDITIONAL_INFO_FIELD,
+                "valor": re.sub(r"\s*\r?\n\s*", "*", text),
+            }
+        ]

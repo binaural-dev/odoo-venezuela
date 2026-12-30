@@ -163,6 +163,11 @@ class AccountMove(models.Model):
         help="Used to show the vendor document series field only when TFHKA "
              "digitalization is active for the company.",
     )
+    tfhka_additional_info = fields.Text(
+        string="Additional Information",
+        help="Free-form text sent to The Factory HKA when digitalizing the "
+             "document, as its own infoAdicional record (field 'Observaciones').",
+    )
 
     def write(self, vals):
         """Prevent disabling multi_currency_invoice while it is locked by a USD payment.
