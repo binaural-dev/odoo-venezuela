@@ -91,3 +91,25 @@ class TestNoteMultiCurrency(CurrencyFixtureCommon):
         self.assertFalse(note.multi_currency_available)
         with self.assertRaises(ValidationError):
             note.multi_currency_invoice = True
+
+    def test_opening_the_reversed_invoice_keeps_its_currencies(self):
+        """«Revertir y crear factura» quita el cobro; abrir la factura no la cambia."""
+        self._pay_in_dollars()
+        note = self._reverse(is_modify=True)
+        Form(self.invoice)
+        self.assertTrue(self.invoice.multi_currency_invoice)
+        self.assertEqual(self.invoice.line_currency_id, self.usd)
+        Form(note)
+        self._assert_in_two_currencies(note)
+
+    def test_opening_a_digitalized_invoice_does_not_change_it(self):
+        """Se envió en una moneda y se cobró después."""
+        self.invoice.is_digitalized = True
+        with Form.from_action(self.env, self.invoice.action_register_payment()) as form:
+            form.journal_id = self.bank["USD"]
+            form.currency_id = self.usd
+        form.record._create_payments()
+        Form(self.invoice)
+        self.invoice.correlative = "00-1"
+        self.assertFalse(self.invoice.multi_currency_invoice)
+        self.assertFalse(self.invoice.line_currency_id)
