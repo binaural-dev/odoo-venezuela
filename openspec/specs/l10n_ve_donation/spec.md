@@ -209,7 +209,7 @@ Una salida de donación sin pedido validada DEBE (MUST) permitir imprimir el rec
 - **Entonces** el recibo sigue mostrando 15
 
 ### Requirement: REQ-DON-007 · Las donaciones sin pedido no se devuelven
-El asistente de devolución (`stock.return.picking._create_return`) DEBE (MUST) rechazar la devolución de un picking con `is_donation` y sin pedido de venta; los pickings de un pedido de donación siguen el flujo de devoluciones de ventas. El botón de devolución se oculta en esos pickings. La devolución de la entrega de un pedido de donación NO DEBE (MUST NOT) conservar el motivo de traslado 'Donación': el libro de inventario cuenta como retiro todo movimiento con ese motivo sin mirar su dirección, y la devolución (un movimiento de entrada) contaría como entrada y como retiro.
+El asistente de devolución (`stock.return.picking._create_return`) DEBE (MUST) rechazar la devolución de un picking con `is_donation` y sin pedido de venta; los pickings de un pedido de donación siguen el flujo de devoluciones de ventas. El botón de devolución se oculta en esos pickings. La devolución de la entrega de un pedido de donación NO DEBE (MUST NOT) conservar el motivo de traslado 'Donación' (toma 'Otras causas' por defecto del asistente de devolución de `l10n_ve_stock_account`; `_prepare_picking_default_values_based_on` lo deja vacío y el valor por defecto del asistente se impone): el libro de inventario cuenta como retiro todo movimiento con ese motivo sin mirar su dirección, y la devolución (un movimiento de entrada) contaría como entrada y como retiro.
 
 #### Scenario: Devolución de una donación
 - **Dado** una salida de donación sin pedido validada
@@ -219,7 +219,7 @@ El asistente de devolución (`stock.return.picking._create_return`) DEBE (MUST) 
 #### Scenario: Devolución de la entrega de un pedido de donación
 - **Dado** la entrega validada de un pedido de donación con el motivo 'Donación'
 - **Cuando** se devuelve
-- **Entonces** la devolución se crea sin el motivo 'Donación' (el de la entrega no cambia); la devolución de una entrega que no es de donación conserva su motivo
+- **Entonces** la devolución se crea sin el motivo 'Donación' y con 'Otras causas' (el de la entrega no cambia); la devolución de una entrega que no es de donación también toma 'Otras causas'
 
 ### Requirement: REQ-DON-008 · Tipo de operación de donación
 Un tipo de operación marcado `is_donation_picking_type` DEBE (MUST) ser de entrada o de salida. Si es de salida DEBE (MUST) pertenecer a un almacén de donación y, cuando tiene destino por defecto, este DEBE (MUST) ser de tipo `inventory`.

@@ -37,6 +37,22 @@
                 <attribute name="required">partner_required or is_dispatch_guide</attribute> 
                 <attribute name="readonly">state == 'done' or order_is_consignment or partner_required</attribute>
             </xpath>
+            <!-- l10n_ve_stock pone el aviso «se generara el numero de guia» como `confirm` fijo de los dos botones de
+                 validar, asi que salia en todo picking (recepciones y devoluciones incluidas). Un `confirm` no puede
+                 ser condicional: se quita y el aviso pasa a un banner que solo se ve si el picking es guia de despacho.
+                 Los botones se siguen modificando por posicion ([1] y [2]), como hacen otros modulos. -->
+            <xpath expr="//button[@name='button_validate'][1]" position="attributes">
+                <attribute name="confirm"></attribute>
+            </xpath>
+            <xpath expr="//button[@name='button_validate'][2]" position="attributes">
+                <attribute name="confirm"></attribute>
+            </xpath>
+            <xpath expr="//form/header" position="after">
+                <div class="alert alert-info mb-0" role="alert" name="dispatch_guide_number_notice"
+                     invisible="state in ('done', 'cancel') or not is_dispatch_guide">
+                    Al confirmar esta operación, se generará automáticamente el número de secuencia de la guía de despacho correspondiente.
+                </div>
+            </xpath>
             <xpath expr="//button[@name='%(stock.act_stock_return_picking)d']" position="before">
                 <field name="is_return" invisible="1"/>
             </xpath>
@@ -70,13 +86,13 @@
                 <field name="allowed_reason_ids" invisible="1" />
                 <field 
                     name="transfer_reason_id"
-                    invisible="operation_code != 'outgoing'"
+                    invisible="operation_code != 'outgoing' and not is_return"
                     readonly="state == 'done'"/>
                 <field
                     name="other_causes_transfer_reason"
                     invisible="not show_other_causes_transfer_reason"
                     readonly="state == 'done' or is_consignment_readonly"
-                    required="operation_code == 'outgoing' and show_other_causes_transfer_reason" />
+                    required="show_other_causes_transfer_reason and (operation_code == 'outgoing' or is_return)" />
                 <field name="allowed_reason_ids" invisible="1" />
                 <field name="dispatch_guide_controls" invisible="1" />
                 <field 

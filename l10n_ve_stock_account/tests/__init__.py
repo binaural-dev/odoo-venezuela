@@ -16,3 +16,4 @@ from . import test_picking_location
 from . import test_install_on_existing_pickings
 from . import test_guide_number_view
 from . import test_heavy_fields_chunking
+from . import test_return_transfer_reason
