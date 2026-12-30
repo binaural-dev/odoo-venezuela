@@ -10,6 +10,9 @@ from odoo.tools import float_compare, float_is_zero, html2plaintext
 from ..utils import status_message
 from .tfhka_service_base import TfhkaDataError
 
+# Campo de ``infoAdicional`` donde TFHKA imprime el texto libre del usuario.
+TFHKA_ADDITIONAL_INFO_FIELD = "Observaciones"
+
 _logger = logging.getLogger(__name__)
 
 # Monedas que Odoo puede tener configuradas para el bolívar.
@@ -1308,19 +1311,46 @@ class TfhkaDocumentService(models.AbstractModel):
             entry.journal_id, payment_currency, entry.date, amount, entry.foreign_rate,
         )
 
-    def _prepare_additional_information(self, invoice):
-        """Prepara la sección ``infoAdicional`` del documento.
+    def _prepare_additional_information_pdf_values(self, invoice):
+        """Retorna el diccionario de claves para el campo ``PDF`` en ``infoAdicional``.
 
-        Envía un campo ``PDF`` cuyo valor es la representación en texto de
-        ``{'Orservaciones': <narration en texto plano>}``. ``narration`` es un
-        campo Html (p. ej. ``<p data-oe-version="2.0">...</p>``), así que se
-        convierte con ``html2plaintext`` antes de mandarlo -- TFHKA no espera
-        markup en este campo.
+        Conserva ``Orservaciones`` desde ``narration`` (PR #1485) convertido
+        con ``html2plaintext``. El texto de ``tfhka_additional_info`` no va aqui:
+        la plantilla estandar de TFHKA solo imprime registros propios de
+        ``infoAdicional`` (ver ``_prepare_additional_information_note_record``).
         """
         narration = html2plaintext(invoice.narration or "").strip()
-        return [
+        return {"Orservaciones": narration}
+
+    def _prepare_additional_information_note_record(self, invoice):
+        """Retorna el registro propio de ``infoAdicional`` con el texto del usuario.
+
+        La plantilla de TFHKA imprime registros con ``Campo`` igual a
+        ``Observaciones`` y usa ``*`` como salto de linea, por lo que los saltos
+        de linea del texto se traducen a ``*``. El texto antes de ``:`` sale en
+        negrita por comportamiento de la plantilla. Si el texto esta vacio
+        (o solo espacios) retorna ``None`` y no se envia el registro.
+        """
+        text = (invoice.tfhka_additional_info or "").strip()
+        if not text:
+            return None
+        return {"campo": TFHKA_ADDITIONAL_INFO_FIELD, "valor": re.sub(r"\s*\r?\n\s*", "*", text)}
+
+    def _prepare_additional_information(self, invoice):
+        """Prepara la seccion ``infoAdicional`` del documento.
+
+        Envia un campo ``PDF`` cuyo valor es la representacion en texto de los
+        pares clave-valor devueltos por ``_prepare_additional_information_pdf_values``
+        y, cuando ``tfhka_additional_info`` tiene contenido, un registro propio
+        con el texto del usuario (campo ``Observaciones``).
+        """
+        additional_information = [
             {
                 "campo": "PDF",
-                "valor": str({"Orservaciones": narration}),
+                "valor": str(self._prepare_additional_information_pdf_values(invoice)),
             }
         ]
+        note_record = self._prepare_additional_information_note_record(invoice)
+        if note_record:
+            additional_information.append(note_record)
+        return additional_information
