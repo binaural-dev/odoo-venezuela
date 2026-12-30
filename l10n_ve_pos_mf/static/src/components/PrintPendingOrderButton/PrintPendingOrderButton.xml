@@ -6,7 +6,7 @@
                 <i class="oi oi-spin" data-icon="progress_activity"></i>
                 <span>Imprimiendo...</span>
             </t>
-            <t t-elif="props.order?.mf_print_verification">
+            <t t-elif="this.props.order?.mf_print_verification">
                 <i class="oi" data-icon="help"></i>
                 <span>Verify print</span>
             </t>

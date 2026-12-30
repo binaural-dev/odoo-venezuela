@@ -20,6 +20,7 @@ function makeTicketStub({ lines, finalized = true, selectedLineId, linkedLineIds
         pos: { isProductQtyZero: (qty) => Math.abs(qty) < 1e-9 },
         getSelectedOrder: () => order,
         getSelectedOrderlineId: TicketScreen.prototype.getSelectedOrderlineId,
+        _ensureOrderlineSelected: TicketScreen.prototype._ensureOrderlineSelected,
         getToRefundDetail(line) {
             details[line.id] ??= {
                 qty: 0,
@@ -50,6 +51,12 @@ describe("l10n_ve_pos onFullRefund (Reembolso total)", () => {
         expect(stub.state.selectedOrderlineIds[order.id]).toBe(8);
         expect(details[7].qty).toBe(1);
         expect(details[8].qty).toBe(2);
+    });
+
+    test("a selected line that is not in the order anymore is replaced by the first one", () => {
+        const { stub, order } = makeTicketStub({ lines: [makeLine(7)], selectedLineId: 4 });
+        TicketScreen.prototype.onFullRefund.call(stub);
+        expect(stub.state.selectedOrderlineIds[order.id]).toBe(7);
     });
 
     test("solo marca lo que falta por reembolsar y no toca líneas ya vinculadas", () => {

@@ -466,12 +466,36 @@ En un reembolso, la pantalla de pago DEBE (MUST) ofrecer el botón «Ver Pagos d
 
 ### Requirement: Botón de reembolso total en la pantalla de órdenes
 
-La pantalla de tickets DEBE (MUST) incluir el botón "Reembolso total", que fija como cantidad a reembolsar de cada línea la cantidad aún reembolsable (`qty - refundedQty`), omitiendo las líneas ya vinculadas a una orden de reembolso destino y las que no tienen cantidad reembolsable. Si la orden cobrada no tiene línea seleccionada, el botón DEBE (MUST) seleccionar la primera, para que el core cree el reembolso de una orden de un solo producto.
+La pantalla de tickets DEBE (MUST) incluir el botón "Reembolso total", que fija como cantidad a reembolsar de cada línea la cantidad aún reembolsable (`qty - refundedQty`), omitiendo las líneas ya vinculadas a una orden de reembolso destino y las que no tienen cantidad reembolsable. Si la orden cobrada no tiene línea seleccionada, o la seleccionada ya no está en la orden (sus líneas se recargaron con otros id al completarla desde el backend), tanto el botón "Reembolso total" como "Reembolso" DEBEN (MUST) seleccionar la primera, para que el core cree el reembolso de una orden de un solo producto y no falle al leer la línea. Una orden sin cobrar no cambia su línea seleccionada.
 
 #### Scenario: Orden parcialmente reembolsada
 
 - **WHEN** el cajero pulsa "Reembolso total" sobre una orden con una línea ya parcialmente reembolsada
 - **THEN** esa línea queda marcada con la cantidad restante por reembolsar y las demás con su cantidad completa
+
+#### Scenario: Orden completada desde el backend
+
+- **WHEN** una orden falló al validar en el PdV, se completó desde el backend y el cajero pulsa "Reembolso total" y "Reembolso"
+- **THEN** se abre el reembolso con sus líneas, sin error
+
+### Requirement: No se cobra un producto con seguimiento sin su número de serie o lote
+
+Al pulsar "Pago", o al validar con el pago rápido, el PdV DEBE (MUST) impedir cobrar una orden con líneas de productos con seguimiento por serie o lote sin sus números completos, y mostrar «Faltan números de serie o lote» con esos productos. El núcleo de 20 solo pregunta si se quiere continuar. Las líneas de reembolso quedan fuera, porque la venta original pudo hacerse sin número, y no se exige nada si el tipo de operación de la caja no usa lotes ni series.
+
+#### Scenario: Producto con serie sin número
+
+- **WHEN** la orden lleva un producto con número de serie sin indicarlo y el cajero pulsa "Pago"
+- **THEN** se muestra el aviso con el producto y no se abre la pantalla de pago
+
+#### Scenario: Reembolso de una venta sin número
+
+- **WHEN** se reembolsa una línea vendida sin número de serie
+- **THEN** el PdV pasa al pago
+
+#### Scenario: Tipo de operación sin lotes
+
+- **WHEN** el tipo de operación de la caja no crea ni usa lotes o series
+- **THEN** el PdV pasa al pago sin pedir números
 
 ### Requirement: «Identificar cliente» exige el cliente
 
@@ -824,6 +848,8 @@ Ni en 19 ni en 20 las llama ningún JS del PdV (son código heredado de 17). El 
 
 Con `amount_to_zero` activo en la caja, al pulsar "Pago" (o al validar con el pago rápido) el PdV DEBE (MUST) comparar la cantidad pedida por producto almacenable (suma de líneas positivas) contra el stock a mano de la ubicación origen de la caja (`pos.config.check_stock_availability`) y, si alguna la supera, mostrar "Stock insuficiente" con el detalle y no pasar a la pantalla de pago. Lo reservado por otras órdenes no reduce el stock a comparar.
 
+La cantidad que la caja puede vender DEBE (MUST) salir de `pos.config._get_stock_check_quantities`, que por defecto devuelve el stock a mano, y el aviso DEBE (MUST) llamarla «disponible». Un módulo puede cambiarla y recibir datos de la orden en el contexto que arma `PosStore._getStockCheckContext`, vacío por defecto (`binaural_stock_sale_pos` descuenta lo reservado por otras órdenes).
+
 #### Scenario: Stock a mano suficiente aunque esté reservado por otra orden
 
 - **WHEN** hay 8 a mano, otra orden confirmada reservó 7 y la orden del PdV lleva 7
@@ -832,7 +858,12 @@ Con `amount_to_zero` activo en la caja, al pulsar "Pago" (o al validar con el pa
 #### Scenario: Stock a mano insuficiente
 
 - **WHEN** hay 1 a mano y la orden del PdV lleva 7
-- **THEN** se muestra "Stock insuficiente" con "pedido 7, a mano 1" y no se abre la pantalla de pago ni se imprime en la MF
+- **THEN** se muestra "Stock insuficiente" con "pedido 7, disponible 1" y no se abre la pantalla de pago ni se imprime en la MF
+
+#### Scenario: Otro módulo define la cantidad disponible
+
+- **WHEN** un módulo devuelve en `_get_stock_check_quantities` 0 disponibles para un producto con 1 a mano y la orden lleva 1
+- **THEN** se muestra "Stock insuficiente" con "pedido 1, disponible 0" y no se abre la pantalla de pago
 
 #### Scenario: Check apagado o producto no almacenable
 

@@ -222,6 +222,24 @@ patch(PosStore.prototype, {
   },
 
   /**
+   * Lines of a tracked product without its serial/lot numbers. The core only
+   * asks to go on without them. The refunds are left out: the order they come
+   * from may have been sold without them.
+   */
+  _getMissingLotLines(order) {
+    const pickingType = this.pickingType;
+    if (!pickingType?.use_create_lots && !pickingType?.use_existing_lots) {
+      return [];
+    }
+    return order.lines.filter(
+      (line) =>
+        ["lot", "serial"].includes(line.getProduct()?.tracking) &&
+        !line.refunded_orderline_id &&
+        !line.hasValidProductLot()
+    );
+  },
+
+  /**
    * Verificaciones antes de cobrar. Muestra el aviso y devuelve false si la
    * orden no se puede cobrar.
    */
@@ -246,6 +264,17 @@ patch(PosStore.prototype, {
       });
       return false;
     }
+    const missingLotLines = this._getMissingLotLines(order);
+    if (missingLotLines.length) {
+      this.dialog.add(AlertDialog, {
+        title: _t("Missing serial/lot numbers"),
+        body: _t(
+          "Set the serial/lot number of these products to continue with the payment:\n\n%s",
+          missingLotLines.map((line) => `• ${line.getFullProductName()}`).join("\n")
+        ),
+      });
+      return false;
+    }
     if (this.config.amount_to_zero) {
       const shortages = await this._getStockShortages(order);
       if (shortages.length) {
@@ -253,7 +282,7 @@ patch(PosStore.prototype, {
         const productLines = shortages
           .map(
             (shortage) =>
-              `• ${shortage.name}: ${_t("ordered %(requested)s, on hand %(available)s", {
+              `• ${shortage.name}: ${_t("ordered %(requested)s, available %(available)s", {
                 requested: formatQty(shortage.requested),
                 available: formatQty(shortage.available),
               })}`
@@ -270,6 +299,14 @@ patch(PosStore.prototype, {
       }
     }
     return true;
+  },
+
+  /**
+   * Contexto de `check_stock_availability`. Punto de extensión para los
+   * módulos que necesitan más datos de la orden que las cantidades.
+   */
+  _getStockCheckContext(order) {
+    return {};
   },
 
   /**
@@ -291,10 +328,12 @@ patch(PosStore.prototype, {
       return [];
     }
     try {
-      return await this.data.call("pos.config", "check_stock_availability", [
-        [this.config.id],
-        qtyByProduct,
-      ]);
+      return await this.data.call(
+        "pos.config",
+        "check_stock_availability",
+        [[this.config.id], qtyByProduct],
+        { context: this._getStockCheckContext(order) }
+      );
     } catch (error) {
       if (!(error instanceof ConnectionLostError)) {
         throw error;
