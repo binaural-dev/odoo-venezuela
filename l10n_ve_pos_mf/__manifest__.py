@@ -1,6 +1,6 @@
 {
     "name": "Venezuela - Integración de Punto de Venta con Maquina Fiscal",
-    "version": "19.0.3.5.0",
+    "version": "19.0.3.5.1",
     "category": "Accounting",
     "summary": "Venezuela - Integración de Punto de Venta con Maquina Fiscal (Web Serial API)",
     "sequence": "1",
@@ -30,6 +30,8 @@
             # Driver Web Serial compartido (l10n_ve_mf_base)
             "l10n_ve_mf_base/static/src/core/*.js",
             "l10n_ve_mf_base/static/src/drivers/*.js",
+            # Montos con IVA incluido como los imprime la MF (ticket 17390)
+            "l10n_ve_pos_mf/static/src/unit_amounts/*.js",
             # Módulo POS
             "l10n_ve_pos_mf/static/src/utils/*.js",
             "l10n_ve_pos_mf/static/src/overrides/DevicesSynchronisation.js",

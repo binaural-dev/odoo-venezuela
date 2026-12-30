@@ -22,6 +22,35 @@ class PosOrder(models.Model):
                 fields_list.append(field_name)
         return fields_list
 
+    def recompute_prices(self):
+        """El autopago recalcula los precios en el servidor. Si la caja imprime
+        por la MF, la orden se marca antes para que el total sea el del papel
+        (ticket 17390), y después se ponen al día los subtotales de las líneas,
+        que `pos_self_order` calcula línea por línea, y el total alterno, que
+        `l10n_ve_pos_self_order` saca de ellos."""
+        self.ensure_one()
+        self.lines._mf_stamp_unit_base()
+        super().recompute_prices()
+        AccountTax = self.env["account.tax"]
+        base_lines = self.lines._prepare_tax_base_line_values()
+        AccountTax._add_tax_details_in_base_lines(base_lines, self.company_id)
+        if not base_lines or any(line["manual_total_excluded"] is None for line in base_lines):
+            return
+        AccountTax._round_base_lines_tax_details(base_lines, self.company_id)
+        for base_line in base_lines:
+            details = base_line["tax_details"]
+            base_line["record"].write(
+                {
+                    "price_subtotal": details["total_excluded_currency"],
+                    "price_subtotal_incl": details["total_included_currency"],
+                }
+            )
+        self.foreign_amount_total = self.config_id._convert(
+            sum(self.lines.mapped("price_subtotal_incl")),
+            self.currency_id,
+            self.config_id.foreign_currency_id,
+        )
+
     def _send_payment_result(self, payment_result):
         """Incluir ``pos.payment`` en el evento del bus ``PAYMENT_STATUS``.
 

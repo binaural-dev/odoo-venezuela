@@ -87,6 +87,10 @@ patch(OrderPaymentValidation.prototype, {
       // No bloqueamos por este error, intentamos continuar
     }
 
+    // La marca con la que se cobra va antes de que el core pase la orden a
+    // "paid": desde ahí manda la marca y no la configuración de la caja. #17390
+    order._mfStampUnitBase?.();
+
     // 2. Imprimir en máquina fiscal (offline - no requiere internet)
     if (pos._mfOrderGoesToFiscalPrinter(order)) {
       console.info("MF:: Iniciando impresión fiscal");

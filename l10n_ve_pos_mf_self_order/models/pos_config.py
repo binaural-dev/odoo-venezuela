@@ -44,6 +44,7 @@ class PosConfig(models.Model):
             "enable_auto_sync",
             "auto_sync_interval",
             "mf_skip_invoice_pdf",
+            "mf_unit_base",
             "receipt_header",
             "receipt_footer",
         ]

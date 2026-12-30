@@ -10,7 +10,7 @@
     "author": "Binauraldev",
     "website": "https://binauraldev.com/",
     "category": "Point of Sale",
-    "version": "19.0.1.2.0",
+    "version": "19.0.1.2.1",
     "depends": [
         # Driver Web Serial de la máquina fiscal (TfhkaDriver): se importa y se
         # inyecta directamente en el bundle del Kiosko, así que se declara como
@@ -33,6 +33,9 @@
             # que l10n_ve_pos_mf lo inyecta en point_of_sale._assets_pos.
             "l10n_ve_mf_base/static/src/core/*.js",
             "l10n_ve_mf_base/static/src/drivers/*.js",
+            # Montos con IVA incluido como los imprime la MF: los mismos
+            # archivos que carga la caja (ticket 17390).
+            "l10n_ve_pos_mf/static/src/unit_amounts/*.js",
             # Puente del kiosko: conexión al puerto, armado del payload y
             # enganche imprimir-primero/sincronizar-después.
             "l10n_ve_pos_mf_self_order/static/src/**/*",

@@ -65,6 +65,36 @@ class PosConfigInherit(models.Model):
         help="Si está activo, no genera ni descarga el PDF de la factura al validar un pedido fiscal"
     )
     
+    mf_unit_base = fields.Boolean(
+        string="IVA incluido como la máquina fiscal",
+        compute="_compute_mf_unit_base",
+        help="Las órdenes con IVA incluido de esta caja se valoran como las "
+        "imprime la máquina fiscal: base de cada unidad a 4 decimales por la cantidad.",
+    )
+
+    @api.depends("company_id.currency_id", "currency_id", "access_button_mf")
+    def _compute_mf_unit_base(self):
+        """Cajas en Bs de una compañía en Bs que imprimen por máquina fiscal.
+
+        Con este módulo el comprobante de toda caja sale por la MF, salvo:
+        - el autopago sin máquina (`access_button_mf` apagado);
+        - una caja con facturación digital (`digital_invoice_enabled`, de
+          `binaural_unidigital_pos`), que nunca imprime por la MF.
+
+        No depende de que la máquina esté conectada: el total no puede cambiar
+        al enchufarla, y un pedido pendiente se imprime después con los montos
+        con que se cobró. Una caja en otra moneda queda fuera: cobra en la suya
+        y solo convierte a Bs. Sin almacenar: no necesita columna.
+        """
+        vef = self.env.ref("base.VEF")
+        for config in self:
+            config.mf_unit_base = (
+                config.company_id.currency_id == vef
+                and config.currency_id == vef
+                and config.access_button_mf
+                and not ("digital_invoice_enabled" in config._fields and config.digital_invoice_enabled)
+            )
+
     @api.model
     def _load_pos_data_fields(self, config):
         """Exponer campos de configuración fiscal al frontend POS"""
@@ -83,6 +113,7 @@ class PosConfigInherit(models.Model):
             'enable_auto_sync',
             'auto_sync_interval',
             'mf_skip_invoice_pdf',
+            'mf_unit_base',
         ]
         
         for field_name in fiscal_fields:
