@@ -3574,92 +3574,77 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
         self.assertEqual(inv.name, "FCON/2026/0059")
 
     # ------------------------------------------------------------------
-    # tfhka_additional_info -> infoAdicional / Orden Info adicional (ta_84817)
+    # tfhka_additional_info -> infoAdicional / registro Observaciones (ta_84817)
     # ------------------------------------------------------------------
 
-    def test_prepare_additional_information_omits_orden_info_when_empty(self):
-        """Sin tfhka_additional_info, se conserva Orservaciones sin enviar Orden Info adicional (Escenario 3 y 5, ta-84817)."""
+    def _additional_info_invoice(self, **kwargs):
+        return self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}],
+            **kwargs,
+        )
+
+    def test_prepare_additional_information_omits_note_record_when_empty(self):
+        """Sin tfhka_additional_info solo viaja el registro PDF con Orservaciones (Escenario 3 y 5, ta-84817)."""
         import ast
 
-        invoice = self._create_invoice(
-            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}],
-        )
+        invoice = self._additional_info_invoice()
         invoice.narration = "<p>Nota de factura</p>"
         additional_information = self.env["tfhka.document.service"]._prepare_additional_information(invoice)
         self.assertEqual(len(additional_information), 1)
         self.assertEqual(additional_information[0]["campo"], "PDF")
-        parsed = ast.literal_eval(additional_information[0]["valor"])
-        self.assertEqual(parsed, {"Orservaciones": "Nota de factura"})
-        self.assertNotIn("OrdenInfoAdicional", parsed)
+        self.assertEqual(ast.literal_eval(additional_information[0]["valor"]), {"Orservaciones": "Nota de factura"})
 
     def test_prepare_additional_information_strips_whitespace_only_additional_info(self):
-        """Solo espacios en tfhka_additional_info equivale a vacio: no envia Orden Info adicional."""
-        import ast
-
-        invoice = self._create_invoice(
-            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}],
-        )
+        """Solo espacios en tfhka_additional_info equivale a vacio: no se envia el registro Observaciones."""
+        invoice = self._additional_info_invoice()
         invoice.tfhka_additional_info = "   \n\t  "
         additional_information = self.env["tfhka.document.service"]._prepare_additional_information(invoice)
-        parsed = ast.literal_eval(additional_information[0]["valor"])
-        self.assertNotIn("OrdenInfoAdicional", parsed)
+        self.assertEqual([r["campo"] for r in additional_information], ["PDF"])
 
-    def test_prepare_additional_information_includes_orden_info_and_preserves_observations(self):
-        """Con tfhka_additional_info, envia Orden Info adicional sin pisar Orservaciones (Escenario 2 y 5, ta-84817)."""
+    def test_prepare_additional_information_sends_own_observaciones_record(self):
+        """Con texto, envia un registro propio Observaciones y no toca Orservaciones (Escenario 2 y 5, ta-84817)."""
         import ast
 
-        invoice = self._create_invoice(
-            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}],
-        )
+        invoice = self._additional_info_invoice()
         invoice.narration = "<p>Observacion general</p>"
         invoice.tfhka_additional_info = "Entrega en horario matutino"
         additional_information = self.env["tfhka.document.service"]._prepare_additional_information(invoice)
-        self.assertEqual(len(additional_information), 1)
-        self.assertEqual(additional_information[0]["campo"], "PDF")
+        self.assertEqual([r["campo"] for r in additional_information], ["PDF", "Observaciones"])
+        self.assertEqual(additional_information[1]["valor"], "Entrega en horario matutino")
         self.assertEqual(
             ast.literal_eval(additional_information[0]["valor"]),
-            {
-                "Orservaciones": "Observacion general",
-                "OrdenInfoAdicional": "Entrega en horario matutino",
-            },
+            {"Orservaciones": "Observacion general"},
         )
 
-    def test_prepare_additional_information_with_quotes(self):
-        """Comillas simples y dobles en tfhka_additional_info se preservan intactas."""
-        import ast
+    def test_prepare_additional_information_translates_line_breaks_to_asterisk(self):
+        """El salto de linea de la plantilla de TFHKA es '*': los saltos del texto se traducen."""
+        invoice = self._additional_info_invoice()
+        invoice.tfhka_additional_info = "Linea 1\r\nLinea 2\n  Linea 3"
+        record = self.env["tfhka.document.service"]._prepare_additional_information(invoice)[1]
+        self.assertEqual(record["valor"], "Linea 1*Linea 2*Linea 3")
 
-        invoice = self._create_invoice(
-            products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}],
-        )
-        text = "Orden '5500087263' - \"Entrega urgente\""
+    def test_prepare_additional_information_keeps_quotes_and_special_chars(self):
+        """Comillas, apostrofes, ene y &<> viajan intactos en el registro Observaciones."""
+        invoice = self._additional_info_invoice()
+        text = "Orden '5500087263' - \"Entrega urgente\" ñ & < >"
         invoice.tfhka_additional_info = text
-        additional_information = self.env["tfhka.document.service"]._prepare_additional_information(invoice)
-        parsed = ast.literal_eval(additional_information[0]["valor"])
-        self.assertEqual(parsed["OrdenInfoAdicional"], text)
+        record = self.env["tfhka.document.service"]._prepare_additional_information(invoice)[1]
+        self.assertEqual(record["valor"], text)
 
     def test_generate_document_data_uses_latest_additional_info(self):
         """Integracion: al editar tfhka_additional_info antes de digitalizar se envia el ultimo valor (Escenario 4, ta-84817)."""
-        import ast
-
         with patch(
             "odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit"
         ) as mock_emit:
             mock_emit.return_value = {"codigo": "200", "resultado": {"numeroControl": "00-00000001"}}
-            invoice = self._create_invoice(
-                products=[{"product_id": self.product.id, "price_unit": 100, "tax_ids": [self.tax_iva16.id]}],
-                do_post=False,
-            )
+            invoice = self._additional_info_invoice(do_post=False)
             invoice.tfhka_additional_info = "Valor inicial"
             invoice.tfhka_additional_info = "Pedido urgente actualizado"
             self.env["tfhka.document.service"].generate_document_data(invoice, "150", "01", "")
             payload = mock_emit.call_args.args[1]
             info_adicional = payload["documentoElectronico"]["infoAdicional"]
-            self.assertEqual(len(info_adicional), 1)
-            self.assertEqual(info_adicional[0]["campo"], "PDF")
-            self.assertEqual(
-                ast.literal_eval(info_adicional[0]["valor"])["OrdenInfoAdicional"],
-                "Pedido urgente actualizado",
-            )
+            self.assertEqual([r["campo"] for r in info_adicional], ["PDF", "Observaciones"])
+            self.assertEqual(info_adicional[1]["valor"], "Pedido urgente actualizado")
 
 
 @tagged("post_install", "-at_install", "l10n_ve_invoice_digital", "tfhka_sequence_validation")

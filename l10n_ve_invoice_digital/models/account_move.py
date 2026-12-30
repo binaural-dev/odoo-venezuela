@@ -83,7 +83,7 @@ class AccountMove(models.Model):
     tfhka_additional_info = fields.Text(
         string="Additional Information",
         help="Free-form text sent to The Factory HKA when digitalizing the "
-             "document, inside infoAdicional (PDF field, key 'Orden Info adicional').",
+             "document, as its own infoAdicional record (field 'Observaciones').",
     )
 
     @api.model_create_multi
