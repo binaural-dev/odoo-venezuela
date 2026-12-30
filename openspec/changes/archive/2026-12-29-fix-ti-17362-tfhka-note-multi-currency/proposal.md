@@ -7,6 +7,7 @@ Una factura con tarifa en bolívares y «Mostrar cuadro de pago» pasa a dos mon
 - La nota de una factura en dos monedas admite la multimoneda y la moneda de línea de su factura, aunque su tarifa esté en la moneda base y no tenga cobros.
 - Al abrir la nota ya no se apaga la multimoneda heredada.
 - Abrir una factura publicada ya no le apaga la multimoneda: con «Revertir y crear factura» la perdían la factura y su nota.
+- Si no tiene nota, quitarle el cobro en divisa sí la devuelve a una sola moneda.
 - Una factura digitalizada no cambia de moneda por un cobro posterior.
 - Marcar «Mostrar cuadro de pago» después de cobrar en divisa dejaba la moneda de línea en bolívares y la factura no se podía digitalizar; ahora toma la del cobro.
 - Una nota de una factura en una sola moneda sigue igual.
