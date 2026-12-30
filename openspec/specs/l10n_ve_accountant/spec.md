@@ -262,7 +262,7 @@ Cuando un documento con `manually_set_rate` activo se crea o modifica con una `f
 
 ### Requirement: Precio y subtotal en moneda alterna por línea
 
-Cada línea de asiento (`account.move.line`) DEBE (MUST) calcular `foreign_price` según la moneda del documento: si es la moneda de la compañía, `price_unit * foreign_inverse_rate`; si es la moneda alterna, el propio `price_unit`; si es una tercera moneda, la conversión vía `_convert` a la fecha de la factura. A partir de `foreign_price` DEBE (MUST) calcular `foreign_subtotal` y `foreign_price_total` aplicando descuento, cantidad e impuestos (`compute_all` en la moneda alterna).
+Cada línea de asiento (`account.move.line`) DEBE (MUST) calcular `foreign_price` según la moneda del documento: si es la moneda alterna, el propio `price_unit`; en cualquier otra, la conversión de `price_unit` a la moneda alterna a la fecha de la factura (`res.currency._l10n_ve_foreign_price`). `foreign_price` DEBE (MUST) guardarse sin redondear, igual que `price_unit` en Odoo 19: la precisión «Foreign Product Price» solo fija los decimales que se muestran (`min_display_digits`). A partir de `foreign_price` DEBE (MUST) calcular `foreign_subtotal` y `foreign_price_total` aplicando descuento, cantidad e impuestos (`account.tax._l10n_ve_foreign_amounts`, `compute_all` en la moneda alterna).
 
 #### Scenario: Línea en moneda de la compañía
 
@@ -274,9 +274,21 @@ Cada línea de asiento (`account.move.line`) DEBE (MUST) calcular `foreign_price
 - **WHEN** la moneda del documento es la moneda alterna de la compañía
 - **THEN** `foreign_price` es igual a `price_unit` sin conversión
 
+#### Scenario: La precisión «Foreign Product Price» no cambia los montos
+
+- **GIVEN** «Foreign Product Price» en 2 y una factura en Bs de 1.000 unidades a 9.520,00 Bs con tasa 849,564
+- **WHEN** se calcula la línea
+- **THEN** `foreign_price` guarda 11,205747889… (se muestra 11,21) y `foreign_subtotal` es 11.205,75, el mismo valor que con cualquier otra precisión (`test_29`)
+
+#### Scenario: Duplicar una factura con el precio alterno redondeado
+
+- **GIVEN** una factura en Bs anterior al ticket 16962, con `foreign_price` 11,21
+- **WHEN** se duplica
+- **THEN** la copia recalcula `foreign_price`, mientras que su nota de crédito o de débito conserva 11,21
+
 ### Requirement: Débito y crédito alterno por apunte contable
 
-Cada apunte DEBE (MUST) calcular `foreign_debit`/`foreign_credit` (y su `foreign_balance` derivado) según la jerarquía de `_get_foreign_value`, evaluada en este orden: (1) líneas `payment_term`/`tax` usan `foreign_balance`; (2) líneas `line_section`/`line_note` valen 0; (3) el ajuste manual `foreign_debit_adjustment` y (4) el ajuste manual `foreign_credit_adjustment`; (5) líneas cuya moneda es la alterna **y** con `amount_currency` distinto de cero usan `amount_currency`; (6) asientos que no son facturas usan `_get_non_invoice_foreign_value`; (7) líneas `product`/`cogs` usan `foreign_subtotal` con el signo contable del documento; cualquier otro caso devuelve `None` y el apunte no se modifica. Los apuntes del diario de diferencia cambiaria de la compañía y los marcados con `not_foreign_recalculate` quedan excluidos del recálculo.
+Cada apunte DEBE (MUST) calcular `foreign_debit`/`foreign_credit` (y su `foreign_balance` derivado) según la jerarquía de `_get_foreign_value`, evaluada en este orden: (1) líneas `payment_term`/`tax` usan `foreign_balance`, salvo que la línea esté en la moneda alterna con `amount_currency` distinto de cero, que usan `amount_currency` (`_is_in_foreign_currency`), para que una factura en la moneda alterna tenga como montos alternos exactamente los suyos; (2) líneas `line_section`/`line_note` valen 0; (3) el ajuste manual `foreign_debit_adjustment` y (4) el ajuste manual `foreign_credit_adjustment`; (5) líneas cuya moneda es la alterna **y** con `amount_currency` distinto de cero usan `amount_currency`; (6) asientos que no son facturas usan `_get_non_invoice_foreign_value`; (7) líneas `product`/`cogs` usan `foreign_subtotal` con el signo contable del documento; cualquier otro caso devuelve `None` y el apunte no se modifica. Los apuntes del diario de diferencia cambiaria de la compañía y los marcados con `not_foreign_recalculate` quedan excluidos del recálculo.
 
 En asientos que no son facturas, `_get_non_invoice_foreign_value` DEBE (MUST) devolver, en este orden: el negativo de la suma de `amount_currency` de las líneas en moneda alterna cuando esa suma no es cero y existe exactamente una línea en moneda de la compañía; la conversión del balance a la moneda alterna a la fecha del apunte cuando la moneda de la línea no es la alterna; y en el resto de casos el balance multiplicado por `foreign_inverse_rate`.
 
@@ -511,6 +523,16 @@ Para toda factura en borrador, en cualquiera de los dos modos de redondeo, la ba
 - **WHEN** se publica la factura en cualquiera de los dos modos de redondeo
 - **THEN** ambas líneas registran la misma base (11,16 USD), el impuesto es 3,58 USD y `amount_total` es 25,90 USD (`test_33`)
 
+### Requirement: Las órdenes de venta y compra con impuesto incluido usan la regla de la factura
+
+Las líneas de `sale.order.line` y `purchase.order.line` cuyos impuestos sean todos porcentuales, con precio incluido y sin `include_base_amount` DEBEN (MUST) calcular base e impuesto con la misma regla que la factura (`account.tax._l10n_ve_price_included_split`): base = precio incluido / (1 + tasa) redondeada, e impuesto = precio incluido redondeado − base. Se aplica en `account.tax._round_base_lines_tax_details`, así que cubre los montos de la orden, su `tax_totals` y su resumen en moneda alterna. Las líneas con montos de impuesto manuales o con impuesto de cargo revertido conservan el cálculo del núcleo.
+
+#### Scenario: Orden en USD con IVA 16 % incluido
+
+- **GIVEN** una orden en USD de 3,5 unidades a 0,117707… USD con IVA 16 % incluido
+- **WHEN** se calculan sus montos y luego se factura
+- **THEN** la orden muestra base 0,36, IVA 0,05 y total 0,41, lo mismo que su factura (el núcleo daba 0,35 + 0,06) (`test_10` de `l10n_ve_sale`)
+
 ### Requirement: base_amount por grupo de impuesto coincide con el balance real
 
 Cuando una factura (`account.move`, `out_invoice`/`in_invoice`/`out_refund`/`in_refund`) tiene dos o más grupos de impuesto (`account.tax.group`) distintos, `_fix_base_amount_for_multi_currency` DEBE (MUST) reportar en `tax_totals` un `base_amount` (moneda de la compañía) por cada `tax_group` que coincida, al céntimo, con la suma real del `balance` de las líneas de producto (`account.move.line`, `display_type='product'`) que pagan ese impuesto -- directamente o, para un impuesto tipo 'group', a través de sus `children_tax_ids`.
@@ -626,12 +648,17 @@ Cuando la compañía tiene `account_use_credit_limit` y el partner `use_partner_
 
 ### Requirement: Registro de pago para una sola tasa a la vez
 
-`action_register_payment` de `account.move` DEBE (MUST) rechazar la operación cuando los documentos seleccionados tienen más de una `foreign_rate` distinta, y propagar `default_foreign_rate` y `default_foreign_inverse_rate` al contexto del wizard.
+El registro de pagos de `account.move` DEBE (MUST) rechazar la operación cuando los documentos seleccionados tienen más de una `foreign_rate` distinta. La validación vive en `action_force_register_payment`, por donde pasan el botón del formulario de la factura (`action_register_payment`) y el botón «Pagar» de la lista. `action_register_payment` DEBE (MUST) además propagar `default_foreign_rate` y `default_foreign_inverse_rate` al contexto del wizard.
 
 #### Scenario: Facturas con tasas distintas
 
 - **WHEN** se registran pagos sobre facturas con dos tasas alternas diferentes
 - **THEN** se lanza un error "You can only register payments for one foreign rate at a time."
+
+#### Scenario: Facturas de distinta tasa desde la lista
+
+- **WHEN** se seleccionan en la lista facturas con distinta tasa y se pulsa «Pagar»
+- **THEN** no se abre el wizard y se muestra «Solo puedes registrar pagos para una tasa alterna a la vez»
 
 ### Requirement: El pago sincroniza su tasa al asiento
 
@@ -802,17 +829,55 @@ Al crear o modificar un `product.template`, el sistema DEBE (MUST) garantizar qu
 
 ### Requirement: Indexación de pagos configurable
 
-La compañía DEBE (MUST) poder configurar el criterio de tasa aplicado al registrar pagos (`indexaxion_payment_mode`: `indexed`, `not_indexed`, `to_agreed`; y `indexed_default`). En el wizard de pagos, cuando `indexed_default` está desactivado y la moneda del wizard difiere de la de la compañía, `_get_conversion_date` DEBE (MUST) devolver la menor fecha de factura de las líneas a pagar (tasa de la fecha de factura) en lugar de la fecha de pago.
+La compañía DEBE (MUST) poder configurar el criterio de tasa aplicado al registrar pagos (`indexaxion_payment_mode`: `indexed`, `not_indexed`, `to_agreed`; y `indexed_default`). `indexed_default` es solo la elección (de la compañía o, en «A convenir», del usuario): el pago no indexado aplica únicamente al pago en Bs de documentos en moneda extranjera. Cualquier otro pago, incluidos todos los pagos en divisa y su IGTF, DEBE (MUST) ser indexado: `_get_conversion_date` devuelve siempre la fecha de pago. En «A convenir» la casilla solo se muestra en ese caso.
 
-#### Scenario: Pago no indexado
+Cuando el pago es en la moneda de la compañía (Bs), todos los documentos a pagar están en moneda extranjera y `indexed_default` está desactivado (`_l10n_ve_fixed_invoice_rate`), el wizard DEBE (MUST) proponer el residual en Bs de los documentos (los Bs de emisión), sin importar la fecha de pago, y conciliar con la tasa de emisión de la factura (`invoice_currency_rate`, solo de facturas en moneda extranjera; la de las facturas en Bs siempre es 1 y no se fuerza), que es la misma en todas las que se pagan juntas, de modo que no quede diferencial cambiario en Bs. El pago NO DEBE (MUST NOT) ajustar su tasa alterna: conserva la de su fecha, y el diferencial en moneda alterna DEBE (MUST) registrarse como en cualquier pago. Si Odoo ya fuerza una tasa de conciliación (ajuste de la diferencia a la cuenta de diferencial cambiario), DEBE (MUST) respetarse. La casilla `indexed_default` del wizard DEBE (MUST) poder editarse solo en ese caso. Al cambiar la moneda del pago, la casilla DEBE (MUST) mostrarse indexada mientras el pago sea en divisa y, al volver a Bs, DEBE (MUST) mostrar lo que eligió el usuario (o, si no eligió, el valor de la compañía).
 
-- **WHEN** el wizard se abre con `indexed_default` falso sobre una factura en divisa
-- **THEN** las conversiones a la moneda del wizard usan la tasa de la fecha de factura más antigua
+#### Scenario: Pago en divisa con la compañía no indexada
+
+- **WHEN** el wizard se abre con `indexed_default` falso y el pago es en divisa
+- **THEN** el pago es indexado: las conversiones y el IGTF usan la tasa de la fecha de pago
+- **AND** en «A convenir» la casilla no se muestra
 
 #### Scenario: Pago indexado
 
 - **WHEN** `indexed_default` está activo
 - **THEN** las conversiones usan la tasa de la fecha de pago
+
+#### Scenario: Pago en Bs no indexado de una factura en USD
+
+- **GIVEN** una factura de USD 100 a tasa 40 (4.000 Bs) y tasa 45 el día del pago
+- **WHEN** se paga en Bs con la casilla «Pago indexado» desmarcada
+- **THEN** el wizard propone 4.000 Bs, la factura queda pagada y no se crea diferencial en Bs
+- **AND** el pago conserva la tasa alterna 45 (USD 88,89) y se registra el diferencial en moneda alterna por USD 11,11
+
+#### Scenario: La casilla conserva la elección al cambiar de moneda
+
+- **GIVEN** la compañía en «A convenir» e indexada, y una factura en USD
+- **WHEN** el usuario desmarca la casilla pagando en Bs, cambia a USD y vuelve a Bs
+- **THEN** en USD la casilla está marcada y de solo lectura
+- **AND** de vuelta en Bs está desmarcada, como la dejó el usuario, y el monto propuesto son los Bs de emisión
+
+#### Scenario: Cambio de fecha
+
+- **WHEN** en un pago en Bs no indexado se cambia la fecha de pago
+- **THEN** el monto propuesto sigue en los Bs de emisión
+
+#### Scenario: Pago de menos marcado como pagado
+
+- **WHEN** en un pago en Bs no indexado se paga menos de lo propuesto y se marca como pagado
+- **THEN** con otra cuenta, la línea de ajuste toma los Bs que faltan y no hay diferencial en Bs
+- **AND** con la cuenta de diferencial, la factura queda pagada y los Bs que faltan van a diferencial
+
+#### Scenario: Pago de más
+
+- **WHEN** en un pago en Bs no indexado se paga más de lo propuesto y se deja abierta la diferencia
+- **THEN** la factura queda pagada sin diferencial en Bs y el excedente queda como saldo a favor
+
+#### Scenario: Varias facturas
+
+- **WHEN** se pagan en Bs, sin indexar, varias facturas en divisa con la misma tasa
+- **THEN** agrupadas, el pago es por los Bs de emisión de todas; separadas, cada pago es por los Bs de emisión de su factura; en ambos casos sin diferencial en Bs ni excedente
 
 ### Requirement: Tasa del wizard de registro de pagos según su moneda
 
@@ -1302,7 +1367,7 @@ Los cruces iniciados desde el wizard de pago, el pago múltiple, «Agregar» en 
 #### Scenario: Cruce con diferencial
 
 - **WHEN** el cruce crea un diferencial
-- **THEN** no se guarda nada y se muestra el monto; con la casilla marcada se aplica y el asiento creado es el mostrado
+- **THEN** no se guarda nada y se muestra el monto; al confirmar se aplica y el asiento creado es el mostrado
 
 #### Scenario: Cambió desde que se mostró
 
@@ -1364,12 +1429,12 @@ Las revisiones del pago (wizard de la factura y pago múltiple), de «Agregar»,
 
 ### Requirement: Ubicación de la revisión en el wizard de pago
 
-En el wizard de pago los avisos (período bloqueado, diferencial y fechas movidas) DEBEN (MUST) ir arriba, y la sección «Revisar antes de crear el pago» DEBE (MUST) ir debajo de los campos nativos, justo antes de los botones. La casilla de confirmación («Revisé la fecha de publicación y el diferencial cambiario») DEBE (MUST) quedar en la misma línea que su texto, fuera de la grilla del grupo; lo mismo en la revisión de «Agregar» y de la conciliación bancaria y en el wizard de anticipos. La sección va dentro de un `div`, no como `<group>` suelto bajo `<form>`, para no correr los xpath posicionales de otros módulos (`//form/group/group[1]` de `l10n_ve_igtf`).
+En el wizard de pago los avisos (período bloqueado, diferencial y fechas movidas) DEBEN (MUST) ir arriba, y la sección «Revisar antes de crear el pago» DEBE (MUST) ir debajo de los campos nativos, justo antes de los botones. En el wizard de pago no hay casilla: con la revisión en pantalla el botón pasa a ser «Confirmar pago», y confirma solo el resultado mostrado (monto, diferencial y fechas); si cambia, se muestra de nuevo. En la revisión de «Agregar» y de la conciliación bancaria y en el wizard de anticipos la casilla de confirmación DEBE (MUST) quedar en la misma línea que su texto, fuera de la grilla del grupo. La sección va dentro de un `div`, no como `<group>` suelto bajo `<form>`, para no correr los xpath posicionales de otros módulos (`//form/group/group[1]` de `l10n_ve_igtf`).
 
 #### Scenario: Pago con revisión
 
 - **WHEN** al pulsar «Crear pago» el wizard vuelve con la revisión
-- **THEN** los avisos están arriba, los campos nativos en medio y la revisión con la casilla al final, antes de «Crear pago»
+- **THEN** los avisos están arriba, los campos nativos en medio y la revisión al final, antes de «Confirmar pago»
 
 ### Requirement: Traducciones es_VE de los textos del cambio
 
@@ -1515,3 +1580,29 @@ diferencial por nota de débito/crédito (`l10n_ve_exchange_difference`).
 - **WHEN** se concilian y el widget valora el pago a la fecha mayor
 - **THEN** los VEF cuadran exactos y no se crea asiento nativo
 - **AND** se crea un asiento solo alterno por la diferencia de 0,85 USD y el alterno de la cuenta por cobrar queda en 0,00
+
+### Requirement: Pagar toda la deuda en moneda de la compañía salda también la deuda en divisa
+
+Cuando un pago en la moneda de la compañía cubre todo lo que una factura en divisa debe en esa moneda, a la tasa de la propia factura, la conciliación DEBE (MUST) saldar también todo lo que la factura debe en su moneda, aunque los dos saldos no se conviertan entre sí por el redondeo por línea (ticket 17315). Con otra tasa, o si el pago no cubre todo el saldo, DEBE (MUST) aplicarse la conversión nativa.
+
+#### Scenario: Dos líneas redondeadas por línea
+
+- **WHEN** una factura en USD por 4,00 debe 3.791,06 Bs a la tasa 950,0484 y se pagan 3.791,06 Bs a esa tasa
+- **THEN** la factura queda pagada, sin saldo en Bs ni en USD
+- **AND** el sistema DEBE (MUST) dejar en cero el diferencial cambiario en la moneda de la compañía y en la de la factura
+- **AND** el sistema DEBE (MUST) publicar un asiento que solo mueve la moneda alterna, para cerrar la diferencia de 0,01 entre el monto alterno de la factura (4,00) y el del pago (3,99), aunque la moneda alterna sea la misma de la factura
+
+### Requirement: Impuesto fijo expresado en moneda de la compañía
+
+En compañías con país fiscal Venezuela, el monto de un impuesto de tipo fijo SHALL interpretarse en la moneda de la compañía y convertirse con la tasa del documento, tanto a la moneda del documento como a la moneda alterna. La línea de impuesto en moneda de la compañía SHALL conservar el monto exacto (cantidad × monto del impuesto), salvo que el usuario haya escrito a mano el monto en la moneda del documento.
+
+#### Scenario: Factura en moneda extranjera
+
+- **GIVEN** una compañía en VEF con moneda alterna USD, tasas USD 500 y EUR 600, y un impuesto fijo de 100 Bs
+- **WHEN** se factura una cantidad de 10 en EUR
+- **THEN** el impuesto fijo es 1,67 EUR, 1.000,00 VEF y 2,00 USD, y el asiento cuadra en las dos monedas (`test_third_currency_invoice`)
+
+#### Scenario: Factura en la moneda de la compañía
+
+- **WHEN** la misma factura se hace en VEF
+- **THEN** el impuesto fijo es 1.000,00 VEF y 2,00 USD (`test_company_currency_invoice`)

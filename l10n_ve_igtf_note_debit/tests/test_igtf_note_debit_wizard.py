@@ -1,4 +1,5 @@
-from odoo.tests import tagged, Form
+from odoo import Command
+from odoo.tests import freeze_time, tagged, Form
 from odoo.tools import float_compare
 from odoo import fields
 from odoo.exceptions import UserError
@@ -6,8 +7,11 @@ from odoo.exceptions import UserError
 from odoo.addons.l10n_ve_igtf.tests.test_igtf_common_partner_formal_VEF import IGTFTestCommon
 from odoo.addons.l10n_ve_igtf.tests.form_helpers import set_payment_amount
 
+from .common_checks import assert_debit_note_closed
+
 
 @tagged("igtf_note_debit", "-at_install", "post_install")
+@freeze_time("2026-11-09 12:00:00")
 class TestIgtfNoteDebitWizard(IGTFTestCommon):
     """Cobertura de las ramas restantes de `account.payment.register`
     (wizard) y del passthrough de `account.payment` en modo 'inline'."""
@@ -66,6 +70,38 @@ class TestIgtfNoteDebitWizard(IGTFTestCommon):
             "igtf_note_debit_mode": "debit_note",
             "igtf_note_debit_product_id": self.igtf_note_debit_product.id,
         })
+
+    def _pay_with_debit_note(self, installments=1, amount=None, include=True):
+        self._activate_debit_note_mode()
+        self.company.igtf_note_debit_vef_journal_id = self.bank_journal_bs
+        invoice = self._create_invoice_usd(1000.00)
+        if installments == 2:
+            invoice.invoice_payment_term_id = self.env["account.payment.term"].create({
+                "name": "2 installments", "line_ids": [
+                    Command.create({"value": "percent", "value_amount": 50, "nb_days": 0}),
+                    Command.create({"value": "percent", "value_amount": 50, "nb_days": 30}),
+                ]})
+        invoice.with_context(move_action_post_alert=True).action_post()
+        with Form.from_action(self.env, invoice.action_register_payment()) as pay_form:
+            pay_form.journal_id = self.bank_journal_usd
+            pay_form.payment_date = fields.Date.today()
+            pay_form.save()
+            pay_form.igtf_note_debit_include_in_payment = include
+            pay_form.save()
+            set_payment_amount(pay_form, amount)
+        action = pay_form.record.action_create_payments()
+        payment = self.env["account.payment"].browse(action.get("res_id"))
+        self.env.invalidate_all()
+        return invoice, payment
+
+    def test_overpayment_with_debit_note_two_installments(self):
+        # the wizard only charges the IGTF of the installment due
+        invoice, payment = self._pay_with_debit_note(installments=2, amount=1500.00)
+        assert_debit_note_closed(self, invoice, payment, surplus=485.00)
+
+    def test_overpayment_with_debit_note_charged_apart(self):
+        invoice, payment = self._pay_with_debit_note(amount=1500.00, include=False)
+        assert_debit_note_closed(self, invoice, payment, surplus=500.00)
 
     def test_toggle_checkbox_without_manual_amount_recomputes_amount(self):
         """Si el usuario NO edita `amount` a mano, desmarcar 'Incluir IGTF
@@ -249,6 +285,7 @@ class TestIgtfNoteDebitWizard(IGTFTestCommon):
             float_compare(invoice.igtf_top_aply, expected_igtf, precision_digits=2), 0,
             "igtf_top_aply debe coincidir con base_imponible * alicuota_igtf.",
         )
+        assert_debit_note_closed(self, invoice, payment)
 
     def test_bi_igtf_values_partial_payment(self):
         """Pago PARCIAL (400 de una factura de 1000 USD, IGTF incluido en
@@ -365,16 +402,11 @@ class TestIgtfNoteDebitWizard(IGTFTestCommon):
             "El monto de la ND debe calcularse con la tasa del PAGO (hoy), independiente de bi_igtf.",
         )
 
-    def test_bi_igtf_values_non_indexed_payment_uses_invoice_date_rate(self):
-        """Misma factura de AYER pagada HOY, pero con la compañía en modo
-        de indexación 'not_indexed' -- el IGTF de la ND debe calcularse con
-        la tasa de la FACTURA (ayer), no la del pago (hoy).
-
-        Nota: `indexed_default` en el wizard es de solo lectura salvo que
-        `company.indexaxion_payment_mode == 'to_agreed'` (ver
-        `l10n_ve_accountant/wizard/account_payment_register.xml`) -- por
-        eso se fija `company.indexed_default` directamente en vez de
-        editar el campo del wizard."""
+    def test_bi_igtf_values_non_indexed_company_uses_payment_date_rate(self):
+        """Tarea 89206: misma factura de AYER pagada HOY en USD, con la
+        compañía no indexada. El pago no indexado solo existe en Bs para
+        documentos en divisa: un pago en divisa y su IGTF siempre son
+        indexados, así que la ND de IGTF sale a la tasa del PAGO (hoy)."""
         self._activate_debit_note_mode()
         self.company.indexed_default = False
         yesterday = fields.Date.subtract(fields.Date.today(), days=1)
@@ -394,10 +426,10 @@ class TestIgtfNoteDebitWizard(IGTFTestCommon):
         dn = invoice.debit_note_ids.filtered(lambda d: d.l10n_ve_igtf_note_debit_origin)
         self.assertEqual(len(dn), 1)
 
-        expected_igtf_yesterday_rate = 1000.00 * 380.0000 * (self.company.igtf_percentage / 100)
+        expected_igtf_today_rate = (1000.00 * self.rate) * (self.company.igtf_percentage / 100)
         self.assertEqual(
-            float_compare(dn.amount_total_signed, expected_igtf_yesterday_rate, precision_digits=2), 0,
-            "Con indexed_default=False, la ND de IGTF debe calcularse con la tasa de la FACTURA (ayer), no la del pago (hoy).",
+            float_compare(dn.amount_total_signed, expected_igtf_today_rate, precision_digits=2), 0,
+            "El IGTF siempre es indexado: la ND sale a la tasa del PAGO (hoy) aunque la compañía no indexe.",
         )
 
     def test_bi_igtf_values_overpayment_caps_at_invoice_total(self):
@@ -441,3 +473,4 @@ class TestIgtfNoteDebitWizard(IGTFTestCommon):
             float_compare(dn.amount_total_signed, expected_igtf, precision_digits=2), 0,
             "El sobrepago no debe inflar el monto de la Nota de Débito de IGTF.",
         )
+        assert_debit_note_closed(self, invoice, payment, surplus=170.00)

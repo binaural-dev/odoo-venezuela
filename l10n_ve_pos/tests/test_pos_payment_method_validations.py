@@ -204,6 +204,80 @@ class TestPosPaymentMethodValidations(TestPosSessionAccountingBase):
             method.write({"cross_journal": self.real_journal.id})
 
     # ------------------------------------------------------------------
+    # Compañía sin cruces (``pos_use_cross_moves``, tarea 86801)
+    # ------------------------------------------------------------------
+
+    def _tender_method(self, **vals):
+        return self._foreign_method(
+            **{
+                "name": "T Efectivo EUR",
+                "is_foreign_currency": False,
+                "tender_currency_id": self.eur.id,
+                "cross_journal": False,
+                "cross_account_journal": False,
+                **vals,
+            }
+        )
+
+    def test_without_cross_moves_the_cross_journals_are_optional(self):
+        self.company.pos_use_cross_moves = False
+        foreign = self._foreign_method(cross_journal=False, cross_account_journal=False)
+        self.assertTrue(foreign.is_foreign_currency)
+        self.assertEqual(self._tender_method().tender_currency_id, self.eur)
+
+    def test_tender_method_requires_the_cross_journals_with_cross_moves(self):
+        with self._rejected("set its Cross Journal"):
+            self._tender_method()
+        with self._rejected("must be in EUR"):
+            self._tender_method(
+                cross_journal=self.real_journal.id,
+                cross_account_journal=self.cross_account_journal.id,
+            )
+
+    def test_without_cross_moves_the_suspense_accounts_can_match(self):
+        self.company.pos_use_cross_moves = False
+        self.real_journal.suspense_account_id = self.suspense_method
+        method = self._foreign_method()
+        self.assertEqual(
+            method.journal_id.suspense_account_id, method.cross_journal.suspense_account_id
+        )
+
+    def test_without_cross_moves_the_currency_rules_remain(self):
+        """Lo que no depende del cruce se sigue validando: la tercera moneda no
+        es la de la compañía ni va con el método en moneda alterna, y el diario
+        está en la moneda de su caja."""
+        self.company.pos_use_cross_moves = False
+        with self._rejected("must be a third currency"):
+            self._tender_method(tender_currency_id=self.company.currency_id.id)
+        with self._rejected("at the same time"):
+            self._tender_method(is_foreign_currency=True)
+        usd_journal = self._cash_journal("T Banco USD", "TB151", currency=self.usd)
+        with self._rejected(OTHER_CURRENCY):
+            self.combined_bank_method.journal_id = usd_journal
+
+    def test_enabling_cross_moves_checks_the_saved_methods(self):
+        """Al marcar la opción, un método guardado sin sus diarios se señala en
+        vez de quedarse sin cruzar en silencio."""
+        self.env["pos.payment.method"].search(
+            [("company_id", "=", self.company.id), ("is_foreign_currency", "=", True)]
+        ).is_foreign_currency = False
+        self.company.pos_use_cross_moves = False
+        method = self._foreign_method(cross_journal=False, cross_account_journal=False)
+        with self._rejected(MISSING_JOURNALS):
+            self.company.pos_use_cross_moves = True
+        method.write({
+            "cross_journal": self.real_journal.id,
+            "cross_account_journal": self.cross_account_journal.id,
+        })
+        self.company.pos_use_cross_moves = True
+
+    def test_enabling_cross_moves_ignores_other_companies(self):
+        other = self.env["res.company"].create({"name": "T Otra", "pos_use_cross_moves": False})
+        self.company.pos_use_cross_moves = False
+        self._foreign_method(cross_journal=False, cross_account_journal=False)
+        other.pos_use_cross_moves = True
+
+    # ------------------------------------------------------------------
     # 2. Diario del método en la moneda de sus cajas
     # ------------------------------------------------------------------
 

@@ -6,7 +6,9 @@
             <field name="inherit_id" ref="l10n_ve_base.l10n_ve_base_view_res_config_settings" />
             <field name="arch" type="xml">
                 <xpath expr="//app[@name='l10n_ve_base']" position="inside">
-                    <block title="Configuration POS: Point of Sale" string="POS Configuration"
+                    <!-- Settings of res.company: the same for every Point of Sale. -->
+                    <block title="Point of Sale: the whole company"
+                        help="These settings apply to every Point of Sale of the company."
                         name="l10n_ve_pos_block">
                         <div class="col-12 col-lg-6 o_setting_box"
                             id="l10n_ve_pos_div_pos_unreconcile_moves">
@@ -23,48 +25,6 @@
                             </div>
                         </div>
                         <div class="col-12 col-lg-6 o_setting_box"
-                            id="l10n_ve_pos_div_pos_config_id">
-                            <div class="o_setting_left_pane" />
-                            <div class="o_setting_right_pane">
-                                <div class="row flex-row flex-nowrap mt8 align-items-center">
-                                    <label class="col text-nowrap ml8 flex-nowrap"
-                                        string="Point of Sale" for="pos_config_id" />
-                                    <field name="pos_config_id" class="w-50"
-                                        options="{'no_open': True, 'no_create': True}"
-                                        title="Settings on this page will apply to this point of sale." />
-                                    <button name="action_pos_config_create_new" type="object"
-                                        string="+ New Shop"
-                                        class="col btn-link ms-2 text-nowrap"
-                                        style="line-height: 0.5;" />
-                                </div>
-                                <div class="o_view_nocontent" invisible="pos_config_id">
-                                    <div class="o_nocontent_help">
-                                        <p class="o_view_nocontent_empty_folder">No Point of
-                                            Sale
-                                            selected</p>
-                                        <p>Please create/select a Point of Sale above to show
-                                            the
-                                            configuration options.</p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <!-- Hidden: no PoS screen reads pos_search_cne in v19; the CNE lookup
-                             always runs from l10n_ve_contact. Kept (not removed) because other
-                             modules anchor on this id (e.g. binaural_operative_contact_pos). -->
-                        <div class="col-12 col-lg-6 o_setting_box"
-                            id="l10n_ve_pos_div_pos_search_cne" invisible="1">
-                            <div class="o_setting_left_pane">
-                                <field name="pos_search_cne" />
-                            </div>
-                            <div class="o_setting_right_pane">
-                                <label for="pos_search_cne" />
-                                <div class="text-muted">
-                                    Search clients by vat number in CNE database
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-12 col-lg-6 o_setting_box"
                             id="l10n_ve_pos_div_pos_move_to_draft">
                             <div class="o_setting_left_pane">
                                 <field name="pos_move_to_draft" />
@@ -73,6 +33,34 @@
                                 <label for="pos_move_to_draft" />
                                 <div class="text-muted">
                                     Change state to draft in account moves from POS
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-6 o_setting_box"
+                            id="l10n_ve_pos_div_pos_use_cross_moves">
+                            <div class="o_setting_left_pane">
+                                <field name="pos_use_cross_moves" />
+                            </div>
+                            <div class="o_setting_right_pane">
+                                <label for="pos_use_cross_moves" />
+                                <div class="text-muted">
+                                    Take the money of the foreign currency and third currency payment methods to their real journal with an automatic cross move.
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-6 o_setting_box"
+                            id="l10n_ve_pos_div_pos_post_cross_moves"
+                            invisible="not pos_use_cross_moves">
+                            <div class="o_setting_left_pane">
+                                <field name="pos_post_cross_moves" />
+                            </div>
+                            <div class="o_setting_right_pane">
+                                <label for="pos_post_cross_moves" />
+                                <div class="text-muted">
+                                    Post the cross moves of the cash and foreign currency
+                                    payment methods to their real journal as soon as they are
+                                    created. Unchecked, they are left in draft until
+                                    accounting posts them.
                                 </div>
                             </div>
                         </div>
@@ -89,33 +77,29 @@
                             </div>
                         </div>
                         <div class="col-12 col-lg-6 o_setting_box"
-                            id="l10n_ve_pos_div_sell_kit_from_another_store">
+                            id="l10n_ve_pos_div_pos_show_free_qty">
                             <div class="o_setting_left_pane">
-                                <field name="sell_kit_from_another_store" />
+                                <field name="pos_show_free_qty" />
                             </div>
                             <div class="o_setting_right_pane">
-                                <div>
-                                    <label for="sell_kit_from_another_store" />
-                                    <div class="text-muted">
-                                        Allows you to sell kits whose products are
-                                        not in the main
-                                        warehouse of the box.
-                                    </div>
+                                <label for="pos_show_free_qty" />
+                                <div class="text-muted">
+                                    Show free quantity on POS
                                 </div>
                             </div>
                         </div>
                         <div class="col-12 col-lg-6 o_setting_box"
-                            id="l10n_ve_pos_div_activate_barcode_strict_mode">
+                            id="l10n_ve_pos_div_pos_pos_show_free_qty_on_warehouse"
+                            invisible="not pos_show_free_qty">
                             <div class="o_setting_left_pane">
-                                <field name="activate_barcode_strict_mode" />
+                                <field
+                                    name="pos_show_free_qty_on_warehouse" />
                             </div>
                             <div class="o_setting_right_pane">
-                                <div>
-                                    <label for="activate_barcode_strict_mode" />
-                                    <div class="text-muted">
-                                        Activate product entry with barcode in
-                                        strict mode
-                                    </div>
+                                <label
+                                    for="pos_show_free_qty_on_warehouse" />
+                                <div class="text-muted">
+                                    Show quantites from warehouse of TPV
                                 </div>
                             </div>
                         </div>
@@ -145,33 +129,83 @@
                             </div>
                         </div>
                         <div class="col-12 col-lg-6 o_setting_box"
-                            id="l10n_ve_pos_div_pos_show_free_qty">
+                            id="l10n_ve_pos_div_sell_kit_from_another_store">
                             <div class="o_setting_left_pane">
-                                <field name="pos_show_free_qty" />
+                                <field name="sell_kit_from_another_store" />
                             </div>
                             <div class="o_setting_right_pane">
-                                <label for="pos_show_free_qty" />
-                                <div class="text-muted">
-                                    Show free quantity on POS
+                                <div>
+                                    <label for="sell_kit_from_another_store" />
+                                    <div class="text-muted">
+                                        Allows you to sell kits whose products are not in the main warehouse of the box.
+                                    </div>
                                 </div>
                             </div>
                         </div>
                         <div class="col-12 col-lg-6 o_setting_box"
-                            id="l10n_ve_pos_div_pos_pos_show_free_qty_on_warehouse"
-                            invisible="not pos_show_free_qty">
+                            id="l10n_ve_pos_div_activate_barcode_strict_mode">
                             <div class="o_setting_left_pane">
-                                <field
-                                    name="pos_show_free_qty_on_warehouse" />
+                                <field name="activate_barcode_strict_mode" />
                             </div>
                             <div class="o_setting_right_pane">
-                                <label
-                                    for="pos_show_free_qty_on_warehouse" />
-                                <div class="text-muted">
-                                    Show quantites from warehouse of
-                                    TPV
+                                <div>
+                                    <label for="activate_barcode_strict_mode" />
+                                    <div class="text-muted">
+                                        Activate product entry with barcode in strict mode
+                                    </div>
                                 </div>
                             </div>
                         </div>
+                    </block>
+                    <!-- Settings of pos.config: only the Point of Sale selected in the block. -->
+                    <block title="Point of Sale: only the selected one"
+                        help="These settings change only the Point of Sale selected here."
+                        name="l10n_ve_pos_config_block">
+                        <div class="col-12" id="l10n_ve_pos_div_pos_config_id">
+                            <setting type="header" string="Point of Sale" class="bg-warning">
+                                <field name="pos_config_id"
+                                    options="{'no_open': True, 'no_create': True}"
+                                    title="Settings on this page will apply to this point of sale." />
+                                <button name="action_pos_config_create_new" type="object"
+                                    string="+ New Shop" class="btn btn-link" />
+                            </setting>
+                            <div class="o_view_nocontent" invisible="pos_config_id">
+                                <div class="o_nocontent_help">
+                                    <p class="o_view_nocontent_empty_folder">No Point of Sale selected</p>
+                                    <p>Please create/select a Point of Sale above to show the configuration options.</p>
+                                </div>
+                            </div>
+                        </div>
+                        <!-- Hidden: no PoS screen reads pos_search_cne in v19; the CNE lookup
+                             always runs from l10n_ve_contact. Kept (not removed) because other
+                             modules anchor on this id (e.g. binaural_operative_contact_pos, whose
+                             setting belongs to the selected Point of Sale). -->
+                        <div class="col-12 col-lg-6 o_setting_box"
+                            id="l10n_ve_pos_div_pos_search_cne" invisible="1">
+                            <div class="o_setting_left_pane">
+                                <field name="pos_search_cne" />
+                            </div>
+                            <div class="o_setting_right_pane">
+                                <label for="pos_search_cne" />
+                                <div class="text-muted">
+                                    Search clients by vat number in CNE database
+                                </div>
+                            </div>
+                        </div>
+                        <setting id="l10n_ve_pos_debit_note_setting" string="Usar notas de débito en esta caja"
+                            help="Permite emitir notas de débito sobre las órdenes facturadas de este punto de venta.">
+                            <field name="pos_use_debit_note" />
+                            <div class="content-group" invisible="not pos_use_debit_note">
+                                <div class="row mt8">
+                                    <label for="pos_debit_note_journal_id" class="col-lg-4" />
+                                    <field name="pos_debit_note_journal_id" required="pos_use_debit_note" />
+                                </div>
+                                <div class="row">
+                                    <label for="pos_debit_note_product_id" class="col-lg-4" />
+                                    <field name="pos_debit_note_product_id" />
+                                </div>
+                            </div>
+                        </setting>
                     </block>
                 </xpath>
             </field>

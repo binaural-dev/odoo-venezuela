@@ -41,7 +41,20 @@
                     widget="monetary" 
                     options="{'currency_field': 'foreign_currency_id'}"
                     decoration-bf="1"/>
+                <field name="foreign_currency_inverse_rate" optional="hide"/>
             </xpath>
+        </field>
+    </record>
+
+    <record id="view_pos_order_filter" model="ir.ui.view">
+        <field name="name">pos.order.list.select.l10n.ve.pos</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_order_filter"/>
+        <field name="arch" type="xml">
+            <filter name="order_month" position="after">
+                <filter string="Rate" name="group_by_foreign_currency_inverse_rate" domain="[]"
+                    context="{'group_by': 'foreign_currency_inverse_rate'}"/>
+            </filter>
         </field>
     </record>
 </odoo>

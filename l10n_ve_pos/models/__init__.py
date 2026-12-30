@@ -9,6 +9,7 @@ from . import res_config_settings
 from . import res_company
 from . import pos_payment
 from . import account_move
+from . import account_bank_statement_line
 from . import stock_picking
 from . import product_product
 from . import pos_load_mixin
@@ -18,3 +19,6 @@ from . import account_tax
 from . import product_category
 from . import account_partial_reconcile
 from . import account_journal
+from . import pos_config_debit_note
+from . import pos_order_debit_note
+from . import res_config_settings_debit_note

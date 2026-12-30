@@ -568,6 +568,20 @@ patch(PosStore.prototype, {
           return isPositive(line.amount);
         });
 
+      // Venta con vuelto: la orden lo calcula (`change`) o el cajero lo
+      // registró como un pago negativo (orden cuadrada, o el `is_change` que
+      // crea el servidor). El driver consulta entonces el monto a pagar y
+      // manda los pagos por lo entregado para que la máquina imprima el
+      // cambio. #17095
+      const posDecimals = this.currency.decimal_places;
+      const hasNegativePayment = [...(order.payment_ids || [])].some((payment) => {
+        const amount = Number(payment.amount || 0);
+        return amount < 0 && !floatIsZero(amount, posDecimals);
+      });
+      invoice["has_change"] =
+        invoice.type === "out_invoice" &&
+        (hasNegativePayment || !floatIsZero(Number(order.change || 0), posDecimals));
+
       if (
         invoice.type === "out_refund" &&
         !invoice["payment_lines"].length &&
@@ -1318,6 +1332,7 @@ patch(PosStore.prototype, {
       payment_lines: payment_lines,
       flag_21: invoiceData.flag_21 || this.get_flag_21 || "00",
       has_cashbox: invoiceData.has_cashbox || false,
+      has_change: Boolean(invoiceData.has_change),
       additional_lines: invoiceData.info || [],
       invoice_affected: invoiceData.invoice_affected || null,
       global_discount_amount: globalDiscountAmount,

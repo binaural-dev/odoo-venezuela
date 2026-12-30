@@ -16,8 +16,16 @@
                 <button name="action_tfhka_generate_digital" string="Generate Digital Debit Note" type="object"
                     invisible="show_digital_debit_note or tfhka_digitalization_state != 'none'"/>
                 <button name="action_tfhka_retry_digitalization" string="Retry Digitalization" type="object"
-                    invisible="tfhka_digitalization_state not in ('error', 'data_error')"
+                    invisible="tfhka_digitalization_state not in ('error', 'data_error') or state in ('draft', 'cancel')"
                     class="btn-danger"/>
+                <field name="tfhka_sent_number" invisible="1"/>
+                <button name="action_tfhka_open_issued_wizard" string="Issued by TFHKA" type="object"
+                    invisible="tfhka_digitalization_state not in ('error', 'data_error') or not tfhka_sent_number"
+                    groups="account.group_account_manager"/>
+                <button name="action_tfhka_confirm_not_issued" string="Not issued by TFHKA" type="object"
+                    invisible="tfhka_digitalization_state not in ('error', 'data_error') or not tfhka_sent_number"
+                    confirm="Did you check in The Factory HKA that this number was not issued? After this, the document can be sent again or corrected."
+                    groups="account.group_account_manager"/>
             </xpath>
             <xpath expr="//group[@id='header_right_group']/label[1]" position="before">
                 <field name="journal_digital_invoice" invisible="1"/>
@@ -33,6 +41,7 @@
                        decoration-warning="tfhka_digitalization_state == 'queued'"
                        decoration-muted="tfhka_digitalization_state == 'not_applicable'"
                        decoration-primary="tfhka_digitalization_state == 'none'"/>
+                <field name="tfhka_document_number" invisible="not tfhka_document_number"/>
                 <field name="tfhka_digitalization_error" string="Digitalization Error"
                        invisible="tfhka_digitalization_state not in ('error', 'data_error')"
                        readonly="True"

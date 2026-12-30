@@ -96,17 +96,55 @@ El constraint `_check_advance_payment_account` de `account.payment` DEBE (MUST) 
 
 ### Requirement: Diarios IGTF con moneda extranjera obligatoria
 
-Un diario con `is_igtf` activo DEBE (MUST) tener moneda asignada y distinta de VEF (onchange `_check_igtf_currency` de `account.journal`); además, en el formulario de pago, un diario IGTF DEBE (MUST) usarse solo en pagos anticipados y con una cuenta destino de anticipo (onchange `_onchange_journal_id` de `account.payment`).
+Un diario con `is_igtf` activo DEBE (MUST) tener moneda asignada y distinta de VEF (onchange `_check_igtf_currency` de `account.journal`).
 
 #### Scenario: Diario IGTF en bolívares
 
 - **WHEN** se marca `is_igtf` en un diario con moneda VEF o sin moneda
 - **THEN** se lanza un error exigiendo una moneda extranjera
 
-#### Scenario: Pago no anticipado con diario IGTF
+### Requirement: El pago con diario IGTF en el formulario es un anticipo
 
-- **WHEN** un pago sin `is_advance_payment` selecciona un diario IGTF
-- **THEN** se lanza un error indicando que debe ser un pago anticipado
+En el formulario de pago, elegir un diario IGTF DEBE (MUST) marcar `is_advance_payment` (onchange `_onchange_journal_id` de `account.payment`), sin rechazar el diario, y la marca DEBE (MUST) quedar de solo lectura mientras el diario sea IGTF. Si el pago ya tiene contacto y la cuenta destino no es de anticipo, DEBE (MUST) lanzarse un error que pida configurar una cuenta de anticipo en el contacto o en los ajustes de contabilidad. Esta regla es solo del formulario: el asistente de registro de pagos (`account.payment.register`) NO DEBE (MUST NOT) cambiar, y sus pagos con diario IGTF siguen siendo pagos normales.
+
+#### Scenario: Elegir un diario IGTF
+
+- **WHEN** en un pago de cliente o de proveedor con contacto se selecciona un diario IGTF y hay cuenta de anticipo
+- **THEN** `is_advance_payment` queda marcado y bloqueado, y la cuenta destino es la de anticipo
+
+#### Scenario: Diario elegido antes que el contacto
+
+- **WHEN** se selecciona un diario IGTF y después el contacto
+- **THEN** el pago se guarda como anticipo con la cuenta de anticipo del contacto
+
+#### Scenario: Cambio a un diario sin IGTF
+
+- **WHEN** se cambia el diario IGTF por uno sin IGTF
+- **THEN** `is_advance_payment` sigue marcado pero vuelve a ser editable
+
+#### Scenario: Sin cuenta de anticipo
+
+- **WHEN** se selecciona un diario IGTF en un pago cuyo contacto no tiene cuenta de anticipo, ni la compañía
+- **THEN** se lanza un error que pide configurar una cuenta de anticipo
+
+#### Scenario: Pago desde la factura
+
+- **WHEN** se registra con un diario IGTF el pago de una factura desde el asistente
+- **THEN** el pago creado no es anticipo y no usa la cuenta de anticipo
+
+### Requirement: Duplicado de pagos con diario IGTF
+
+Al duplicar un pago normal cuyo diario es IGTF, el duplicado DEBE (MUST) salir marcado como anticipo y con la cuenta destino de anticipo (`copy_data` de `account.payment`), tomada con la regla de `res.partner._get_advance_account` para la compañía del pago: la del contacto o sus empresas padre y, si no hay, la de la compañía. Si no existe ninguna, el duplicado DEBE (MUST) quedar como el original, para no impedir duplicar. El original no cambia, y un valor de `is_advance_payment` pasado en `default` se respeta.
+
+#### Scenario: Duplicar un pago creado desde la factura
+
+- **WHEN** se duplica un pago normal con diario IGTF y hay cuenta de anticipo
+- **THEN** el duplicado es un anticipo con la cuenta de anticipo y, al publicarlo, no lleva líneas de IGTF
+
+#### Scenario: Duplicar sin cuenta de anticipo
+
+- **WHEN** se duplica un pago normal con diario IGTF y ni el contacto ni la compañía tienen cuenta de anticipo
+- **THEN** el duplicado queda sin marca de anticipo y con la misma cuenta destino del original
 
 ### Requirement: Aplicabilidad del IGTF según tipo de contribuyente
 
@@ -412,7 +450,7 @@ Adicionalmente, un pago que liquida el TOTAL de una factura en una moneda distin
 
 ### Requirement: Asiento de remanente por pago en divisa con excedente
 
-Tras crear pagos con IGTF desde el wizard (`_create_payments`), cuando el monto del pago supera lo adeudado más el IGTF y el manejo de la diferencia no es `reconcile`, el sistema DEBE (MUST) crear y publicar un asiento "RESTANTE DE PAGO EN DIVISA (nombre del pago)" en el diario de cruces (`advance_payment_igtf_journal_id` de la compañía activa) marcado con `is_advance_move` y `origin_payment_advanced_payment_id`, cuyo importe es el residual de la línea por cobrar/pagar del pago (no la diferencia calculada) y que traslada ese residual a la cuenta de anticipo del partner, y registrarlo en `advanced_move_ids`. El asiento no se crea cuando ese residual es cero, y la conciliación con el pago solo se ejecuta si tanto el asiento como el pago tienen líneas de tipo `asset_receivable` (cliente) o `liability_payable` (proveedor) marcadas además como cuenta de anticipo.
+Tras crear pagos con IGTF desde el wizard (`_create_payments`), cuando el monto del pago supera lo adeudado más el IGTF y el manejo de la diferencia no es `reconcile`, el sistema DEBE (MUST) crear y publicar un asiento "RESTANTE DE PAGO EN DIVISA (nombre del pago)" en el diario de cruces (`advance_payment_igtf_journal_id` de la compañía activa) marcado con `is_advance_move` y `origin_payment_advanced_payment_id`, cuyo importe es el residual de la línea por cobrar/pagar del pago (no la diferencia calculada) y que traslada ese residual a la cuenta de anticipo del partner, registrarlo en `advanced_move_ids` y conciliarlo con esa línea del pago, igual para clientes y proveedores. El signo del asiento sale de la línea abierta del pago. El asiento no se crea cuando ese residual es cero. Cuando algo más debe cobrarse todavía del asiento del pago (`_l10n_ve_defers_payment_surplus`), el asiento de remanente se crea después, solo por lo que quede.
 
 #### Scenario: Pago mayor a la deuda
 
@@ -616,7 +654,7 @@ aplicar un anticipo.
 
 El widget de créditos pendientes SHALL ofrecer, para un pago en divisa (USD, EUR...) sobre una factura en la moneda de
 la compañía (Bs) cuya fecha sea igual o posterior a la de la factura, el saldo en Bs del propio apunte
-(`abs(amount_residual)`), con la tasa contable del pago (`abs(amount_residual) / abs(amount_residual_currency)`), y el
+(`abs(amount_residual)`), con la tasa contable del pago (la original, `abs(balance) / abs(amount_currency)`, si se aplica solo una parte; la del residual si se consume entero), y el
 cruce SHALL aplicar exactamente ese monto. La divisa no se reconvierte a la tasa del día. Un pago anterior a la
 factura conserva la valoración a la tasa de la factura (la fecha mayor).
 
@@ -629,3 +667,21 @@ factura conserva la valoración a la tasa de la factura (la fecha mayor).
 #### Scenario: Pago en USD anterior a la factura en Bs
 
 - **THEN** No cambia: el widget lo valora a la tasa de la factura (la fecha mayor); si el pago vale más que la factura, el residual queda en el pago.
+
+### Requirement: El widget ofrece el saldo en Bs cuando la diferencia con la divisa es solo redondeo
+
+Sobre una factura en la moneda de la compañía, para un crédito en divisa anterior a la factura, el widget de créditos
+pendientes SHALL mostrar el saldo en Bs del apunte, sin cambiar la tasa del cruce, cuando difiere del saldo en divisa a la tasa
+de la factura en no más de media unidad mínima de la divisa x tasa: el core aplica en ese caso el saldo en Bs. Si el
+crédito cubre la factura entera en su propia divisa, SHALL conservar el monto reconvertido (el core cierra la factura
+y lleva los céntimos al diferencial).
+
+#### Scenario: Crédito usado en parte, misma tasa en ambas fechas
+
+- **GIVEN** un crédito de 133,17 USD a 949,2226 ya usado en 3.410,94 Bs (saldo 122.997,03 Bs / 129,58 USD)
+- **WHEN** se aplica a una factura de 197.557,71 Bs con la misma tasa
+- **THEN** el widget muestra y aplica 122.997,03 (no 123.000,26) sin diferencial de cambio.
+
+#### Scenario: Tasas distintas
+
+- **THEN** No cambia: se ofrece la divisa a la tasa de la factura y la brecha va al diferencial.

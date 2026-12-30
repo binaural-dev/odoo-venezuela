@@ -17,6 +17,7 @@ from odoo import Command
 from odoo.tests import Form, tagged
 
 from . import test_igtf_same_date_payment_balance as _same_date
+from .form_helpers import assert_not_offered_as_payment, assert_surplus_applied, assert_surplus_reconciled
 
 # Referenced by module (the class is not imported) so the test
 # loader does not pick it up from this file too and run it twice.
@@ -300,7 +301,18 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                 self._assert_igtf_state(invoice, ("paid", "in_payment"), 1000.0, "pago de más con anticipo")
                 rest = self.env["account.move"].search([("origin_payment_advanced_payment_id", "=", pay.id)])
                 self.assertTrue(rest, "El sobrante de 70 queda como anticipo.")
-                self.assertAlmostEqual(abs(sum(l.amount_currency for l in rest.line_ids if l.account_id.is_advance_account)), 70.0, 2)
+                advance = rest.line_ids.filtered(lambda l: l.account_id.is_advance_account)
+                # a liability with the customer (credit), an asset with the supplier (debit)
+                self.assertAlmostEqual(advance.amount_currency, -70.0 if side == "ven" else 70.0, 2)
+                assert_surplus_reconciled(self, pay, rest)
+                other = self._invoice(side, self.currency_usd, date=self.d_pay2)
+                assert_not_offered_as_payment(self, other, pay)
+                offered = other.invoice_outstanding_credits_debits_widget_advance_payment["content"]
+                self.assertEqual([round(item["amount"], 2) for item in offered], [70.0])
+                other.with_context({}).js_assign_outstanding_line(offered[0]["id"])
+                # the advance carries its IGTF: 70 / 1.03 = 67.96 of principal
+                self.assertAlmostEqual(other.amount_residual, 932.04, 2)
+                assert_surplus_applied(self, pay, rest, 0.0)
             with self.subTest(side=side, manejo="reconcile"), self.env.cr.savepoint():
                 invoice = self._invoice(side, self.currency_usd, date=self.d_pay2)
                 pay, _p, _w = self._pay(invoice, "USD-IGTF", self.currency_usd, self.d_pay2,
@@ -308,6 +320,53 @@ class TestIgtfPrincipalMatrix(_Fixtures):
                 self.assertAlmostEqual(pay.igtf_amount, 30.0, 2)
                 self.assertIn(invoice.payment_state, ("paid", "in_payment"))
                 self._assert_roles(pay.move_id, {"banco": 1100.0, "cuenta": 1000.0, "igtf": 30.0, "ajuste": 70.0})
+
+    def test_04b_surplus_with_other_rate_currency_and_cancel(self):
+        """Invoice and payment on different rates, in USD and EUR: the surplus closes in every
+        currency, and cancelling the payment leaves nothing applied."""
+        for side in ("ven", "com"):
+            for key, currency in (("USD-IGTF", self.currency_usd), ("EUR-IGTF", self.currency_eur)):
+                if key not in self.journals:
+                    continue
+                with self.subTest(side=side, currency=currency.name), self.env.cr.savepoint():
+                    invoice = self._invoice(side, currency, date=self.d_invoice)
+                    pay, _p, _w = self._pay(invoice, key, currency, self.d_pay2, principal=1100.0)
+                    rest = self.env["account.move"].search(
+                        [("origin_payment_advanced_payment_id", "=", pay.id)])
+                    self.assertTrue(rest)
+                    assert_surplus_reconciled(self, pay, rest)
+                    self.assertIn(invoice.payment_state, ("paid", "in_payment"))
+                    # the advance already has its surplus entry: the user confirms the cancel
+                    for step in ("action_draft", "action_cancel"):
+                        action = getattr(pay, step)()
+                        if isinstance(action, dict) and action.get("res_model") == "move.action.cancel.advance.payment.wizard":
+                            context = action["context"]
+                            self.env[action["res_model"]].with_context(context).create({
+                                "move_id": context.get("default_move_id"),
+                                "payment_id": context.get("default_payment_id"),
+                            }).action_confirm()
+                            getattr(pay, step)()
+                    self.env.invalidate_all()
+                    self.assertEqual(invoice.payment_state, "not_paid")
+                    self.assertFalse(rest.exists().filtered(lambda m: m.state == "posted"),
+                                     "The surplus entry survives the cancelled payment")
+
+    def test_04c_surplus_on_credit_notes(self):
+        """Refunding more than the credit note, to a customer or from a supplier: the surplus
+        also closes on the receivable/payable."""
+        for side in ("ven", "com"):
+            with self.subTest(side=side), self.env.cr.savepoint():
+                invoice = self._invoice(side, self.currency_usd, date=self.d_invoice)
+                refund = invoice._reverse_moves([{"invoice_date": self.d_invoice, "date": self.d_invoice}])
+                refund.with_context(move_action_post_alert=True).action_post()
+                # posting applies it to its invoice; released, the refund is paid on its own
+                refund.line_ids.remove_move_reconcile()
+                pay, _p, wizard = self._pay(refund, "USD-IGTF", self.currency_usd, self.d_pay2, principal=1100.0)
+                self.assertTrue(wizard.is_igtf, "IGTF also applies to the credit note")
+                rest = self.env["account.move"].search([("origin_payment_advanced_payment_id", "=", pay.id)])
+                self.assertTrue(rest)
+                assert_surplus_reconciled(self, pay, rest)
+                self.assertIn(refund.payment_state, ("paid", "in_payment"))
 
     def test_05_close_to_total_amounts(self):
         """Principal slightly below the balance: the IGTF is 3 % of the principal (not a fixed 30)."""

@@ -37,3 +37,9 @@ class ResCompany(models.Model):
         "an invoice or debit note with a balance, also on credit: it is printed once it is "
         "paid. Credit notes are not blocked.",
     )
+    
+    def _mf_price_digits(self):
+        """Decimals of the unit price the fiscal machine prints (Flag 21)."""
+        self.ensure_one()
+        return {"01": 3, "02": 4}.get(self.mf_flag_21, 2)
+
