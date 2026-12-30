@@ -22,3 +22,8 @@ class ResCompany(models.Model):
         help="Formato numérico configurado en la impresora fiscal TFHKA. "
         "Usado por la impresión fiscal Web Serial desde Facturación/Contabilidad.",
     )
+
+    def _mf_price_digits(self):
+        """Decimals of the unit price the fiscal machine prints (Flag 21)."""
+        self.ensure_one()
+        return {"01": 3, "02": 4}.get(self.mf_flag_21, 2)

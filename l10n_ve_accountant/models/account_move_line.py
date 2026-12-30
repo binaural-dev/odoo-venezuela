@@ -1,3 +1,4 @@
+import math
 from contextlib import contextmanager
 from odoo import api, fields, models, Command, _
 from odoo.tools import float_compare, float_round, float_is_zero
@@ -22,7 +23,7 @@ class AccountMoveLine(models.Model):
     foreign_price = fields.Float(
         help="Foreign Price of the line",
         compute="_compute_foreign_price",
-        digits="Foreign Product Price",
+        min_display_digits="Foreign Product Price",
         store=True,
         readonly=False,
     )
@@ -178,54 +179,28 @@ class AccountMoveLine(models.Model):
     )
     def _compute_foreign_price(self):
         for line in self:
-            foreign_currency = line.company_id.foreign_currency_id
-            if not foreign_currency:
+            # Checked before reading currency_id: on an unsaved move it is
+            # computed from the journal, which the company may not have.
+            if not line.company_id.foreign_currency_id:
                 line.foreign_price = 0.0
-            elif line.currency_id.id == foreign_currency.id:
-                line.foreign_price = line.price_unit
-            else:
-                # round=False + redondeo a la precision del campo: _convert()
-                # redondea por defecto a los decimales de la moneda destino
-                # (USD = 2), pero foreign_price usa "Foreign Product Price"
-                # cuya precision es configurable. Sin esto, un precio
-                # unitario pequeño se pierde al
-                # convertir y foreign_subtotal (= foreign_price x cantidad)
-                # arrastra el error multiplicado por la cantidad.
-                precision = self.env["decimal.precision"].precision_get(
-                    "Foreign Product Price"
-                )
-                line.foreign_price = float_round(
-                    line.currency_id._convert(
-                        line.price_unit,
-                        foreign_currency,
-                        line.company_id,
-                        line._get_foreign_rate_date(),
-                        round=False,
-                    ),
-                    precision_digits=precision,
-                )
+                continue
+            line.foreign_price = line.currency_id._l10n_ve_foreign_price(
+                line.price_unit, line.company_id, line._get_foreign_rate_date()
+            )
 
     @api.depends("foreign_price", "quantity", "discount", "tax_ids", "price_unit")
     def _compute_foreign_subtotal(self):
         for line in self:
-            line_discount_price_unit = line.foreign_price * (
-                1 - (line._get_effective_discount_percent() / 100.0)
-            )
-            foreign_subtotal = line_discount_price_unit * line.quantity
+            line._set_foreign_amounts(line._get_effective_discount_percent())
 
-            if line.tax_ids:
-                taxes_res = line.tax_ids.compute_all(
-                    line_discount_price_unit,
-                    quantity=line.quantity,
-                    currency=line.foreign_currency_id,
-                    product=line.product_id,
-                    partner=line.partner_id,
-                    is_refund=line.is_refund,
-                )
-                line.foreign_subtotal = taxes_res["total_excluded"]
-                line.foreign_price_total = taxes_res["total_included"]
-            else:
-                line.foreign_price_total = line.foreign_subtotal = foreign_subtotal
+    def _set_foreign_amounts(self, discount):
+        """foreign_subtotal y foreign_price_total con el descuento dado (%).
+        l10n_ve_invoice lo llama con el porcentaje exacto del descuento fijo."""
+        self.ensure_one()
+        self.foreign_subtotal, self.foreign_price_total = self.tax_ids._l10n_ve_foreign_amounts(
+            self.foreign_price, self.quantity, discount, self.foreign_currency_id,
+            product=self.product_id, partner=self.partner_id, is_refund=self.is_refund,
+        )
 
     # ── Helpers for foreign computation ──────────────────────────────
 
@@ -292,6 +267,13 @@ class AccountMoveLine(models.Model):
             converted.setdefault(self.move_id.id, []).append((self, exact))
         return foreign_currency.round(exact)
 
+    def _is_in_foreign_currency(self):
+        """True si la linea esta en la moneda alterna de la compania y tiene
+        monto: su valor alterno es su propio amount_currency."""
+        return bool(
+            self.currency_id == self.company_id.foreign_currency_id and self.amount_currency
+        )
+
     def _get_foreign_value(self):
         """Return the foreign value (signed) for this line, or None."""
         self.ensure_one()
@@ -312,6 +294,12 @@ class AccountMoveLine(models.Model):
             self.display_type in ("payment_term", "tax")
             and not self.move_id.tax_cash_basis_origin_move_id
         ):
+            # Documento en la moneda alterna: el monto alterno es el mismo
+            # amount_currency (paso 5). El foreign_balance que deja
+            # _sync_tax_lines sale de recalcular el impuesto aparte y puede
+            # diferir en el ultimo decimal del de Odoo (ticket 16962).
+            if self._is_in_foreign_currency():
+                return self.amount_currency
             return self.foreign_balance
 
         # 2 — Section / Subsection / Note: zero. `line_subsection` is the
@@ -331,7 +319,7 @@ class AccountMoveLine(models.Model):
             return -abs(self.foreign_credit_adjustment)
 
         # 5 — Line already in alternate currency
-        if self.currency_id == self.company_id.foreign_currency_id and self.amount_currency:
+        if self._is_in_foreign_currency():
             return self.amount_currency
 
 
@@ -635,34 +623,25 @@ class AccountMoveLine(models.Model):
     def _price_included_split(self):
         """Returns (base_currency, base_company, included_currency,
         included_company) of a product line whose taxes are all flat
-        percentage price-included, or None for any other line."""
+        percentage price-included, or None for any other line.
+        The rule lives in `account.tax._l10n_ve_price_included_split`."""
         self.ensure_one()
         move = self.move_id
         taxes = self.tax_ids
         if self.display_type != 'product' or not move.is_invoice(include_receipts=True):
             return None
-        if not taxes or any(
-            t.amount_type != 'percent' or not t.price_include or t.include_base_amount
-            for t in taxes
-        ):
-            return None
-        total_rate = sum(taxes.mapped('amount')) / 100.0
-        if total_rate <= -1.0:
+        if not taxes._l10n_ve_is_simple_price_included():
             return None
         raw_included = (
             self.price_unit * self.quantity
             * (1 - self._get_effective_discount_percent() / 100.0) * move.direction_sign
         )
-        raw_excluded = raw_included / (1 + total_rate)
         currency = self.currency_id
         cc = move.company_currency_id
         rate = 1.0 if currency == cc else (self.currency_rate or 1.0)
-        return (
-            currency.round(raw_excluded),
-            cc.round(raw_excluded / rate),
-            currency.round(raw_included),
-            cc.round(raw_included / rate),
-        )
+        base_currency, included_currency = taxes._l10n_ve_price_included_split(raw_included, currency)
+        base_company, included_company = taxes._l10n_ve_price_included_split(raw_included / rate, cc)
+        return base_currency, base_company, included_currency, included_company
 
     @api.model
     def _fix_price_included_base_per_line(self, lines):
@@ -820,6 +799,68 @@ class AccountMoveLine(models.Model):
     # Extends core's own exchange-difference move (or builds a standalone
     # one) so its lines also carry `foreign_debit`/`foreign_credit`.
     # Ver openspec: design-notes.md § _prepare_reconciliation_single_partial
+
+    @api.model
+    def _prepare_move_line_residual_amounts(self, aml_values, counterpart_currency, shadowed_aml_values=None,
+                                            other_aml_values=None):
+        """EXTENDS core: a company currency payment that covers everything a
+        foreign currency invoice owes in company currency settles everything it
+        owes in its own currency too.
+
+        The two residuals of the invoice do not always convert into each other:
+        with `round_per_line` each tax line is rounded on its own in both
+        currencies. Core converts the payment at the day's rate and leaves the
+        difference open although the whole debt was paid (ticket 17315).
+        """
+        available = super()._prepare_move_line_residual_amounts(
+            aml_values, counterpart_currency, shadowed_aml_values=shadowed_aml_values,
+            other_aml_values=other_aml_values,
+        )
+        payment_line = aml_values['aml']
+        invoice_line = (other_aml_values or {}).get('aml')
+        conversion = available.get(counterpart_currency)
+        if (
+            not conversion
+            or not invoice_line
+            or counterpart_currency == payment_line.company_currency_id
+            or payment_line._get_reconciliation_aml_field_value(
+                'currency_id', shadowed_aml_values) != payment_line.company_currency_id
+            or payment_line.move_id.is_invoice(include_receipts=True)
+            or not invoice_line.move_id.is_invoice(include_receipts=True)
+            or invoice_line._get_reconciliation_aml_field_value(
+                'currency_id', shadowed_aml_values) != counterpart_currency
+        ):
+            return available
+
+        owed = other_aml_values['amount_residual']
+        owed_currency = other_aml_values['amount_residual_currency']
+        paid = aml_values['amount_residual']
+        company_currency = payment_line.company_currency_id
+        if (
+            company_currency.is_zero(owed)
+            or counterpart_currency.is_zero(owed_currency)
+            or company_currency.compare_amounts(abs(paid), abs(owed)) < 0
+        ):
+            return available
+
+        # Only at the invoice's own rate: any other rate is a real exchange difference.
+        invoice_rate = invoice_line.move_id.invoice_currency_rate
+        if not invoice_rate or not math.isclose(conversion['rate'], invoice_rate, rel_tol=1e-9):
+            return available
+
+        # Only the rounding drift of the invoice itself: at most one unit per product line.
+        drift = counterpart_currency.round(abs(owed_currency) - abs(owed) * invoice_rate)
+        product_lines = invoice_line.move_id.invoice_line_ids.filtered(lambda l: l.display_type == 'product')
+        max_drift = counterpart_currency.rounding * max(len(product_lines), 1)
+        if counterpart_currency.is_zero(drift) or counterpart_currency.compare_amounts(abs(drift), max_drift) > 0:
+            return available
+
+        rate = abs(owed_currency / owed)
+        available[counterpart_currency] = {
+            'residual': counterpart_currency.round(paid * rate),
+            'rate': rate,
+        }
+        return available
 
     def _prepare_reconciliation_single_partial(self, debit_values, credit_values, shadowed_aml_values=None, **kwargs):
         debit_line = debit_values.get('aml')
