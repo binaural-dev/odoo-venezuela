@@ -43,3 +43,29 @@ Una nota de crédito de cliente que revierte una factura por el mismo total y en
 
 - **WHEN** se digitaliza una nota de crédito por un total menor que el de la factura
 - **THEN** la nota no informa IGTF y su total a pagar es el de sus líneas
+
+## MODIFIED Requirements
+
+### Requirement: Monto de la factura afectada en notas de crédito y débito
+
+Al digitalizar una nota de crédito o de débito, `montoFacturaAfectada` DEBE (MUST) ser el total de la factura afectada, expresado en la moneda del documento. Si hay registro de su envío (`tfhka.api.log`), DEBE (MUST) ser el `totalAPagar` que se envió, aunque la factura se haya cobrado o desconciliado después. Sin ese registro, y solo si la factura afectada tiene IGTF cobrado (`tax_totals["igtf"]["apply_igtf"]`) DEBE (MUST) enviarse su total con IGTF (`amount_total_igtf`, o `foreign_amount_total_igtf` cuando el documento va en la moneda de la compañía), que es lo que pagó el cliente. NO DEBE (MUST NOT) sumarse el IGTF sugerido que `l10n_ve_igtf` publica para una factura sin pagos en divisa.
+
+#### Scenario: Factura afectada sin IGTF
+
+- **WHEN** se digitaliza una NC o una ND de una factura de 11.043,20 sin IGTF cobrado
+- **THEN** `montoFacturaAfectada` es `11043.2`, no `11374.5` (el total con un 3 % de IGTF sugerido)
+
+#### Scenario: Factura afectada con IGTF cobrado
+
+- **WHEN** la factura afectada se pagó en divisa y tiene IGTF cobrado
+- **THEN** `montoFacturaAfectada` es su total con IGTF
+
+#### Scenario: Reversión con factura nueva de una factura con IGTF
+
+- **WHEN** se usa «Revertir y crear factura» sobre una factura enviada con IGTF y se digitaliza la nota
+- **THEN** `montoFacturaAfectada` es el total que se envió con la factura, igual al total a pagar de la nota
+
+#### Scenario: Documento en otra moneda que la compañía
+
+- **WHEN** la NC o la ND va en una moneda distinta de la de la compañía
+- **THEN** se aplica la misma regla con `amount_total` / `amount_total_igtf`, convertidos a la moneda del documento si la factura afectada está en otra

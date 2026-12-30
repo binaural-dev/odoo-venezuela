@@ -667,6 +667,9 @@ class TfhkaDocumentService(models.AbstractModel):
     def _get_affected_document_amount(self, affected_document, ctx):
         """``montoFacturaAfectada`` de una NC/ND, en la moneda del documento.
 
+        Es el total que se envió a la imprenta con el documento afectado. Sin
+        ese registro se toma de su estado actual:
+
         Si el documento afectado tiene IGTF cobrado (``apply_igtf``), se toma
         su total CON IGTF, que es lo que el cliente pagó. Si no, su total sin
         más: ``l10n_ve_igtf`` publica ``amount_total_igtf`` también sin pagos
@@ -676,8 +679,17 @@ class TfhkaDocumentService(models.AbstractModel):
         moneda de la compañía, con lo que una factura en divisa reportaba el
         monto afectado en bolívares.
         """
-        tax_totals = affected_document.tax_totals or {}
         document_currency = ctx["document_currency"]
+        header = self._get_sent_header(affected_document)
+        if header:
+            totals, source_currency = self._get_sent_totals(header, affected_document, document_currency)
+            amount = self._get_amount_in_currency(
+                affected_document, document_currency, ctx,
+                float(totals["totalAPagar"]), source_currency=source_currency,
+            )
+            return str(round(abs(amount), 2))
+
+        tax_totals = affected_document.tax_totals or {}
         apply_igtf = (tax_totals.get("igtf") or {}).get("apply_igtf")
 
         if document_currency == affected_document.company_id.currency_id:
@@ -770,18 +782,22 @@ class TfhkaDocumentService(models.AbstractModel):
             return {}
         return json.loads(log.request_payload).get("documentoElectronico", {}).get("encabezado", {})
 
+    def _get_sent_totals(self, header, origin, currency):
+        """Bloque de totales de ``header`` del que sale un monto en
+        ``currency``, y la moneda en que está expresado."""
+        base_currency = origin.company_id.currency_id
+        foreign_totals = header.get("totalesOtraMoneda") or {}
+        if currency != base_currency and foreign_totals.get("moneda") == currency.code_tfhka:
+            return foreign_totals, currency
+        return header.get("totales") or {}, base_currency
+
     def _get_refunded_igtf(self, origin, currency, ctx):
         """Base e importe de IGTF que informó la factura ``origin``."""
         header = self._get_sent_header(origin)
         if not header:
             return self._get_igtf_block(origin, currency, ctx)
 
-        base_currency = origin.company_id.currency_id
-        foreign_totals = header.get("totalesOtraMoneda") or {}
-        if currency != base_currency and foreign_totals.get("moneda") == currency.code_tfhka:
-            totals, source_currency = foreign_totals, currency
-        else:
-            totals, source_currency = header.get("totales") or {}, base_currency
+        totals, source_currency = self._get_sent_totals(header, origin, currency)
         igtf = next(
             (tax for tax in totals.get("impuestosSubtotal") or [] if tax.get("codigoTotalImp") == "IGTF"),
             {},
