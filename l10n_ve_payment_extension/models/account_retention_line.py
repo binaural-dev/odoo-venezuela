@@ -710,7 +710,8 @@ class AccountRetentionLine(models.Model):
                     subtract_ut =  record.company_currency_id.round(related_amount_subtract_fees / ut_value) if ut_value else 0.0
                     final_retention_vef = (retention_ut - subtract_ut) * ut_value
 
-                    record.retention_amount = abs(final_retention_vef)
+                    # A subtrahend bigger than the calculation means nothing to withhold.
+                    record.retention_amount = max(final_retention_vef, 0.0)
                     record.foreign_retention_amount = record.company_currency_id._convert(
                         record.retention_amount,
                         record.foreign_currency_id,
@@ -737,11 +738,11 @@ class AccountRetentionLine(models.Model):
 
                 else:
 
-                    record.retention_amount = abs((
+                    record.retention_amount = max((
                         record.invoice_amount
                         * (related_percentage_tax_base / 100.0)
                         * (related_percentage_fees / 100.0)
-                    ) - related_amount_subtract_fees)
+                    ) - related_amount_subtract_fees, 0.0)
 
                 foreign_retention_amount_vef = abs(
                         (

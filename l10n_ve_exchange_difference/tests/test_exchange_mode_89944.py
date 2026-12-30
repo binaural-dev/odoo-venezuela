@@ -57,18 +57,18 @@ class TestExchangeMode89944(ExchangeNoteCommon):
             "name": "Banco EUR 89944", "type": "bank", "code": "BE899", "currency_id": cls.eur.id,
             "company_id": cls.company.id, "default_account_id": eur_account.id, **methods,
         })
-        # La NC de diferencial de proveedor exige la secuencia de notas de crédito del diario de compras.
-        if not cls.purchase_journal.refund_sequence_id:
-            cls.purchase_journal.write({
-                "refund_sequence": True,
-                "refund_sequence_id": cls.env["ir.sequence"].create({
-                    "name": "NC Compras Prueba 89944",
-                    "code": "l10n.ve.exchange.purchase.refund.test",
-                    "company_id": cls.company.id,
-                    "prefix": "NCPROV/%(year)s/",
-                    "padding": 4,
-                }).id,
-            })
+        # The vendor exchange credit note needs the purchase journal's credit note sequence. Always use
+        # our own: the journal may already have one, with another prefix, depending on the modules.
+        cls.purchase_journal.write({
+            "refund_sequence": True,
+            "refund_sequence_id": cls.env["ir.sequence"].create({
+                "name": "NC Compras Prueba 89944",
+                "code": "l10n.ve.exchange.purchase.refund.test",
+                "company_id": cls.company.id,
+                "prefix": "NCPROV/%(year)s/",
+                "padding": 4,
+            }).id,
+        })
         # La ND de diferencial de proveedor va al diario de compras «Débito», numerada con su secuencia
         # propia de diferencial (como en clientes) y con su secuencia de NC para la reversión; nunca al
         # diario de compras de la factura.

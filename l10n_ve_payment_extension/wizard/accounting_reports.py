@@ -184,9 +184,14 @@ class WizardAccountingReports(models.TransientModel):
         domain = self._get_retention_domain()
         retention_ids = retention.search(domain)
 
-        return retention_ids.mapped("retention_line_ids").filtered(
+        lines = retention_ids.mapped("retention_line_ids").filtered(
             lambda line: line.move_id and line.move_id.state != "cancel"
         )
+        # Las filas RET y el total de retenciones del resumen salen de estas
+        # líneas, que no pasan por _get_domain(): se segmentan con el mismo hook
+        # que usa el libro de compras (p. ej. flujo estándar/operativo).
+        allowed_moves = self._filter_retention_moves(lines.mapped("move_id"))
+        return lines.filtered(lambda line: line.move_id in allowed_moves)
 
     def _get_purchase_book_field_groups(self):
         purchase_groups = super()._get_purchase_book_field_groups() 
@@ -233,6 +238,11 @@ class WizardAccountingReports(models.TransientModel):
             domain = self._get_retention_domain()
             retention_ids = retention.search(domain)
             moves = retention_ids.mapped("retention_line_ids.move_id")
+            # Las facturas que entran por su retención no pasan por
+            # _get_domain(), donde los módulos que segmentan el libro (p. ej.
+            # binaural_operative por flujo estándar/operativo) aplican su
+            # filtro. Se pasan por el mismo hook para no saltarse esa segmentación.
+            moves = self._filter_retention_moves(moves)
             res_moves |= moves
 
         return res_moves

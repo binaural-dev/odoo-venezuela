@@ -262,7 +262,7 @@ Cuando un documento con `manually_set_rate` activo se crea o modifica con una `f
 
 ### Requirement: Precio y subtotal en moneda alterna por línea
 
-Cada línea de asiento (`account.move.line`) DEBE (MUST) calcular `foreign_price` según la moneda del documento: si es la moneda de la compañía, `price_unit * foreign_inverse_rate`; si es la moneda alterna, el propio `price_unit`; si es una tercera moneda, la conversión vía `_convert` a la fecha de la factura. A partir de `foreign_price` DEBE (MUST) calcular `foreign_subtotal` y `foreign_price_total` aplicando descuento, cantidad e impuestos (`compute_all` en la moneda alterna).
+Cada línea de asiento (`account.move.line`) DEBE (MUST) calcular `foreign_price` según la moneda del documento: si es la moneda alterna, el propio `price_unit`; en cualquier otra, la conversión de `price_unit` a la moneda alterna a la fecha de la factura (`res.currency._l10n_ve_foreign_price`). `foreign_price` DEBE (MUST) guardarse sin redondear, igual que `price_unit` en Odoo 19: la precisión «Foreign Product Price» solo fija los decimales que se muestran (`min_display_digits`). A partir de `foreign_price` DEBE (MUST) calcular `foreign_subtotal` y `foreign_price_total` aplicando descuento, cantidad e impuestos (`account.tax._l10n_ve_foreign_amounts`, `compute_all` en la moneda alterna).
 
 #### Scenario: Línea en moneda de la compañía
 
@@ -274,9 +274,21 @@ Cada línea de asiento (`account.move.line`) DEBE (MUST) calcular `foreign_price
 - **WHEN** la moneda del documento es la moneda alterna de la compañía
 - **THEN** `foreign_price` es igual a `price_unit` sin conversión
 
+#### Scenario: La precisión «Foreign Product Price» no cambia los montos
+
+- **GIVEN** «Foreign Product Price» en 2 y una factura en Bs de 1.000 unidades a 9.520,00 Bs con tasa 849,564
+- **WHEN** se calcula la línea
+- **THEN** `foreign_price` guarda 11,205747889… (se muestra 11,21) y `foreign_subtotal` es 11.205,75, el mismo valor que con cualquier otra precisión (`test_29`)
+
+#### Scenario: Duplicar una factura con el precio alterno redondeado
+
+- **GIVEN** una factura en Bs anterior al ticket 16962, con `foreign_price` 11,21
+- **WHEN** se duplica
+- **THEN** la copia recalcula `foreign_price`, mientras que su nota de crédito o de débito conserva 11,21
+
 ### Requirement: Débito y crédito alterno por apunte contable
 
-Cada apunte DEBE (MUST) calcular `foreign_debit`/`foreign_credit` (y su `foreign_balance` derivado) según la jerarquía de `_get_foreign_value`, evaluada en este orden: (1) líneas `payment_term`/`tax` usan `foreign_balance`; (2) líneas `line_section`/`line_note` valen 0; (3) el ajuste manual `foreign_debit_adjustment` y (4) el ajuste manual `foreign_credit_adjustment`; (5) líneas cuya moneda es la alterna **y** con `amount_currency` distinto de cero usan `amount_currency`; (6) asientos que no son facturas usan `_get_non_invoice_foreign_value`; (7) líneas `product`/`cogs` usan `foreign_subtotal` con el signo contable del documento; cualquier otro caso devuelve `None` y el apunte no se modifica. Los apuntes del diario de diferencia cambiaria de la compañía y los marcados con `not_foreign_recalculate` quedan excluidos del recálculo.
+Cada apunte DEBE (MUST) calcular `foreign_debit`/`foreign_credit` (y su `foreign_balance` derivado) según la jerarquía de `_get_foreign_value`, evaluada en este orden: (1) líneas `payment_term`/`tax` usan `foreign_balance`, salvo que la línea esté en la moneda alterna con `amount_currency` distinto de cero, que usan `amount_currency` (`_is_in_foreign_currency`), para que una factura en la moneda alterna tenga como montos alternos exactamente los suyos; (2) líneas `line_section`/`line_note` valen 0; (3) el ajuste manual `foreign_debit_adjustment` y (4) el ajuste manual `foreign_credit_adjustment`; (5) líneas cuya moneda es la alterna **y** con `amount_currency` distinto de cero usan `amount_currency`; (6) asientos que no son facturas usan `_get_non_invoice_foreign_value`; (7) líneas `product`/`cogs` usan `foreign_subtotal` con el signo contable del documento; cualquier otro caso devuelve `None` y el apunte no se modifica. Los apuntes del diario de diferencia cambiaria de la compañía y los marcados con `not_foreign_recalculate` quedan excluidos del recálculo.
 
 En asientos que no son facturas, `_get_non_invoice_foreign_value` DEBE (MUST) devolver, en este orden: el negativo de la suma de `amount_currency` de las líneas en moneda alterna cuando esa suma no es cero y existe exactamente una línea en moneda de la compañía; la conversión del balance a la moneda alterna a la fecha del apunte cuando la moneda de la línea no es la alterna; y en el resto de casos el balance multiplicado por `foreign_inverse_rate`.
 
@@ -511,9 +523,42 @@ Para toda factura en borrador, en cualquiera de los dos modos de redondeo, la ba
 - **WHEN** se publica la factura en cualquiera de los dos modos de redondeo
 - **THEN** ambas líneas registran la misma base (11,16 USD), el impuesto es 3,58 USD y `amount_total` es 25,90 USD (`test_33`)
 
+### Requirement: Las órdenes de venta y compra con impuesto incluido usan la regla de la factura
+
+Las líneas de `sale.order.line` y `purchase.order.line` cuyos impuestos sean todos porcentuales, con precio incluido y sin `include_base_amount` DEBEN (MUST) calcular base e impuesto con la misma regla que la factura (`account.tax._l10n_ve_price_included_split`): base = precio incluido / (1 + tasa) redondeada, e impuesto = precio incluido redondeado − base. Se aplica en `account.tax._round_base_lines_tax_details`, así que cubre los montos de la orden, su `tax_totals` y su resumen en moneda alterna. Las líneas con montos de impuesto manuales o con impuesto de cargo revertido conservan el cálculo del núcleo.
+
+#### Scenario: Orden en USD con IVA 16 % incluido
+
+- **GIVEN** una orden en USD de 3,5 unidades a 0,117707… USD con IVA 16 % incluido
+- **WHEN** se calculan sus montos y luego se factura
+- **THEN** la orden muestra base 0,36, IVA 0,05 y total 0,41, lo mismo que su factura (el núcleo daba 0,35 + 0,06) (`test_10` de `l10n_ve_sale`)
+
+### Requirement: La orden y su factura calculan los montos con la misma regla
+
+Las líneas de documento (orden de venta, orden de compra y factura) DEBEN (MUST) calcular los montos en moneda de la compañía desde la base redondeada en la moneda del documento convertida con la tasa de la factura, y el impuesto sobre esa base convertida (`account.tax._apply_tax_on_company_base`). El resumen en moneda alterna de una orden y de una factura sin guardar DEBE (MUST) coincidir con el de la factura publicada.
+
+#### Scenario: Orden facturada
+
+- **WHEN** una orden en VEF, USD o EUR se factura, con IVA incluido o excluido y redondeo por línea o global
+- **THEN** la base, el IVA y el total en moneda de la compañía y alterna de la orden coinciden con los de su factura (`test_11` y `test_14` de `l10n_ve_sale`)
+
+#### Scenario: Factura sin guardar
+
+- **WHEN** se edita una factura en el formulario sin guardarla
+- **THEN** `tax_totals` muestra los mismos montos alternos que tendrá al guardarse (`test_13`)
+
+### Requirement: Impuesto alterno que redondea a cero
+
+En una factura en la moneda alterna, el apunte de impuesto DEBE (MUST) llevar en moneda alterna su propio `amount_currency`. En las demás monedas, con redondeo por línea, cuando el cálculo alterno de un apunte de impuesto da cero, se toma la conversión del impuesto en moneda de la compañía; `tax_totals` DEBE (MUST) mostrar el mismo valor.
+
+#### Scenario: Factura en USD con impuesto de céntimos
+
+- **WHEN** el IVA de una factura en USD redondea a 0,00 USD y su equivalente en VEF no es cero
+- **THEN** el apunte de impuesto registra 0,00 en moneda alterna (`test_14`)
+
 ### Requirement: base_amount por grupo de impuesto coincide con el balance real
 
-Cuando una factura (`account.move`, `out_invoice`/`in_invoice`/`out_refund`/`in_refund`) tiene dos o más grupos de impuesto (`account.tax.group`) distintos, `_fix_base_amount_for_multi_currency` DEBE (MUST) reportar en `tax_totals` un `base_amount` (moneda de la compañía) por cada `tax_group` que coincida, al céntimo, con la suma real del `balance` de las líneas de producto (`account.move.line`, `display_type='product'`) que pagan ese impuesto -- directamente o, para un impuesto tipo 'group', a través de sus `children_tax_ids`.
+Cuando una factura (`account.move`, `out_invoice`/`in_invoice`/`out_refund`/`in_refund`) tiene dos o más grupos de impuesto (`account.tax.group`) distintos, el sistema DEBE (MUST) reportar en `tax_totals` un `base_amount` (moneda de la compañía) por cada `tax_group` que coincida, al céntimo, con la suma real del `balance` de las líneas de producto (`account.move.line`, `display_type='product'`) que pagan ese impuesto -- directamente o, para un impuesto tipo 'group', a través de sus `children_tax_ids`.
 
 Esto aplica a TODOS los grupos por igual, incluido el último: ningún grupo se calcula como "el remanente" del resto (`subtotal['base_amount']` menos la suma de los demás grupos). Esa resta, usada en una versión anterior de este fix, arrastra a un grupo cualquier balance que no pertenezca a NINGÚN grupo (una línea sin impuesto, posible con `unique_tax` desactivado) y descuenta dos veces el balance de una línea que sí pertenece a DOS grupos distintos (impuesto legítimo: la misma base paga dos impuestos, cada grupo debe reportarla completa, no repartida). Como respaldo defensivo, si no se pueden identificar las líneas propias de un grupo puntual (`tg_lines` vacío, setup de impuestos exótico), el sistema recurre al reparto proporcional del diferencial agregado solo para ese grupo.
 
@@ -1556,3 +1601,53 @@ diferencial por nota de débito/crédito (`l10n_ve_exchange_difference`).
 - **WHEN** se concilian y el widget valora el pago a la fecha mayor
 - **THEN** los VEF cuadran exactos y no se crea asiento nativo
 - **AND** se crea un asiento solo alterno por la diferencia de 0,85 USD y el alterno de la cuenta por cobrar queda en 0,00
+
+### Requirement: Pagar toda la deuda en moneda de la compañía salda también la deuda en divisa
+
+Cuando un pago en la moneda de la compañía cubre todo lo que una factura en divisa debe en esa moneda, a la tasa de la propia factura, la conciliación DEBE (MUST) saldar también todo lo que la factura debe en su moneda, aunque los dos saldos no se conviertan entre sí por el redondeo por línea (ticket 17315). Con otra tasa, o si el pago no cubre todo el saldo, DEBE (MUST) aplicarse la conversión nativa.
+
+#### Scenario: Dos líneas redondeadas por línea
+
+- **WHEN** una factura en USD por 4,00 debe 3.791,06 Bs a la tasa 950,0484 y se pagan 3.791,06 Bs a esa tasa
+- **THEN** la factura queda pagada, sin saldo en Bs ni en USD
+- **AND** el sistema DEBE (MUST) dejar en cero el diferencial cambiario en la moneda de la compañía y en la de la factura
+- **AND** el sistema DEBE (MUST) publicar un asiento que solo mueve la moneda alterna, para cerrar la diferencia de 0,01 entre el monto alterno de la factura (4,00) y el del pago (3,99), aunque la moneda alterna sea la misma de la factura
+
+### Requirement: Impuesto fijo expresado en moneda de la compañía
+
+En compañías con país fiscal Venezuela, el monto de un impuesto de tipo fijo SHALL interpretarse en la moneda de la compañía y convertirse con la tasa del documento, tanto a la moneda del documento como a la moneda alterna. La línea de impuesto en moneda de la compañía SHALL conservar el monto exacto (cantidad × monto del impuesto), salvo que el usuario haya escrito a mano el monto en la moneda del documento.
+
+#### Scenario: Factura en moneda extranjera
+
+- **GIVEN** una compañía en VEF con moneda alterna USD, tasas USD 500 y EUR 600, y un impuesto fijo de 100 Bs
+- **WHEN** se factura una cantidad de 10 en EUR
+- **THEN** el impuesto fijo es 1,67 EUR, 1.000,00 VEF y 2,00 USD, y el asiento cuadra en las dos monedas (`test_third_currency_invoice`)
+
+#### Scenario: Factura en la moneda de la compañía
+
+- **WHEN** la misma factura se hace en VEF
+- **THEN** el impuesto fijo es 1.000,00 VEF y 2,00 USD (`test_company_currency_invoice`)
+
+### Requirement: El total en moneda de la compañía es la suma de sus montos
+
+El total de una orden y de una factura en moneda extranjera en moneda de la compañía DEBE (MUST) ser la suma de las bases convertidas a la tasa más el impuesto calculado sobre esas bases, redondeado según `tax_calculation_rounding_method`. NO se exige que coincida con el total en moneda extranjera multiplicado por la tasa, y NO DEBE (MUST NOT) ajustarse ningún monto para forzar esa coincidencia.
+
+#### Scenario: Total en divisa por la tasa
+
+- **WHEN** una factura en USD tiene las líneas 3 × 33,33 y 1,5 × 7,77, IVA 16 % no incluido, redondeo por línea y tasa 950,0484
+- **THEN** la base es 106.072,90 Bs, el IVA 16.971,66 Bs y el total 123.044,56 Bs, igual en la orden, la factura y el asiento
+- **AND** el total en USD (129,52) por la tasa da 123.050,27 Bs: los 5,71 Bs vienen de redondear el IVA en USD (17,864 a 17,87) y no son un error
+
+### Requirement: Impuesto fijo igual en la orden y en su factura
+
+El impuesto fijo en moneda de la compañía de una orden en otra moneda DEBE (MUST) salir de la cantidad por el monto fijo, igual que el apunte de la factura. NO DEBE (MUST NOT) obtenerse convirtiendo el monto ya redondeado en la moneda del documento. El asiento DEBE (MUST) seguir aplicando `account.move._l10n_ve_keep_fixed_tax_amounts` en `_sync_tax_lines`.
+
+#### Scenario: Orden en USD con impuesto fijo
+
+- **WHEN** una orden en USD de 7 unidades con un impuesto fijo de 100 Bs se factura a la tasa 950,0484, con redondeo por línea o global
+- **THEN** la orden y la factura muestran 700,00 Bs de impuesto fijo, y no 703,04 (`test_order_company_amounts_match_invoice_with_cents`)
+
+#### Scenario: Editar un borrador
+
+- **WHEN** se edita una factura en borrador en otra moneda con un impuesto fijo
+- **THEN** el apunte conserva el monto exacto en moneda de la compañía (`test_draft_edit_keeps_exact_amount`)

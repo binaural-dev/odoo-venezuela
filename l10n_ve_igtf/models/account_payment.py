@@ -44,6 +44,8 @@ class AccountPaymentAndIgtf(models.Model):
 
     payment_from_wizard = fields.Boolean()
 
+    journal_is_igtf = fields.Boolean(related="journal_id.is_igtf")
+
     destination_account_id_domain = fields.Char(
         compute="_compute_destination_account_id_domain"
     )
@@ -77,6 +79,28 @@ class AccountPaymentAndIgtf(models.Model):
             vals["keep_alter_value_vef"] = bool(is_advance) and vef and company.revalorize_alter_mode != "inactive"
         return super().create(vals_list)
 
+    def copy_data(self, default=None):
+        """A duplicate on an IGTF journal is a new payment, so it must be an advance.
+
+        Without an advance account for the contact the duplicate is left as the original,
+        so duplicating never fails because of it.
+        """
+        default = dict(default or {})
+        vals_list = super().copy_data(default=default)
+        if "is_advance_payment" in default:
+            return vals_list
+        for payment, vals in zip(self, vals_list):
+            journal = self.env["account.journal"].browse(vals.get("journal_id"))
+            if payment.is_advance_payment or not journal.is_igtf:
+                continue
+            is_customer = payment.partner_type == "customer"
+            if not payment.partner_id._get_advance_account(is_customer, payment.company_id):
+                continue
+            vals["is_advance_payment"] = True
+            # Let the compute pick the advance account instead of copying the current one
+            vals.pop("destination_account_id", None)
+        return vals_list
+
     @api.onchange('currency_id','date')
     def _onchange_keep_alter_value_vef(self):
         for rec in self:
@@ -92,20 +116,19 @@ class AccountPaymentAndIgtf(models.Model):
 
     @api.onchange('journal_id','is_advance_payment')
     def _onchange_journal_id(self):
-       for rec in self:
-            if rec.partner_id and rec.journal_id and rec.destination_account_id:
-               
-                if rec.journal_id and rec.journal_id.is_igtf and rec.is_advance_payment:
-                    if rec.destination_account_id and not rec.destination_account_id.is_advance_account:
-                        raise UserError(
-                            _(
-                                "The selected journal is configured for IGTF, so the destination account must be is_advance_account"
-                            )) 
-                if rec.journal_id and rec.journal_id.is_igtf and not rec.is_advance_payment:
-                    raise UserError(
-                            _(
-                                "The selected journal is configured for IGTF, must be is_advance_payment"
-                            )) 
+        """A payment typed in with an IGTF journal can only be an advance, so mark it instead of
+        rejecting it. This is an onchange on purpose: the register payment wizard creates regular
+        (non advance) payments with IGTF journals and must keep doing so.
+        """
+        for rec in self:
+            if not rec.journal_id.is_igtf:
+                continue
+            rec.is_advance_payment = True
+            if rec.partner_id and rec.destination_account_id and not rec.destination_account_id.is_advance_account:
+                raise UserError(_(
+                    "The selected journal is configured for IGTF, so the payment must be an advance. "
+                    "Set an advance account on the contact or in the accounting settings."
+                ))
 
 
     @api.depends(
