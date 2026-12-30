@@ -316,9 +316,8 @@ class PosConfig(models.Model):
         hand of the PoS source location (``amount_to_zero``).
 
         Called by the PoS before the payment screen, so the order is blocked
-        before anything is printed on the fiscal machine. On hand, not free
-        quantity: what other confirmed orders reserved does not block, the
-        order being sold has priority.
+        before anything is printed on the fiscal machine. The quantity to
+        compare with comes from ``_get_stock_check_quantities``.
 
         :param dict qty_by_product: ``{product_id: quantity}`` of the order.
         :return: list of ``{"name", "requested", "available"}``.
@@ -341,15 +340,28 @@ class PosConfig(models.Model):
             .with_context(location=location.id)
             .filtered("is_storable")
         )
+        available = self._get_stock_check_quantities(products)
         return [
             {
                 "name": product.display_name,
                 "requested": qty_by_product[product.id],
-                "available": product.qty_available,
+                "available": available[product.id],
             }
             for product in products
-            if product.uom_id.compare(qty_by_product[product.id], product.qty_available) > 0
+            if product.uom_id.compare(qty_by_product[product.id], available[product.id]) > 0
         ]
+
+    def _get_stock_check_quantities(self, products):
+        """Quantity of each product the PoS can sell. On hand, not free
+        quantity: what other confirmed orders reserved does not block, the
+        order being sold has priority.
+
+        :param products: storable products, with the source location of the
+            PoS in the context.
+        :return: dict ``{product_id: quantity}``.
+        """
+        self.ensure_one()
+        return {product.id: product.qty_available for product in products}
 
     @api.model
     def _l10n_ve_set_default_pos_partner_load_limit(self):
