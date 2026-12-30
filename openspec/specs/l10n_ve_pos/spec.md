@@ -466,12 +466,36 @@ En un reembolso, la pantalla de pago DEBE (MUST) ofrecer el botón «Ver Pagos d
 
 ### Requirement: Botón de reembolso total en la pantalla de órdenes
 
-La pantalla de tickets DEBE (MUST) incluir el botón "Reembolso total", que fija como cantidad a reembolsar de cada línea la cantidad aún reembolsable (`qty - refundedQty`), omitiendo las líneas ya vinculadas a una orden de reembolso destino y las que no tienen cantidad reembolsable. Si la orden cobrada no tiene línea seleccionada, el botón DEBE (MUST) seleccionar la primera, para que el core cree el reembolso de una orden de un solo producto.
+La pantalla de tickets DEBE (MUST) incluir el botón "Reembolso total", que fija como cantidad a reembolsar de cada línea la cantidad aún reembolsable (`qty - refundedQty`), omitiendo las líneas ya vinculadas a una orden de reembolso destino y las que no tienen cantidad reembolsable. Si la orden cobrada no tiene línea seleccionada, o la seleccionada ya no está en la orden (sus líneas se recargaron con otros id al completarla desde el backend), tanto el botón "Reembolso total" como "Reembolso" DEBEN (MUST) seleccionar la primera, para que el core cree el reembolso de una orden de un solo producto y no falle al leer la línea. Una orden sin cobrar no cambia su línea seleccionada.
 
 #### Scenario: Orden parcialmente reembolsada
 
 - **WHEN** el cajero pulsa "Reembolso total" sobre una orden con una línea ya parcialmente reembolsada
 - **THEN** esa línea queda marcada con la cantidad restante por reembolsar y las demás con su cantidad completa
+
+#### Scenario: Orden completada desde el backend
+
+- **WHEN** una orden falló al validar en el PdV, se completó desde el backend y el cajero pulsa "Reembolso total" y "Reembolso"
+- **THEN** se abre el reembolso con sus líneas, sin error
+
+### Requirement: No se cobra un producto con seguimiento sin su número de serie o lote
+
+Al pulsar "Pago", o al validar con el pago rápido, el PdV DEBE (MUST) impedir cobrar una orden con líneas de productos con seguimiento por serie o lote sin sus números completos, y mostrar «Faltan números de serie o lote» con esos productos. El núcleo de 20 solo pregunta si se quiere continuar. Las líneas de reembolso quedan fuera, porque la venta original pudo hacerse sin número, y no se exige nada si el tipo de operación de la caja no usa lotes ni series.
+
+#### Scenario: Producto con serie sin número
+
+- **WHEN** la orden lleva un producto con número de serie sin indicarlo y el cajero pulsa "Pago"
+- **THEN** se muestra el aviso con el producto y no se abre la pantalla de pago
+
+#### Scenario: Reembolso de una venta sin número
+
+- **WHEN** se reembolsa una línea vendida sin número de serie
+- **THEN** el PdV pasa al pago
+
+#### Scenario: Tipo de operación sin lotes
+
+- **WHEN** el tipo de operación de la caja no crea ni usa lotes o series
+- **THEN** el PdV pasa al pago sin pedir números
 
 ### Requirement: «Identificar cliente» exige el cliente
 
