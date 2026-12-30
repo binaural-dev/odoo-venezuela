@@ -4,20 +4,21 @@ from odoo.addons.l10n_ve_invoice_digital.services.tfhka_service_base import Tfhk
 from odoo import fields, Command
 from odoo.tests import TransactionCase, tagged
 from odoo.tools.misc import file_path
+from odoo.addons.l10n_ve_invoice.tests.common import ForeignRateTransactionCase
+from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 from datetime import datetime, timedelta
 import logging
 import runpy
 import tracemalloc
 import requests
-from types import SimpleNamespace
 
 from .common import seed_daily_rates
 
 _logger = logging.getLogger(__name__)
 
 @tagged("post_install", "-at_install", "l10n_ve_invoice_digital", "invoice_digital") 
-class TestAccountMoveApiCalls(TransactionCase):
+class TestAccountMoveApiCalls(ForeignRateTransactionCase):
 
     def setUp(self):
         super().setUp()
@@ -195,6 +196,7 @@ class TestAccountMoveApiCalls(TransactionCase):
             'name': 'Cliente Prueba',
             'vat': 'J12345678',
             'prefix_vat': 'J',
+            'is_company': True,
             'country_id': self.env.ref('base.ve').id,
             'phone': '04141234567',
             'email': 'cliente@prueba.com',
@@ -345,6 +347,7 @@ class TestAccountMoveApiCalls(TransactionCase):
             "UPDATE res_company SET currency_id = %s WHERE id = %s",
             (currency.id, company.id),
         )
+        self.env.transaction.invalidate_ormcache("stable")
         company.invalidate_recordset(["currency_id"])
         self.env.cr.execute("UPDATE product_pricelist SET currency_id = %s", (currency.id,))
         self.env["product.pricelist"].search([]).invalidate_recordset(["currency_id"])
@@ -1189,6 +1192,7 @@ class TestAccountMoveApiCalls(TransactionCase):
             'name': 'Sin Email',
             'vat': 'G12345679',
             'prefix_vat': 'G',
+            'is_company': True,
             'country_id': self.env.ref('base.ve').id,
             'phone': '04141234567',
             'street': 'Calle',
@@ -3616,7 +3620,12 @@ class TestAccountMoveApiCalls(TransactionCase):
         inv.show_payment_box = True
         pay = self._create_payment(amount=100)
         inv.invoice_payments_widget = {"content": [{"account_payment_id": pay.id}]}
-        totals, _foreign = self.env['tfhka.document.service']._prepare_totals(inv)
+        # El pago solo está simulado en el widget: no hay nada conciliado que
+        # cuadrar. Ese control se prueba en test_190b y siguientes.
+        service = self.env['tfhka.document.service']
+        with patch.object(type(service), "_check_payment_forms_total") as check_total:
+            totals, _foreign = service._prepare_totals(inv)
+        check_total.assert_called_once()
         self.assertIn("formasPago", totals)
         self.assertEqual(totals["formasPago"][0]["forma"], code)
 
@@ -4257,6 +4266,7 @@ class TestAccountMoveSequenceValidation(TransactionCase):
             "name": "Cliente Test",
             "vat": "J12345678",
             "prefix_vat": "J",
+            "is_company": True,
             "country_id": self.env.ref("base.ve").id,
             "phone": "04141234567",
             "email": "test@test.com",
@@ -4506,6 +4516,7 @@ class TestAccountMovePaymentModeRequired(TransactionCase):
             "name": "Cliente Test",
             "vat": "J12345678",
             "prefix_vat": "J",
+            "is_company": True,
             "country_id": self.env.ref("base.ve").id,
             "phone": "04141234567",
             "email": "test@test.com",

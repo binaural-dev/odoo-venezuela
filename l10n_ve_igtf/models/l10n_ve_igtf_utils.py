@@ -79,10 +79,7 @@ class IGTFUtils(models.AbstractModel):
                 company=company.display_name,
             ))
         if need_account:
-            account = (
-                partner.default_advance_customer_account_id if is_customer
-                else partner.default_advance_supplier_account_id
-            )
+            account = partner._get_advance_account(is_customer, company)
             if not account:
                 missing.append(_(
                     "the %(kind)s advance account of %(partner)s (partner form)",

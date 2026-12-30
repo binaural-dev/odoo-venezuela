@@ -4,6 +4,10 @@ from odoo.tools import SQL
 
 # Integra 16 tiene varios campos con readonly=True, revisar para migrar
 
+# Customers the PoS loads up front (point_of_sale.limited_customer_count). Odoo ships 100,
+# which leaves out most of the customers of a store with a real customer base.
+L10N_VE_LIMIT_LOAD_PARTNER = 5000
+
 
 class PosConfig(models.Model):
     _inherit = "pos.config"
@@ -41,22 +45,59 @@ class PosConfig(models.Model):
         default=False,
         help="Allow creating products from the PoS screen",
     )
+    require_zero_change = fields.Boolean(
+        string="Require Zero Change to Validate",
+        help="When enabled, the Validate button in Point of Sale is only enabled "
+        "when the order has zero remaining due and zero pending change.",
+    )
+
+    @api.model
+    def _load_pos_data_fields(self, config):
+        """Keep the core contract (empty list = every field).
+
+        If another module returns an explicit list, ``require_zero_change`` is
+        appended so the PoS always receives it; otherwise the frontend would
+        read it as undefined and silently allow validating with pending change.
+        """
+        fields_list = super()._load_pos_data_fields(config)
+        if fields_list and "require_zero_change" not in fields_list:
+            fields_list = list(fields_list) + ["require_zero_change"]
+        return fields_list
 
     @api.depends("foreign_currency_id", "foreign_inverse_rate", "foreign_rate")
     def _compute_rate(self):
         """
         Compute the rate of the pos using the compute_rate method of the res.currency.rate model.
+
+        With an active session, the rate is the one of the session's day (the
+        day it was opened, ``pos.session.foreign_rate_date``) until it closes,
+        even after midnight: a session never works with the rate of another
+        day. ``current_session_id`` is not searchable, so it can't be a
+        dependency: the session invalidates these fields when it stores its
+        day (``pos.session._set_opening_rate``).
         """
-        rate = self.env["res.currency.rate"]
         for config in self:
-            # La caja puede abrirse sin tasa del día (la conversión devuelve 0.0):
-            # este compute no debe bloquear la vista de la configuración.
-            rate_values = rate.compute_rate(
-                config.foreign_currency_id.id,
-                fields.Date.context_today(config),
-                raise_if_not_found=False,
+            # Sin tasa (caja sin sesión, aún sin la tasa del día) la conversión
+            # devuelve 0.0: este compute no debe bloquear la vista de la
+            # configuración. Lo que no abre sin tasa es la sesión.
+            rate_values = (
+                self.env["res.currency.rate"]
+                .with_company(config.company_id)
+                .compute_rate(
+                    config.foreign_currency_id.id,
+                    config._get_pos_rate_date(),
+                    raise_if_not_found=False,
+                )
             )
             config.update(rate_values)
+
+    def _get_pos_rate_date(self):
+        """Día de la tasa de la caja: el de su sesión activa (fijado al abrirla)
+        o, sin sesión, el día del usuario. Los módulos que convierten montos de
+        la caja con la tasa nativa de Odoo deben usar este día, no el de hoy."""
+        self.ensure_one()
+        session = self.current_session_id
+        return session._get_rate_date() if session else fields.Date.context_today(self)
 
     # ---------------------------------------------------------------
     # POS-scoped currency conversion
@@ -207,7 +248,10 @@ class PosConfig(models.Model):
         method with both cross journals set for one of its foreign currencies
         will need the accounts listed by
         ``pos.session._get_cross_move_missing_accounts`` (on opening, with the
-        foreign cash drawer's opening difference, and on closing). Without them
+        foreign cash drawer's opening difference, and on closing). The cash of
+        a currency with its own cash journal does not cross, but it needs the
+        accounts of that journal
+        (``pos.session._get_foreign_cash_journal_missing_accounts``). Without them
         the cross move used to be built with a NULL ``account_id`` and the
         opening crashed on ``account_move_line_check_accountable_required_fields``.
         """
@@ -219,16 +263,19 @@ class PosConfig(models.Model):
             f"- {method.name} ({setting.currency_id.name}) → {account}"
             for method in self.payment_method_ids
             for setting in method.currency_setting_ids
-            if session._is_cross_move_eligible(method, setting.currency_id)
-            for account in session._get_cross_move_missing_accounts(
-                method, setting.currency_id
+            for account in (
+                session._get_cross_move_missing_accounts(method, setting.currency_id)
+                if session._is_cross_move_eligible(method, setting.currency_id)
+                else session._get_foreign_cash_journal_missing_accounts(
+                    method, setting.currency_id
+                )
             )
         ]
         if missing:
             raise ValidationError(
                 _(
-                    "The session cannot be opened: the cross move of these "
-                    "payment methods needs accounts that are not set:\n%(accounts)s\n"
+                    "The session cannot be opened: the journals of these payment "
+                    "methods and currencies need accounts that are not set:\n%(accounts)s\n"
                     "Set them in Accounting > Configuration > Journals.",
                     accounts="\n".join(missing),
                 )
@@ -303,3 +350,25 @@ class PosConfig(models.Model):
             for product in products
             if product.uom_id.compare(qty_by_product[product.id], product.qty_available) > 0
         ]
+
+    @api.model
+    def _l10n_ve_set_default_pos_partner_load_limit(self):
+        """Raise point_of_sale.limited_customer_count to L10N_VE_LIMIT_LOAD_PARTNER.
+
+        Odoo sets the parameter to 100 when point_of_sale is installed
+        (pos.config._set_default_pos_load_limit) and the PoS only loads that many customers,
+        ordered by number of orders: the rest cannot be picked at the register until they are
+        searched for. A value already at or above the limit is kept, so an instance where the
+        parameter was raised by hand does not go down. A missing or non-numeric value is
+        treated as 0, as Odoo would fall back to 100 for it.
+
+        Runs once per database: on install (data/ir_config_parameter_data.xml, noupdate) or on
+        the upgrade to 19.0.1.32.0 (migrations/19.0.1.32.0). After that, the parameter is the
+        administrator's: updates of the module do not touch it again.
+        """
+        param_model = self.env["ir.config_parameter"]
+        current = param_model.get_int("point_of_sale.limited_customer_count")
+        if current < L10N_VE_LIMIT_LOAD_PARTNER:
+            param_model.set_int(
+                "point_of_sale.limited_customer_count", L10N_VE_LIMIT_LOAD_PARTNER
+            )

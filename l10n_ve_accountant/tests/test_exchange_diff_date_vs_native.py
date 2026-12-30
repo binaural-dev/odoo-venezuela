@@ -113,9 +113,12 @@ class TestExchangeDiffDateVsNative(ForeignExchangeDiffMixin, TransactionCase):
             self.assertEqual([r[:3] for r in native], [r[:3] for r in alt])
             self.assertFalse(any(r[3] for r in alt), "alterno no debe inyectar montos en factura USD")
             for (pay_date, exch_date, *_rest) in native:
-                # without a lock, the entry carries the reconciliation date (the payment's),
-                # even if reconciled again on another day
-                self.assertEqual(exch_date, pay_date, f"re-conciliacion {redo}")
+                if redo is None:
+                    self.assertEqual(exch_date, pay_date)
+                else:
+                    # the native entry is core's: it follows `journal.accounting_date`
+                    with freeze_time(f"{redo} 12:00:00"):
+                        self.assertEqual(exch_date, self._core_date(pay_date), f"re-conciliacion {redo}")
 
     def test_alt_standalone_entry_dated_like_native(self):
         """Bs invoice paid in USD: the alternate (standalone) entry carries the
@@ -174,6 +177,11 @@ class TestExchangeDiffDateVsNative(ForeignExchangeDiffMixin, TransactionCase):
     def test_alt_exchange_date_respects_lock_date(self):
         """Con fecha de bloqueo, la regla del diario empuja la fecha fuera del
         periodo bloqueado (igual que lo haria para el asiento nativo)."""
+        # el bloqueo duro exige que no queden borradores en el periodo; segun los
+        # modulos instalados la base puede traer alguno de sus datos
+        self.env["account.move"].search(
+            [("company_id", "=", self.company.id), ("state", "=", "draft")]
+        ).unlink()
         self.company.hard_lock_date = date(2026, 9, 30)
         debit, credit = self._fake_lines(date(2026, 9, 3), date(2026, 9, 1))
         with freeze_time("2026-10-27 12:00:00"):

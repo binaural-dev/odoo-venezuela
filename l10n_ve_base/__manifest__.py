@@ -7,9 +7,10 @@
     "author": "binaural-dev",
     "website": "https://binauraldev.com/",
     "category": "Technical",
-    "version": "20.0.1.0.6",
+    "version": "20.0.1.0.9",
     "depends": ["base", "web"],
     "auto_install": False,
+    "pre_init_hook": "pre_init_hook",
     "data": [
         "views/res_config_settings_views.xml",
         "views/ir_module_views.xml",

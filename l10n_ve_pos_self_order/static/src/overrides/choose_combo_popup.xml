@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <t t-name="l10n_ve_pos_self_order.ChooseComboPopup"
+       t-inherit="pos_self_order.ChooseComboPopup" t-inherit-mode="extension">
+        <xpath expr="//span[hasclass('combo-save')]" position="replace" mode="inner">
+            You save
+            <t t-out="this.selfOrder.formatMonetary(price_diff)"/>
+        </xpath>
+    </t>
+</templates>

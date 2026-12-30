@@ -8,3 +8,4 @@ from . import pos_payment_method
 from . import pos_payment_method_currency
 from . import res_config_settings
 from . import res_users
+from . import decimal_precision
