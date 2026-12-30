@@ -18,7 +18,7 @@ class AccountMoveLine(models.Model):
         is valued from the same unit price."""
         if self.display_type != "product" or not self.move_id._mf_foreign_unit_valued():
             return super()._set_foreign_amounts(discount)
-        self.foreign_subtotal, self.foreign_price_total = self.tax_ids._l10n_ve_foreign_amounts(
+        self.foreign_subtotal, self.foreign_price_total = self._get_foreign_taxes()._l10n_ve_foreign_amounts(
             self._mf_foreign_unit_price(), self.quantity, 0.0, self.foreign_currency_id,
             product=self.product_id, partner=self.partner_id, is_refund=self.is_refund,
         )
