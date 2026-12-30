@@ -30,6 +30,12 @@ class TestCustomerIvaRetentionNoSequence(RetentionTestCommon):
         invoice.generate_iva_retention = True
         return invoice
 
+    def _confirm(self, invoice):
+        """Confirm as the alert wizard does: a plain action_post() on a
+        customer document only opens the wizard and leaves it in draft."""
+        invoice.with_context(move_action_post_alert=True).action_post()
+        self.assertEqual(invoice.state, "posted")
+
     def _draft_retention(self, invoice):
         return invoice.retention_iva_line_ids.retention_id.filtered(
             lambda r: r.state != "cancel"
@@ -38,7 +44,7 @@ class TestCustomerIvaRetentionNoSequence(RetentionTestCommon):
     def test_01_customer_draft_has_no_number_and_keeps_sequence(self):
         before = self._sequence_next()
         invoice = self._customer_invoice()
-        invoice.action_post()
+        self._confirm(invoice)
         retention = self._draft_retention(invoice)
         self.assertEqual(len(retention), 1)
         self.assertEqual(retention.state, "draft")
@@ -49,13 +55,14 @@ class TestCustomerIvaRetentionNoSequence(RetentionTestCommon):
 
     def test_02_repost_does_not_duplicate_draft(self):
         invoice = self._customer_invoice()
-        invoice.action_post()
-        invoice.action_post()
+        self._confirm(invoice)
+        invoice.button_draft()
+        self._confirm(invoice)
         self.assertEqual(len(self._draft_retention(invoice)), 1)
 
     def test_03_draft_without_number_can_be_saved_in_form(self):
         invoice = self._customer_invoice()
-        invoice.action_post()
+        self._confirm(invoice)
         retention = self._draft_retention(invoice)
         with Form(retention, view=self.FORM) as form:
             form.date = retention.date
@@ -65,7 +72,7 @@ class TestCustomerIvaRetentionNoSequence(RetentionTestCommon):
     def test_04_post_requires_number_then_fills_invoice(self):
         before = self._sequence_next()
         invoice = self._customer_invoice()
-        invoice.action_post()
+        self._confirm(invoice)
         retention = self._draft_retention(invoice)
         # For customers the amount is typed in too (auto-fill is off by
         # default), so the only thing missing here is the voucher number.
@@ -103,8 +110,9 @@ class TestCustomerIvaRetentionNoSequence(RetentionTestCommon):
         )
         invoice.generate_islr_retention = True
         before = self.env["account.retention"].get_sequence_retention("islr").number_next_actual
-        invoice.with_context(move_action_post_alert=True).action_post()
-        invoice.action_post()
+        self._confirm(invoice)
+        invoice.button_draft()
+        self._confirm(invoice)
         retention = invoice.retention_islr_line_ids.retention_id.filtered(
             lambda r: r.state != "cancel"
         )
