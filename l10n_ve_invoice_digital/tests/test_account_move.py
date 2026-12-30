@@ -2,7 +2,7 @@ from odoo.exceptions import UserError, ValidationError, AccessError
 from odoo.addons.l10n_ve_invoice_digital.services.tfhka_client import TfhkaBusinessError
 from odoo.addons.l10n_ve_invoice_digital.services.tfhka_service_base import TfhkaDataError
 from odoo import fields, Command
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import Form, TransactionCase, tagged
 from unittest.mock import patch, MagicMock
 from datetime import datetime, timedelta
 import logging
@@ -2913,6 +2913,94 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
             service._get_affected_document_amount(foreign, {"document_currency": other_currency}),
             "11374.5",
         )
+
+    def _ves_invoice_of_50000(self, **kwargs):
+        # Factura de 50.000,00 + IVA 16 % = 58.000,00, sin digitalizar.
+        self._force_company_currency(self.company, self.currency_vef)
+        vals = {
+            "currency_id": self.currency_vef.id,
+            "foreign_currency_id": self.currency_usd.id,
+        }
+        vals.update(kwargs)
+        invoice = self._create_invoice(
+            products=[{"product_id": self.product.id, "price_unit": 50000, "tax_ids": [self.tax_iva16.id]}],
+            post_context={"move_action_post_alert": True},
+            **vals,
+        )
+        self.assertEqual(invoice.state, "posted")
+        return invoice
+
+    def _affected_amounts(self, invoice):
+        # montoFacturaAfectada de una NC parcial, una ND y la NC por el resto.
+        # La parcial queda en borrador para no descontar de la NC siguiente.
+        amounts = []
+        for price_unit, link, post in (
+            (100, {"move_type": "out_refund", "reversed_entry_id": invoice}, False),
+            (100, {"debit_origin_id": invoice}, True),
+            (50000, {"move_type": "out_refund", "reversed_entry_id": invoice}, True),
+        ):
+            note = self._create_invoice(
+                products=[{"product_id": self.product.id, "price_unit": price_unit, "tax_ids": [self.tax_iva16.id]}],
+                currency_id=invoice.currency_id.id,
+                foreign_currency_id=invoice.foreign_currency_id.id,
+                do_post=post,
+                post_context={"move_action_post_alert": True},
+                **link,
+            )
+            self.assertEqual(note.state, "posted" if post else "draft")
+            ident = self.env["tfhka.document.service"]._prepare_identification(note, "02", "145", "")
+            amounts.append(ident["montoFacturaAfectada"])
+        return amounts
+
+    def _pay_invoice(self, invoice, journal):
+        # Con Form, como en la pantalla: el IGTF del pago sale de los onchange.
+        with Form(self.env["account.payment.register"].with_context(
+            invoice.action_register_payment()["context"]
+        )) as form:
+            form.journal_id = journal
+        form.record.action_create_payments()
+
+    def test_169d_affected_amount_of_uncollected_ves_invoice(self):
+        # Ticket 17363: la nota mandaba 59.740,00 (58.000,00 x 1,03).
+        invoice = self._ves_invoice_of_50000()
+        self.assertEqual(invoice.payment_state, "not_paid")
+        self.assertEqual(self._affected_amounts(invoice), ["58000.0"] * 3)
+
+    def test_169e_affected_amount_of_ves_invoice_collected_in_ves(self):
+        invoice = self._ves_invoice_of_50000()
+        account = self.bank_journal_usd.inbound_payment_method_line_ids.payment_account_id[:1]
+        bank = self.env["account.journal"].create({
+            "name": "Banco VES",
+            "code": "BNKVE",
+            "type": "bank",
+            "company_id": self.company.id,
+            "default_account_id": account.id,
+        })
+        bank.inbound_payment_method_line_ids.payment_account_id = account
+        self._pay_invoice(invoice, bank)
+        self.assertIn(invoice.payment_state, ("paid", "in_payment"))
+        self.assertEqual(self._affected_amounts(invoice), ["58000.0"] * 3)
+
+    def test_169f_affected_amount_of_usd_invoice_without_igtf(self):
+        invoice = self._ves_invoice_of_50000(
+            currency_id=self.currency_usd.id, foreign_currency_id=self.currency_vef.id
+        )
+        self.assertEqual(self._affected_amounts(invoice), ["58000.0"] * 3)
+
+    def test_169g_affected_amount_keeps_collected_igtf(self):
+        # IGTF cobrado: la empresa es contribuyente especial y el cliente paga
+        # en divisa por un diario con IGTF.
+        self.company.write({
+            "taxpayer_type": "special",
+            "advance_customer_account_id": self.advance_cust_acc.id,
+        })
+        self.partner.default_advance_customer_account_id = self.advance_cust_acc
+        invoice = self._ves_invoice_of_50000(
+            currency_id=self.currency_usd.id, foreign_currency_id=self.currency_vef.id
+        )
+        self._pay_invoice(invoice, self.bank_journal_usd)
+        self.assertTrue(invoice.tax_totals["igtf"]["apply_igtf"])
+        self.assertEqual(self._affected_amounts(invoice), ["59740.0"] * 3)
 
     def test_170_prepare_identification_credit_note_ref_with_comma(self):
         inv = self._create_invoice(
