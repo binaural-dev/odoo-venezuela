@@ -67,18 +67,36 @@ class ResCompany(models.Model):
         ],
         default="free_form",
     )
+    # Habilita la acción "Generate TFHKA Digitalization Batch" en la lista de
+    # facturas (ver tfhka.batch.service). Apagado por defecto. Requiere
+    # digitalization_with_payment_tfhka: el lote encola directo y reserva el
+    # sequence_number de Odoo, que es el número que va a TFHKA solo en ese
+    # modo. write() lo apaga cuando se apaga ese modo o la facturación
+    # digital, y el servicio lo revalida antes de reservar.
+    batch_invoicing_tfhka = fields.Boolean(
+        string="Batch Invoicing",
+        default=False,
+        help="Allows grouping several posted invoices into a TFHKA digitalization "
+             "batch: reserves their numbering range via /AsignarNumeraciones and "
+             "marks them with esLote before they go through the digitalization "
+             "queue. Requires 'Digital invoicing with payment registration'.",
+    )
 
     @api.onchange("digitalization_with_payment_tfhka")
     def _onchange_digitalization_with_payment_tfhka(self):
         for company in self:
             if not company.digitalization_with_payment_tfhka:
                 company.payment_mode_tfhka = "credit"
+                company.batch_invoicing_tfhka = False
 
     def write(self, vals):
         if "digitalization_with_payment_tfhka" in vals and not vals[
             "digitalization_with_payment_tfhka"
         ]:
             vals["payment_mode_tfhka"] = "credit"
+            vals["batch_invoicing_tfhka"] = False
+        if "invoice_digital_tfhka" in vals and not vals["invoice_digital_tfhka"]:
+            vals["batch_invoicing_tfhka"] = False
         return super().write(vals)
 
     def generate_token_tfhka(self):

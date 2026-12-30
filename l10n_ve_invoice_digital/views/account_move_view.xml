@@ -90,8 +90,24 @@
                        decoration-primary="tfhka_digitalization_state == 'none'"
                        column_invisible="context.get('default_move_type') not in ('out_invoice', 'out_refund', 'out_receipt')"
                        optional="show"/>
+                <field name="tfhka_batch_ref"
+                       string="TFHKA Batch"
+                       column_invisible="context.get('default_move_type') not in ('out_invoice', 'out_refund', 'out_receipt')"
+                       optional="hide"/>
             </xpath>
         </field>
+    </record>
+
+    <!-- Digitalización por lotes TFHKA (ver tfhka.batch.service). El servicio
+         rechaza la acción si la compañía no tiene batch_invoicing_tfhka. -->
+    <record id="action_server_tfhka_create_batch" model="ir.actions.server">
+        <field name="name">Generate TFHKA Digitalization Batch</field>
+        <field name="model_id" ref="account.model_account_move"/>
+        <field name="binding_model_id" ref="account.model_account_move"/>
+        <field name="binding_view_types">list</field>
+        <field name="groups_id" eval="[(4, ref('account.group_account_invoice'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = records.action_tfhka_create_batch()</field>
     </record>
 
     <record id="view_account_invoice_filter_inherit_tfhka_digitalization" model="ir.ui.view">
