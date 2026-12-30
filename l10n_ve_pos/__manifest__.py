@@ -8,7 +8,7 @@
     "support": "contacto@binaural.dev",
     "category": "Point of Sale",
     "website": "https://binauraldev.com/",
-    "version": "19.0.1.28.1",
+    "version": "19.0.1.38.0",
     # any module necessary for this one to work correctly
     "depends": [
         "base",
@@ -18,17 +18,23 @@
         "l10n_ve_stock",
         "l10n_ve_location",
         "l10n_ve_accountant",
+        "l10n_ve_invoice",
+        "account_debit_note",
     ],
     # always loaded
     "data": [
         "security/ir.model.access.csv",
         "data/res_group.xml",
+        "data/ir_config_parameter_data.xml",
         "views/pos_payment_method.xml",
         "views/pos_order.xml",
+        "views/pos_order_debit_note.xml",
         "views/res_config_settings.xml",
         "views/pos_payment_views.xml",
+        "views/pos_session_views.xml",
         "views/res_partner_views.xml",
         "views/report_saledetails.xml",
+        "views/pos_order_report_views.xml",
         "security/res_group.xml",
         "wizard/payment_report.xml",
         "report/payment_report.xml",
@@ -41,6 +47,12 @@
             "l10n_ve_pos/static/src/**/**",
             "l10n_ve_pos/static/src/**/**/**/*",
             "l10n_ve_pos/static/src/overrides/models/payment_model.js",
+            # Al final: sus parches se apoyan en los de overrides/.
+            ("remove", "l10n_ve_pos/static/src/debit_note/**/*"),
+            "l10n_ve_pos/static/src/debit_note/**/*",
+        ],
+        "web.assets_tests": [
+            "l10n_ve_pos/static/tests/tours/**/*",
         ],
         "web.assets_unit_tests": [
             "l10n_ve_pos/static/tests/unit/**/*",

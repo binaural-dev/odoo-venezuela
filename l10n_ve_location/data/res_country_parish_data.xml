@@ -149,7 +149,7 @@
     </record>
 
     <record id="res_country_parish_20" model="res.country.parish">
-      <field name="name">Leóncio Mariches</field>
+      <field name="name">Leoncio Martínez</field>
       <field name="code">20</field>
       <field name="municipality_id" ref="res_country_municipality_194"/>
     </record>
@@ -4699,11 +4699,11 @@
     </record>
 
     <!--
-    651 VALMORE RODRIGUEZ 1
-    652 CRISTOBAL MENDOZA 1
-    653 CRUZ CARRILLO 1
-    654 CHIQUINQUIRA 1
-    655 MATRIZ 1
+    651 VALMORE RODRIGUEZ 289
+    652 CRISTOBAL MENDOZA 289
+    653 CRUZ CARRILLO 289
+    654 CHIQUINQUIRA 289
+    655 MATRIZ 289
     656 ALTAGRACIA 1
     657 ANTIMANO 1
     658 CANDELARIA 1
@@ -4716,31 +4716,31 @@
     <record id="res_country_parish_651" model="res.country.parish">
       <field name="name">Valmore Rodriguez</field>
       <field name="code">651</field>
-      <field name="municipality_id" ref="res_country_municipality_1"/>
+      <field name="municipality_id" ref="res_country_municipality_288"/>
     </record>
 
     <record id="res_country_parish_652" model="res.country.parish">
       <field name="name">Cristobal Mendoza</field>
       <field name="code">652</field>
-      <field name="municipality_id" ref="res_country_municipality_1"/>
+      <field name="municipality_id" ref="res_country_municipality_289"/>
     </record>
 
     <record id="res_country_parish_653" model="res.country.parish">
       <field name="name">Cruz Carrillo</field>
       <field name="code">653</field>
-      <field name="municipality_id" ref="res_country_municipality_1"/>
+      <field name="municipality_id" ref="res_country_municipality_289"/>
     </record>
 
     <record id="res_country_parish_654" model="res.country.parish">
       <field name="name">Chiquinquira</field>
       <field name="code">654</field>
-      <field name="municipality_id" ref="res_country_municipality_1"/>
+      <field name="municipality_id" ref="res_country_municipality_289"/>
     </record>
 
     <record id="res_country_parish_655" model="res.country.parish">
       <field name="name">Matriz</field>
       <field name="code">655</field>
-      <field name="municipality_id" ref="res_country_municipality_1"/>
+      <field name="municipality_id" ref="res_country_municipality_289"/>
     </record>
 
     <record id="res_country_parish_656" model="res.country.parish">
@@ -4796,9 +4796,9 @@
     670 SAN BERNARDINO 1
     671 SAN JOSE 1
     672 SAN JUAN 1
-    673 SAN PEDRO 2
-    674 SANTA ROSALIA 2
-    675 SANTA TERESA 2
+    673 SAN PEDRO 1
+    674 SANTA ROSALIA 1
+    675 SANTA TERESA 1
     -->
 
     <record id="res_country_parish_663" model="res.country.parish">
@@ -4864,24 +4864,24 @@
     <record id="res_country_parish_673" model="res.country.parish">
       <field name="name">San Pedro</field>
       <field name="code">673</field>
-      <field name="municipality_id" ref="res_country_municipality_2"/>
+      <field name="municipality_id" ref="res_country_municipality_1"/>
     </record>
 
     <record id="res_country_parish_674" model="res.country.parish">
       <field name="name">Santa Rosalia</field>
       <field name="code">674</field>
-      <field name="municipality_id" ref="res_country_municipality_2"/>
+      <field name="municipality_id" ref="res_country_municipality_1"/>
     </record>
 
     <record id="res_country_parish_675" model="res.country.parish">
       <field name="name">Santa Teresa</field>
       <field name="code">675</field>
-      <field name="municipality_id" ref="res_country_municipality_2"/>
+      <field name="municipality_id" ref="res_country_municipality_1"/>
     </record>
 
     <!--
-    676 SUCRE 333
-    677 VEINTITRES DE ENERO 2
+    676 SUCRE 1
+    677 23 DE ENERO 1
     678 LA ESMERALDA 2
     679 HUACHAMACARE 333
     680 MARAWUAKA 3
@@ -4893,13 +4893,13 @@
     <record id="res_country_parish_676" model="res.country.parish">
       <field name="name">Sucre</field>
       <field name="code">676</field>
-      <field name="municipality_id" ref="res_country_municipality_333"/>
+      <field name="municipality_id" ref="res_country_municipality_1"/>
     </record>
 
     <record id="res_country_parish_677" model="res.country.parish">
-      <field name="name">Veintitres de Enero</field>
+      <field name="name">23 de Enero</field>
       <field name="code">677</field>
-      <field name="municipality_id" ref="res_country_municipality_2"/>
+      <field name="municipality_id" ref="res_country_municipality_1"/>
     </record>
 
     <record id="res_country_parish_678" model="res.country.parish">

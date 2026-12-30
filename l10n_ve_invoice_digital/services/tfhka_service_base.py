@@ -1,6 +1,16 @@
+import json
+import uuid
+
 from odoo import models, fields, _
 from odoo.exceptions import UserError
 from pytz import timezone, utc
+
+from .tfhka_client import (
+    TFHKA_DUPLICATE_DOCUMENT_CODE,
+    TFHKA_ENDPOINTS,
+    TFHKA_REJECTED_CODES,
+    TfhkaBusinessError,
+)
 
 # Zona horaria por defecto cuando el usuario no tiene una configurada.
 TFHKA_DEFAULT_TZ = "America/Caracas"
@@ -50,6 +60,147 @@ class TfhkaServiceBase(models.AbstractModel):
 
     _name = "tfhka.service.base"
     _description = "TFHKA Service Base"
+
+    # ------------------------------------------------------------------
+    # Emisión sin duplicados
+    # ------------------------------------------------------------------
+
+    def _emit_once(self, record, payload, document_number, document_type, series=""):
+        """/Emision dejando constancia *antes* de llamar: el ``transaccionId``
+        propio del documento y el número enviado quedan guardados (con commit)
+        hasta que haya una respuesta definitiva, así un timeout, un 5xx o un
+        proceso muerto nunca terminan en un reenvío a ciegas.
+
+        Devuelve la respuesta de TFHKA, o ``None`` si el documento ya estaba
+        emitido y quedó registrado sin reenviar.
+        """
+        if not record.tfhka_transaction_id:
+            record.tfhka_transaction_id = uuid.uuid4().hex
+        identification = payload["documentoElectronico"]["encabezado"]["identificacionDocumento"]
+        identification["transaccionId"] = record.tfhka_transaction_id
+        record.tfhka_sent_number = str(document_number)
+        record._tfhka_commit()
+        try:
+            return self.env["tfhka.api.client"].emit(record.company_id, payload, origin=record)
+        except TfhkaBusinessError as error:
+            if error.tfhka_code == TFHKA_DUPLICATE_DOCUMENT_CODE:
+                registered, _last = self._resolve_unconfirmed_emission(record, document_type, series)
+                if registered:
+                    return None
+            elif error.tfhka_code in TFHKA_REJECTED_CODES:
+                # Solo estos aseguran que no se emitió. Ante cualquier otro
+                # error se conserva el número y se consulta antes de reenviar.
+                record.tfhka_sent_number = False
+            raise
+
+    def _resolve_unconfirmed_emission(self, record, document_type, series=""):
+        """Aclara un envío sin respuesta definitiva preguntando a TFHKA.
+
+        Devuelve ``(registrado, último)``. ``registrado``: TFHKA ya había
+        emitido este documento y quedó registrado, no hay que enviarlo.
+        ``último``: el último documento de TFHKA si hubo que consultarlo, para
+        no repetir la consulta (TFHKA rechaza repetirla antes de 30 segundos),
+        o ``None``. Si no se puede saber si lo emitió, levanta ``UserError`` y
+        lo resuelve una persona.
+        """
+        number = record.tfhka_sent_number
+        if not number:
+            return False, None
+        client = self.env["tfhka.api.client"]
+        company = record.company_id
+        try:
+            state = client.get_document_state(company, document_type, number, series, origin=record)
+        except TfhkaBusinessError:
+            state = {}  # no lo aclaró: decide /UltimoDocumento, más abajo
+        control_number = state.get("numeroControl")
+
+        if (
+            record.tfhka_transaction_id
+            and state.get("transaccionId") == record.tfhka_transaction_id
+            and control_number
+        ):
+            record._tfhka_register_issued(control_number, number)
+            record.tfhka_sent_number = False
+            record.message_post(
+                body=_(
+                    "The Factory HKA had already issued number %(number)s for this "
+                    "document. It was registered without sending it again."
+                )
+                % {"number": number},
+            )
+            return True, None
+
+        if self._is_number_taken_by_another(record, document_type, series, number):
+            record.tfhka_sent_number = False
+            return False, None
+
+        last = int(client.get_last_document_number(company, document_type, series, origin=record) or 0)
+        if last >= int(number):
+            raise UserError(
+                _(
+                    "A previous attempt to send number %(number)s got no answer and it "
+                    "could not be confirmed whether The Factory HKA issued it. Check "
+                    "number %(number)s in The Factory HKA and then use 'Issued by TFHKA' "
+                    "or 'Not issued by TFHKA' on this document."
+                )
+                % {"number": number}
+            )
+        return False, last
+
+    def _get_issued_number(self, record, response, sent_number):
+        """Número con el que TFHKA emitió ``record``: el de la respuesta, no el
+        enviado. Al recibir un ``transaccionId`` TFHKA puede asignar el suyo, y
+        guardar el enviado dejaría en Odoo el número de otro documento fiscal.
+        Si difieren se avisa en el chatter. Sin número en la respuesta vale el
+        enviado."""
+        issued = str((response.get("resultado") or {}).get("numeroDocumento") or "").strip()
+        sent = str(sent_number or "")
+        # Como enteros: TFHKA puede devolverlo con ceros a la izquierda.
+        if not issued.isdigit() or (sent.isdigit() and int(issued) == int(sent)):
+            return sent_number
+        issued = str(int(issued))
+        if sent:
+            record.message_post(
+                body=_(
+                    "The Factory HKA issued this document with number %(issued)s, not with "
+                    "number %(sent)s, which Odoo sent."
+                )
+                % {"issued": issued, "sent": sent},
+                message_type="comment",
+            )
+        return issued
+
+    def _is_number_taken_by_another(self, record, document_type, series, number):
+        """``True`` si el log muestra que otro documento emitió ese número (la
+        numeración es por tipo y serie, no por diario) *después* de que este
+        lo envió. Uno anterior no prueba nada: puede ser del ambiente de
+        pruebas de TFHKA, si la base se usó allí antes de salir a producción.
+        """
+        logs = self.env["tfhka.api.log"].sudo().search(
+            [
+                ("company_id", "=", record.company_id.id),
+                ("endpoint", "=", TFHKA_ENDPOINTS["emision"]),
+                ("request_payload", "ilike", '"numeroDocumento": "%s"' % number),
+            ],
+            order="id",
+        )
+        sent_by_record = False
+        for log in logs:
+            document = (
+                json.loads(log.request_payload)
+                .get("documentoElectronico", {})
+                .get("encabezado", {})
+                .get("identificacionDocumento", {})
+            )
+            if (document.get("numeroDocumento"), document.get("tipoDocumento"), document.get("serie") or "") != (
+                str(number), document_type, series,
+            ):
+                continue
+            if (log.res_model, log.res_id) == (record._name, record.id):
+                sent_by_record = True
+            elif sent_by_record and log.success:
+                return True
+        return False
 
     # ------------------------------------------------------------------
     # Fecha/hora de emisión

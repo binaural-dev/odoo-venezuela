@@ -34,7 +34,11 @@ class TfhkaRetentionService(models.AbstractModel):
         document_type = retention.env.context.get('document_type')
         validation_sequence = retention.env.context.get('account_retention_alert', False)
 
-        current_number, factory_number = self._tfhka_check_retention_sequence_gap(retention, document_type)
+        registered, last = self._resolve_unconfirmed_emission(retention, document_type)
+        if registered:
+            return
+
+        current_number, factory_number = self._tfhka_check_retention_sequence_gap(retention, document_type, last)
 
         if factory_number != current_number and not validation_sequence:
             # No human is present to answer a confirmation wizard here (this
@@ -55,7 +59,7 @@ class TfhkaRetentionService(models.AbstractModel):
 
         return self.generate_document_data(retention, document_number, document_type, validation_sequence)
 
-    def _tfhka_check_retention_sequence_gap(self, retention, document_type):
+    def _tfhka_check_retention_sequence_gap(self, retention, document_type, last=None):
         """(current_number, factory_number): el correlativo de Odoo para esta
         retención y el próximo número que The Factory espera según su
         numeración vigente. Solo consulta -- no emite ni modifica nada --
@@ -64,7 +68,9 @@ class TfhkaRetentionService(models.AbstractModel):
         company = retention.company_id
         client = self.env["tfhka.api.client"]
         client.query_numbering(company, origin=retention)
-        document_number = client.get_last_document_number(company, document_type, origin=retention)
+        document_number = last
+        if document_number is None:
+            document_number = client.get_last_document_number(company, document_type, origin=retention)
 
         document_number_str = str(document_number)
         if len(document_number_str) > 6:
@@ -130,24 +136,27 @@ class TfhkaRetentionService(models.AbstractModel):
         }
         payload["documentoElectronico"].update(self._prepare_extra_retention_values(retention))
 
-        response = self.env["tfhka.api.client"].emit(retention.company_id, payload, origin=retention)
+        response = self._emit_once(retention, payload, document_number, document_type)
 
         if response:
             self._register_success(retention, response, document_number, validation_sequence)
 
     def _register_success(self, retention, response, document_number, validation_sequence=False):
-        retention.is_digitalized = True
-        retention.control_number_tfhka = response.get("resultado").get("numeroControl")
-        retention.document_number_tfhka = str(document_number)
-        if validation_sequence:
+        # Atómico: o queda registrado completo o no queda nada.
+        with retention.env.cr.savepoint():
+            document_number = self._get_issued_number(retention, response, document_number)
+            retention.is_digitalized = True
+            retention.control_number_tfhka = response.get("resultado").get("numeroControl")
+            retention.document_number_tfhka = str(document_number)
+            if validation_sequence:
+                retention.message_post(
+                    body=_("Warning accepted: The difference in sequence between Odoo and The Factory is acknowledged and accepted."),
+                    message_type='comment',
+                )
             retention.message_post(
-                body=_("Warning accepted: The difference in sequence between Odoo and The Factory is acknowledged and accepted."),
+                body=status_message(_("Document successfully digitized"), "success"),
                 message_type='comment',
             )
-        retention.message_post(
-            body=status_message(_("Document successfully digitized"), "success"),
-            message_type='comment',
-        )
 
     def _prepare_extra_retention_values(self, retention):
         """Hook de extensión: valores extra del payload. Por defecto vacío."""
@@ -167,10 +176,10 @@ class TfhkaRetentionService(models.AbstractModel):
             for line in record.retention_line_ids:
                 prefix = ""
                 if line.move_id.debit_origin_id:
-                    affected_invoice_number = str(line.move_id.debit_origin_id.sequence_number)
+                    affected_invoice_number = line.move_id.debit_origin_id._get_tfhka_document_number()
 
                 if line.move_id.reversed_entry_id:
-                    affected_invoice_number = str(line.move_id.reversed_entry_id.sequence_number)
+                    affected_invoice_number = line.move_id.reversed_entry_id._get_tfhka_document_number()
 
             return {
                 "tipoDocumento": document_type,

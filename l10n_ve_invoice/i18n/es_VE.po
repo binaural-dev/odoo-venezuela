@@ -1068,3 +1068,8 @@ msgstr "La sucursal debe pertenecer a la compañía y compartir su RIF."
 #: code:addons/l10n_ve_invoice/controllers/accounting_reports.py:0
 msgid "You cannot access this report."
 msgstr "No tiene acceso a este informe."
+
+#. module: l10n_ve_invoice
+#: model_terms:ir.ui.view,arch_db:l10n_ve_invoice.view_account_move_form_l10n_ve_invoice
+msgid "Import Data"
+msgstr "Datos de importación"

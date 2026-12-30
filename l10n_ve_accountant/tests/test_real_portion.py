@@ -1951,9 +1951,18 @@ class TestRealPortion(TransactionCase):
            se guarda como 11,21 y foreign_subtotal (= foreign_price x 1.000)
            sale 11.210,00 en vez de 11.205,75.
         """
-        self._set_usd_rate(849.564)
-        self.env.ref("l10n_ve_accountant.alternative_price_product").digits = 2
-        self.env.registry.clear_cache()
+        self._set_usd_rate(50.0)
+        # Otros módulos instalados (p. ej. l10n_ve_pos_mf) las fijan en 2, y con
+        # "Product Price" en 2 hay módulos que guardan 0,0567 como 0,06.
+        self.env.ref("l10n_ve_accountant.alternative_price_product").digits = 6
+        self.env.ref("product.decimal_price").digits = 6
+        precision = self.env["decimal.precision"].precision_get(
+            "Foreign Product Price"
+        )
+        self.assertGreater(
+            precision, 2,
+            "El test asume que Foreign Product Price tiene mas de 2 decimales"
+        )
 
         invoice = self.env["account.move"].create({
             "move_type": "out_invoice",
@@ -2388,6 +2397,8 @@ class TestRealPortion(TransactionCase):
         la precision de la moneda (VEF, 2 decimales).
         """
         self._set_usd_rate(97.531)
+        # Otros módulos instalados (p. ej. l10n_ve_pos_mf) la fijan en 2.
+        self.env.ref("product.decimal_price").digits = 6
 
         specs = [
             (1.0, 33.333333, 0.0, self.tax_16),

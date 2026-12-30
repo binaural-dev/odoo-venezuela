@@ -9,9 +9,6 @@
                 options="{'no_create': True, 'no_open': True}" placeholder="All Warehouse"/>
                 <field name="except_products_at_zero" />
             </field>
-            <xpath expr="//button[@name='open_at_date']" position="attributes">
-                <attribute name="groups">base.group_no_one</attribute>
-            </xpath>
             <xpath expr="//button[@name='open_at_date']" position="after">
                 <button name="generate_report" type="object" class="btn-primary" string="Download"></button>
             </xpath>

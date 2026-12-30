@@ -27,7 +27,26 @@ import { buildKioskFiscalPayload } from "@l10n_ve_pos_mf_self_order/app/fiscal_p
  * global del navegador): si el kiosko y un POS de caja conviven en el mismo
  * navegador, comparten la conexión (nunca simultáneamente, por el modelo
  * bajo demanda).
+ *
+ * Espera por el puerto (ticket 16867): el puerto de la máquina fiscal NO es
+ * solo del Kiosko. El software VPOS de Megasoft (proceso de Windows, fuera
+ * del navegador) imprime el comprobante NO FISCAL del pago con tarjeta por el
+ * MISMO puerto, y puede seguir con él tomado (o la máquina seguir ocupada con
+ * ese documento) cuando la orden ya está registrada y el Kiosko intenta
+ * imprimir la factura fiscal. Con un solo intento, la factura fallaba con
+ * "Máquina fiscal no conectada". Por eso las operaciones de impresión
+ * reintentan la CONEXIÓN durante un margen acotado (ver
+ * `KIOSK_MF_PORT_WAIT_ATTEMPTS`), igual que la caja reclama el puerto tras
+ * Megasoft (`binaural_megasoft` → `_reclaimFiscalPrinterPort`). Solo se
+ * reintenta conectar, nunca imprimir: un reintento no puede emitir dos
+ * documentos fiscales.
  */
+
+/** Intentos de conexión antes de dar el puerto por no disponible. */
+export const KIOSK_MF_PORT_WAIT_ATTEMPTS = 10;
+/** Pausa entre intentos (ms). 10 intentos ≈ 13,5 s de espera máxima. */
+export const KIOSK_MF_PORT_RETRY_DELAY_MS = 1500;
+
 patch(SelfOrder.prototype, {
     setup() {
         super.setup(...arguments);
@@ -202,8 +221,18 @@ patch(SelfOrder.prototype, {
      * (`_releaseFiscalPrinterConnection`) — ver comentario de cabecera del
      * archivo. Espeja `FiscalPrinterButton._autoConnect` pero sin estado de
      * UI y sin mantener el puerto abierto entre operaciones.
+     *
+     * Con `waitForPort`, si el puerto no abre (lo tiene otro proceso, como el
+     * VPOS de Megasoft imprimiendo el comprobante del pago) se reintenta hasta
+     * `KIOSK_MF_PORT_WAIT_ATTEMPTS` veces antes de rendirse. Sin él, un solo
+     * intento (p. ej. el botón "Comprobar estado de conexión" del Debug).
+     *
+     * @param {{waitForPort?: boolean}} [options]
+     * @returns {Promise<TfhkaDriver|null>} el driver (conectado o no: quien
+     *   llama revisa `isConnected`), o null si no hay Web Serial o el driver
+     *   lanzó un error.
      */
-    async ensureFiscalPrinterConnected() {
+    async ensureFiscalPrinterConnected({ waitForPort = false } = {}) {
         if (!("serial" in navigator)) {
             console.error("[MF Kiosk] Web Serial API no soportada en este navegador");
             return null;
@@ -213,14 +242,38 @@ patch(SelfOrder.prototype, {
                 window.fiscalPrinter = new TfhkaDriver();
             }
             const printer = window.fiscalPrinter;
-            if (!printer.isConnected) {
+            const attempts = waitForPort ? KIOSK_MF_PORT_WAIT_ATTEMPTS : 1;
+            for (let attempt = 1; attempt <= attempts && !printer.isConnected; attempt++) {
+                // `connect()` no lanza si el puerto está ocupado: devuelve false
+                // y deja `isConnected` en false (ver TfhkaDriver._doConnect).
                 await printer.connect();
+                if (printer.isConnected) {
+                    if (attempt > 1) {
+                        console.info(
+                            `[MF Kiosk] máquina fiscal conectada en el intento ${attempt}/${attempts}`
+                        );
+                    }
+                    break;
+                }
+                if (attempt < attempts) {
+                    console.warn(
+                        `[MF Kiosk] puerto de la máquina fiscal no disponible ` +
+                            `(intento ${attempt}/${attempts}); se reintenta en ` +
+                            `${KIOSK_MF_PORT_RETRY_DELAY_MS} ms`
+                    );
+                    await this._waitForFiscalPort(KIOSK_MF_PORT_RETRY_DELAY_MS);
+                }
             }
             return printer;
         } catch (error) {
             console.error("[MF Kiosk] Error en auto-conexión de la máquina fiscal", error);
             return null;
         }
+    },
+
+    /** Pausa entre intentos de conexión (método aparte para los tests). */
+    _waitForFiscalPort(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
     },
 
     /**
@@ -289,7 +342,7 @@ patch(SelfOrder.prototype, {
             }
         }
 
-        const printer = await this.ensureFiscalPrinterConnected();
+        const printer = await this.ensureFiscalPrinterConnected({ waitForPort: true });
         if (!printer || !printer.isConnected) {
             return {
                 valid: false,
@@ -561,7 +614,7 @@ patch(SelfOrder.prototype, {
         if (!order || !order.mf_invoice_number) {
             return { valid: false, message: _t("The order has no fiscal number; use Print.") };
         }
-        const printer = await this.ensureFiscalPrinterConnected();
+        const printer = await this.ensureFiscalPrinterConnected({ waitForPort: true });
         if (!printer || !printer.isConnected) {
             return { valid: false, message: _t("Fiscal machine not connected") };
         }
@@ -582,6 +635,139 @@ patch(SelfOrder.prototype, {
             return { valid: false, message: String((error && error.message) || error) };
         } finally {
             await this._releaseFiscalPrinterConnection(printer);
+        }
+    },
+
+    // --- Cierre de sesión con Reporte Z (ticket 16406) ---------------------
+    // Espejo de `ClosePosPopup.closeSessionAndPrintZ` de la caja
+    // (l10n_ve_pos_mf). El panel de Debug (`kiosk_debug_dialog_fiscal.js`)
+    // orquesta los pasos; aquí viven la impresión y las llamadas al servidor.
+
+    /**
+     * Lo que impide sacar la Z y cerrar: órdenes de la sesión abierta sin
+     * número fiscal (igual que `_getUnfiscalizedOrders` en la caja) y el Z que
+     * la sesión ya tenga. Las pendientes que se resuelven desde el panel de
+     * Órdenes se cargan en el cliente, porque el panel solo trae las últimas.
+     * @returns {Promise<{pending_orders: Array<{id:number, name:string, pos_reference:string, state:string, is_invoiced:boolean}>, report_z: string|false}>}
+     */
+    async checkKioskCloseSession() {
+        const res =
+            (await rpc("/l10n_ve_pos_mf_self_order/kiosk/close_session/check", {
+                access_token: this.access_token,
+            })) || {};
+        if (res.data && Object.keys(res.data).length) {
+            this.models.connectNewData(res.data);
+        }
+        return {
+            pending_orders: res.pending_orders || [],
+            report_z: res.report_z || false,
+        };
+    },
+
+    /** Hay una factura fiscal imprimiéndose (ver `confirmationPage`). */
+    get isPrintingKioskFiscalInvoice() {
+        return Boolean(this.printingFiscalInvoice || this._fiscalPrintingOrders?.size);
+    },
+
+    /**
+     * Lee S1 e imprime el Reporte Z para sincronizarlo con Odoo (espejo de
+     * `ClosePosPopup._printFiscalReportZ`). Conecta bajo demanda y libera el
+     * puerto al terminar, como el resto de operaciones del Kiosko.
+     *
+     * S1 se lee ANTES de la Z, como el flujo IoT: su contador es el de la
+     * última Z impresa y el servidor le suma 1. Si S1 no responde, la Z no se
+     * imprime. Con `success: false` la Z nunca salió.
+     *
+     * @returns {Promise<{success:boolean, value?:Object, error?:string}>}
+     */
+    async printKioskReportZ() {
+        const printer = await this.ensureFiscalPrinterConnected({ waitForPort: true });
+        if (!printer || !printer.isConnected) {
+            return { success: false, error: _t("Fiscal machine not connected") };
+        }
+        try {
+            const s1Result = await printer._readS1Data();
+            const dailyClosureCounter = s1Result?.data?.dailyClosureCounter;
+            if (
+                !s1Result?.success ||
+                !s1Result.data?.registeredMachineNumber ||
+                !Number.isInteger(dailyClosureCounter)
+            ) {
+                return {
+                    success: false,
+                    error: _t(
+                        "The S1 status of the fiscal machine could not be read, so the Z report was not printed. Check the connection and try again."
+                    ),
+                };
+            }
+            const zResult = await printer.printReportZ();
+            if (!zResult || !zResult.success) {
+                return {
+                    success: false,
+                    error: (zResult && zResult.error) || _t("Unknown error"),
+                };
+            }
+            return {
+                success: true,
+                value: {
+                    valid: true,
+                    data: {
+                        _registeredMachineNumber: s1Result.data.registeredMachineNumber,
+                        _dailyClosureCounter: dailyClosureCounter,
+                    },
+                },
+            };
+        } catch (error) {
+            console.error("[MF Kiosk] error al imprimir el Reporte Z", error);
+            return {
+                success: false,
+                error: String((error && error.message) || error),
+            };
+        } finally {
+            await this._releaseFiscalPrinterConnection(printer);
+        }
+    },
+
+    /**
+     * Sincroniza la Z impresa con Odoo (`account.move.report_z` +
+     * `pos.session.set_report_z`, como la caja) por la ruta pública del Kiosko.
+     * @returns {Promise<{success:boolean, error?:string}>}
+     */
+    async syncKioskReportZ(value) {
+        try {
+            const res = await rpc("/l10n_ve_pos_mf_self_order/kiosk/report_z", {
+                access_token: this.access_token,
+                value,
+            });
+            return res || { success: false, error: _t("No response from server") };
+        } catch (error) {
+            console.error("[MF Kiosk] report_z falló", error);
+            return {
+                success: false,
+                error: String(error?.data?.message || error?.message || error),
+            };
+        }
+    },
+
+    /**
+     * Cierra la sesión del Kiosko con el cierre nativo
+     * (`pos.config.action_close_kiosk_session`) por la ruta pública. Si el
+     * cierre falla, el servidor revierte todo y responde con el error (el
+     * motivo viene en `error.data.message` del RPCError).
+     * @returns {Promise<{success:boolean, error?:string, pending_orders?:Array}>}
+     */
+    async closeKioskSession() {
+        try {
+            const res = await rpc("/l10n_ve_pos_mf_self_order/kiosk/close_session", {
+                access_token: this.access_token,
+            });
+            return res || { success: false, error: _t("No response from server") };
+        } catch (error) {
+            console.error("[MF Kiosk] close_session falló", error);
+            return {
+                success: false,
+                error: String(error?.data?.message || error?.message || error),
+            };
         }
     },
 });

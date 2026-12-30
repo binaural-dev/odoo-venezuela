@@ -10,7 +10,7 @@
     "author": "Binauraldev",
     "website": "https://binauraldev.com/",
     "category": "Point of Sale",
-    "version": "19.0.1.0.0",
+    "version": "19.0.1.2.0",
     "depends": [
         # Driver Web Serial de la máquina fiscal (TfhkaDriver): se importa y se
         # inyecta directamente en el bundle del Kiosko, así que se declara como
@@ -22,6 +22,9 @@
         # Kiosko venezolano: identificación por cédula + factura forzada +
         # totales foráneos en el kiosko (precondición de la factura fiscal).
         "l10n_ve_pos_self_order",
+    ],
+    "data": [
+        "views/pos_config.xml",
     ],
     "assets": {
         "pos_self_order.assets": [

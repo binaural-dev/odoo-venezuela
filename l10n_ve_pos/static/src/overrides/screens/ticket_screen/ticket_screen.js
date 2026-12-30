@@ -17,6 +17,17 @@ patch(TicketScreen.prototype, {
     if (!order) {
       return;
     }
+    // Si la orden ya venía seleccionada al abrir la pantalla (p. ej. recién
+    // cobrada), no hay línea seleccionada, y el core no crea el reembolso de
+    // una orden de un solo producto sin ella (_prepareAutoRefundOnOrder):
+    // «Refund» no hacía nada. Se selecciona la primera línea, como hace
+    // onClickOrder al pulsar la orden en la lista (tarea 88776).
+    if (order.finalized && !this.getSelectedOrderlineId()) {
+      const firstLine = order.getOrderlines()[0];
+      if (firstLine) {
+        this.state.selectedOrderlineIds[order.id] = firstLine.id;
+      }
+    }
     for (const orderline of order.getOrderlines()) {
       const toRefundDetail = this.getToRefundDetail(orderline);
       // Ya vinculada a una orden de reembolso destino: no tocar su cantidad.
