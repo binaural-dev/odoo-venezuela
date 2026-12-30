@@ -507,9 +507,19 @@ class AccountMove(models.Model):
         for move in self:
             is_locked = move.show_payment_box and move._has_usd_reconciled_payment()
             move.multi_currency_invoice_lock = is_locked
+            # Este compute corre al abrir el documento, y abrirlo no debe
+            # cambiar lo que se envió a la imprenta.
+            if move.is_digitalized:
+                continue
             if is_locked and not move.multi_currency_invoice:
                 move.multi_currency_invoice = True
-            elif not is_locked and move.multi_currency_invoice:
+            elif not is_locked and move.multi_currency_invoice and (
+                # Publicado, solo se apaga cuando el usuario desmarca el
+                # cuadro de pago de la factura: «Revertir y crear factura»
+                # quita los cobros, y la nota no tiene cobros propios.
+                move.state == "draft"
+                or not (move.show_payment_box or move.reversed_entry_id or move.debit_origin_id)
+            ):
                 pricelist_currency = move._get_pricelist_currency()
                 pricelist_is_foreign = (
                     pricelist_currency and pricelist_currency != move.company_id.currency_id
@@ -528,7 +538,7 @@ class AccountMove(models.Model):
         ``binaural_unidigital._unidigital_apply_payment_driven_multicurrency``.
         """
         for move in self:
-            if move.move_type not in ('out_invoice', 'out_refund'):
+            if move.move_type not in ('out_invoice', 'out_refund') or move.is_digitalized:
                 continue
             if not (move.show_payment_box and move._has_usd_reconciled_payment()):
                 continue
