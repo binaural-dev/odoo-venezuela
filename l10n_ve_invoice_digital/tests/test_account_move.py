@@ -2859,6 +2859,7 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
             "currency_id": company_currency_id,
         })()
         return type("FakeTaxRecord", (), {
+            "move_type": "out_invoice",
             "tax_totals": tax_totals,
             "currency_id": currency_id,
             "foreign_currency_id": foreign_currency_id,

@@ -12,3 +12,4 @@ from . import test_tfhka_service_base
 from . import test_tfhka_digitalization_mixin
 from . import test_tfhka_batch_service
 from . import test_tfhka_transient_errors
+from . import test_credit_note_igtf

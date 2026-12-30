@@ -178,6 +178,40 @@ Al construir los totales del documento, si la factura tiene más de 5 formas de 
 - **WHEN** se digitaliza una factura con más de cinco pagos asociados
 - **THEN** se lanza un `UserError` indicando el máximo de formas de pago permitido
 
+### Requirement: Nota de crédito total con el IGTF y las formas de pago de la factura
+
+Una nota de crédito de cliente que revierte una factura por el mismo total y en la misma moneda DEBE (MUST) emitirse con la base y el importe de IGTF, el total a pagar y las formas de pago (`formasPago`) que informó esa factura, en `totales` y en `totalesOtraMoneda`, aunque la tasa del día sea otra. Los valores DEBEN (MUST) salir de lo último que se envió a The Factory HKA para la factura (`tfhka.api.log`), porque su cobro o su conciliación pueden cambiar después de emitida. Si la factura no se ha enviado o su historial ya se purgó, DEBEN (MUST) salir de los pagos conciliados con ella y de su «Mostrar cuadro de pago», sin contar lo conciliado en diarios sin código de forma de pago, como una retención. Una nota de crédito parcial no lleva IGTF y conserva sus propias formas de pago.
+
+#### Scenario: Devolución total de una factura cobrada en divisas
+
+- **WHEN** se digitaliza la nota de crédito total de una factura de 116,00 USD que informó 3,48 USD de IGTF y su forma de pago, con otra tasa del día
+- **THEN** la nota informa el mismo IGTF, el mismo total a pagar de 119,48 USD, las mismas formas de pago y la tasa que heredó de la factura, en bolívares y en divisa
+
+#### Scenario: Factura cobrada después de enviarla
+
+- **WHEN** la factura se envió sin IGTF ni formas de pago, se cobró después en divisas y se digitaliza su nota de crédito total
+- **THEN** la nota se emite sin IGTF ni formas de pago, igual que la factura
+
+#### Scenario: Reversión con factura nueva
+
+- **WHEN** se usa «Revertir y crear factura» sobre una factura enviada con IGTF, lo que rompe la conciliación con su pago
+- **THEN** la nota de crédito conserva el IGTF y las formas de pago que informó la factura
+
+#### Scenario: Factura sin historial de envío
+
+- **WHEN** se digitaliza la nota de crédito total de una factura cobrada en divisas cuyo envío ya no está en el historial
+- **THEN** el IGTF y las formas de pago se toman del estado actual de la factura en Odoo
+
+#### Scenario: Retención conciliada en una factura sin historial de envío
+
+- **WHEN** la factura sin historial tiene conciliada una retención cuyo diario no tiene código de forma de pago
+- **THEN** la nota se emite sin informar la retención como forma de pago
+
+#### Scenario: Devolución parcial
+
+- **WHEN** se digitaliza una nota de crédito por un total menor que el de la factura
+- **THEN** la nota no informa IGTF y su total a pagar es el de sus líneas
+
 ### Requirement: Totales en moneda alterna cuando la compañía no lleva VEF
 
 Cuando la moneda de la compañía no es VEF, el payload de emisión de la factura DEBE (MUST) tomar los totales principales de los campos `foreign_*` de `tax_totals` (el espejo en VEF) e incluir el bloque `totalesOtraMoneda` con los totales expresados en la moneda de la compañía y `tipoCambio` igual a `foreign_rate` redondeado a 2 decimales. En ese bloque el campo `moneda` se llena con `company_id.foreign_currency_id.name` (la moneda espejo, típicamente VEF) y no con el nombre de la moneda de la compañía a la que corresponden esos montos; el `moneda` de `identificacionDocumento` es la constante `"VEF"` en todos los casos. Los subtotales de impuestos se envían cruzados (`impuestosSubtotal` principal con los grupos en moneda espejo y el del bloque alterno con los grupos en moneda de compañía) y el IGTF se repite con los mismos `totalIGTF`/`totalIGTF_VES` en ambos bloques.

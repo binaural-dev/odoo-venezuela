@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 
@@ -8,6 +9,7 @@ from odoo.exceptions import UserError
 from odoo.tools import float_compare, float_is_zero, html2plaintext
 
 from ..utils import status_message
+from .tfhka_client import TFHKA_ENDPOINTS
 from .tfhka_service_base import TfhkaDataError
 
 _logger = logging.getLogger(__name__)
@@ -793,8 +795,98 @@ class TfhkaDocumentService(models.AbstractModel):
         total = sum(discount_lines.mapped("price_subtotal"))
         return self._get_amount_in_currency(invoice, currency, ctx, -total)
 
+    def _get_fully_refunded_invoice(self, invoice):
+        """Factura que esta nota de crédito devuelve completa, o vacío.
+
+        La NC total devuelve también el IGTF y las formas de pago de la
+        factura. En una parcial no hay criterio definido para repartirlos.
+        """
+        if invoice.move_type == "out_refund":
+            origin = invoice.reversed_entry_id
+            if (
+                origin.move_type == "out_invoice"
+                and origin.currency_id == invoice.currency_id
+                and not origin.currency_id.compare_amounts(origin.amount_total, invoice.amount_total)
+            ):
+                return origin
+        return self.env["account.move"]
+
+    def _get_sent_header(self, invoice):
+        """``encabezado`` con el que se envió ``invoice`` a TFHKA, o ``{}`` si
+        no se ha enviado o su registro ya se purgó (ver ``tfhka.api.log``).
+
+        Lo que informó la factura puede no coincidir con su estado actual: el
+        cobro en divisas pudo llegar después de enviarla, y revertirla con
+        «Revertir y crear factura» rompe la conciliación con sus pagos.
+        """
+        if not invoice.is_digitalized:
+            return {}
+        # El último envío: después de emitida, una factura no se reenvía. No se
+        # filtra por ``success`` porque la respuesta pudo perderse y la factura
+        # quedar registrada al consultar a TFHKA.
+        log = self.env["tfhka.api.log"].sudo().search(
+            [
+                ("res_model", "=", invoice._name),
+                ("res_id", "=", invoice.id),
+                ("endpoint", "=", TFHKA_ENDPOINTS["emision"]),
+                ("request_payload", "!=", False),
+            ],
+            order="id desc",
+            limit=1,
+        )
+        if not log:
+            return {}
+        return json.loads(log.request_payload).get("documentoElectronico", {}).get("encabezado", {})
+
+    def _get_refunded_igtf(self, origin, currency, ctx):
+        """Base e importe de IGTF que informó la factura ``origin``."""
+        header = self._get_sent_header(origin)
+        if not header:
+            return self._get_igtf_block(origin, currency, ctx)
+
+        base_currency = origin.company_id.currency_id
+        foreign_totals = header.get("totalesOtraMoneda") or {}
+        if currency != base_currency and foreign_totals.get("moneda") == currency.code_tfhka:
+            totals, source_currency = foreign_totals, currency
+        else:
+            totals, source_currency = header.get("totales") or {}, base_currency
+        igtf = next(
+            (tax for tax in totals.get("impuestosSubtotal") or [] if tax.get("codigoTotalImp") == "IGTF"),
+            {},
+        )
+        return tuple(
+            currency.round(
+                self._get_amount_in_currency(
+                    origin, currency, ctx, float(igtf.get(key) or 0.0), source_currency=source_currency
+                )
+            )
+            for key in ("baseImponibleImp", "valorTotalImp")
+        )
+
+    def _get_payment_forms(self, invoice, ctx):
+        """Bloque ``formasPago``: el de la factura en una NC total; en el resto,
+        y si la factura no lo llevó, el propio cuando el usuario activó
+        "Mostrar cuadro de pago"."""
+        origin = self._get_fully_refunded_invoice(invoice)
+        if origin:
+            header = self._get_sent_header(origin)
+            if header:
+                payment_forms = (header.get("totales") or {}).get("formasPago")
+            else:
+                # A la factura se le pudo conciliar después algo que no es un
+                # cobro (p. ej. una retención), cuyo diario no tiene código.
+                payment_forms = origin.show_payment_box and [
+                    payment for payment in self._prepare_payments(origin, ctx) or [] if payment["forma"]
+                ]
+            if payment_forms:
+                return payment_forms
+        return self._prepare_payments(invoice, ctx) if invoice.show_payment_box else False
+
     def _get_igtf_block(self, invoice, currency, ctx):
         """Base e importe de IGTF expresados en ``currency``.
+
+        En una NC total son los de la factura: el IGTF se cobra con el pago, y
+        la nota no tiene uno propio.
 
         ``l10n_ve_igtf`` publica el IGTF en dos monedas: las claves ``igtf_*``
         van en la moneda de la factura y las ``foreign_igtf_*`` en la moneda de
@@ -802,6 +894,10 @@ class TfhkaDocumentService(models.AbstractModel):
         ``l10n_ve_igtf/models/account_tax.py``). Con eso se cubren las dos caras
         del documento sin recalcular nada a partir de proporciones.
         """
+        origin = self._get_fully_refunded_invoice(invoice)
+        if origin:
+            return self._get_refunded_igtf(origin, currency, ctx)
+
         igtf = (invoice.tax_totals or {}).get("igtf") or {}
         if not igtf.get("apply_igtf"):
             return 0.0, 0.0
@@ -966,17 +1062,13 @@ class TfhkaDocumentService(models.AbstractModel):
             if "totalDescuento" in amounts:
                 totals["subtotalAntesDescuento"] = amounts["subtotalAntesDescuento"]
                 totals["totalDescuento"] = amounts["totalDescuento"]
-            # Cuadro de pago: el bloque formasPago solo se adjunta cuando el
-            # usuario activó "Mostrar cuadro de pago" en la factura.
-            if record.show_payment_box:
-                payment_forms = self._prepare_payments(record, ctx)
-
-                if payment_forms:
-                    if len(payment_forms) > 5:
-                        raise TfhkaDataError(_("The maximum number of payment methods is 5. Please check your payment methods."))
-                    if any(not method.get('forma') for method in payment_forms):
-                        raise TfhkaDataError(_("The payment method code is not configured in the journal."))
-                    totals["formasPago"] = payment_forms
+            payment_forms = self._get_payment_forms(record, ctx)
+            if payment_forms:
+                if len(payment_forms) > 5:
+                    raise TfhkaDataError(_("The maximum number of payment methods is 5. Please check your payment methods."))
+                if any(not method.get('forma') for method in payment_forms):
+                    raise TfhkaDataError(_("The payment method code is not configured in the journal."))
+                totals["formasPago"] = payment_forms
 
             if amounts_foreign:
                 foreign_totals = {
@@ -1052,8 +1144,8 @@ class TfhkaDocumentService(models.AbstractModel):
 
         if include_igtf:
             igtf = (invoice.tax_totals or {}).get("igtf") or {}
-            if igtf.get("apply_igtf"):
-                igtf_base, igtf_amount = self._get_igtf_block(invoice, currency, ctx)
+            igtf_base, igtf_amount = self._get_igtf_block(invoice, currency, ctx)
+            if igtf_amount:
                 tax_subtotals.append({
                     "codigoTotalImp": "IGTF",
                     "alicuotaImp": TFHKA_TAX_RATE.get(igtf.get("name"), "3.0"),
