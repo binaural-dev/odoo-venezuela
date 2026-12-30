@@ -33,7 +33,7 @@ class AccountMoveLine(models.Model):
             seen.add(move.id)
             move = move.reversed_entry_id
         if not (
-            move.asset_id
+            move.asset_variant_id
             and move.asset_move_type == "depreciation"
             and move.manually_set_rate
         ):

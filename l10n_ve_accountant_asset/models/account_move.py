@@ -7,7 +7,7 @@ class AccountMove(models.Model):
     _inherit = "account.move"
 
     @api.model
-    def _prepare_move_for_asset_depreciation(self, vals):
+    def _prepare_move_for_asset_depreciation(self, *, asset_variant, **kwargs):
         """
         Las cuotas de depreciación (``asset_move_type == 'depreciation'``) llevan como tasa
         manual la efectiva del activo (ver ``account.asset._get_acquisition_rate_values``: su
@@ -23,9 +23,11 @@ class AccountMove(models.Model):
         Fuera de alcance: los demás tipos (``negative_revaluation``, ``disposal``,
         ``modify`` con moneda distinta, etc.) se dejan como los devuelve el super.
         """
-        move_vals = super()._prepare_move_for_asset_depreciation(vals)
+        move_vals = super()._prepare_move_for_asset_depreciation(
+            asset_variant=asset_variant, **kwargs
+        )
         if move_vals.get("asset_move_type") == "depreciation":
-            rate_values = vals["asset_id"]._get_acquisition_rate_values()
+            rate_values = asset_variant.asset_id._get_acquisition_rate_values()
             if rate_values:
                 move_vals.update(
                     {

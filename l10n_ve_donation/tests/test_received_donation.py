@@ -861,6 +861,25 @@ class TestReceivedDonationPicking(TestDonationCommon):
         self.assertAlmostEqual(amounts["equivalent_amount"], expected_total * entry.foreign_inverse_rate)
         self.assertNotAlmostEqual(amounts["equivalent_amount"], entry.foreign_debit)
 
+    def test_12d_with_several_entries_the_rate_is_the_one_of_the_first(self):
+        """Same entry as the donation report (the posted one with the lowest
+        id), whatever the order of the moves of the picking."""
+        other_product = self.product_storable.copy({"name": "Second donated product"})
+        other_product.standard_price = self.product_storable.standard_price
+        picking = self._receipt(quantity=1.0, extra=((other_product, 2.0),))
+        self._validate(picking)
+        moves = picking.move_ids
+        self.assertEqual(len(moves), 2)
+        first = moves.account_move_id[:1]
+        second = first.copy()
+        second.action_post()
+        second.write({"manually_set_rate": True, "foreign_rate": 999.0, "foreign_inverse_rate": 1 / 999.0})
+        moves[0].account_move_id = second
+        moves[1].account_move_id = first
+        self.assertEqual(picking.move_ids.account_move_id[:1], second)
+        self.assertLess(first.id, second.id)
+        self.assertEqual(picking._get_donation_picking_amounts()["rate"], first.foreign_rate)
+
     def test_12c_a_picking_without_entries_takes_the_rate_of_its_date(self):
         periodic = self._periodic_product("Periodic alone", 5.0)
         picking = self._receipt(origin=self.env.ref("stock.stock_location_suppliers"), product=periodic, quantity=2.0)

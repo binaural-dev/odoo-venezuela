@@ -490,7 +490,9 @@ class StockPicking(models.Model):
         if total is None:
             total = self._get_donation_grand_total()
         company = self.company_id
-        entry = self.move_ids.account_move_id.filtered(lambda move: move.state == "posted")[:1]
+        entry = self.move_ids.account_move_id.filtered(
+            lambda move: move.state == "posted"
+        ).sorted("id")[:1]
         if entry:
             foreign_currency = entry.foreign_currency_id
             foreign_rate, foreign_inverse_rate = entry.foreign_rate, entry.foreign_inverse_rate

@@ -157,7 +157,7 @@ class ResPartner(models.Model):
         values = self._fields["prefix_vat"].get_values(self.env)
         return [value for value in values if value not in forbidden]
 
-    @api.depends("is_company")
+    @api.depends("is_company", "country_id", "parent_id")
     def _compute_allowed_prefix_vat(self):
         own_ids = self._get_own_company_partner_ids()
         for partner in self.with_context(own_company_partner_ids=own_ids):

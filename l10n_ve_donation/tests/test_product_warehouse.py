@@ -33,6 +33,15 @@ class TestProductWarehouse(TestDonationCommon):
         normal_location = self.warehouse_normal.lot_stock_id
         self.assertFalse(normal_location.is_donation_warehouse)
 
+    def test_03b_location_follows_the_flag_of_its_warehouse(self):
+        """The stored flag of the locations is recomputed when the warehouse is
+        marked or unmarked after they were created."""
+        location = self.warehouse_donation.lot_stock_id
+        self.warehouse_donation.is_donation_warehouse = False
+        self.assertFalse(location.is_donation_warehouse)
+        self.warehouse_donation.is_donation_warehouse = True
+        self.assertTrue(location.is_donation_warehouse)
+
     def test_04_location_get_warehouse(self):
         """get_warehouse returns the correct warehouse."""
         location = self.warehouse_donation.lot_stock_id

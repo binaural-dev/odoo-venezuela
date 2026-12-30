@@ -27,7 +27,7 @@ class TestExchangeNoteReversal(ExchangeNoteCommon):
         incompatible, y el código que stashea `debit_values['aml']` y `credit_values['aml']`
         puede haber quedado obsoleto -- necesita revisión manual.
 
-        Verificado contra: Odoo 19.0-20260710
+        Verificado contra: Odoo 20.0 (2026-12-09)
         See: l10n_ve_exchange_difference/models/account_move_line.py:59-93
         """
         aml_model = self.env['account.move.line']

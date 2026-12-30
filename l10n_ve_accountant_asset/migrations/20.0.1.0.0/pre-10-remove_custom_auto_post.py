@@ -27,13 +27,17 @@ listan para que decida.
 If it does not run: cuotas de activo en borrador sin fecha futura y sin publicación
 automática, y el update falla al validar las vistas que usan ``auto_post_custom_date``.
 
+En 20 el plan pasó a la variante (``account_move.asset_variant_id``): las cuotas se reconocen
+por esa columna o, si todavía no existe, por la de 19 (``asset_id``).
+
 Idempotente: si la columna ``auto_post_custom_date`` no existe (base que nunca tuvo la
 versión custom) no hace nada.
 """
 
 import logging
 
-from odoo.upgrade import util
+from odoo import SUPERUSER_ID, api
+from odoo.tools import sql
 
 _logger = logging.getLogger(__name__)
 
@@ -42,18 +46,28 @@ VIEWS = ("view_move_form_auto_post_custom", "view_account_asset_form_publish_dat
 
 
 def migrate(cr, version):
-    if not util.column_exists(cr, "account_move", "auto_post_custom_date"):
+    if not sql.column_exists(cr, "account_move", "auto_post_custom_date"):
+        return
+    asset_column = next(
+        (
+            column
+            for column in ("asset_variant_id", "asset_id")
+            if sql.column_exists(cr, "account_move", column)
+        ),
+        None,
+    )
+    if not asset_column:
         return
 
     # (1) Cuotas de activo en borrador: su fecha real vuelve a ``date`` y pasan a at_date.
     cr.execute(
-        """
+        f"""
         UPDATE account_move
            SET date = auto_post_custom_date,
                auto_post = 'at_date'
          WHERE auto_post = 'custom'
            AND state = 'draft'
-           AND asset_id IS NOT NULL
+           AND {asset_column} IS NOT NULL
            AND auto_post_custom_date IS NOT NULL
      RETURNING id
         """
@@ -75,11 +89,11 @@ def migrate(cr, version):
 
     # (2) Facturas y asientos custom que no son de activos: se desactivan y se avisa.
     cr.execute(
-        """
+        f"""
         UPDATE account_move
            SET auto_post = 'no'
          WHERE auto_post = 'custom'
-           AND asset_id IS NULL
+           AND {asset_column} IS NULL
      RETURNING id
         """
     )
@@ -104,4 +118,8 @@ def migrate(cr, version):
         )
 
     # (4) Vistas del modo custom, antes de que el update valide los árboles.
-    util.remove_views(cr, *(f"{MODULE}.{name}" for name in VIEWS))
+    env = api.Environment(cr, SUPERUSER_ID, {})
+    for name in VIEWS:
+        view = env.ref(f"{MODULE}.{name}", raise_if_not_found=False)
+        if view:
+            view.unlink()

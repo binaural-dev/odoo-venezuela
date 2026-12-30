@@ -23,3 +23,10 @@ Las cuotas de depreciación de un activo se publican en fechas futuras (cron nat
 - Bases con el modo custom: las cuotas en borrador pasan a `at_date` con su fecha real; los documentos custom que no son de activos pasan a `auto_post='no'` (se listan en el log para que Contabilidad decida); se borran las dos vistas del modo custom.
 - `integra-addons` NO se modifica en este PR (decisión: evitar complicar la revisión con un PR en otro repositorio). Estos cambios se requieren a la brevedad para poder confirmar los asientos de depreciación de activos fijos.
 - Pendiente de validación por Contabilidad: que la tasa propia del activo y, en su defecto, la de la fecha de adquisición sea el criterio definitivo.
+
+## Porte a Odoo 20 (tarea 90728)
+
+- El addon entra en 20 como `20.0.1.0.0`, instalable y migrado.
+- En 20 el plan de depreciación es de la variante: `compute_depreciation_board` se extiende en `account.asset.variant`, `_prepare_move_for_asset_depreciation` recibe `asset_variant` y las cuotas se reconocen por `account.move.asset_variant_id`. La tasa sigue siendo del activo y la comparten sus variantes.
+- La migración del modo `custom` pasa a `migrations/20.0.1.0.0/`, sin `odoo.upgrade.util`.
+- `binaural_account_asset` de 20 ya acepta `date`: los tests de `modify` y de recálculo con fecha corren también con ese addon instalado.

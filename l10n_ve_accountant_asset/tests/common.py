@@ -8,7 +8,9 @@ from dateutil.relativedelta import relativedelta
 from odoo import fields
 from odoo.tests import freeze_time
 
-from odoo.addons.account_asset.models.account_asset import AccountAsset as EnterpriseAsset
+from odoo.addons.account_asset.models.account_asset_variant import (
+    AccountAssetVariant as EnterpriseVariant,
+)
 from odoo.addons.account_asset.models.account_move import AccountMove as EnterpriseMove
 from odoo.addons.l10n_ve_accountant.tests.common_rates import set_rate
 
@@ -90,24 +92,38 @@ class AcquisitionRateMixin:
                 ).id,
             }
         )
+        # Desde Odoo 20 la duración y el diario son del modelo de depreciación, y las cuentas,
+        # de la cuenta de activo fijo.
+        depreciation_model = cls.env["account.depreciation.model"].create(
+            {
+                "method": "linear",
+                "method_number": 12,
+                "method_period": "1",
+                "journal_id": cls.env["account.journal"]
+                .create({"name": "Assets", "code": f"T{code_prefix[-2:]}", "type": "general"})
+                .id,
+                "company_id": company.id,
+            }
+        )
+        asset_account = Account.create(
+            {
+                "name": "Fixed Asset",
+                "code": f"{code_prefix}1",
+                "account_type": "asset_fixed",
+                "depreciation_model_id": depreciation_model.id,
+                "asset_depreciation_account_id": Account.create(
+                    {"name": "Depreciation", "code": f"{code_prefix}2", "account_type": "asset_fixed"}
+                ).id,
+                "asset_expense_account_id": Account.create(
+                    {"name": "Depreciation Expense", "code": f"{code_prefix}3", "account_type": "expense"}
+                ).id,
+            }
+        )
         cls.asset_vals = {
             "name": "Vehicle",
-            "account_asset_id": Account.create(
-                {"name": "Fixed Asset", "code": f"{code_prefix}1", "account_type": "asset_fixed"}
-            ).id,
-            "account_depreciation_id": Account.create(
-                {"name": "Depreciation", "code": f"{code_prefix}2", "account_type": "asset_fixed"}
-            ).id,
-            "account_depreciation_expense_id": Account.create(
-                {"name": "Depreciation Expense", "code": f"{code_prefix}3", "account_type": "expense"}
-            ).id,
-            "journal_id": cls.env["account.journal"]
-            .create({"name": "Assets", "code": f"T{code_prefix[-2:]}", "type": "general"})
-            .id,
+            "account_asset_id": asset_account.id,
             "original_value": MONTHLY_VALUE * 12,
             "acquisition_date": cls.acquisition_date,
-            "method_number": 12,
-            "method_period": "1",
         }
 
     @classmethod
@@ -146,9 +162,9 @@ class AcquisitionRateMixin:
         if outer and not asset_has_rate:
             self.skipTest("El orden 'outer' necesita foreign_rate en account.asset (binaural).")
         move_cls = self.registry["account.move"] if outer else EnterpriseMove
-        asset_cls = self.registry["account.asset"] if outer else EnterpriseAsset
+        variant_cls = self.registry["account.asset.variant"] if outer else EnterpriseVariant
         original_prepare = move_cls._prepare_move_for_asset_depreciation
-        original_board = asset_cls.compute_depreciation_board
+        original_board = variant_cls.compute_depreciation_board
         test = self
 
         def rates_of(asset):
@@ -156,9 +172,9 @@ class AcquisitionRateMixin:
                 return asset.foreign_rate, asset.foreign_inverse_rate
             return test.invoice_rates
 
-        def prepare(model, vals):
-            move_vals = original_prepare(model, vals)
-            rate, inverse_rate = rates_of(vals["asset_id"])
+        def prepare(model, *, asset_variant, **kwargs):
+            move_vals = original_prepare(model, asset_variant=asset_variant, **kwargs)
+            rate, inverse_rate = rates_of(asset_variant.asset_id)
             move_vals.update(
                 {
                     "manually_set_rate": True,
@@ -168,11 +184,11 @@ class AcquisitionRateMixin:
             )
             return move_vals
 
-        def board(assets, *args):
-            result = original_board(assets, *args)
-            for asset in assets:
-                rate, inverse_rate = rates_of(asset)
-                asset.depreciation_move_ids.write(
+        def board(variants, date=False):
+            result = original_board(variants, date=date)
+            for variant in variants:
+                rate, inverse_rate = rates_of(variant.asset_id)
+                variant.depreciation_move_ids.write(
                     {
                         "manually_set_rate": True,
                         "foreign_rate": rate,
@@ -182,16 +198,9 @@ class AcquisitionRateMixin:
             return result
 
         self.patch(move_cls, "_prepare_move_for_asset_depreciation", prepare)
-        self.patch(asset_cls, "compute_depreciation_board", board)
+        self.patch(variant_cls, "compute_depreciation_board", board)
 
     # -- helpers ---------------------------------------------------------
-    def _skip_if_real_binaural(self):
-        """El ``compute_depreciation_board(self)`` de binaural_account_asset real no acepta
-        ``date``: ``asset.modify`` y cualquier recálculo con fecha fallan ahí, con o sin este
-        addon. Esos casos solo se pueden probar sin binaural real instalado."""
-        if "foreign_rate" in self.env["account.asset"]._fields:
-            self.skipTest("binaural_account_asset real no acepta 'date' en compute_depreciation_board.")
-
     def _create_asset(self, validate=True, own_rate=None, **vals):
         """Crea (y valida) el activo. ``own_rate`` es la tasa propia del activo, una tupla
         ``(foreign_rate, foreign_inverse_rate)``: ``None`` = sin tasa propia (cuotas con la

@@ -9,8 +9,9 @@
     "author": "binaural-dev",
     "website": "https://binauraldev.com/",
     "category": "Accounting/Localizations/Account Chart",
-    "version": "19.0.1.0.2",
+    "version": "20.0.1.0.0",
     "depends": ["l10n_ve_accountant", "account_asset"],
-    "installable": False,
+    "installable": True,
+    "binaural_migrated": True,
     "application": False,
 }

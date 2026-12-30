@@ -166,3 +166,24 @@ class TestPosIgtfRefundShare(TestPosSessionAccountingBase):
         self.assertAlmostEqual(remaining["amount_total"], 1000.0)
         self.assertEqual(remaining["igtf_amount"], 0.0)
         self.assertEqual(remaining["foreign_igtf_amount"], 0.0)
+
+    def test_exchange_gives_back_only_the_igtf_of_what_it_returned(self):
+        """An exchange (4.000 returned, 1.000 new) nets -3.000: its IGTF is
+        shared among the returned lines, not over the net, which counted 4/3 of
+        it. The PoS and the cap see the same pending IGTF."""
+        sale = self._sale()
+        self._order(
+            [-4000.0, 1000.0],
+            igtf=-45.33,
+            base=-1511.09,
+            refunded_lines=[sale.lines[1], None],
+        )
+
+        remaining = self._remaining(sale)
+        (cap,) = self.env["pos.order"].get_refund_igtf([sale.id])
+
+        self.assertAlmostEqual(remaining["igtf_amount"], IGTF - 45.33)
+        self.assertAlmostEqual(remaining["bi_igtf"], BASE - 1511.09)
+        self.assertAlmostEqual(
+            remaining["igtf_amount"], cap["igtf_amount"] - cap["refunded_igtf_amount"]
+        )

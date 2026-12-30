@@ -77,7 +77,6 @@ class TestDepreciationFuture(AcquisitionRateMixin, TransactionCase):
         asset.compute_depreciation_board()
         self.assertEqual(len(asset.depreciation_move_ids), 12)
 
-        self._skip_if_real_binaural()
         asset.compute_depreciation_board(self.today + relativedelta(months=2))
         dates = asset.depreciation_move_ids.mapped("date")
         self.assertEqual(len(dates), len(set(dates)))
@@ -89,7 +88,7 @@ class TestDepreciationFuture(AcquisitionRateMixin, TransactionCase):
         posted_before = sum(posted.mapped("depreciation_value"))
         rates_before = {move: move.foreign_rate for move in posted}
 
-        asset.pause(self.today, "Pause")
+        asset.main_variant_id.pause(self.today, "Pause")
 
         self.assertEqual(asset.state, "paused")
         self.assertFalse(self._future_drafts(asset))
@@ -104,14 +103,13 @@ class TestDepreciationFuture(AcquisitionRateMixin, TransactionCase):
             self._assert_rate_of(move, self.old_rate)
 
     def test_modify_after_posted_installments_keeps_their_rate(self):
-        self._skip_if_real_binaural()
         asset = self._create_asset(acquisition_date=self.old_acquisition)
         posted = self._posted(asset)
         rates_before = {move: (move.foreign_rate, move.foreign_inverse_rate) for move in posted}
         foreign_before = {move: self._foreign_by_line(move) for move in posted}
 
         wizard = self.env["asset.modify"].create(
-            {"asset_id": asset.id, "name": "Modify", "date": self.today}
+            {"asset_variant_id": asset.main_variant_id.id, "name": "Modify", "date": self.today}
         )
         wizard.modify()
 

@@ -743,20 +743,6 @@ class AccountMove(models.Model):
             move._raise_repeated_correlative(repeated_move)
 
     def _is_debit_note(self):
-        """True si el documento es una nota de débito.
-
-        La ND nativa de Odoo (`account.debit.note`) se crea en el mismo diario
-        que su factura de origen, que normalmente no tiene `is_debit`; lo que la
-        identifica es `debit_origin_id`. El diario `is_debit` sigue valiendo
-        (NDs de cliente en diarios dedicados, sin factura de origen).
-        Una nota de crédito nunca es nota de débito.
-        """
-        self.ensure_one()
-        if self.move_type in ("out_refund", "in_refund"):
-            return False
-        return bool(self.debit_origin_id) or bool(self.journal_id.is_debit)
-
-    def _is_debit_note(self):
         """Whether the document is a debit note: an invoice issued against
         another document (``debit_origin_id``), whatever journal it is in.
 

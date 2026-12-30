@@ -26,3 +26,8 @@
 - [ ] 4.4 Navegador con `binaural_account_asset` instalado: crear activo, validar, recalcular el plan y comprobar que las cuotas publicadas conservan tasa y USD
 - [ ] 4.5 Push de la rama y revisión del PR
 - [ ] 4.6 Archivar este cambio (`openspec archive`) al cerrar el ticket (lo hace el líder)
+
+## 5. Porte a Odoo 20 (tarea 90728)
+
+- [x] 5.1 Plan en `account.asset.variant`, cuotas por `asset_variant_id`, migración en `20.0.1.0.0`
+- [x] 5.2 Tests en base limpia de 20, sin y con `binaural_account_asset`

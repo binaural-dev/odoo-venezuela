@@ -86,7 +86,6 @@ class BinauralEmulationTests:
             self._assert_acquisition_rate(draft)
 
     def test_modify_with_published_installments_keeps_their_rate(self):
-        self._skip_if_real_binaural()
         old_acquisition = self.today.replace(day=1) - relativedelta(months=3)
         old_rate = self._seed_rate(old_acquisition, 35.0)
         asset = self._create_asset(acquisition_date=old_acquisition)
@@ -95,7 +94,7 @@ class BinauralEmulationTests:
         foreign = {move: self._foreign_by_line(move) for move in posted}
 
         wizard = self.env["asset.modify"].create(
-            {"asset_id": asset.id, "name": "Modify", "date": self.today}
+            {"asset_variant_id": asset.main_variant_id.id, "name": "Modify", "date": self.today}
         )
         wizard.modify()
 
@@ -174,7 +173,7 @@ class TestInstallmentRateWithoutBinaural(AcquisitionRateMixin, TransactionCase):
         # Las cuotas se recrean ya con la tasa correcta: no hay mensajes de "rate updated".
         for draft in self._future_drafts(asset):
             self._assert_acquisition_rate(draft)
-            self.assertFalse(draft.message_ids.filtered("tracking_value_ids"))
+            self.assertFalse(draft.message_ids.filtered(lambda m: m.message_type == "tracking"))
 
 
 @tagged("post_install", "-at_install", "l10n_ve_accountant_asset")
@@ -231,7 +230,7 @@ class TestModulesOrder(TransactionCase):
     def test_this_addon_precedes_binaural_in_the_mro(self):
         if "foreign_rate" not in self.env["account.asset"]._fields:
             self.skipTest("binaural_account_asset no está instalado.")
-        for model in ("account.asset", "account.move"):
+        for model in ("account.asset.variant", "account.move"):
             modules = self._modules_in_mro(model)
             if "binaural_account_asset" not in modules:
                 continue

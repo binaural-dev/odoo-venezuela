@@ -10,7 +10,7 @@ class StockLocation(models.Model):
         store=True,
     )
 
-    @api.depends("location_id")
+    @api.depends("location_id", "warehouse_id.is_donation_warehouse")
     def _compute_is_donation_warehouse(self):
         for record in self:
             warehouse = record.get_warehouse()

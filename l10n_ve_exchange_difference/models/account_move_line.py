@@ -135,11 +135,11 @@ class AccountMoveLine(models.Model):
         Odoo's reconciliation engine (`account.move.line`, core
         `addons/account/models/account_move_line.py`), not the public
         `_prepare_exchange_difference_move_vals` hook this module
-        otherwise relies on -- verified against Odoo 19.0-20260710,
+        otherwise relies on -- verified against Odoo 20.0 (2026-12-09),
         where the signature is exactly
         `(self, debit_values, credit_values, shadowed_aml_values=None)`
         and `debit_values['aml']`/`credit_values['aml']` hold the two
-        matched lines. If a future Odoo 19.x point release changes this
+        matched lines. If a future Odoo 20.0 point release changes this
         signature or drops the `'aml'` key, the `**kwargs`-less call
         below raises a loud `TypeError` on the very next reconciliation
         instead of silently mis-attributing notes -- deliberately NOT
@@ -162,7 +162,7 @@ class AccountMoveLine(models.Model):
                 "`_prepare_reconciliation_single_partial`: expected keys "
                 "'aml' in debit_values and credit_values, but got "
                 "debit_values.keys()=%(debit_keys)s, credit_values.keys()=%(credit_keys)s. "
-                "This module is tightly coupled to Odoo 19.0-20260710 internal API. "
+                "This module is tightly coupled to Odoo 20.0 internal API. "
                 "Reconciliation aborted to prevent silent mis-attribution of "
                 "exchange difference notes to the wrong invoice.",
                 debit_keys=', '.join(debit_values.keys()),
