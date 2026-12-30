@@ -22,6 +22,7 @@
                     </sheet>
                     <footer>
                         <button name="generate_report" type="object" string="Generar Informe" />
+                        <button name="generate_pdf_report" type="object" string="Generar PDF" class="btn-secondary"/>
                     </footer> 
                 </form>
             </field>

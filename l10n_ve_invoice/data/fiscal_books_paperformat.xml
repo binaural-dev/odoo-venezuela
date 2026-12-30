@@ -1,0 +1,17 @@
+<odoo>
+    <data noupdate="1">
+        <record id="fiscal_books_paperformat_binaural_invoice" model="report.paperformat">
+            <field name="name">Fiscal Books Paperformat (A3 Landscape)</field>
+            <field name="default" eval="False"/>
+            <field name="format">A3</field>
+            <field name="orientation">Landscape</field>
+            <field name="margin_top">12</field>
+            <field name="margin_bottom">12</field>
+            <field name="margin_left">6</field>
+            <field name="margin_right">6</field>
+            <field name="header_line" eval="False"/>
+            <field name="header_spacing">0</field>
+            <field name="dpi">96</field>
+        </record>
+    </data>
+</odoo>
