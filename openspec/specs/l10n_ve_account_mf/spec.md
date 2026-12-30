@@ -312,7 +312,7 @@ Los campos compartidos DEBEN (MUST) definirse con los mismos nombres y semántic
 
 ### Requirement: Montos en Bs iguales a lo que imprime la máquina fiscal
 
-En una compañía en Bs con `invoice_print_type = "fiscal"`, una factura o nota de crédito de cliente en borrador, en otra moneda o en Bs, DEBE (MUST) sumar en Bs lo mismo que imprime la MF con los unitarios del payload: cada ítem es unitario × cantidad sin redondear; con IVA excluido se redondea el IVA de cada alícuota; con IVA incluido, la base de cada alícuota (total ÷ (1 + tasa)), y el IVA sale por diferencia; el total es la suma exacta redondeada una vez.
+En una compañía en Bs con `invoice_print_type = "fiscal"`, una factura o nota de crédito de cliente en borrador, en otra moneda o en Bs, DEBE (MUST) sumar en Bs lo mismo que imprime la MF con los unitarios del payload: cada ítem es unitario × cantidad sin redondear; con IVA excluido se redondea el IVA de cada alícuota; con IVA incluido, la base de cada unidad es unitario ÷ (1 + tasa) redondeado a 4 decimales, la base de la alícuota es la suma de esa base × cantidad, redondeada una vez, y el IVA sale por diferencia; el total es la suma exacta redondeada una vez.
 
 #### Scenario: Factura en USD, IVA excluido (ticket 631)
 
@@ -328,12 +328,23 @@ En una compañía en Bs con `invoice_print_type = "fiscal"`, una factura o nota 
 #### Scenario: Factura en Bs con IVA incluido (MF-17)
 
 - **WHEN** se publica una factura en Bs de 4 × 333,00, 1 × 2.730,00 y 2 × 99,00 con IVA 16 % incluido
-- **THEN** el total es 4.260,00, la base round(4.260,00 ÷ 1,16) = 3.672,41 y el IVA 587,59
+- **THEN** el total es 4.260,00, la base 3.672,41 y el IVA 587,59
 
 #### Scenario: Cantidades fraccionarias con IVA incluido
 
 - **WHEN** se publica una factura en Bs de dos líneas de 1,5 × 10,01 con IVA 16 % incluido
 - **THEN** el total es 30,03 (la MF suma 15,015 + 15,015), no 30,04
+
+#### Scenario: Cantidad grande con IVA incluido (MF 735 y 737)
+
+- **WHEN** se publica una factura en Bs de 1.000 × 4,26 con IVA 16 % incluido
+- **THEN** la base es 3.672,40, el IVA 587,58 y el total 4.259,98, no 4.260,00
+- **AND** 1.000 × 4,25 con IVA 8 % incluido da 3.935,20, 314,82 y 4.250,02
+
+#### Scenario: Monto grande de una sola unidad (MF 740)
+
+- **WHEN** se publica una factura en Bs de 1 × 9.523.610,00 con IVA 16 % incluido
+- **THEN** el total es 9.523.610,00
 
 ### Requirement: Dónde se ven los montos de la máquina fiscal
 

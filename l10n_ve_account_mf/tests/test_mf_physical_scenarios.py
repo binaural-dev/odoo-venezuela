@@ -4,12 +4,10 @@ from odoo import Command, fields
 from odoo.tests import tagged
 from odoo.tools import float_round
 
-from .common import MfInvoiceCurrencyCommon
+from .common import MF_RATES, MfInvoiceCurrencyCommon, mf_simulate
 
 # Tasa de las pruebas en la máquina fiscal física (1-dic-2026, poscon2).
 RATE_MF = 919.8227
-# Alícuota de cada código fiscal TFHKA.
-MF_RATES = {0: 0.0, 1: 0.16, 2: 0.08, 3: 0.31}
 
 # Líneas de cada escenario: (alícuota, cantidad, precio, descuento %). "D:<alícuota>"
 # es una línea de descuento global (precio negativo).
@@ -269,33 +267,6 @@ class TestMfPhysicalScenarios(MfInvoiceCurrencyCommon):
         ).create(vals)._create_payments()
         move.invalidate_recordset()
 
-    # ---- La MF simulada (handoff) ---------------------------------------------
-
-    def _mf_simulate(self, payload, included, skip_non_positive=True):
-        """Ítem = unitario (2 decimales) × cantidad SIN redondear; suma exacta por
-        alícuota; excluido: IVA redondeado, base por suma; incluido: base redondeada,
-        IVA por diferencia; total = suma exacta redondeada una vez. El driver salta los
-        ítems con precio ≤ 0 (`skip_non_positive`)."""
-        sums = {}
-        for item in payload:
-            price = _r2(item["price_unit"])
-            if skip_non_positive and price <= 0:
-                continue
-            sums[item["tax"]] = sums.get(item["tax"], 0.0) + price * item["quantity"]
-        printed, exact = {}, 0.0
-        for code, amount in sums.items():
-            amount = float_round(amount, precision_digits=6)
-            rate = MF_RATES[code]
-            if included and rate:
-                base = _r2(amount / (1 + rate))
-                printed[code] = (base, _r2(amount - base))
-                exact += amount
-            else:
-                vat = _r2(amount * rate)
-                printed[code] = (_r2(amount), vat)
-                exact += amount + vat
-        return printed, _r2(exact)
-
     def _entry_by_code(self, move):
         sign = move.direction_sign
         entry = {}
@@ -320,7 +291,7 @@ class TestMfPhysicalScenarios(MfInvoiceCurrencyCommon):
         global_discount = any(price < 0 for _key, _qty, price, _disc in lines)
         # Con descuento global el driver no manda las líneas negativas (fuera de
         # alcance): el asiento cuadra con todos los ítems, la MF no los recibe.
-        mf, mf_total = self._mf_simulate(
+        mf, mf_total = mf_simulate(
             payload["invoice_lines"], included, skip_non_positive=not global_discount
         )
         self.assertAlmostEqual(total_bs, mf_total, places=2, msg=f"{ref} total")
@@ -372,6 +343,6 @@ class TestMfPhysicalScenarios(MfInvoiceCurrencyCommon):
         multiplicar (test_mf_bs_line_discount)."""
         _ref, currency_code, lines, scale, _pays, credit = SCENARIOS[10]
         move = self._scenario_invoice("excluido", currency_code, lines, scale, credit)
-        _mf, mf_total = self._mf_simulate(move._mf_build_invoice_lines(), False)
+        _mf, mf_total = mf_simulate(move._mf_build_invoice_lines(), False)
         self.assertAlmostEqual(mf_total, 9028.50, places=2)
         self.assertAlmostEqual(abs(move.amount_total_signed), 9028.50, places=2)

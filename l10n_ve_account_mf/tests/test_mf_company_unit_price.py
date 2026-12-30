@@ -5,13 +5,9 @@ from odoo import Command, fields
 from odoo.tests import tagged
 from odoo.tools import float_round
 
-from .common import RATE, MfInvoiceCurrencyCommon
+from .common import MF_RATES, RATE, MfInvoiceCurrencyCommon, mf_simulate
 
 _logger = logging.getLogger(__name__)
-
-# Alícuota de cada código fiscal (TFHKA): 0 exento, 1 general, 2 reducida,
-# 3 adicional.
-MF_RATES = {0: 0.0, 1: 0.16, 2: 0.08, 3: 0.31}
 
 
 def _r2(value):
@@ -23,36 +19,6 @@ class TestMfCompanyUnitPrice(MfInvoiceCurrencyCommon):
     """Factura en USD de una compañía en Bs que imprime por máquina fiscal: el
     asiento en Bs se calcula desde el unitario en Bs redondeado («Product
     Price»), igual que lo que imprime la MF, y cuadra con ella al céntimo."""
-
-    # ---- Máquina fiscal simulada ---------------------------------------------
-
-    def _mf_simulate(self, payload, included):
-        """Lo que imprime la MF con ese payload, según el handoff de cálculos
-        de la MF (verificado con máquinas reales): cada ítem es unitario (2
-        decimales) × cantidad SIN redondear, y la suma de cada alícuota no se
-        redondea por línea. Excluido: IVA = round(base × tasa), total por
-        suma. Incluido: base = round(total ÷ (1 + tasa)), IVA por diferencia.
-        El total del documento es la suma exacta redondeada una vez.
-        ({código fiscal: (base impresa, IVA impreso)}, total)."""
-        sums = {}
-        for item in payload:
-            price = _r2(item["price_unit"])
-            if price <= 0:
-                continue  # TfhkaDriver salta los ítems sin precio.
-            sums[item["tax"]] = sums.get(item["tax"], 0.0) + price * item["quantity"]
-        printed, exact_total = {}, 0.0
-        for code, amount in sums.items():
-            amount = float_round(amount, precision_digits=6)
-            rate = MF_RATES[code]
-            if included and rate:
-                base = _r2(amount / (1 + rate))
-                printed[code] = (base, _r2(amount - base))
-                exact_total += amount
-            else:
-                vat = _r2(amount * rate)
-                printed[code] = (_r2(amount), vat)
-                exact_total += amount + vat
-        return printed, _r2(exact_total)
 
     def _entry_by_code(self, move):
         """Asiento en Bs por código fiscal: {código: (base, IVA)}."""
@@ -80,7 +46,7 @@ class TestMfCompanyUnitPrice(MfInvoiceCurrencyCommon):
 
     def _assert_matches_mf(self, move, included, label):
         payload = move._mf_build_invoice_lines()
-        mf, mf_total = self._mf_simulate(payload, included)
+        mf, mf_total = mf_simulate(payload, included)
         entry = self._entry_by_code(move)
         self.assertEqual(set(mf), set(entry), label)
         # El total (lo que se cobra) es el de la MF, al céntimo.
@@ -138,7 +104,7 @@ class TestMfCompanyUnitPrice(MfInvoiceCurrencyCommon):
             "MF-TOTAL|%s|asiento=%.2f|mf=%.2f|antes=%.2f|usd=%.2f",
             label,
             abs(move.amount_total_signed),
-            self._mf_simulate(payload, included)[1],
+            mf_simulate(payload, included)[1],
             abs(before.amount_total_signed),
             move.amount_total,
         )

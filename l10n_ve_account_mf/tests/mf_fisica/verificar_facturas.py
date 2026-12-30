@@ -49,8 +49,9 @@ def simular(move):
     products = move.invoice_line_ids.filtered(lambda line: line.display_type == "product")
     included = bool(products[:1].tax_ids[:1].price_include)
     # MF simulada: ítem = unitario de 2 decimales × cantidad SIN redondear; suma
-    # exacta por alícuota; excluido: IVA redondeado; incluido: base redondeada;
-    # total = suma exacta redondeada una vez.
+    # exacta por alícuota; excluido: IVA redondeado; incluido: la base de cada
+    # unidad (precio ÷ (1 + tasa)) a 4 decimales; total = suma exacta redondeada
+    # una vez.
     sums, skipped = {}, []
     for item in pl["invoice_lines"]:
         price = r2(item["price_unit"])
@@ -58,18 +59,15 @@ def simular(move):
             if item["price_unit"]:
                 skipped.append((item["quantity"], item["price_unit"]))
             continue
+        if included and RATE[item["tax"]]:
+            price = float_round(price / (1 + RATE[item["tax"]]), precision_digits=4)
         sums[item["tax"]] = sums.get(item["tax"], 0.0) + price * item["quantity"]
     mf_split, exact_total = {}, 0.0
     for code, amount in sums.items():
-        amount = float_round(amount, precision_digits=6)
-        if included and RATE[code]:
-            base = r2(amount / (1 + RATE[code]))
-            mf_split[code] = (base, r2(amount - base))
-            exact_total += amount
-        else:
-            vat = r2(amount * RATE[code])
-            mf_split[code] = (r2(amount), vat)
-            exact_total += amount + vat
+        amount = float_round(amount, precision_digits=8)
+        vat = float_round(amount * RATE[code], precision_digits=8)
+        mf_split[code] = (r2(amount), r2(vat))
+        exact_total += amount + (vat if included else r2(vat))
     entry = {}
     for line in products:
         code = line.tax_ids[:1].fiscal_code if line.tax_ids else 0
