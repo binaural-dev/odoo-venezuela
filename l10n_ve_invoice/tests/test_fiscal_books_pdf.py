@@ -1,8 +1,9 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from odoo import fields
 from odoo.exceptions import UserError
-from odoo.tests import tagged
+from odoo.tests import TransactionCase, tagged
 
 from .test_accounting_reports import TestAccountingReports
 
@@ -10,7 +11,14 @@ REPORT_XMLID = "l10n_ve_invoice.action_report_fiscal_book"
 
 
 @tagged("post_install", "-at_install", "l10n_ve_invoice", "fiscal_books_pdf")
-class TestFiscalBooksPdf(TestAccountingReports):
+class TestFiscalBooksPdf(TransactionCase):
+    # Fixtures are borrowed from TestAccountingReports without inheriting from
+    # it: subclassing a TestCase would re-run all of its test_* methods here.
+    setUp = TestAccountingReports.setUp
+    _create_move_vals = TestAccountingReports._create_move_vals
+    _create_move = TestAccountingReports._create_move
+    _create_wizard = TestAccountingReports._create_wizard
+
     def _create_posted_move(self, move_type, journal, tax_ids, correlative="00001",
                             invoice_date_display=None, **kwargs):
         move = self._create_move(
@@ -131,28 +139,28 @@ class TestFiscalBooksPdf(TestAccountingReports):
         self.assertNotIn("ALÍCUOTA REDUCIDA (8%)", headers)
         self.assertNotIn("ALÍCUOTA ADICIONAL (31%)", headers)
 
-    def test_fiscal_book_pdf_binary_render(self):
+    def test_fiscal_book_pdf_render_returns_content(self):
         self._create_posted_move("out_invoice", self.journal_sale, [self.tax_sale_16.id], "S0030")
         self._create_posted_move("in_invoice", self.journal_purchase, [self.tax_purchase_16.id], "P0030")
 
         report = self.env.ref(REPORT_XMLID)
-        sale_wizard = self._create_wizard("sale")
-        sale_content, sale_rtype = report._render_qweb_pdf(report.report_name, sale_wizard.ids)
-        self.assertIn(sale_rtype, ("pdf", "html"))
-        self.assertTrue(sale_content)
+        for kind, title in (("sale", b"Libro de Ventas"), ("purchase", b"Libro de Compras")):
+            wizard = self._create_wizard(kind)
+            content, rtype = report._render_qweb_pdf(report.report_name, wizard.ids)
+            self.assertTrue(content)
+            # Odoo test mode stubs wkhtmltopdf and returns the HTML instead.
+            if rtype == "pdf":
+                self.assertTrue(content.startswith(b"%PDF-"))
+            else:
+                self.assertEqual(rtype, "html")
+                self.assertIn(title, content)
 
-        purchase_wizard = self._create_wizard("purchase")
-        purchase_content, purchase_rtype = report._render_qweb_pdf(report.report_name, purchase_wizard.ids)
-        self.assertIn(purchase_rtype, ("pdf", "html"))
-        self.assertTrue(purchase_content)
-
-        # In Odoo test mode wkhtmltopdf is stubbed to return HTML bytes;
-        # outside test mode it returns a real %PDF- binary stream.
-        if sale_rtype == "pdf":
-            self.assertTrue(sale_content.startswith(b"%PDF-"))
-        else:
-            self.assertIn(b"Libro de Ventas", sale_content)
-        if purchase_rtype == "pdf":
-            self.assertTrue(purchase_content.startswith(b"%PDF-"))
-        else:
-            self.assertIn(b"Libro de Compras", purchase_content)
+    def test_generate_pdf_report_checks_company_access(self):
+        self._create_posted_move("out_invoice", self.journal_sale, [self.tax_sale_16.id], "S0040")
+        wizard = self._create_wizard("sale")
+        other = self.env["res.company"].create({"name": "Other company"})
+        # Creating a company links it to the current user; unlink it again.
+        self.env.user.sudo().write({"company_ids": [(3, other.id)]})
+        with patch.object(type(wizard), "_get_scope_companies", return_value=other):
+            with self.assertRaises(UserError):
+                wizard.generate_pdf_report()

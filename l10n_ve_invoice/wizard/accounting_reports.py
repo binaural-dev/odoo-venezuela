@@ -902,15 +902,12 @@ class WizardAccountingReportsBinauralInvoice(models.TransientModel):
 
     def generate_pdf_report(self):
         self.ensure_one()
-        is_sale = self.report == "sale"
-        if is_sale:
-            if not self.parse_sale_book_data():
-                raise UserError(_("No sale records found for the selected period."))
-        else:
-            if not self.parse_purchase_book_data():
-                raise UserError(_("No purchase records found for the selected period."))
+        self._check_report_companies_access()
+        self = self._with_report_companies()
         if not self.search_moves():
-            raise UserError(_("There are no moves to show"))
+            if self.report == "sale":
+                raise UserError(_("No sale records found for the selected period."))
+            raise UserError(_("No purchase records found for the selected period."))
         return self.env.ref("l10n_ve_invoice.action_report_fiscal_book").report_action(
             self, config=False
         )
@@ -969,19 +966,15 @@ class WizardAccountingReportsBinauralInvoice(models.TransientModel):
 
     def _prepare_fiscal_book_pdf_data(self):
         self.ensure_one()
+        self._check_report_companies_access()
+        self = self._with_report_companies()
         is_sale = self.report == "sale"
-        lines = self.parse_sale_book_data() if is_sale else self.parse_purchase_book_data()
-        if not lines:
-            raise UserError(
-                _(
-                    "No sale records found for the selected period."
-                    if is_sale
-                    else "No purchase records found for the selected period."
-                )
-            )
         moves = self.search_moves()
         if not moves:
-            raise UserError(_("There are no moves to show"))
+            if is_sale:
+                raise UserError(_("No sale records found for the selected period."))
+            raise UserError(_("No purchase records found for the selected period."))
+        lines = self.parse_sale_book_data() if is_sale else self.parse_purchase_book_data()
 
         raw_groups = (
             self._get_sale_book_field_groups()
@@ -1057,7 +1050,7 @@ class WizardAccountingReportsBinauralInvoice(models.TransientModel):
                     }
                 )
             elif col_idx == max(first_total_idx - 1, 0) and has_totals:
-                totals.append({"value": "TOTAL", "css_class": "fb-num"})
+                totals.append({"value": _("TOTAL"), "css_class": "fb-num"})
             else:
                 totals.append({"value": "", "css_class": "fb-center"})
 
@@ -1070,7 +1063,7 @@ class WizardAccountingReportsBinauralInvoice(models.TransientModel):
 
         return {
             "is_sale": is_sale,
-            "title": "Libro de Ventas" if is_sale else "Libro de Compras",
+            "title": _("Libro de Ventas") if is_sale else _("Libro de Compras"),
             "company_header": company_header,
             "company_street": header_company.street or "",
             "date_from": self._format_date(self.date_from),
