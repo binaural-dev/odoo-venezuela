@@ -19,18 +19,27 @@ patch(Orderline.prototype, {
         : undefined;
     this.foreign_price = json.foreign_price || 0;
     this.foreign_currency_rate = json.foreign_currency_rate || false;
+    // Misma unidad que order.init_conversion_rate. foreign_currency_rate es Bs/USD
+    // cuando viene del servidor y no sirve como multiplicador en base Bs. OJO: al
+    // restaurar desde el localStorage, export_as_JSON lo guarda con get_rate(), que
+    // en base Bs es la tasa inversa; esa mezcla de unidades es el origen del
+    // ticket 17067 (tasa 0 al recargar), que se corrige aparte.
+    this.foreign_inverse_rate = json.foreign_inverse_rate || false;
     this.foreign_currency_rate_display = false;
   },
   get_rate() {
     if (this.order._isRefundOrder() && this.get_refund_orderline()) {
-      return this.get_refund_orderline().orderline.foreign_currency_rate;
+      return (
+        this.get_refund_orderline().orderline.foreign_inverse_rate ||
+        this.order.init_conversion_rate
+      );
     }
 
     if (
-      this.foreign_currency_rate &&
-      this.foreign_currency_rate != this.order.init_conversion_rate
+      this.foreign_inverse_rate &&
+      this.foreign_inverse_rate != this.order.init_conversion_rate
     )
-      return this.foreign_currency_rate;
+      return this.foreign_inverse_rate;
 
     return this.order.init_conversion_rate;
   },
@@ -48,6 +57,10 @@ patch(Orderline.prototype, {
   export_as_JSON() {
     let res = super.export_as_JSON(...arguments);
     res["foreign_currency_rate"] = this.get_rate();
+    // Persistir la tasa inversa de la línea para que sobreviva al localStorage del
+    // POS: sin esto, al recargar el navegador init_from_JSON la deja en false y
+    // get_rate() pasa a usar la tasa del día en vez de la original de la orden.
+    res["foreign_inverse_rate"] = this.foreign_inverse_rate || this.get_rate();
     res["foreign_price"] = this.get_foreign_unit_price();
     res["foreign_price_subtotal"] = this.get_foreign_price_without_tax();
     res["foreign_price_subtotal_incl"] = this.get_foreign_price_with_tax();
