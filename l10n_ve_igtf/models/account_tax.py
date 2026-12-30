@@ -39,13 +39,18 @@ class AccountTax(models.Model):
         res = super()._get_tax_totals_summary(base_lines, currency, company, cash_rounding)
 
         invoice = self.env["account.move"]
+        # Sales and purchase orders (ticket 90729): there is no account.move to
+        # read the amounts from, so they are taken from the order itself below.
+        # `sale.order` / `purchase.order` may not be installed, hence no
+        # `self.env[...]` here.
+        source_order = None
 
         for base_line in base_lines:
             type_model = base_line["record"]._name
             if base_line["record"]._name == "account.move.line":
                 invoice = base_line["record"].move_id
-            if base_line["record"]._name == "sale.order.line":
-                order = base_line["record"].order_id
+            if base_line["record"]._name in ("sale.order.line", "purchase.order.line"):
+                source_order = base_line["record"].order_id
 
 
         apply_igtf = False
@@ -110,6 +115,26 @@ class AccountTax(models.Model):
                 base_igtf = abs(inv_total_signed)
                 foreign_base_igtf = inv_total
                 igtf_show = True
+
+        if source_order and not invoice:
+            # An order has no payments yet, so it is the same case as an unpaid
+            # draft invoice/bill: the suggested IGTF is the percentage over
+            # the order total, and only makes sense in a foreign currency.
+            # The totals come from `res` (computed above by super) and not
+            # from `source_order.amount_total`, which is itself computed
+            # from this summary and would re-enter the computation.
+            foreign_currency = source_order.company_id.currency_id
+            inv_total = res["total_amount_currency"]
+            inv_total_signed = res["total_amount"]
+            apply_igtf = False
+            if source_order.currency_id != foreign_currency:
+                base_igtf = inv_total
+                foreign_base_igtf = abs(inv_total_signed)
+                igtf_show = bool(igtf_percentage)
+            else:
+                base_igtf = abs(inv_total_signed)
+                foreign_base_igtf = inv_total
+                igtf_show = False
 
         base_igtf_free = 0.0
         foreign_base_igtf_free = 0.0
