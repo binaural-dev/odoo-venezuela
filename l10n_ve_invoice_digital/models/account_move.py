@@ -710,7 +710,11 @@ class AccountMove(models.Model):
             if not move.multi_currency_invoice:
                 move.line_currency_id = False
             elif not move.line_currency_id and move.multi_currency_available:
-                move.line_currency_id = move._get_pricelist_currency()
+                currency = move._get_pricelist_currency()
+                if currency == move.company_id.currency_id:
+                    # Tarifa en bolívares: la segunda moneda es la del cobro.
+                    currency = move._get_payment_driven_currency() or currency
+                move.line_currency_id = currency
 
     @api.constrains('multi_currency_invoice', 'line_currency_id', 'pricelist_id', 'move_type')
     def _check_multi_currency_consistency(self):

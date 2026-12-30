@@ -113,3 +113,20 @@ class TestNoteMultiCurrency(CurrencyFixtureCommon):
         self.invoice.correlative = "00-1"
         self.assertFalse(self.invoice.multi_currency_invoice)
         self.assertFalse(self.invoice.line_currency_id)
+
+    def test_box_checked_after_paying_takes_the_payment_currency(self):
+        """La tarifa está en bolívares: la moneda de línea es la del cobro."""
+        self.company.digitalization_with_payment_tfhka = True
+        self.sale_journal.write({
+            "digital_invoice": True,
+            "sequence_id": self.env["ir.sequence"].create({"name": "FAC", "prefix": "FAC/"}).id,
+        })
+        self.invoice.show_payment_box = False
+        with Form.from_action(self.env, self.invoice.action_register_payment()) as form:
+            form.journal_id = self.bank["USD"]
+            form.currency_id = self.usd
+        form.record._create_payments()
+        with Form(self.invoice) as invoice_form:
+            invoice_form.show_payment_box = True
+        self.assertTrue(self.invoice.multi_currency_invoice)
+        self.assertEqual(self.invoice.line_currency_id, self.usd)
