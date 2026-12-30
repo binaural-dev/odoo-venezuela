@@ -96,17 +96,55 @@ El constraint `_check_advance_payment_account` de `account.payment` DEBE (MUST) 
 
 ### Requirement: Diarios IGTF con moneda extranjera obligatoria
 
-Un diario con `is_igtf` activo DEBE (MUST) tener moneda asignada y distinta de VEF (onchange `_check_igtf_currency` de `account.journal`); además, en el formulario de pago, un diario IGTF DEBE (MUST) usarse solo en pagos anticipados y con una cuenta destino de anticipo (onchange `_onchange_journal_id` de `account.payment`).
+Un diario con `is_igtf` activo DEBE (MUST) tener moneda asignada y distinta de VEF (onchange `_check_igtf_currency` de `account.journal`).
 
 #### Scenario: Diario IGTF en bolívares
 
 - **WHEN** se marca `is_igtf` en un diario con moneda VEF o sin moneda
 - **THEN** se lanza un error exigiendo una moneda extranjera
 
-#### Scenario: Pago no anticipado con diario IGTF
+### Requirement: El pago con diario IGTF en el formulario es un anticipo
 
-- **WHEN** un pago sin `is_advance_payment` selecciona un diario IGTF
-- **THEN** se lanza un error indicando que debe ser un pago anticipado
+En el formulario de pago, elegir un diario IGTF DEBE (MUST) marcar `is_advance_payment` (onchange `_onchange_journal_id` de `account.payment`), sin rechazar el diario, y la marca DEBE (MUST) quedar de solo lectura mientras el diario sea IGTF. Si el pago ya tiene contacto y la cuenta destino no es de anticipo, DEBE (MUST) lanzarse un error que pida configurar una cuenta de anticipo en el contacto o en los ajustes de contabilidad. Esta regla es solo del formulario: el asistente de registro de pagos (`account.payment.register`) NO DEBE (MUST NOT) cambiar, y sus pagos con diario IGTF siguen siendo pagos normales.
+
+#### Scenario: Elegir un diario IGTF
+
+- **WHEN** en un pago de cliente o de proveedor con contacto se selecciona un diario IGTF y hay cuenta de anticipo
+- **THEN** `is_advance_payment` queda marcado y bloqueado, y la cuenta destino es la de anticipo
+
+#### Scenario: Diario elegido antes que el contacto
+
+- **WHEN** se selecciona un diario IGTF y después el contacto
+- **THEN** el pago se guarda como anticipo con la cuenta de anticipo del contacto
+
+#### Scenario: Cambio a un diario sin IGTF
+
+- **WHEN** se cambia el diario IGTF por uno sin IGTF
+- **THEN** `is_advance_payment` sigue marcado pero vuelve a ser editable
+
+#### Scenario: Sin cuenta de anticipo
+
+- **WHEN** se selecciona un diario IGTF en un pago cuyo contacto no tiene cuenta de anticipo, ni la compañía
+- **THEN** se lanza un error que pide configurar una cuenta de anticipo
+
+#### Scenario: Pago desde la factura
+
+- **WHEN** se registra con un diario IGTF el pago de una factura desde el asistente
+- **THEN** el pago creado no es anticipo y no usa la cuenta de anticipo
+
+### Requirement: Duplicado de pagos con diario IGTF
+
+Al duplicar un pago normal cuyo diario es IGTF, el duplicado DEBE (MUST) salir marcado como anticipo y con la cuenta destino de anticipo (`copy_data` de `account.payment`), tomada con la regla de `res.partner._get_advance_account` para la compañía del pago: la del contacto o sus empresas padre y, si no hay, la de la compañía. Si no existe ninguna, el duplicado DEBE (MUST) quedar como el original, para no impedir duplicar. El original no cambia, y un valor de `is_advance_payment` pasado en `default` se respeta.
+
+#### Scenario: Duplicar un pago creado desde la factura
+
+- **WHEN** se duplica un pago normal con diario IGTF y hay cuenta de anticipo
+- **THEN** el duplicado es un anticipo con la cuenta de anticipo y, al publicarlo, no lleva líneas de IGTF
+
+#### Scenario: Duplicar sin cuenta de anticipo
+
+- **WHEN** se duplica un pago normal con diario IGTF y ni el contacto ni la compañía tienen cuenta de anticipo
+- **THEN** el duplicado queda sin marca de anticipo y con la misma cuenta destino del original
 
 ### Requirement: Aplicabilidad del IGTF según tipo de contribuyente
 
