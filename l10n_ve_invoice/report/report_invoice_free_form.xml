@@ -136,8 +136,8 @@
                                     </th>
                                     <th name="th_taxes" t-attf-class="text-start {{ 'd-none d-md-table-cell' if report_type == 'html' else '' }}"><span>IVA</span></th>
                                     <th name="th_subtotal" class="text-end">
-                                        <span groups="account.group_show_line_subtotals_tax_excluded">Subtotal</span>
-                                        <span groups="account.group_show_line_subtotals_tax_included">Total</span>
+                                        <span t-if="o.company_price_include == 'tax_excluded'">Subtotal</span>
+                                        <span t-if="o.company_price_include == 'tax_included'">Total</span>
                                     </th>
                                 </tr>
                             </thead>
@@ -148,12 +148,12 @@
                                 <t t-foreach="lines" t-as="line">
 
                                     <t t-if="base_vef">
-                                        <t t-set="current_subtotal" t-value="current_subtotal + line.price_subtotal" groups="account.group_show_line_subtotals_tax_excluded"/>
-                                        <t t-set="current_subtotal" t-value="current_subtotal + line.price_total" groups="account.group_show_line_subtotals_tax_included"/>
+                                        <t t-set="current_subtotal" t-value="current_subtotal + line.price_subtotal" t-if="o.company_price_include == 'tax_excluded'"/>
+                                        <t t-set="current_subtotal" t-value="current_subtotal + line.price_total" t-if="o.company_price_include == 'tax_included'"/>
                                     </t>
                                     <t t-else="">
-                                        <t t-set="current_subtotal" t-value="current_subtotal + line.foreign_subtotal" groups="account.group_show_line_subtotals_tax_excluded"/>
-                                        <t t-set="current_subtotal" t-value="current_subtotal + line.price_subtotal" groups="account.group_show_line_subtotals_tax_included"/>
+                                        <t t-set="current_subtotal" t-value="current_subtotal + line.foreign_subtotal" t-if="o.company_price_include == 'tax_excluded'"/>
+                                        <t t-set="current_subtotal" t-value="current_subtotal + line.price_subtotal" t-if="o.company_price_include == 'tax_included'"/>
                                     </t>
 
                                     <tr t-att-class="'bg-200 fw-bold o_line_section' if line.display_type == 'line_section' else 'fw-bold o_line_subsection' if line.display_type == 'line_subsection' else 'fst-italic o_line_note' if line.display_type == 'line_note' else ''">
@@ -182,12 +182,12 @@
                                             </td>
                                             <td class="text-end o_price_total">
                                                 <t t-if="base_vef">
-                                                    <span class="text-nowrap" t-field="line.price_subtotal" groups="account.group_show_line_subtotals_tax_excluded"/>
-                                                    <span class="text-nowrap" t-field="line.price_total" groups="account.group_show_line_subtotals_tax_included"/>
+                                                    <span class="text-nowrap" t-field="line.price_subtotal" t-if="o.company_price_include == 'tax_excluded'"/>
+                                                    <span class="text-nowrap" t-field="line.price_total" t-if="o.company_price_include == 'tax_included'"/>
                                                 </t>
                                                 <t t-else="">
-                                                    <span class="text-nowrap" t-field="line.foreign_subtotal" groups="account.group_show_line_subtotals_tax_excluded"/>
-                                                    <span class="text-nowrap" t-field="line.foreign_price_total" groups="account.group_show_line_subtotals_tax_included"/>
+                                                    <span class="text-nowrap" t-field="line.foreign_subtotal" t-if="o.company_price_include == 'tax_excluded'"/>
+                                                    <span class="text-nowrap" t-field="line.foreign_price_total" t-if="o.company_price_include == 'tax_included'"/>
                                                 </t>
                                             </td>
                                         </t>
