@@ -1,4 +1,5 @@
 from . import test_account_move
+from . import test_note_multi_currency
 from . import test_account_retention
 from . import test_res_company
 from . import test_account_journal
