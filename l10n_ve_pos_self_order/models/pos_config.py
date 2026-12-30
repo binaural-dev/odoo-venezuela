@@ -1,4 +1,5 @@
 from odoo import fields, models
+from odoo.tools.translate import code_translations
 
 
 class PosConfig(models.Model):
@@ -15,6 +16,31 @@ class PosConfig(models.Model):
         help="In Kiosk mode, require the state, municipality and street when "
         "creating a new contact.",
     )
+
+    def _prepare_self_order_custom_btn(self):
+        res = super()._prepare_self_order_custom_btn()
+        self._translate_self_order_custom_btn()
+        return res
+
+    def _translate_self_order_custom_btn(self):
+        """The core names the start button of the kiosk in the language of who
+        creates the register, so a kiosk in Spanish said "Order Now". Set its
+        translation in each installed language, only where the name is still the
+        one of the core."""
+        source = "Order Now"
+        links = self.env["pos_self_order.custom_link"].search(
+            [
+                ("pos_config_ids", "in", self.ids),
+                ("url", "in", [f"/pos-self/{config.id}/products" for config in self]),
+            ]
+        )
+        for lang, _name in self.env["res.lang"].get_installed():
+            translation = code_translations.get_python_translations("pos_self_order", lang).get(source)
+            if not translation or translation == source:
+                continue
+            links.with_context(lang=lang).filtered(lambda link: link.name == source).write(
+                {"name": translation}
+            )
 
     def _load_pos_self_data_fields(self, pos_config_id):
         # Expose the flags to the Self Order / Kiosk frontend (this.selfOrder.config).

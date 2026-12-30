@@ -728,3 +728,21 @@ msgstr "Espacio"
 #: code:addons/l10n_ve_pos_self_order/controllers/orders.py:0
 msgid "The name and the address can have at most %s characters."
 msgstr "El nombre y la dirección pueden tener como máximo %s caracteres."
+
+#. module: l10n_ve_pos_self_order
+#. odoo-javascript
+#: code:addons/l10n_ve_pos_self_order/static/src/overrides/choose_combo_popup.xml:0
+msgid "You save"
+msgstr "Ahorra"
+
+#. module: l10n_ve_pos_self_order
+#. odoo-javascript
+#: code:addons/pos_self_order_mobile/static/src/backend/self_open_kiosk_button/self_open_kiosk_button.js:0
+msgid "Open Kiosk"
+msgstr "Abrir Kiosko"
+
+#. module: l10n_ve_pos_self_order
+#. odoo-javascript
+#: code:addons/pos_self_order_mobile/static/src/backend/self_open_kiosk_button/self_open_kiosk_button.js:0
+msgid "Start Kiosk"
+msgstr "Iniciar Kiosko"
