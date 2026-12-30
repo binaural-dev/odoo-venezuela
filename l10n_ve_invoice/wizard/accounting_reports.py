@@ -6,6 +6,7 @@ import xlsxwriter
 from dateutil.relativedelta import relativedelta
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
+from odoo.tools.misc import formatLang
 from xlsxwriter import utility
 import re
 
@@ -898,6 +899,192 @@ class WizardAccountingReportsBinauralInvoice(models.TransientModel):
         self.ensure_one()
         url = "/web/download_purchase_book?wizard_id=%s" % self.id
         return {"type": "ir.actions.act_url", "url": url, "target": "self"}
+
+    def generate_pdf_report(self):
+        self.ensure_one()
+        is_sale = self.report == "sale"
+        if is_sale:
+            if not self.parse_sale_book_data():
+                raise UserError(_("No sale records found for the selected period."))
+        else:
+            if not self.parse_purchase_book_data():
+                raise UserError(_("No purchase records found for the selected period."))
+        if not self.search_moves():
+            raise UserError(_("There are no moves to show"))
+        return self.env.ref("l10n_ve_invoice.action_report_fiscal_book").report_action(
+            self, config=False
+        )
+
+    def _format_pdf_value(self, value, field_format=None):
+        if field_format == "number":
+            num = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
+            return formatLang(self.env, num, digits=2)
+        if field_format == "percent":
+            num = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
+            return f"{formatLang(self.env, num * 100, digits=2)}%"
+        if value is False or value is None:
+            return ""
+        return str(value)
+
+    def _prepare_fiscal_book_pdf_resume(self, moves):
+        is_purchase = self.report == "purchase"
+        resume_headers = self.resume_book_headers()
+        resume_columns = (
+            self._resume_purchase_book_fields(moves)
+            if is_purchase
+            else self._resume_sale_book_fields(moves)
+        )
+        running_totals = [0.0] * 6
+        resume_rows = []
+
+        for idx, resume in enumerate(resume_columns):
+            if resume.get("total"):
+                row_nums = list(running_totals)
+            else:
+                raw_values = resume.get("values") or []
+                padded = [
+                    float(raw_values[i])
+                    if i < len(raw_values)
+                    and isinstance(raw_values[i], (int, float))
+                    and not isinstance(raw_values[i], bool)
+                    else 0.0
+                    for i in range(4)
+                ]
+                base_total_neto = padded[0] + padded[2]
+                tax_total_neto = padded[1] + padded[3]
+                row_nums = padded + [base_total_neto, tax_total_neto]
+                for col_i in range(6):
+                    running_totals[col_i] += row_nums[col_i]
+
+            resume_rows.append(
+                {
+                    "index": idx + 1,
+                    "name": resume.get("name") or "",
+                    "is_total": bool(resume.get("total")),
+                    "raw_values": row_nums,
+                    "values": [formatLang(self.env, v, digits=2) for v in row_nums],
+                }
+            )
+        return resume_headers, resume_rows
+
+    def _prepare_fiscal_book_pdf_data(self):
+        self.ensure_one()
+        is_sale = self.report == "sale"
+        lines = self.parse_sale_book_data() if is_sale else self.parse_purchase_book_data()
+        if not lines:
+            raise UserError(
+                _(
+                    "No sale records found for the selected period."
+                    if is_sale
+                    else "No purchase records found for the selected period."
+                )
+            )
+        moves = self.search_moves()
+        if not moves:
+            raise UserError(_("There are no moves to show"))
+
+        raw_groups = (
+            self._get_sale_book_field_groups()
+            if is_sale
+            else self._get_purchase_book_field_groups()
+        )
+        palette = (
+            ["#D9D9D9", "#D9D9D9", "#F4B183", "#A9D18E", "#8FAADC"]
+            if is_sale
+            else ["#D9D9D9", "#D9D9D9", "#C6E0B4", "#FFE699", "#B4C6E7", "#B4C6E7"]
+        )
+
+        groups = []
+        flat_fields = []
+        color_index = 0
+        for group in raw_groups:
+            group_fields = group.get("fields") or []
+            if not group_fields:
+                continue
+            bg_color = palette[color_index % len(palette)]
+            color_index += 1
+            enriched_fields = []
+            for field in group_fields:
+                item = dict(field, bg_color=bg_color)
+                enriched_fields.append(item)
+                flat_fields.append(item)
+            groups.append(
+                {
+                    "header": group.get("header") or "",
+                    "bg_color": bg_color,
+                    "fields": enriched_fields,
+                }
+            )
+
+        numeric_totals = [0.0] * len(flat_fields)
+        is_total_col = [
+            f.get("format") == "number" or f.get("field") == "igtf"
+            for f in flat_fields
+        ]
+
+        rows = []
+        for row_idx, line in enumerate(lines, start=1):
+            row_cells = []
+            for col_idx, field in enumerate(flat_fields):
+                field_name = field["field"]
+                field_format = field.get("format")
+                if field_name == "index":
+                    display_val = str(row_idx)
+                    css_class = "fb-center"
+                else:
+                    raw_val = line.get(field_name)
+                    if is_total_col[col_idx] and isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool):
+                        numeric_totals[col_idx] += float(raw_val)
+                    display_val = self._format_pdf_value(raw_val, field_format)
+                    if field_format in ("number", "percent"):
+                        css_class = "fb-num"
+                    elif field_name == "partner_name":
+                        css_class = "fb-text"
+                    else:
+                        css_class = "fb-center"
+                row_cells.append({"value": display_val, "css_class": css_class})
+            rows.append(row_cells)
+
+        has_totals = any(is_total_col)
+        first_total_idx = next((i for i, flag in enumerate(is_total_col) if flag), 0)
+        totals = []
+        for col_idx, flag in enumerate(is_total_col):
+            if flag:
+                totals.append(
+                    {
+                        "value": formatLang(self.env, numeric_totals[col_idx], digits=2),
+                        "css_class": "fb-num",
+                    }
+                )
+            elif col_idx == max(first_total_idx - 1, 0) and has_totals:
+                totals.append({"value": "TOTAL", "css_class": "fb-num"})
+            else:
+                totals.append({"value": "", "css_class": "fb-center"})
+
+        resume_headers, resume_rows = self._prepare_fiscal_book_pdf_resume(moves)
+        header_company = self._get_header_company()
+        vat = header_company.vat or ""
+        company_header = f"{header_company.name} - {vat}" if vat else header_company.name
+        num_cols = len(flat_fields)
+        font_size = "5px" if num_cols > 30 else ("5.8px" if num_cols > 22 else "6.5px")
+
+        return {
+            "is_sale": is_sale,
+            "title": "Libro de Ventas" if is_sale else "Libro de Compras",
+            "company_header": company_header,
+            "company_street": header_company.street or "",
+            "date_from": self._format_date(self.date_from),
+            "date_to": self._format_date(self.date_to),
+            "groups": groups,
+            "flat_fields": flat_fields,
+            "rows": rows,
+            "totals": totals,
+            "has_totals": has_totals,
+            "numeric_totals": numeric_totals,
+            "resume_headers": resume_headers,
+            "resume_rows": resume_rows,
+            "font_size": font_size,
+        }
 
     def _format_date(self, date):
         _fn = datetime.strptime(str(date), "%Y-%m-%d")

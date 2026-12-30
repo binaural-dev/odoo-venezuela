@@ -1,0 +1,195 @@
+<odoo>
+    <data>
+        <record id="action_report_fiscal_book" model="ir.actions.report">
+            <field name="name">Fiscal Book PDF</field>
+            <field name="model">wizard.accounting.reports</field>
+            <field name="report_type">qweb-pdf</field>
+            <field name="report_name">l10n_ve_invoice.report_fiscal_book_template</field>
+            <field name="report_file">l10n_ve_invoice.report_fiscal_book_template</field>
+            <field name="paperformat_id" ref="l10n_ve_invoice.fiscal_books_paperformat_binaural_invoice"/>
+            <field name="print_report_name">'Libro_de_venta.pdf' if object.report == 'sale' else 'Libro_de_compra.pdf'</field>
+            <field name="binding_model_id" eval="False"/>
+        </record>
+
+        <template id="report_fiscal_book_template">
+            <t t-call="web.html_container">
+                <t t-foreach="docs" t-as="o">
+                    <t t-set="data" t-value="o._prepare_fiscal_book_pdf_data()"/>
+                    <t t-call="web.basic_layout">
+                        <style>
+                            .fb-page {
+                                font-family: Arial, Helvetica, sans-serif;
+                                color: #111;
+                            }
+                            .fb-header {
+                                text-align: center;
+                                margin-bottom: 10px;
+                                border-bottom: 1.5px solid #222;
+                                padding-bottom: 6px;
+                            }
+                            .fb-header-company {
+                                font-size: 13px;
+                                font-weight: bold;
+                                margin: 0 0 2px 0;
+                            }
+                            .fb-header-line {
+                                font-size: 9px;
+                                margin: 1px 0;
+                            }
+                            .fb-header-title {
+                                font-size: 11px;
+                                font-weight: bold;
+                                margin: 3px 0 2px 0;
+                                text-transform: uppercase;
+                            }
+                            .fb-table {
+                                width: 100%;
+                                border-collapse: collapse;
+                                table-layout: auto;
+                            }
+                            .fb-table thead {
+                                display: table-header-group;
+                            }
+                            .fb-table tr {
+                                page-break-inside: avoid;
+                            }
+                            .fb-table th,
+                            .fb-table td {
+                                border: 0.5px solid #555;
+                                padding: 2px 3px;
+                                vertical-align: middle;
+                            }
+                            .fb-table th {
+                                text-align: center;
+                                font-weight: bold;
+                                word-wrap: break-word;
+                            }
+                            .fb-table td.fb-num {
+                                text-align: right;
+                                white-space: nowrap;
+                            }
+                            .fb-table td.fb-center {
+                                text-align: center;
+                                white-space: nowrap;
+                            }
+                            .fb-table td.fb-text {
+                                text-align: left;
+                                word-wrap: break-word;
+                            }
+                            .fb-table tbody tr:nth-child(even) {
+                                background-color: #f8f8f8;
+                            }
+                            .fb-table tr.fb-total-row td {
+                                font-weight: bold;
+                                background-color: #eaeaea;
+                                border-top: 1.2px solid #222;
+                                border-bottom: 1.2px solid #222;
+                            }
+                            .fb-resume-wrap {
+                                margin-top: 14px;
+                                page-break-inside: avoid;
+                                width: 72%;
+                            }
+                            .fb-resume-table {
+                                width: 100%;
+                                border-collapse: collapse;
+                                font-size: 7.5px;
+                            }
+                            .fb-resume-table th,
+                            .fb-resume-table td {
+                                border: 0.5px solid #555;
+                                padding: 3px 5px;
+                                vertical-align: middle;
+                            }
+                            .fb-resume-table th {
+                                background-color: #d9d9d9;
+                                text-align: center;
+                                font-weight: bold;
+                            }
+                            .fb-resume-table tr.fb-resume-total td {
+                                font-weight: bold;
+                                background-color: #eaeaea;
+                                border-top: 1.2px solid #222;
+                            }
+                        </style>
+                        <div class="page fb-page">
+                            <div class="fb-header">
+                                <div class="fb-header-company" t-out="data['company_header']"/>
+                                <div class="fb-header-line" t-if="data['company_street']">
+                                    Dirección: <t t-out="data['company_street']"/>
+                                </div>
+                                <div class="fb-header-title" t-out="data['title']"/>
+                                <div class="fb-header-line">
+                                    Desde <t t-out="data['date_from']"/> Hasta <t t-out="data['date_to']"/>
+                                </div>
+                            </div>
+
+                            <table class="fb-table" t-attf-style="font-size: #{data['font_size']};">
+                                <thead>
+                                    <tr>
+                                        <t t-foreach="data['groups']" t-as="group">
+                                            <th t-att-colspan="len(group['fields'])"
+                                                t-attf-style="background-color: #{group['bg_color']};">
+                                                <t t-out="group['header']"/>
+                                            </th>
+                                        </t>
+                                    </tr>
+                                    <tr>
+                                        <t t-foreach="data['flat_fields']" t-as="col">
+                                            <th t-attf-style="background-color: #{col['bg_color']};">
+                                                <t t-out="col['name']"/>
+                                            </th>
+                                        </t>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <t t-foreach="data['rows']" t-as="row">
+                                        <tr>
+                                            <t t-foreach="row" t-as="cell">
+                                                <td t-att-class="cell['css_class']" t-out="cell['value']"/>
+                                            </t>
+                                        </tr>
+                                    </t>
+                                    <tr t-if="data['has_totals']" class="fb-total-row">
+                                        <t t-foreach="data['totals']" t-as="tot">
+                                            <td t-att-class="tot['css_class']" t-out="tot['value']"/>
+                                        </t>
+                                    </tr>
+                                </tbody>
+                            </table>
+
+                            <div class="fb-resume-wrap" t-if="data['resume_rows']">
+                                <table class="fb-resume-table">
+                                    <thead>
+                                        <tr>
+                                            <t t-foreach="data['resume_headers']" t-as="rh">
+                                                <th colspan="2" t-out="rh['name']"/>
+                                            </t>
+                                        </tr>
+                                        <tr>
+                                            <t t-foreach="data['resume_headers']" t-as="rh">
+                                                <th t-out="rh['headers'][0]"/>
+                                                <th t-out="rh['headers'][1]"/>
+                                            </t>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <t t-foreach="data['resume_rows']" t-as="rrow">
+                                            <tr t-att-class="'fb-resume-total' if rrow['is_total'] else ''">
+                                                <td style="text-align:center; width:3%;" t-out="rrow['index']"/>
+                                                <td style="text-align:left; width:37%;" t-out="rrow['name']"/>
+                                                <t t-foreach="rrow['values']" t-as="rval">
+                                                    <td style="text-align:right; white-space:nowrap; width:10%;" t-out="rval"/>
+                                                </t>
+                                            </tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </t>
+                </t>
+            </t>
+        </template>
+    </data>
+</odoo>
