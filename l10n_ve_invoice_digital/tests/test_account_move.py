@@ -2857,6 +2857,8 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
             company_id=SimpleNamespace(currency_id=self.company.currency_id),
             amount_total=amount_total,
             amount_total_signed=amount_total_signed,
+            # Sin envío no hay total registrado: se toma de su estado.
+            is_digitalized=False,
         )
 
     def _affected_tax_totals(self, apply_igtf):
