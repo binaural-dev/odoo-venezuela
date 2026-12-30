@@ -27,7 +27,7 @@
             </t>
 
             <t t-if="o.move_type == 'out_invoice' and o.payment_state != 'not_paid'">
-                <t t-if="tax_totals['igtf'] and tax_totals['igtf']['formatted_igtf_amount'] ">
+                <t t-if="tax_totals.get('igtf') and tax_totals['igtf'].get('apply_igtf') and o.currency_id.compare_amounts(tax_totals['igtf'].get('igtf_amount', 0.0), 0.0) > 0">
                 
                     <tr style="line-height:0.5;">
                         <td>
@@ -61,7 +61,7 @@
 
             <t t-if="o.move_type == 'out_invoice' and o.payment_state != 'not_paid'">
                 
-                <t t-if="tax_totals['igtf'] and tax_totals['igtf']['formatted_igtf_amount'] ">
+                <t t-if="tax_totals.get('igtf') and tax_totals['igtf'].get('apply_igtf') and o.company_id.currency_id.compare_amounts(tax_totals['igtf'].get('foreign_igtf_amount', 0.0), 0.0) > 0">
                    
                     <tr style="line-height:0.5;">
                         <td>
