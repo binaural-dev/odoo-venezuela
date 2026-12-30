@@ -2,7 +2,6 @@
 
 - [x] 1.1 `res.currency._l10n_ve_foreign_price` (l10n_ve_accountant)
 - [x] 1.2 `foreign_price` con `min_display_digits` en `account.move.line` y `sale.order.line`
-- [x] 1.3 `l10n_ve_pos`: `setUnitPrice` guarda el precio completo
 
 ## 2. Código centralizado
 
@@ -19,3 +18,8 @@
 - [x] 4.1 864 documentos (factura, venta, compra × «Product Price» 2/6 × «Foreign Product Price» 2/4/8 × USD 2/4 dec): ningún monto depende de la precisión; orden = factura
 - [x] 4.2 `tax_totals` contra apuntes, totales y factura en 288 documentos: sin diferencias
 - [x] 4.3 Pruebas de l10n_ve_accountant, l10n_ve_sale, binaural_purchase, l10n_ve_pos y l10n_ve_invoice: 1256 sin fallas; las 3 nuevas fallan sin el cambio
+
+## 5. Compañía en USD con máquina fiscal
+
+- [x] 5.1 `l10n_ve_account_mf`: los Bs del asiento salen del precio que imprime la máquina
+- [x] 5.2 Pruebas: IVA incluido y aparte, descuento, Flag 21, nota de crédito, pago, forma libre, factura en Bs, sucursal y compañía independiente

@@ -5,6 +5,14 @@
         <field name="model">stock.picking</field>
         <field name="inherit_id" ref="l10n_ve_stock_account.stock_picking_form_view_inherited" />
         <field name="arch" type="xml">
+            <xpath expr="//div[hasclass('oe_title')]" position="before">
+                <div class="alert alert-warning d-flex align-items-center justify-content-between" role="alert"
+                     invisible="not donation_config_warning">
+                    <field name="donation_config_warning" readonly="1" nolabel="1"/>
+                    <button name="action_open_donation_settings" type="object" class="btn btn-link"
+                            string="Go to Settings"/>
+                </div>
+            </xpath>
             <xpath expr="//field[@name='origin']" position="after">
                 <field name="is_donation" readonly="1" invisible="not is_donation" force_save="1"/>
                 <field name="donation_reason" invisible="not is_donation or sale_id or picking_type_code != 'outgoing'" readonly="state in ('done', 'cancel')"/>
@@ -28,6 +36,10 @@
                        column_invisible="not parent.is_donation or parent.sale_id or parent.picking_type_code != 'incoming' or not parent.has_donation_income_accounts"
                        readonly="state in ('done', 'cancel') or donation_no_reliable_value"
                        required="not donation_no_reliable_value and parent.is_donation and parent.picking_type_code == 'incoming' and parent.has_donation_income_accounts"/>
+                <field name="donation_market_value"
+                       column_invisible="not parent.is_donation or parent.sale_id or parent.picking_type_code != 'outgoing'"
+                       readonly="state in ('done', 'cancel')"
+                       required="parent.is_donation and not parent.sale_id and parent.picking_type_code == 'outgoing'"/>
                 <field name="donation_no_reliable_value"
                        column_invisible="not parent.is_donation or parent.sale_id or parent.picking_type_code != 'incoming' or not parent.has_donation_income_accounts"
                        readonly="state in ('done', 'cancel')"/>
@@ -104,6 +116,10 @@
                  base condition already hides the button for returns. -->
             <xpath expr="//button[@name='%(stock.act_stock_return_picking)d']" position="attributes">
                 <attribute name="invisible">state != 'done' or is_return or (is_donation and not sale_id)</attribute>
+            </xpath>
+            <xpath expr="//field[@name='origin']" position="after">
+                <field name="donation_withdrawal_move_id" readonly="1"
+                       invisible="not donation_withdrawal_move_id"/>
             </xpath>
             <xpath expr="//button[@name='do_print_picking']" position="after">
                 <button

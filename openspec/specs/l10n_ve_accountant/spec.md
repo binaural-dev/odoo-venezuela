@@ -280,6 +280,12 @@ Cada línea de asiento (`account.move.line`) DEBE (MUST) calcular `foreign_price
 - **WHEN** se calcula la línea
 - **THEN** `foreign_price` guarda 11,205747889… (se muestra 11,21) y `foreign_subtotal` es 11.205,75, el mismo valor que con cualquier otra precisión (`test_29`)
 
+#### Scenario: Duplicar una factura con el precio alterno redondeado
+
+- **GIVEN** una factura en Bs anterior al ticket 16962, con `foreign_price` 11,21
+- **WHEN** se duplica
+- **THEN** la copia recalcula `foreign_price`, mientras que su nota de crédito o de débito conserva 11,21
+
 ### Requirement: Débito y crédito alterno por apunte contable
 
 Cada apunte DEBE (MUST) calcular `foreign_debit`/`foreign_credit` (y su `foreign_balance` derivado) según la jerarquía de `_get_foreign_value`, evaluada en este orden: (1) líneas `payment_term`/`tax` usan `foreign_balance`, salvo que la línea esté en la moneda alterna con `amount_currency` distinto de cero, que usan `amount_currency` (`_is_in_foreign_currency`), para que una factura en la moneda alterna tenga como montos alternos exactamente los suyos; (2) líneas `line_section`/`line_note` valen 0; (3) el ajuste manual `foreign_debit_adjustment` y (4) el ajuste manual `foreign_credit_adjustment`; (5) líneas cuya moneda es la alterna **y** con `amount_currency` distinto de cero usan `amount_currency`; (6) asientos que no son facturas usan `_get_non_invoice_foreign_value`; (7) líneas `product`/`cogs` usan `foreign_subtotal` con el signo contable del documento; cualquier otro caso devuelve `None` y el apunte no se modifica. Los apuntes del diario de diferencia cambiaria de la compañía y los marcados con `not_foreign_recalculate` quedan excluidos del recálculo.
@@ -1573,13 +1579,13 @@ diferencial por nota de débito/crédito (`l10n_ve_exchange_difference`).
 - **THEN** los VEF cuadran exactos y no se crea asiento nativo
 - **AND** se crea un asiento solo alterno por la diferencia de 0,85 USD y el alterno de la cuenta por cobrar queda en 0,00
 
-### Requirement: Paying the whole company currency debt settles the foreign currency debt
+### Requirement: Pagar toda la deuda en moneda de la compañía salda también la deuda en divisa
 
-When a company currency payment covers everything a foreign currency invoice owes in company currency, at the invoice's own rate, the reconciliation SHALL also settle everything the invoice owes in its currency, even if the two residuals do not convert into each other because of per line rounding (ticket 17315). At any other rate, or when the payment does not cover the whole residual, the core conversion SHALL apply.
+Cuando un pago en la moneda de la compañía cubre todo lo que una factura en divisa debe en esa moneda, a la tasa de la propia factura, la conciliación DEBE (MUST) saldar también todo lo que la factura debe en su moneda, aunque los dos saldos no se conviertan entre sí por el redondeo por línea (ticket 17315). Con otra tasa, o si el pago no cubre todo el saldo, DEBE (MUST) aplicarse la conversión nativa.
 
-#### Scenario: Two lines rounded per line
+#### Scenario: Dos líneas redondeadas por línea
 
-- **GIVEN** a USD invoice of 4.00 that owes 3,791.06 in VEF at rate 950.0484
-- **WHEN** 3,791.06 VEF are paid at that rate
-- **THEN** the invoice is paid, with no residual in VEF nor in USD
-- **AND** no exchange difference in VEF or USD is posted
+- **WHEN** una factura en USD por 4,00 debe 3.791,06 Bs a la tasa 950,0484 y se pagan 3.791,06 Bs a esa tasa
+- **THEN** la factura queda pagada, sin saldo en Bs ni en USD
+- **AND** el sistema DEBE (MUST) dejar en cero el diferencial cambiario en la moneda de la compañía y en la de la factura
+- **AND** el sistema DEBE (MUST) publicar un asiento que solo mueve la moneda alterna, para cerrar la diferencia de 0,01 entre el monto alterno de la factura (4,00) y el del pago (3,99), aunque la moneda alterna sea la misma de la factura

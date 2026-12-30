@@ -3250,6 +3250,9 @@ msgstr "Verificación"
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_reconcile_wizard_form
 msgid "Verify"
 msgstr "Verificar"
+#: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_account_payment_register_form_l10n_ve_review
+msgid "Confirm Payment"
+msgstr "Confirmar pago"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,field_description:l10n_ve_accountant.field_account_partial_reconcile__l10n_ve_debit_foreign_consumed

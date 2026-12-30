@@ -133,6 +133,26 @@ class TestCompanyCurrencyPaymentResidual(TestMultiCurrencyRounding):
                     _proposed, payments = self._register(move)
                     self._assert_settled(f"{method}/{move_type} total={move.amount_total}", move, payments)
 
+    def test_alternate_only_exchange_entry(self):
+        """Spec scenario: the 0.01 left between the alternate amounts of the
+        invoice and of the payment is closed by an alternate only entry."""
+        self.company.tax_calculation_rounding_method = "round_per_line"
+        inv = self._create_invoice(self.currency_usd, None, [(1, 1.72, [self.tax_16])] * 2)
+        term = self._term_lines(inv)
+        self.assertEqual((inv.amount_total, term.balance), (4.00, 3791.06))
+        _proposed, payments = self._register(inv)
+        self._assert_settled("alternate_only_entry", inv, payments)
+
+        pay_line = payments.move_id.line_ids.filtered(lambda l: l.account_id == term.account_id)
+        self.assertAlmostEqual(abs(term.foreign_balance), 4.00, 2)
+        self.assertAlmostEqual(abs(pay_line.foreign_balance), 3.99, 2)
+        exchange = (term.matched_credit_ids.exchange_move_id)
+        self.assertEqual(exchange.mapped("state"), ["posted"])
+        self.assertFalse(any(exchange.line_ids.mapped("balance")))
+        self.assertFalse(any(exchange.line_ids.mapped("amount_currency")))
+        adjusted = exchange.line_ids.filtered(lambda l: l.account_id == term.account_id)
+        self.assertAlmostEqual(abs(sum(adjusted.mapped("foreign_balance"))), 0.01, 2)
+
     def test_two_partial_payments(self):
         for method in self._each_method():
             with self.subTest(method=method):

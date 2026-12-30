@@ -153,6 +153,53 @@ class TestAdvancePaymentIgtfJournal(TransactionCase):
                 with self.assertRaisesRegex(UserError, "Set an advance account"):
                     form.journal_id = self.igtf_journal
 
+    def _regular_payment(self, partner_type, journal, partner=None, company=None):
+        """A regular payment, as the register payment wizard creates it."""
+        company = company or self.company
+        return self.env["account.payment"].with_company(company).create({
+            "payment_type": "outbound" if partner_type == "supplier" else "inbound",
+            "partner_type": partner_type,
+            "partner_id": (partner or self.partner).id,
+            "journal_id": journal.id,
+            "amount": 100.0,
+            "is_advance_payment": False,
+        })
+
+    def test_duplicate_on_igtf_journal_is_an_advance(self):
+        for partner_type in ("supplier", "customer"):
+            with self.subTest(partner_type=partner_type):
+                payment = self._regular_payment(partner_type, self.igtf_journal)
+                form = Form(payment.copy())
+                self.assertTrue(form.is_advance_payment)
+                self.assertTrue(form._get_modifier("is_advance_payment", "readonly"))
+                duplicate = form.save()
+                self.assertEqual(duplicate.destination_account_id, self._expected_account(partner_type))
+                duplicate.action_post()
+                self.assertEqual(len(duplicate.move_id.line_ids), 2, "An advance carries no IGTF lines")
+                self.assertFalse(payment.is_advance_payment, "The original does not change")
+
+    def test_duplicate_that_stays_regular(self):
+        partner = self.env["res.partner"].create({
+            "name": "TI-17301 Sin cuenta",
+            "default_advance_supplier_account_id": False,
+            "default_advance_customer_account_id": False,
+        })
+        other_journal = self._regular_payment("supplier", self.regular_journal)
+        duplicate = other_journal.copy()
+        self.assertFalse(duplicate.is_advance_payment)
+        self.assertEqual(duplicate.destination_account_id, other_journal.destination_account_id)
+
+        self.company.write({
+            "advance_supplier_account_id": False,
+            "advance_customer_account_id": False,
+        })
+        for partner_type in ("supplier", "customer"):
+            with self.subTest(partner_type=partner_type):
+                payment = self._regular_payment(partner_type, self.igtf_journal, partner=partner)
+                duplicate = payment.copy()
+                self.assertFalse(duplicate.is_advance_payment)
+                self.assertEqual(duplicate.destination_account_id, payment.destination_account_id)
+
     def test_branch_and_independent_company(self):
         branch = self.env["res.company"].create({"name": "TI-17301 Sucursal", "parent_id": self.company.id})
         other = self.env["res.company"].create({"name": "TI-17301 Otra empresa"})
@@ -175,6 +222,11 @@ class TestAdvancePaymentIgtfJournal(TransactionCase):
                 payment = form.save()
                 self.assertEqual(payment.destination_account_id, expected[company])
 
+                regular = self._regular_payment("supplier", journal, company=company)
+                duplicate = regular.copy()
+                self.assertTrue(duplicate.is_advance_payment)
+                self.assertEqual(duplicate.destination_account_id, expected[company])
+
 
 @tagged("post_install", "-at_install", "l10n_ve_igtf_advance_payment_igtf_journal")
 class TestRegularIgtfPaymentFromInvoice(IGTFTestCommon):
@@ -191,7 +243,8 @@ class TestRegularIgtfPaymentFromInvoice(IGTFTestCommon):
         self.assertEqual(len(payment), 1)
         self.assertFalse(payment.is_advance_payment)
         self.assertNotEqual(payment.destination_account_id, self.advance_cust_acc)
-        # A draft duplicate is not locked unchecked, so the user can still change it
+        # Duplicating it from Payments gives an advance, like any new payment with that journal
         payment_form = Form(payment.copy())
-        self.assertFalse(payment_form.is_advance_payment)
-        self.assertFalse(payment_form._get_modifier("is_advance_payment", "readonly"))
+        self.assertTrue(payment_form.is_advance_payment)
+        duplicate = payment_form.save()
+        self.assertEqual(duplicate.destination_account_id, self.advance_cust_acc)

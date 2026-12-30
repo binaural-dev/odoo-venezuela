@@ -11,12 +11,12 @@ class TestRetentionSequenceBranch(TransactionCase):
     def setUp(self):
         super().setUp()
         self.parent = self.env["res.company"].create(
-            {"name": "Matriz Test", "vat": "J085025545"}
+            {"name": "Matriz Test", "vat": "085025545"}
         )
         self.branch = self.env["res.company"].create(
             {
                 "name": "Sucursal Test",
-                "vat": "J085025545",
+                "vat": "085025545",
                 "parent_id": self.parent.id,
             }
         )
@@ -52,7 +52,7 @@ class TestRetentionSequenceBranch(TransactionCase):
 
     def test_04_different_vat_keeps_own_sequence(self):
         self.branch.write(
-            {"use_parent_retention_sequence": True, "vat": "J999999990"}
+            {"use_parent_retention_sequence": True, "vat": "999999990"}
         )
         sequence = self._sequence_for(self.branch)
         self.assertEqual(sequence.company_id, self.branch)
