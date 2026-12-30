@@ -1,6 +1,6 @@
 {
     "name": "Venezuela - Integración de Punto de Venta con Maquina Fiscal",
-    "version": "20.0.1.0.0",
+    "version": "20.0.1.0.2",
     "category": "Accounting",
     "summary": "Venezuela - Integración de Punto de Venta con Maquina Fiscal (Web Serial API)",
     "sequence": "1",
@@ -9,6 +9,7 @@
     "support": "contacto@binaural.dev",
     "depends": [
         "point_of_sale",
+        "pos_discount",
         "l10n_ve_pos",
         "l10n_ve_mf_base",
     ],
