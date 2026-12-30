@@ -931,6 +931,8 @@ En acciones automatizadas/cron (`automated_action`/`cron_id` en el contexto) el 
 
 El módulo DEBE (MUST) extender `wizard.accounting.reports` para que las retenciones de IVA emitidas (`account.retention` en estado `emitted`, tipo `iva`) se seleccionen para las compañías del alcance del libro (`report_company_ids`) y no solo para la compañía activa, de modo que el libro consolidado incluya las retenciones de la matriz y de sus sucursales del mismo RIF y que el total de retenciones del resumen se calcule sobre ese mismo conjunto.
 
+Las facturas traídas por sus retenciones y las líneas RET del libro de ventas DEBEN (MUST) pasar por `_filter_retention_moves()`, para que un módulo que segmente los libros por flujo (Estándar / Operativo) también segmente las retenciones.
+
 #### Scenario: Retención de una sucursal en el libro consolidado
 
 - **WHEN** se genera el libro de ventas con alcance consolidado y una sucursal tiene una retención de IVA emitida en el período
@@ -940,6 +942,11 @@ El módulo DEBE (MUST) extender `wizard.accounting.reports` para que las retenci
 
 - **WHEN** el alcance es `main` y la retención pertenece a una sucursal
 - **THEN** la retención no aparece en el libro
+
+#### Scenario: Módulo que segmenta el libro excluye la factura retenida
+
+- **WHEN** se genera el libro y el hook excluye una factura con retención de IVA emitida en el período
+- **THEN** la factura, su fila RET y su monto no aparecen en el libro ni en el total de retenciones
 
 ### Requirement: Fechas por defecto de los wizards y respaldo de la línea de retención
 
