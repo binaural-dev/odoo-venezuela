@@ -50,6 +50,21 @@
                                 </list>
                             </field>
                         </group>
+                        <notebook>
+                            <page string="Subtrahend History" name="subtrahend_history">
+                                <field name="history_ids">
+                                    <list create="0" edit="0" delete="0">
+                                        <field name="date"/>
+                                        <field name="tax_unit_value"/>
+                                        <field name="currency_id"/>
+                                        <field name="tax_unit_date"/>
+                                        <field name="tier" optional="show"/>
+                                        <field name="percentage"/>
+                                        <field name="amount_subtract"/>
+                                    </list>
+                                </field>
+                            </page>
+                        </notebook>
                     </sheet>
                     <chatter/>
                 </form>

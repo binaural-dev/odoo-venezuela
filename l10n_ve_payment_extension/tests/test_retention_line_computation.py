@@ -5,6 +5,8 @@ from .rate_helper import seed_foreign_rate
 import logging, random
 
 _logger = logging.getLogger(__name__)
+from datetime import date
+from odoo.addons.l10n_ve_payment_extension.models import tax_unit as tax_unit_model
 
 
 @tagged("post_install", "-at_install", "retention_line_computation")
@@ -12,6 +14,7 @@ class TestRetentionLineComputation(TransactionCase):
 
     @classmethod
     def setUpClass(cls):
+        cls.classPatch(tax_unit_model, "INDEXED_UT_DATE_FROM", date.max)
         super(TestRetentionLineComputation, cls).setUpClass()
         cls.company = cls.env.company
         cls.currency_vef = cls.env.ref("base.VEF")

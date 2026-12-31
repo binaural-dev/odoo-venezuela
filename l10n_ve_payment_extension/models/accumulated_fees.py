@@ -11,3 +11,9 @@ class AccumulatedFees(models.Model):
     percentage = fields.Float(string="Porcentaje de tarifa", required=True, store=True)
     subtract_ut = fields.Float(string="Subsctrat TU", store=True)
     fees_id = fields.Many2one("fees.retention", string="Tarifa acumulada", store=True)
+
+    def write(self, vals):
+        res = super().write(vals)
+        if self.fees_id:
+            self.fees_id._record_subtrahend_history()
+        return res

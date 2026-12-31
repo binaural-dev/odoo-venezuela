@@ -1101,6 +1101,7 @@ msgstr "Tarifas"
 
 #. module: l10n_ve_payment_extension
 #: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_fees_retention__percentage
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_fees_retention_history__percentage
 msgid "Fees percentage"
 msgstr "Porcentaje de Tarifas"
 
@@ -2562,6 +2563,7 @@ msgstr "Tarifa Acumulada"
 
 #. module: l10n_ve_payment_extension
 #: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_payment_concept_line__tariff_id
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_fees_retention_history__tariff_id
 msgid "Tariff"
 msgstr "Tarifa"
 
@@ -2581,6 +2583,7 @@ msgid "Tax Authorities Name"
 msgstr "Nombre de Hacienda"
 
 #. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_retention_line__tax_unit_id
 #: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_fees_retention__tax_unit_ids
 msgid "Tax Unit"
 msgstr "Unidad Tributaria"
@@ -4016,3 +4019,89 @@ msgid ""
 msgstr ""
 "No se creó retención de ISLR: el sustraendo es mayor o igual que la retención"
 " calculada."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_retention_line__tax_unit_value
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_fees_retention_history__tax_unit_value
+msgid "Tax Unit Value"
+msgstr "Valor de la unidad tributaria"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.actions.server,name:l10n_ve_payment_extension.ir_cron_refresh_active_tax_unit_ir_actions_server
+msgid "Tax Unit: activate the one in force today"
+msgstr "Unidad tributaria: activar la vigente hoy"
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/tax_unit.py:0
+msgid "You cannot change a tax unit used by an issued withholding. Create a new one with its own publish date."
+msgstr "No puede modificar una unidad tributaria usada en una retención emitida. Cree una nueva con su propia fecha de publicación."
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/tax_unit.py:0
+msgid "You cannot delete a tax unit used by an issued withholding."
+msgstr "No puede eliminar una unidad tributaria usada en una retención emitida."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_tax_unit__from_currency_rate
+msgid "Created from Currency Rates"
+msgstr "Creada desde las tasas de cambio"
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/tax_unit.py:0
+msgid ""
+"The currency rates changed (new value: %s), but this tax unit is used by "
+"issued withholdings and was not modified."
+msgstr ""
+"Las tasas de cambio cambiaron (nuevo valor: %s), pero esta unidad tributaria "
+"está usada por retenciones emitidas y no se modificó."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_tax_unit__rate_currency_id
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_fees_retention_history__currency_id
+msgid "Rate Currency"
+msgstr "Moneda de la tasa"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_tax_unit__rate_date
+msgid "Rate Date"
+msgstr "Fecha de la tasa"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_retention_line__tax_unit_currency_id
+msgid "Tax Unit Currency"
+msgstr "Moneda de la U.T."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,help:l10n_ve_payment_extension.field_tax_unit__rate_currency_id
+msgid "Currency whose official rate set the value of this tax unit."
+msgstr "Moneda cuya tasa oficial fijó el valor de esta unidad tributaria."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_fees_retention_history__date
+msgid "Applies From"
+msgstr "Aplica desde"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_fees_retention_history__amount_subtract
+msgid "Subtrahend (Bs)"
+msgstr "Sustraendo (Bs)"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model,name:l10n_ve_payment_extension.model_fees_retention_history
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_fees_retention__history_ids
+#: model_terms:ir.ui.view,arch_db:l10n_ve_payment_extension.view_fees_retention_form_l10n_ve_payment_extension
+msgid "Subtrahend History"
+msgstr "Historial de sustraendos"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_fees_retention_history__tax_unit_date
+msgid "Tax Unit Date"
+msgstr "Fecha de la U.T."
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_fees_retention_history__tier
+msgid "Tier"
+msgstr "Tramo"

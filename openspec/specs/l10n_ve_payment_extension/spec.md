@@ -255,7 +255,7 @@ El sistema DEBE (MUST) impedir guardar una tarifa con `accumulated_rate` activo 
 
 ### Requirement: Unicidad y vigencia de la unidad tributaria
 
-El modelo `tax.unit` (extendido con `available_date` obligatoria) DEBE (MUST): impedir dos unidades tributarias con la misma fecha de publicación (fecha de gaceta), sin distinguir compañía, porque la unidad tributaria es global; mantener activa (`status`) únicamente la de fecha de publicación más reciente, desactivando las demás automáticamente; impedir editar una unidad tributaria inactiva (salvo su propio `status`); y, al cambiar el valor o la vigencia, reasignar la UT y recalcular el sustraendo de las tarifas activas con `apply_subtracting`, dejando constancia en el chatter.
+El modelo `tax.unit` (extendido con `available_date` obligatoria) DEBE (MUST): impedir dos unidades tributarias con la misma fecha de publicación (fecha de gaceta), sin distinguir compañía, porque la unidad tributaria es global; mantener activa (`status`) únicamente la de fecha de publicación más reciente, desactivando las demás automáticamente; impedir cambiar el valor o la fecha, o borrar, una unidad usada por una retención emitida (la marca `status` no se muestra ni restringe la edición); y, al cambiar el valor o la vigencia, reasignar la UT y recalcular el sustraendo de las tarifas activas con `apply_subtracting`, dejando constancia en el chatter.
 
 #### Scenario: Dos unidades con la misma fecha
 
@@ -273,10 +273,54 @@ El modelo `tax.unit` (extendido con `available_date` obligatoria) DEBE (MUST): i
 - **WHEN** se crea una unidad tributaria con fecha posterior a las existentes
 - **THEN** la nueva queda activa, las anteriores se desactivan y las tarifas con sustraendo se recalculan con el nuevo valor
 
-#### Scenario: Edición de unidad inactiva
+#### Scenario: Edición de una unidad anterior sin uso
 
-- **WHEN** se intenta modificar un campo distinto de `status` en una unidad tributaria inactiva
-- **THEN** se lanza un error indicando que no se puede editar una unidad tributaria inactiva
+- **WHEN** se cambia el valor de una unidad tributaria anterior que ninguna retención emitida usa
+- **THEN** el cambio se guarda
+
+#### Scenario: Unidad usada por una retención emitida
+
+- **WHEN** se intenta cambiar el valor o la fecha, o borrar, una unidad usada por una retención emitida
+- **THEN** se lanza un error
+
+### Requirement: Unidad tributaria indexada desde las tasas
+
+Desde el 31/12/2026 y hasta el 31/12/2028, el sistema DEBE (MUST) fijar la unidad tributaria con la mayor tasa oficial vigente entre USD y EUR de las compañías en bolívares, al crear, corregir o borrar una de esas tasas, guardando la moneda y la fecha de la tasa. El 31/12/2026 DEBE abrirse con las tasas vigentes aunque ninguna se publique ese día. Una unidad cargada a mano en una fecha prevalece sobre la automática, y una usada por una retención emitida NO DEBE (MUST NOT) modificarse.
+
+#### Scenario: La mayor de las dos monedas
+
+- **WHEN** se cargan para una fecha las tasas USD 1.000 y EUR 1.100
+- **THEN** la unidad tributaria de esa fecha vale 1.100 y registra EUR como moneda de la tasa
+
+#### Scenario: Tasa de una compañía que no es en bolívares
+
+- **WHEN** se carga una tasa en una compañía cuya moneda no es el bolívar
+- **THEN** no se crea ni cambia la unidad tributaria
+
+### Requirement: La retención ISLR sigue su fecha contable
+
+Cada línea ISLR no emitida DEBE (MUST) calcularse con la unidad tributaria y el porcentaje de tarifa vigentes en la fecha contable de la retención, aunque se registre con retraso, y recalcularse al cambiar esa fecha. Una retención anterior al 31/12/2026 NO DEBE (MUST NOT) usar una unidad indexada. Al aprobar, un borrador de proveedor toma la tasa corregida de su fecha; el de cliente conserva los montos del comprobante. Una línea emitida no se recalcula.
+
+#### Scenario: Retención atrasada
+
+- **GIVEN** una unidad de 1.000 el 01/02 y de 2.000 el 15/02
+- **WHEN** hoy, 15/02, se registra una retención al 3 % con fecha contable 01/02
+- **THEN** el sustraendo es 1.000 × 83,3334 × 3 %
+
+#### Scenario: Porcentaje cambiado después
+
+- **GIVEN** una tarifa al 3 % que hoy pasa a 5 %
+- **WHEN** se registra una retención con fecha contable anterior al cambio
+- **THEN** la línea usa 3 %
+
+### Requirement: Historial de sustraendos por tarifa
+
+Cada tarifa DEBE (MUST) conservar un historial de solo adición (fecha desde la que aplica, unidad, moneda, tramo, porcentaje y sustraendo). Una tasa cargada tarde agrega la fila con la fecha de su unidad.
+
+#### Scenario: Tasa cargada tarde
+
+- **WHEN** se carga hoy la tasa de una fecha pasada del período indexado
+- **THEN** el historial gana una fila con esa fecha y la tarifa sigue mostrando la unidad vigente hoy
 
 ### Requirement: Retención ISLR de proveedor sin monto por el sustraendo
 
