@@ -25,6 +25,13 @@ class TaxUnit(models.Model):
     )
     rate_date = fields.Date(string="Rate Date", readonly=True, copy=False)
 
+    def _auto_init(self):
+        res = super()._auto_init()
+        # Runs on install and update; queued so the tables of the whole module
+        # already exist when the units and their history are created.
+        self.pool.post_init(self._sync_missing_from_currency_rates)
+        return res
+
     @api.constrains('value', 'available_date')
     def _check_unique_tax_unit(self):
         for record in self:
@@ -193,15 +200,30 @@ class TaxUnit(models.Model):
         remaining._update_active_status()
 
     @api.model
+    def _sync_missing_from_currency_rates(self):
+        """Create the units still missing since the start of the model, for the
+        rates loaded before this module was installed or updated. Run on both
+        and daily.
+        """
+        rates = self.env["res.currency.rate"].sudo().search([
+            ("currency_id", "in", [self.env.ref(xmlid).id for xmlid in INDEXED_UT_CURRENCIES]),
+            ("name", ">=", INDEXED_UT_DATE_FROM),
+            ("name", "<=", INDEXED_UT_DATE_TO),
+        ])
+        days = set(rates.mapped("name"))
+        # The first day opens with the rates in force, once it has arrived.
+        if INDEXED_UT_DATE_FROM <= fields.Date.context_today(self):
+            days.add(INDEXED_UT_DATE_FROM)
+        loaded = self.sudo().search([("available_date", ">=", INDEXED_UT_DATE_FROM)])
+        for day in sorted(days.difference(loaded.mapped("available_date"))):
+            if day <= INDEXED_UT_DATE_TO:
+                self.sudo()._sync_day_from_currency_rates(day)
+        self.search([], limit=1)._update_active_status()
+
+    @api.model
     def _cron_refresh_active_tax_unit(self):
         """A tax unit loaded in advance becomes active on its publish date."""
-        start = INDEXED_UT_DATE_FROM
-        if (
-            start <= fields.Date.context_today(self) <= INDEXED_UT_DATE_TO
-            and not self.sudo().search_count([("available_date", "=", start)])
-        ):
-            self.sudo()._sync_day_from_currency_rates(start)
-        self.search([], limit=1)._update_active_status()
+        self._sync_missing_from_currency_rates()
 
     @api.ondelete(at_uninstall=False)
     def _unlink_except_used(self):

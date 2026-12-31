@@ -4,6 +4,8 @@
 
 Desde el 31/12/2026 y hasta el 31/12/2028, el sistema DEBE (MUST) fijar la unidad tributaria con la mayor tasa oficial vigente entre USD y EUR de las compañías en bolívares, al crear, corregir o borrar una de esas tasas, guardando la moneda y la fecha de la tasa. El 31/12/2026 DEBE abrirse con las tasas vigentes aunque ninguna se publique ese día. Una unidad cargada a mano en una fecha prevalece sobre la automática, y una usada por una retención emitida NO DEBE (MUST NOT) modificarse.
 
+Al instalar, al actualizar y en la tarea diaria se DEBEN (MUST) crear las unidades que falten desde el 31/12/2026 para las tasas cargadas antes de instalar o actualizar el módulo.
+
 #### Scenario: La mayor de las dos monedas
 
 - **WHEN** se cargan para una fecha las tasas USD 1.000 y EUR 1.100
