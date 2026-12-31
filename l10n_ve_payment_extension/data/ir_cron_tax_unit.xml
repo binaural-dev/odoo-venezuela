@@ -8,6 +8,10 @@
         <field name="interval_number">1</field>
         <field name="interval_type">days</field>
     </record>
+    <!-- The tariffs are loaded after the units: point them to the one in force. -->
+    <function model="tax.unit" name="_update_active_status">
+        <value eval="[]"/>
+    </function>
     <!-- Starting point of the history for the existing tariffs; unchanged values are not repeated. -->
     <function model="fees.retention" name="_record_subtrahend_history">
         <value eval="[]"/>
