@@ -6,10 +6,16 @@ from odoo import fields, Command
 from odoo.tools.float_utils import float_round
 import logging
 _logger = logging.getLogger(__name__)
+from datetime import date
+from odoo.addons.l10n_ve_payment_extension.models import tax_unit as tax_unit_model
+
 
 class RetentionTestCommon(TransactionCase):
 
     def setUp(self):
+        # These tests set their own tax units: the ones derived from the
+        # currency rates would replace them.
+        self.patch(tax_unit_model, "INDEXED_UT_DATE_FROM", date.max)
         # The rates below are created for "today". Fixing the clock at noon of
         # today keeps the whole test on the same day: without it, a test that
         # starts right before midnight (UTC) asks for the rate of the next day,
@@ -226,7 +232,9 @@ class RetentionTestCommon(TransactionCase):
 
         self.tax_unit = self.env["tax.unit"].create({
             "name": "UT ISLR Test",
-            "value": 100.0,
+            # Small on purpose: the seeded tariffs take this unit, and a large
+            # one would leave nothing to withhold on the test bills.
+            "value": 0.4,
             "available_date": fields.Date.today(),
             "status": True,
         })

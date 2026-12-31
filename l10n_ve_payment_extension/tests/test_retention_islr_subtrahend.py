@@ -69,7 +69,7 @@ class TestRetentionIslrSubtrahend(RetentionTestCommon):
             "accumulated_rate": True,
             "accumulated_rate_ids": [Command.create({
                 "name": "Tier 1", "start": 0.0, "stop": 0.0,
-                "percentage": 34.0, "subtract_ut": 50.0,
+                "percentage": 34.0, "subtract_ut": 50000.0,
             })],
         })
         self._assert_nothing_withheld(500.0)

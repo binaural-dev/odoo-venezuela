@@ -535,8 +535,29 @@ class AccountRetention(models.Model):
             res._set_sequence()
         return res
 
+    def _has_nothing_to_withhold(self):
+        """A supplier ISLR retention at zero cannot be confirmed, so it must
+        not take a voucher number yet; it gets one when confirmed."""
+        self.ensure_one()
+        return (
+            self.type_retention == "islr"
+            and self.type in ("in_invoice", "in_refund", "in_debit")
+            # Without lines there is no calculation yet (e.g. a duplicate).
+            and bool(self.retention_line_ids)
+            and all(
+                self.company_currency_id.is_zero(line.retention_amount)
+                for line in self.retention_line_ids
+            )
+        )
+
+    @api.onchange("date_accounting")
+    def _onchange_date_accounting_tax_unit(self):
+        self.retention_line_ids._refresh_islr_subtrahend()
+
     def write(self, vals):
         res = super().write(vals)
+        if "date_accounting" in vals:
+            self.retention_line_ids._refresh_islr_subtrahend()
         for retention in self:
             if retention.is_third_party_retention:
                 moves = retention.retention_line_ids.mapped("move_id")
@@ -589,6 +610,10 @@ class AccountRetention(models.Model):
 
         for retention in self:
             retention._check_duplicate_retention_lines()
+            # A rate of the retention date may have changed since the draft.
+            # Customer vouchers keep the amounts of the issued document.
+            if retention.type in ["in_invoice", "in_refund", "in_debit"]:
+                retention.retention_line_ids._refresh_islr_subtrahend()
 
             retention_amounts_by_move = defaultdict(float)
             for line in retention.retention_line_ids:
@@ -665,6 +690,7 @@ class AccountRetention(models.Model):
 
         self._reconcile_all_payments()
         self.write({"state": "emitted", "confirmation_datetime": fields.Datetime.now()})
+        self.filtered(lambda r: r.type_retention == "islr").retention_line_ids._stamp_tax_unit()
 
     def _get_confirmation_timezone(self):
         """Timezone used to print the confirmation moment: the retention

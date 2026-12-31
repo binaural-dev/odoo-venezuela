@@ -136,6 +136,8 @@
                                             readonly="1"
                                             column_invisible="parent.type_retention != 'islr'"
                                         />
+                                        <field name="tax_unit_value" readonly="1" column_invisible="parent.type_retention != 'islr'"/>
+                                        <field name="tax_unit_currency_id" column_invisible="parent.type_retention != 'islr'"/>
                                         <field
                                             name="foreign_currency_rate"
                                             force_save="1"

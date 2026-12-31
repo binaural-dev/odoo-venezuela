@@ -20,3 +20,5 @@ from . import signature_config
 from . import type_person
 from . import ir_actions_report
 from . import tax_unit
+from . import res_currency_rate
+from . import fees_retention_history

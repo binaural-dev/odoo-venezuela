@@ -1,6 +1,7 @@
 import logging
 from odoo import api, models, fields, _
 from odoo.exceptions import UserError, ValidationError
+from odoo.tools import float_compare
 
 _logger = logging.getLogger(__name__)
 
@@ -25,6 +26,97 @@ class FeesRetention(models.Model):
     accumulated_rate_ids = fields.One2many(
         comodel_name="accumulated.fees", inverse_name="fees_id", string="Accumulated fees"
     )
+
+    history_ids = fields.One2many(
+        "fees.retention.history", "tariff_id", string="Subtrahend History", readonly=True
+    )
+
+    def _get_percentage_at(self, date, tier=None):
+        """Percentage in force on `date` according to the history. Dates older
+        than the history take its first row."""
+        self.ensure_one()
+        history = self.env["fees.retention.history"].sudo()
+        domain = [("tariff_id", "=", self.id), ("tier", "=", tier.name if tier else False)]
+        row = history.search(domain + [("date", "<=", date)], limit=1) or history.search(
+            domain, order="date asc, id asc", limit=1
+        )
+        return row.percentage if row else (tier or self).percentage
+
+    def _get_subtrahend_values(self, unit, date=None):
+        """Subtrahend of the tariff with `unit`: one entry, or one per tier."""
+        self.ensure_one()
+        # A unit loaded for a past date takes the percentage of that date.
+        def percentage(tier=None):
+            if date:
+                return self._get_percentage_at(date, tier)
+            return (tier or self).percentage
+
+        if self.accumulated_rate:
+            return [
+                (tier.name, percentage(tier), tier.subtract_ut * unit.value)
+                for tier in self.accumulated_rate_ids.sorted("start")
+            ]
+        current = percentage()
+        amount = unit.value * 83.3334 * current / 100 if self.apply_subtracting else 0.0
+        return [(False, current, amount)]
+
+    def _record_subtrahend_history(self, units=None):
+        """Add the history rows that changed.
+
+        :param units: tax units just loaded or changed, of any date: each row
+            applies from the date of its unit. Without them the tariffs changed,
+            and the row applies from today with the unit in force.
+        """
+        history = self.env["fees.retention.history"].sudo()
+        today = fields.Date.context_today(self)
+        tariffs = self or self.search([])
+        from_units = units is not None
+        if not from_units:
+            units = self.env["tax.unit"]._get_for_date(today)
+            entries = [(tariff, units or tariff.tax_unit_ids, today) for tariff in tariffs]
+        else:
+            entries = [
+                (tariff, unit, unit.available_date)
+                for unit in units.filtered("available_date").sorted("available_date")
+                for tariff in tariffs
+            ]
+        for tariff, unit, date in entries:
+            values = tariff._get_subtrahend_values(unit, date if from_units else None)
+            for tier, percentage, amount in values:
+                last = history.search([
+                    ("tariff_id", "=", tariff.id), ("tier", "=", tier), ("date", "<=", date),
+                ], limit=1)
+                if last and (
+                    float_compare(last.amount_subtract, amount, precision_digits=2) == 0
+                    and float_compare(last.tax_unit_value, unit.value, precision_digits=4) == 0
+                    and float_compare(last.percentage, percentage, precision_digits=2) == 0
+                ):
+                    continue
+                history.create({
+                    "tariff_id": tariff.id,
+                    "date": date,
+                    "tax_unit_value": unit.value,
+                    "tax_unit_date": unit.available_date,
+                    "currency_id": unit.rate_currency_id.id,
+                    "tier": tier,
+                    "percentage": percentage,
+                    "amount_subtract": amount,
+                })
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        records._record_subtrahend_history()
+        return records
+
+    def write(self, vals):
+        res = super().write(vals)
+        if self and {
+            "tax_unit_ids", "percentage", "apply_subtracting",
+            "accumulated_rate", "accumulated_rate_ids",
+        } & set(vals):
+            self._record_subtrahend_history()
+        return res
 
     @api.constrains("accumulated_rate_ids", "percentage")
     def _check_data_accumulated(self):

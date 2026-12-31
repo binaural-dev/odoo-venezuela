@@ -7,6 +7,9 @@ from ..utils.utils_public_entity import PUBLIC_ENTITY_RETENTION_TYPES
 
 _logger = logging.getLogger(__name__)
 
+# Decree 1808: subtrahend = tax unit * 83.3334 * tariff percentage.
+SUBTRAHEND_TAX_UNITS = 83.3334
+
 
 class AccountRetentionLine(models.Model):
     _name = "account.retention.line"
@@ -129,6 +132,20 @@ class AccountRetentionLine(models.Model):
         string="Amount subtract tariffs",
         compute="_compute_related_fields",
         store=True,
+    )
+
+    # Snapshot of the tax unit used, so the history survives later changes.
+    # Snapshot of the tax unit used, so the history survives later changes.
+    # Plain fields stamped on save: any new computed field on this model makes
+    # Odoo recompute the line and rewrite its amounts halfway.
+    tax_unit_id = fields.Many2one(
+        "tax.unit", string="Tax Unit", ondelete="restrict", readonly=True, copy=False
+    )
+    tax_unit_value = fields.Float(
+        string="Tax Unit Value", digits=(16, 4), readonly=True, copy=False
+    )
+    tax_unit_currency_id = fields.Many2one(
+        related="tax_unit_id.rate_currency_id", string="Tax Unit Currency"
     )
 
     # foreign currency
@@ -535,6 +552,92 @@ class AccountRetentionLine(models.Model):
 
         return self.env["type.person"]
 
+    def _get_tax_unit_date(self):
+        """Date that fixes the tax unit: the one of the withholding, which is
+        also the date of its payment.
+        """
+        self.ensure_one()
+        return (
+            self.retention_id.date_accounting
+            or self.move_id.date
+            or fields.Date.context_today(self)
+        )
+
+    def _get_tax_unit(self, tariff):
+        """Tax unit in force on the withholding date. An issued line keeps the
+        one it was issued with.
+        """
+        self.ensure_one()
+        if self.state == "emitted" and self.tax_unit_id:
+            return self.tax_unit_id
+        return (
+            self.env["tax.unit"]._get_for_date(self._get_tax_unit_date())
+            # No unit published by that date: the one of the tariff, unless it
+            # is an indexed one, which must not reach earlier withholdings.
+            or tariff.tax_unit_ids.filtered(lambda unit: not unit.from_currency_rate)
+            or self.env["tax.unit"]._get_first_loaded_by_hand()
+        )
+
+    def _get_islr_tariff(self):
+        self.ensure_one()
+        concept_line = self.payment_concept_id.line_payment_concept_ids.filtered(
+            lambda c: c.type_person_id == self._get_islr_type_person_id()
+        )[-1:]  # the amounts computation also keeps the last match
+        return concept_line.tariff_id
+
+    def _stamp_tax_unit(self):
+        """Record the tax unit each ISLR line was calculated with. An issued
+        line that already has one keeps it."""
+        for line in self:
+            if line.state == "emitted" and line.tax_unit_id:
+                continue
+            tariff = line._get_islr_tariff()
+            if not tariff:
+                continue
+            tax_unit = line._get_tax_unit(tariff)
+            if tax_unit != line.tax_unit_id or tax_unit.value != line.tax_unit_value:
+                line.write({"tax_unit_id": tax_unit.id, "tax_unit_value": tax_unit.value})
+
+    def _refresh_islr_subtrahend(self):
+        """Bring draft ISLR lines to the tax unit in force on the withholding
+        date, after that date or the unit of that date changed.
+        """
+        for line in self:
+            if (
+                line.retention_id.type_retention != "islr"
+                or line.state == "emitted"
+                or not line.move_id
+            ):
+                continue
+            tariff = line._get_islr_tariff()
+            if not tariff:
+                continue
+            if tariff.accumulated_rate:
+                # The bracket itself depends on the tax unit.
+                line._compute_related_fields()
+                continue
+            # Only written when they change, so amounts typed by hand are kept.
+            percentage = line._get_tariff_percentage(tariff)
+            if float_compare(percentage, line.related_percentage_fees, precision_digits=2):
+                line.related_percentage_fees = percentage
+            subtrahend = line._get_tariff_subtrahend(tariff, line._get_tax_unit(tariff))
+            if float_compare(subtrahend, line.related_amount_subtract_fees, precision_digits=2):
+                line.related_amount_subtract_fees = subtrahend
+
+    def _get_tariff_percentage(self, tariff, tier=None):
+        """Percentage the tariff (or one of its tiers) had on the withholding date."""
+        self.ensure_one()
+        return tariff._get_percentage_at(self._get_tax_unit_date(), tier)
+
+    def _get_tariff_subtrahend(self, tariff, tax_unit):
+        """Subtrahend in bolivars of a non accumulated tariff."""
+        if not tariff.apply_subtracting:
+            return tariff.amount_subtract
+        return (
+            tax_unit.value * SUBTRAHEND_TAX_UNITS
+            * self._get_tariff_percentage(tariff) / 100
+        )
+
     @api.depends("payment_concept_id", "move_id")
     def _compute_related_fields(self):
         """
@@ -567,8 +670,11 @@ class AccountRetentionLine(models.Model):
                         record.foreign_invoice_total = move.tax_totals["total_amount_foreign_currency"]
                         record.related_pay_from = line.pay_from
                         record.related_percentage_tax_base = line.percentage_tax_base
-                        record.related_percentage_fees = line.tariff_id.percentage
-                        record.related_amount_subtract_fees = line.tariff_id.amount_subtract
+                        record.related_percentage_fees = record._get_tariff_percentage(line.tariff_id)
+                        tax_unit = record._get_tax_unit(line.tariff_id)
+                        record.related_amount_subtract_fees = record._get_tariff_subtrahend(
+                            line.tariff_id, tax_unit
+                        )
                         record.foreign_currency_rate = move.foreign_rate
 
                         if not record.retention_id:
@@ -604,7 +710,7 @@ class AccountRetentionLine(models.Model):
                             else:
                                 fiscalyear_start = fields.Date.from_string('%s-%02d-%02d' % (invoice_date.year - 1, fiscalyear_last_month + 1 if fiscalyear_last_month < 12 else 1, 1))
                         
-                        current_ut = line.tariff_id.tax_unit_ids
+                        current_ut = record._get_tax_unit(line.tariff_id)
 
                         if not current_ut:
                             raise UserError(_("The tariff does not have a valid tax unit."))
@@ -648,7 +754,9 @@ class AccountRetentionLine(models.Model):
                             record.foreign_invoice_total = record.move_id.tax_totals["total_amount_foreign_currency"]
                             record.related_pay_from = line.pay_from
                             record.related_percentage_tax_base = line.percentage_tax_base
-                            record.related_percentage_fees = selected_rate.percentage  
+                            record.related_percentage_fees = record._get_tariff_percentage(
+                                line.tariff_id, selected_rate
+                            )  
                             record.related_amount_subtract_fees = selected_rate.subtract_ut * current_ut.value
                             record.foreign_currency_rate = record.move_id.foreign_rate
                         else:
@@ -738,8 +846,8 @@ class AccountRetentionLine(models.Model):
                 )
                 if concept_line:
                     is_accumulated = concept_line[0].tariff_id.accumulated_rate
-                    if is_accumulated and concept_line[0].tariff_id.tax_unit_ids:
-                        ut_value = concept_line[0].tariff_id.tax_unit_ids.value
+                    if is_accumulated:
+                        ut_value = record._get_tax_unit(concept_line[0].tariff_id).value
 
             if is_accumulated and ut_value:
                 if not base_currency_is_vef:
