@@ -773,7 +773,7 @@ class TestStockQuantityHistoryValuation(TransactionCase):
             self.env["stock.quant"]._update_available_quantity(
                 self._create_avco_product(name), warehouse.lot_stock_id, quantity
             )
-        wizard = self.env["stock.quantity.history"].create({
+        wizard = self.env["stock.inventory.valuation.wizard"].create({
             "warehouse_search_id": warehouse.lot_stock_id.id,
             "inventory_datetime": fields.Datetime.now() + timedelta(days=1),
         })
@@ -789,7 +789,7 @@ class TestStockQuantityHistoryValuation(TransactionCase):
         product_zero = self._create_avco_product("T90922 En cero")
         inventory_datetime = fields.Datetime.now() + timedelta(days=1)
         data_all, data_without_zero = (
-            self._report_data(self.env["stock.quantity.history"].create({
+            self._report_data(self.env["stock.inventory.valuation.wizard"].create({
                 "inventory_datetime": inventory_datetime,
                 "except_products_at_zero": except_zero,
             }))
