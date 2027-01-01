@@ -15,7 +15,8 @@ from odoo.addons.l10n_ve_invoice_digital.models.tfhka_digitalization_mixin impor
 
 from . import test_tfhka_digitalization_mixin as mixin_tests
 
-POST = "odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.requests.post"
+CLIENT_LOGGER = "odoo.addons.l10n_ve_invoice_digital.services.tfhka_client"
+POST = CLIENT_LOGGER + ".requests.post"
 
 
 def _response(status, body):
@@ -163,6 +164,7 @@ class TestTfhkaTransientErrors(TransactionCase):
         # La consulta de números ya tomados lee tfhka.api.log, que se escribe en un cursor aparte: sin
         # el modo test del registro, la transacción del test no lo ve.
         self.enterContext(self.registry_test_mode())
+        self.enterContext(mute_logger(CLIENT_LOGGER))
 
     def _queued_invoice(self):
         invoice = self._create_invoice()
@@ -605,7 +607,7 @@ class TestTfhkaTransientErrors(TransactionCase):
             "(%s) WHERE (state = 'posted' AND name != '/')" % ", ".join(columns), unique=True, comment="",
         )
 
-    @mute_logger("odoo.sql_db")
+    @mute_logger("odoo.sql_db", "odoo.addons.l10n_ve_invoice_digital.services.tfhka_document_service")
     def test_shared_numbering_never_renames_a_document_out_of_the_queue(self):
         """Una factura confirmada que no espera por TFHKA (p. ej. anterior a la
         imprenta digital) conserva su número aunque TFHKA asigne el mismo."""

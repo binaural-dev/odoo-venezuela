@@ -3,9 +3,15 @@ import logging
 from odoo import Command, fields
 from odoo.exceptions import UserError
 from odoo.tests import Form, TransactionCase, tagged
+from odoo.tools import mute_logger
 from unittest.mock import MagicMock, patch
 
-from odoo.addons.l10n_ve_invoice_digital.tests.test_tfhka_transient_errors import HTML_502, POST, FakeTfhka
+from odoo.addons.l10n_ve_invoice_digital.tests.test_tfhka_transient_errors import (
+    CLIENT_LOGGER,
+    HTML_502,
+    POST,
+    FakeTfhka,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -915,6 +921,7 @@ class TestStockPickingApiCalls(TransactionCase):
     # Envío sin confirmar
     # ==================================================================
 
+    @mute_logger(CLIENT_LOGGER)
     def test_unconfirmed_guide_is_not_sent_twice(self):
         # La consulta de números tomados lee tfhka.api.log, escrito en un cursor aparte.
         self.enterContext(self.registry_test_mode())
@@ -982,6 +989,7 @@ class TestStockPickingApiCalls(TransactionCase):
         self.assertEqual(picking.guide_number, sequence.get_next_char(98765))
         self.assertTrue([body for body in picking.message_ids.mapped("body") if "98765" in body])
 
+    @mute_logger(CLIENT_LOGGER)
     def test_guide_confirmed_as_not_issued_is_sent_again(self):
         self.enterContext(self.registry_test_mode())
         self.env["ir.sequence"].search(
