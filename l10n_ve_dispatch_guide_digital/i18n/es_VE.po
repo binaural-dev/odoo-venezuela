@@ -275,3 +275,31 @@ msgid ""
 msgstr ""
 "Las guías de despacho de salida necesitan conductor, cédula del conductor y "
 "placa del vehículo para poder validarse."
+
+#. module: l10n_ve_dispatch_guide_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_dispatch_guide_digital.view_stock_form_inherit
+msgid ""
+"Did you check in The Factory HKA that this number was not issued? After "
+"this, the document can be sent again or corrected."
+msgstr ""
+"¿Verificó en The Factory HKA que este número no se emitió? Después el "
+"documento se podrá enviar de nuevo o corregir."
+
+#. module: l10n_ve_dispatch_guide_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_dispatch_guide_digital.view_stock_form_inherit
+msgid "Issued by TFHKA"
+msgstr "Emitido por TFHKA"
+
+#. module: l10n_ve_dispatch_guide_digital
+#: model_terms:ir.ui.view,arch_db:l10n_ve_dispatch_guide_digital.view_stock_form_inherit
+msgid "Not issued by TFHKA"
+msgstr "No emitido por TFHKA"
+
+#. module: l10n_ve_dispatch_guide_digital
+#. odoo-python
+#: code:addons/l10n_ve_dispatch_guide_digital/models/stock_picking.py:0
+msgid ""
+"Set the next dispatch guide number to %s before registering this document."
+msgstr ""
+"Coloque %s como próximo número de guía de despacho antes de registrar este "
+"documento."

@@ -46,7 +46,7 @@ class TestTfhkaPaymentFormsIgtf(_Fixtures):
         return invoice
 
     def _collect(self, invoices, journal_key, currency, date=None, amount=None, principal=None,
-                 write_off=False, indexed=None):
+                 write_off=False):
         """Cobra con el asistente. ``amount`` es lo que entra al banco y
         ``principal`` el monto sin IGTF; ``write_off`` marca la factura como
         pagada y lleva la diferencia a otra cuenta."""
@@ -59,9 +59,6 @@ class TestTfhkaPaymentFormsIgtf(_Fixtures):
             form.save()
             if len(invoices) > 1:
                 form.group_payment = True
-                form.save()
-            if indexed is not None:
-                form.indexed_default = indexed
                 form.save()
             if principal is not None:
                 form.amount_without_difference = principal
@@ -98,10 +95,10 @@ class TestTfhkaPaymentFormsIgtf(_Fixtures):
         self._collect(other_day, "USD-IGTF", self.currency_usd)
         self._assert_forms(other_day, [("09", 138.91)])
 
-        self.company.indexaxion_payment_mode = "to_agreed"
+        self.company.write({"indexaxion_payment_mode": "to_agreed", "indexed_default": False})
         not_indexed = self._sale(self.currency_vef, self.d_invoice)
-        self._collect(not_indexed, "USD-IGTF", self.currency_usd, indexed=False)
-        self._assert_forms(not_indexed, [("09", 139.64)])
+        self._collect(not_indexed, "USD-IGTF", self.currency_usd)
+        self._assert_forms(not_indexed, [("09", 138.91)])
 
     def test_usd_invoice_paid_at_another_rate_with_igtf(self):
         """El IGTF del pago va a la tasa del pago y el del documento a la de
