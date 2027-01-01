@@ -1,16 +1,25 @@
+from datetime import timedelta
+
 from odoo import api, models, fields, _
 from markupsafe import Markup
 from odoo.exceptions import UserError
-from odoo.tools import float_compare
+from odoo.tools import float_compare, format_date
 
 # COT reform (Official Gazette 7.120 Extraordinary), seventh transitory
 # provision: from 31/12/2026 (withholdings dated earlier keep the previous
-# model) until the end of 2028 the tax unit equals
-# the official BCV rate of the highest valued currency. From 2029 it follows the
-# monthly INPC adjustment, which is not derived from the currency rates.
+# model) the tax unit equals the official BCV rate of the highest valued
+# currency. The provision ends in 2028 and foresees a monthly INPC adjustment
+# afterwards; until that rule is implemented the rates keep setting the unit.
 INDEXED_UT_DATE_FROM = fields.Date.to_date("2026-12-31")
-INDEXED_UT_DATE_TO = fields.Date.to_date("2028-12-31")
 INDEXED_UT_CURRENCIES = ("base.USD", "base.EUR")
+# Context value that lets the rate synchronization manage the indexed units. It
+# is an object so it cannot be sent from outside the server.
+INDEXED_UT_SYNC = object()
+# Fields of an indexed unit that only the currency rates may set.
+INDEXED_UT_FIELDS = {
+    "name", "value", "available_date",
+    "from_currency_rate", "rate_currency_id", "rate_date",
+}
 
 class TaxUnit(models.Model):
     _inherit = "tax.unit"
@@ -24,6 +33,29 @@ class TaxUnit(models.Model):
         help="Currency whose official rate set the value of this tax unit.",
     )
     rate_date = fields.Date(string="Rate Date", readonly=True, copy=False)
+    is_indexed_period = fields.Boolean(
+        string="Set by Currency Rates", compute="_compute_is_indexed_period"
+    )
+
+    @api.depends("available_date")
+    def _compute_is_indexed_period(self):
+        for record in self:
+            record.is_indexed_period = self._is_indexed_date(record.available_date)
+
+    @api.model
+    def _is_indexed_date(self, date):
+        date = fields.Date.to_date(date)
+        return bool(date) and date >= INDEXED_UT_DATE_FROM
+
+    def _is_rate_sync(self):
+        return self.env.context.get("indexed_ut_sync") is INDEXED_UT_SYNC
+
+    def _raise_indexed_period(self):
+        raise UserError(_(
+            "From %(date_from)s the tax unit comes from the USD and EUR rates. "
+            "Create or modify the rate of that date instead.",
+            date_from=format_date(self.env, INDEXED_UT_DATE_FROM),
+        ))
 
     def _auto_init(self):
         res = super()._auto_init()
@@ -66,6 +98,18 @@ class TaxUnit(models.Model):
         return self.search(
             [("available_date", "<=", date)], order="available_date desc, id desc", limit=1
         )
+
+    @api.model
+    def _get_for_withholding(self, date):
+        """Return the tax unit of a withholding dated `date`.
+
+        Before the indexed model every withholding takes the last unit published
+        before its start, whatever its own date; from then on, the one in force
+        on that date.
+        """
+        if date < INDEXED_UT_DATE_FROM:
+            date = INDEXED_UT_DATE_FROM - timedelta(days=1)
+        return self._get_for_date(date)
 
     @api.model
     def _get_first_loaded_by_hand(self):
@@ -121,23 +165,24 @@ class TaxUnit(models.Model):
         """Create, update or drop the automatic tax units from `date` on, after
         a USD or EUR rate of that date changed.
 
-        A tax unit loaded by hand on a date takes precedence over the rates, and
-        one already used by an issued withholding is never modified.
+        A tax unit already used by an issued withholding is never modified.
         """
         units = self.sudo()
         later = units.search([
             ("from_currency_rate", "=", True), ("available_date", ">=", date),
         ]).mapped("available_date")
         days = {date, *later}
-        if date <= INDEXED_UT_DATE_FROM:
+        # The first day opens with the rates in force, once it has arrived.
+        if date <= INDEXED_UT_DATE_FROM <= fields.Date.context_today(self):
             days.add(INDEXED_UT_DATE_FROM)
         for day in sorted(days):
-            if INDEXED_UT_DATE_FROM <= day <= INDEXED_UT_DATE_TO:
+            if day >= INDEXED_UT_DATE_FROM:
                 units._sync_day_from_currency_rates(day)
 
     def _sync_day_from_currency_rates(self, day):
         unit = self.search([("available_date", "=", day)], limit=1)
-        if unit and not unit.from_currency_rate:
+        # Loaded by hand before the model was installed and already used.
+        if unit and not unit.from_currency_rate and unit._is_used_by_withholdings():
             return
         rates = self._get_indexed_rates(day)
         # The first day of the model opens with the rates in force, even when
@@ -145,7 +190,7 @@ class TaxUnit(models.Model):
         opening = day == INDEXED_UT_DATE_FROM and rates
         if not opening and not any(rate_date == day for _value, _currency, rate_date in rates):
             # No rate is published on this day anymore.
-            if unit and not unit._is_used_by_withholdings():
+            if unit.from_currency_rate and not unit._is_used_by_withholdings():
                 unit._drop_automatic()
             return
         value, currency, rate_date = max(rates, key=lambda rate: rate[0])
@@ -154,7 +199,7 @@ class TaxUnit(models.Model):
             previous = self._get_for_date(day)
             if previous and float_compare(previous.value, value, precision_digits=4) == 0:
                 return
-            self.create({
+            self.with_context(indexed_ut_sync=INDEXED_UT_SYNC).create({
                 "name": "U.T. BCV (%s)" % currency.name,
                 "value": value,
                 "available_date": day,
@@ -163,7 +208,8 @@ class TaxUnit(models.Model):
                 "rate_date": rate_date,
             })
         elif (
-            float_compare(unit.value, value, precision_digits=4) != 0
+            not unit.from_currency_rate
+            or float_compare(unit.value, value, precision_digits=4) != 0
             or unit.rate_currency_id != currency
         ):
             if unit._is_used_by_withholdings():
@@ -175,6 +221,7 @@ class TaxUnit(models.Model):
             super(TaxUnit, unit).write({
                 "name": "U.T. BCV (%s)" % currency.name, "value": value,
                 "rate_currency_id": currency.id, "rate_date": rate_date,
+                "from_currency_rate": True,
             })
             self.env["fees.retention"]._record_subtrahend_history(units=unit)
             self._update_active_status()
@@ -196,7 +243,7 @@ class TaxUnit(models.Model):
             [("tax_unit_ids", "in", unused.ids)]
         ).write({"tax_unit_ids": remaining.id})
         self.env.flush_all()
-        unused.unlink()
+        unused.with_context(indexed_ut_sync=INDEXED_UT_SYNC).unlink()
         remaining._update_active_status()
 
     @api.model
@@ -208,16 +255,16 @@ class TaxUnit(models.Model):
         rates = self.env["res.currency.rate"].sudo().search([
             ("currency_id", "in", [self.env.ref(xmlid).id for xmlid in INDEXED_UT_CURRENCIES]),
             ("name", ">=", INDEXED_UT_DATE_FROM),
-            ("name", "<=", INDEXED_UT_DATE_TO),
         ])
         days = set(rates.mapped("name"))
         # The first day opens with the rates in force, once it has arrived.
         if INDEXED_UT_DATE_FROM <= fields.Date.context_today(self):
             days.add(INDEXED_UT_DATE_FROM)
-        loaded = self.sudo().search([("available_date", ">=", INDEXED_UT_DATE_FROM)])
+        loaded = self.sudo().search([
+            ("from_currency_rate", "=", True), ("available_date", ">=", INDEXED_UT_DATE_FROM),
+        ])
         for day in sorted(days.difference(loaded.mapped("available_date"))):
-            if day <= INDEXED_UT_DATE_TO:
-                self.sudo()._sync_day_from_currency_rates(day)
+            self.sudo()._sync_day_from_currency_rates(day)
         self.search([], limit=1)._update_active_status()
 
     @api.model
@@ -230,18 +277,19 @@ class TaxUnit(models.Model):
         if self._is_used_by_withholdings():
             raise UserError(_("You cannot delete a tax unit used by an issued withholding."))
 
+    @api.ondelete(at_uninstall=False)
+    def _unlink_except_indexed(self):
+        if not self._is_rate_sync() and any(
+            unit.from_currency_rate and unit.is_indexed_period for unit in self
+        ):
+            self._raise_indexed_period()
+
     @api.model_create_multi
     def create(self, vals_list):
-        # A tax unit loaded by hand replaces the unused automatic one of its date.
-        manual_dates = [
-            vals["available_date"] for vals in vals_list
-            if vals.get("available_date") and not vals.get("from_currency_rate")
-        ]
-        if manual_dates:
-            automatic = self.sudo().search([
-                ("from_currency_rate", "=", True), ("available_date", "in", manual_dates),
-            ])
-            automatic._drop_automatic()
+        if not self._is_rate_sync() and any(
+            self._is_indexed_date(vals.get("available_date")) for vals in vals_list
+        ):
+            self._raise_indexed_period()
         records = super(TaxUnit, self).create(vals_list)
         self.env["fees.retention"]._record_subtrahend_history(units=records)
         for record in records:
@@ -249,6 +297,11 @@ class TaxUnit(models.Model):
         return records
 
     def write(self, vals):
+        if INDEXED_UT_FIELDS & set(vals) and (
+            self._is_indexed_date(vals.get("available_date"))
+            or any(unit.is_indexed_period for unit in self)
+        ) and not self._is_rate_sync():
+            self._raise_indexed_period()
         if ("value" in vals or "available_date" in vals) and self._is_used_by_withholdings():
             raise UserError(_(
                 "You cannot change a tax unit used by an issued withholding. "

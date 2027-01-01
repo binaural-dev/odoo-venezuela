@@ -56,14 +56,16 @@ class TestTaxUnitHistory(RetentionTestCommon):
             line.related_amount_subtract_fees, unit.value * 83.3334 * 0.03, places=2
         )
 
-    def test_future_tax_unit_is_not_active_nor_used(self):
-        current = self.TaxUnit._get_for_date(self.today)
-        future = self._tax_unit(1000.0, 5)
+    def test_future_tax_unit_is_not_active_but_is_the_last_before_the_model(self):
+        """The indexed model is off here, so every date is previous to it and
+        takes the last unit loaded, even one published later."""
+        # Small enough to leave something to withhold.
+        future = self._tax_unit(5.0, 5)
 
         self.assertFalse(future.status)
         retention = self._retention()
         retention.action_post()
-        self.assertEqual(retention.retention_line_ids.tax_unit_id, current)
+        self.assertEqual(retention.retention_line_ids.tax_unit_id, future)
 
     def test_issued_withholding_keeps_its_history(self):
         retention = self._retention()
