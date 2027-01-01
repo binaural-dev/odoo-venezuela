@@ -1,9 +1,9 @@
-from odoo import fields, models
+from odoo import api, fields, models
 
 
 class FeesRetentionHistory(models.Model):
-    """Subtrahend of a tariff over time. Rows are only added: the values are
-    copied, so later changes of the tariff or the tax unit do not rewrite them.
+    """Subtrahend of a tariff over time, read by the withholdings. Rows always
+    carry the tax unit in force on their date, and are read only on screen.
     """
 
     _name = "fees.retention.history"
@@ -21,3 +21,26 @@ class FeesRetentionHistory(models.Model):
     tier = fields.Char(string="Tier", readonly=True)
     percentage = fields.Float(string="Fees percentage", readonly=True)
     amount_subtract = fields.Float(string="Subtrahend (Bs)", digits=(16, 2), readonly=True)
+
+    @api.model
+    def _follow_tax_units(self, dates):
+        """Keep every row from the first of `dates` on with the unit in force on
+        its date, after a tax unit was created, edited, moved or deleted.
+        """
+        if not dates:
+            return
+        TaxUnit = self.env["tax.unit"]
+        for row in self.sudo().search([("date", ">=", min(dates))]):
+            unit = TaxUnit._get_for_date(row.date)
+            if not unit:
+                continue
+            tariff = row.tariff_id
+            tier = tariff.accumulated_rate_ids.filtered(lambda t: t.name == row.tier)[:1]
+            row.write({
+                "tax_unit_value": unit.value,
+                "tax_unit_date": unit.available_date,
+                "currency_id": unit.rate_currency_id.id,
+                "amount_subtract": tariff._get_subtrahend_amount(
+                    unit.value, row.percentage, tier
+                ),
+            })

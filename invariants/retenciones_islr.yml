@@ -1,4 +1,6 @@
 # Invariantes de la U.T. indexada y el sustraendo de ISLR.
+# Motivo: la reforma del COT (G.O. Ext. 7.120) ata la U.T. a las tasas del BCV
+# desde el 31/12/2026; ver openspec/specs/l10n_ve_payment_extension.
 # Estado: PROPUESTA, pendiente de aprobación del dueño de la vertical.
 # Cada una se ejecuta en l10n_ve_payment_extension/tests/test_islr_invariants.py.
 version: 1
@@ -7,7 +9,7 @@ dominio: retenciones_islr
 invariantes:
   - id: INV-ISLR-001
     tipo: derivacion
-    regla: Desde el 31/12/2026 la U.T. de un día es la mayor de las tasas oficiales USD y EUR en Bs.
+    regla: Desde el 31/12/2026 la U.T. de un día es la mayor de las tasas oficiales USD y EUR en Bs. Solo existe cuando ambas monedas tienen tasa de ese día (el 31/12/2026 abre con las vigentes).
     check: "u.value == max(tasa_bs(USD, u.available_date), tasa_bs(EUR, u.available_date)) para u.from_currency_rate"
     modulos: [l10n_ve_payment_extension]
     guards: [tax.unit._sync_day_from_currency_rates, tax.unit._get_indexed_rates, res.currency.rate.create, res.currency.rate.write]
@@ -31,10 +33,10 @@ invariantes:
 
   - id: INV-ISLR-004
     tipo: consistencia_cruzada
-    regla: La U.T. de una retención es la última publicada hasta su fecha contable, se registre cuando se registre; el borrador calcula con ella y la línea la guarda al emitirse.
-    check: "l.tax_unit_id == tax.unit._get_for_date(l.retention_id.date_accounting)"
+    regla: La U.T. de una retención la decide su fecha contable, se registre cuando se registre (desde el 31/12/2026 la publicada hasta esa fecha; antes, la última previa al modelo); el borrador calcula con ella; la línea no la guarda, se lee del historial.
+    check: "l._get_history_row().tax_unit_value es el de la U.T. de su fecha contable"
     modulos: [l10n_ve_payment_extension]
-    guards: [account.retention.line._get_tax_unit, account.retention.line._get_tax_unit_date, account.retention.line._stamp_tax_unit]
+    guards: [fees.retention._get_history_row, account.retention.line._get_tax_unit_date, tax.unit._get_history_date, fees.retention.history._follow_tax_units]
     cobertura: test_islr_invariants.test_inv_004
 
   - id: INV-ISLR-005
@@ -55,10 +57,10 @@ invariantes:
 
   - id: INV-ISLR-007
     tipo: restriccion
-    regla: Una U.T. usada por una retención emitida no se puede modificar ni borrar.
+    regla: Una U.T. desde el 31/12/2026 con una retención emitida en su vigencia no se puede modificar ni borrar.
     check: "u.write/unlink lanza UserError"
     modulos: [l10n_ve_payment_extension]
-    guards: [tax.unit.write, tax.unit._unlink_except_used]
+    guards: [tax.unit.write, tax.unit._unlink_except_used, tax.unit._is_used_by_withholdings]
     cobertura: test_islr_invariants.test_inv_007
 
   - id: INV-ISLR-008
@@ -88,14 +90,14 @@ invariantes:
   - id: INV-ISLR-011
     tipo: restriccion
     regla: Una retención fechada antes del 31/12/2026 usa la última U.T. publicada antes de esa fecha límite, nunca una indexada.
-    check: "not l.tax_unit_id.from_currency_rate si date_accounting < 2026-12-31"
+    check: "la fila de historial usada es anterior al 31/12/2026 si date_accounting lo es"
     modulos: [l10n_ve_payment_extension]
-    guards: [account.retention.line._get_tax_unit, tax.unit._get_for_withholding]
+    guards: [fees.retention._get_history_row, tax.unit._get_history_date]
     cobertura: test_islr_invariants.test_inv_011
 
   - id: INV-ISLR-012
     tipo: derivacion
-    regla: Las tasas cargadas antes de instalar o actualizar el módulo también generan la U.T. de su fecha (al instalar, al actualizar y en la tarea diaria).
+    regla: Las tasas cargadas antes de instalar o actualizar el módulo también generan la U.T. de su fecha (al instalar y al actualizar; no hay tarea programada).
     check: "para cada fecha de tasa USD/EUR desde el 31/12/2026 con valor nuevo existe su tax.unit"
     modulos: [l10n_ve_payment_extension]
     guards: [tax.unit._sync_missing_from_currency_rates]

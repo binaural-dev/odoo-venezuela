@@ -690,7 +690,6 @@ class AccountRetention(models.Model):
 
         self._reconcile_all_payments()
         self.write({"state": "emitted", "confirmation_datetime": fields.Datetime.now()})
-        self.filtered(lambda r: r.type_retention == "islr").retention_line_ids._stamp_tax_unit()
 
     def _get_confirmation_timezone(self):
         """Timezone used to print the confirmation moment: the retention

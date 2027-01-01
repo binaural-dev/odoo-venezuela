@@ -8,6 +8,7 @@ from odoo.tests import tagged
 
 from odoo.addons.l10n_ve_payment_extension.models import tax_unit as tax_unit_model
 
+from .tax_unit_form_common import TaxUnitForms
 from .test_withholding_common_VEF import RetentionTestCommon
 
 DATE_FROM = tax_unit_model.INDEXED_UT_DATE_FROM
@@ -16,62 +17,31 @@ SUBTRAHEND_FACTOR = 83.3334
 
 @tagged("post_install", "-at_install", "l10n_ve_payment_extension", "islr_invariants")
 @freeze_time("2027-02-15 12:00:00")
-class TestIslrInvariants(RetentionTestCommon):
+class TestIslrInvariants(TaxUnitForms, RetentionTestCommon):
 
     def setUp(self):
         super().setUp()
         # Moved before the model locks the units of its period.
-        self.tax_unit.available_date = "2026-01-01"
+        self._edit(self.tax_unit, available_date=fields.Date.to_date("2026-01-01"))
         self.patch(tax_unit_model, "INDEXED_UT_DATE_FROM", DATE_FROM)
         self.usd = self.env.ref("base.USD")
         self.eur = self.env.ref("base.EUR")
         self.eur.active = True
         self.TaxUnit = self.env["tax.unit"]
-        self.islr_tariff.apply_subtracting = True
+        self._edit(self.islr_tariff, apply_subtracting=True)
 
     # ----- helpers
-    def _rate(self, currency, day, bolivars):
-        rate = self.env["res.currency.rate"].search([
-            ("currency_id", "=", currency.id), ("company_id", "=", self.company.id),
-            ("name", "=", day),
-        ])
-        if rate:
-            rate.rate = 1.0 / bolivars
-            return rate
-        return self.env["res.currency.rate"].create({
-            "currency_id": currency.id, "company_id": self.company.id,
-            "name": day, "rate": 1.0 / bolivars,
-        })
-
-    def _unit(self, day):
-        return self.TaxUnit.search([("available_date", "=", day)])
-
-    def _bill(self, day, amount=1000000.0):
-        # The bill needs a USD rate on its date; kept low so EUR sets the unit.
-        if not self.env["res.currency.rate"].search_count([
-            ("currency_id", "=", self.usd.id), ("company_id", "=", self.company.id),
-            ("name", "=", day),
-        ]):
-            self._rate(self.usd, day, 500.0)
-        invoice = self._create_invoice_islr(
-            amount, self.partner_pnr_75, "in_invoice", self.purchase_journal
-        )
-        invoice.write({"invoice_date_display": day, "invoice_date": day, "date": day})
-        invoice.generate_islr_retention = True
-        invoice.action_post()
-        return invoice
-
     def _retention_on(self, day):
         """Draft supplier retention moved to the accounting date `day`."""
         self.company.create_retentions_of_suppliers_in_draft = True
-        invoice = self._bill(day)
+        invoice = self._bill(day, generate=True)
         retention = invoice.retention_islr_line_ids.retention_id
-        retention.date_accounting = day
+        self._set_date(retention, day)
         return invoice, retention
 
     def _snapshot(self, line):
         return (
-            line.tax_unit_id.id, line.tax_unit_value, line.related_percentage_fees,
+            line._get_history_row().tax_unit_value, line.related_percentage_fees,
             line.related_amount_subtract_fees, line.retention_amount,
         )
 
@@ -107,12 +77,12 @@ class TestIslrInvariants(RetentionTestCommon):
     def test_inv_003_the_units_of_the_period_only_come_from_the_rates(self):
         self._rate(self.eur, "2027-02-01", 1100.0)
         automatic = self._unit("2027-02-01")
+        with self.assertRaises(AssertionError):
+            self._edit(automatic, value=555.0)
         with self.assertRaises(UserError):
-            automatic.value = 555.0
+            automatic.write({"value": 555.0})
         with self.assertRaises(UserError):
-            self.TaxUnit.create(
-                {"name": "Other", "value": 556.0, "available_date": "2027-02-02"}
-            )
+            self._new_unit(556.0, "2027-02-02")
         self._rate(self.eur, "2027-02-01", 1300.0)
         self.assertEqual(self._unit("2027-02-01"), automatic)
         self.assertAlmostEqual(automatic.value, 1300.0, places=4)
@@ -140,8 +110,11 @@ class TestIslrInvariants(RetentionTestCommon):
         retention.date_accounting = "2027-02-14"  # not published: the previous rules
         self._assert_subtrahend_of(line, "2027-02-14")
         retention.action_post()
-        self.assertEqual(line.tax_unit_id, self._unit("2027-02-01"))
-        self.assertAlmostEqual(line.tax_unit_value, 1500.0, places=4)
+        self.assertEqual(
+            line._get_history_row().tax_unit_value,
+            self._unit("2027-02-01").value,
+        )
+        self.assertAlmostEqual(line._get_history_row().tax_unit_value, 1500.0, places=4)
 
     def test_inv_005_the_amount_identity_holds_on_every_date(self):
         self._rate(self.eur, "2027-01-04", 731.2549)
@@ -150,7 +123,7 @@ class TestIslrInvariants(RetentionTestCommon):
         _invoice, retention = self._retention_on("2027-01-04")
         line = retention.retention_line_ids
         for day in ("2027-01-04", "2027-02-01", "2027-02-15", "2027-01-31", "2027-01-04"):
-            retention.date_accounting = day
+            self._set_date(retention, day)
             self._assert_subtrahend_of(line, day)
 
     def test_inv_006_an_issued_retention_never_changes(self):
@@ -171,11 +144,12 @@ class TestIslrInvariants(RetentionTestCommon):
         self._rate(self.eur, "2027-02-01", 1500.0)
         _invoice, retention = self._retention_on("2027-02-01")
         retention.action_post()
-        unit = retention.retention_line_ids.tax_unit_id
-        with self.assertRaises(UserError):
-            unit.value = 1.0
-        with self.assertRaises(UserError):
-            unit.available_date = "2027-01-02"
+        unit = self._unit("2027-02-01")
+        for name, value in (("value", 1.0), ("available_date", fields.Date.to_date("2027-01-02"))):
+            with self.assertRaises(AssertionError, msg=name):
+                self._edit(unit, **{name: value})
+            with self.assertRaises(UserError, msg=name):
+                unit.write({name: value})
         with self.assertRaises(UserError):
             unit.unlink()
 
@@ -215,7 +189,7 @@ class TestIslrInvariants(RetentionTestCommon):
                 self.assertAlmostEqual(
                     row.amount_subtract,
                     row.tax_unit_value * SUBTRAHEND_FACTOR * row.percentage / 100,
-                    places=2,
+                    delta=0.01,  # the row keeps two decimals
                 )
 
     def test_inv_011_before_the_start_date_no_indexed_unit_is_used(self):
@@ -223,19 +197,17 @@ class TestIslrInvariants(RetentionTestCommon):
         _invoice, retention = self._retention_on("2025-01-10")
         line = retention.retention_line_ids
         for day in ("2025-01-10", "2026-06-15", "2026-12-30"):
-            retention.date_accounting = day
-            unit = line._get_tax_unit(line._get_islr_tariff())
-            self.assertTrue(unit, day)
-            self.assertFalse(unit.from_currency_rate, day)
+            self._set_date(retention, day)
+            row = line._get_history_row()
+            self.assertTrue(row, day)
+            self.assertLess(row.tax_unit_value, 1500.0, day)
         # Every earlier date takes the last unit published before the model,
         # even one published after the date of the withholding.
-        last = self.TaxUnit.create(
-            {"name": "Last 2026", "value": 60.0, "available_date": "2026-12-01"}
-        )
+        last = self._new_unit(60.0, "2026-12-01")
         for day in ("2025-01-10", "2026-06-15", "2026-12-30"):
             retention.date_accounting = "2027-02-01"
-            retention.date_accounting = day
-            self.assertEqual(line._get_tax_unit(line._get_islr_tariff()), last, day)
+            self._set_date(retention, day)
+            self.assertEqual(line._get_history_row().tax_unit_value, last.value, day)
         self.assertAlmostEqual(
             line.related_amount_subtract_fees,
             last.value * SUBTRAHEND_FACTOR * line.related_percentage_fees / 100,
@@ -248,7 +220,7 @@ class TestIslrInvariants(RetentionTestCommon):
         # As found by an installation done after those rates were loaded.
         self.TaxUnit.search([("from_currency_rate", "=", True)])._drop_automatic()
 
-        self.TaxUnit._cron_refresh_active_tax_unit()
+        self.TaxUnit._sync_missing_from_currency_rates()
 
         self.assertAlmostEqual(self._unit("2027-01-04").value, 1000.0, places=4)
         self.assertAlmostEqual(self._unit("2027-02-01").value, 1500.0, places=4)

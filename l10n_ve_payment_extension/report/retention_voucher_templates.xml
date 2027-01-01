@@ -654,10 +654,11 @@
 
                         <!-- Unidad Tributaria -->
                         <td class="ret-num no-wrap">
-                            <t t-if="line.tax_unit_value">
-                                <span t-esc="line.tax_unit_value" t-options='{"widget":"float","precision":2}'/>
-                                <t t-if="line.tax_unit_currency_id">
-                                    (<span t-esc="line.tax_unit_currency_id.name"/>)
+                            <t t-set="ut_row" t-value="line._get_voucher_history_row()"/>
+                            <t t-if="ut_row">
+                                <span t-esc="ut_row.tax_unit_value" t-options='{"widget":"float","precision":2}'/>
+                                <t t-if="ut_row.currency_id">
+                                    (<span t-esc="ut_row.currency_id.name"/>)
                                 </t>
                             </t>
                             <t t-else="">--</t>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- The tariffs are loaded after the units: point them to the one in force. -->
+    <function model="tax.unit" name="_update_active_status">
+        <value eval="[]"/>
+    </function>
+    <!-- Starting point of the history for the existing tariffs; unchanged values are not repeated. -->
+    <function model="fees.retention" name="_backfill_subtrahend_history">
+        <value eval="[]"/>
+    </function>
+</odoo>
