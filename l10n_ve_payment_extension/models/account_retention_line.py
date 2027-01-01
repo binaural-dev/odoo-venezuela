@@ -5,6 +5,7 @@ import logging
 _logger = logging.getLogger(__name__)
 
 
+
 class AccountRetentionLine(models.Model):
     _name = "account.retention.line"
     _description = "Retention Line"
@@ -482,6 +483,84 @@ class AccountRetentionLine(models.Model):
 
         return self.env["type.person"]
 
+    def _get_tax_unit_date(self):
+        """Date that fixes the tax unit: the one of the withholding, which is
+        also the date of its payment.
+        """
+        self.ensure_one()
+        return (
+            self.retention_id.date_accounting
+            or self.move_id.date
+            or fields.Date.context_today(self)
+        )
+
+    def _get_islr_tariff(self):
+        self.ensure_one()
+        concept_line = self.payment_concept_id.line_payment_concept_ids.filtered(
+            lambda c: c.type_person_id == self._get_islr_type_person_id()
+        )[-1:]  # the amounts computation also keeps the last match
+        return concept_line.tariff_id
+
+    def _refresh_islr_subtrahend(self):
+        """Bring draft ISLR lines to the tax unit in force on the withholding
+        date, after that date or the unit of that date changed.
+        """
+        for line in self:
+            if (
+                line.retention_id.type_retention != "islr"
+                or line.state == "emitted"
+                or not line.move_id
+            ):
+                continue
+            tariff = line._get_islr_tariff()
+            if not tariff:
+                continue
+            if tariff.accumulated_rate:
+                # The bracket itself depends on the tax unit.
+                line._compute_related_fields()
+                continue
+            # Only written when they change, so amounts typed by hand are kept.
+            percentage = line._get_tariff_percentage(tariff)
+            if float_compare(percentage, line.related_percentage_fees, precision_digits=2):
+                line.related_percentage_fees = percentage
+            subtrahend = line._get_tariff_subtrahend(tariff)
+            if float_compare(subtrahend, line.related_amount_subtract_fees, precision_digits=2):
+                line.related_amount_subtract_fees = subtrahend
+
+    def _get_tariff_percentage(self, tariff, tier=None):
+        """Percentage the tariff (or one of its tiers) had on the withholding date."""
+        self.ensure_one()
+        return tariff._get_percentage_at(self._get_tax_unit_date(), tier)
+
+    def _get_history_row(self, tariff=None, tier=None):
+        """Tax unit and subtrahend the tariff had on the withholding date."""
+        self.ensure_one()
+        tariff = tariff or self._get_islr_tariff()
+        return tariff._get_history_row(self._get_tax_unit_date(), tier)
+
+    def _get_tariff_subtrahend(self, tariff):
+        """Subtrahend in bolivars of a non accumulated tariff, as recorded when
+        the tax unit was loaded or corrected.
+        """
+        if not tariff.apply_subtracting:
+            return tariff.amount_subtract
+        return self._get_history_row(tariff).amount_subtract
+
+    def _get_voucher_history_row(self):
+        """History row printed on the voucher. Empty when none holds the
+        subtrahend of the line, as for vouchers issued before the history.
+        """
+        self.ensure_one()
+        none = self.env["fees.retention.history"]
+        if not self.payment_concept_id or not self.related_amount_subtract_fees:
+            return none
+        tariff = self._get_islr_tariff()
+        tiers = tariff.accumulated_rate_ids if tariff.accumulated_rate else [None]
+        row = none.union(*(self._get_history_row(tariff, tier) for tier in tiers))
+        return row.filtered(lambda r: float_compare(
+            r.amount_subtract, self.related_amount_subtract_fees, precision_digits=2
+        ) == 0)[:1]
+
     @api.depends("payment_concept_id", "move_id")
     def _compute_related_fields(self):
         """
@@ -514,8 +593,10 @@ class AccountRetentionLine(models.Model):
                         record.foreign_invoice_total = move.tax_totals["total_amount_foreign_currency"]
                         record.related_pay_from = line.pay_from
                         record.related_percentage_tax_base = line.percentage_tax_base
-                        record.related_percentage_fees = line.tariff_id.percentage
-                        record.related_amount_subtract_fees = line.tariff_id.amount_subtract
+                        record.related_percentage_fees = record._get_tariff_percentage(line.tariff_id)
+                        record.related_amount_subtract_fees = record._get_tariff_subtrahend(
+                            line.tariff_id
+                        )
                         record.foreign_currency_rate = move.foreign_rate
 
                         if not record.retention_id:
@@ -551,9 +632,9 @@ class AccountRetentionLine(models.Model):
                             else:
                                 fiscalyear_start = fields.Date.from_string('%s-%02d-%02d' % (invoice_date.year - 1, fiscalyear_last_month + 1 if fiscalyear_last_month < 12 else 1, 1))
                         
-                        current_ut = line.tariff_id.tax_unit_ids
+                        ut_value = record._get_history_row(line.tariff_id).tax_unit_value
 
-                        if not current_ut:
+                        if not ut_value:
                             raise UserError(_("The tariff does not have a valid tax unit."))
                         
                         previous_invoices = self.env['account.move'].search([
@@ -582,9 +663,9 @@ class AccountRetentionLine(models.Model):
                                 for group in groups_by_subtotal.get(subtotal.get("name"), []):
                                     sum_total_taxable_foreign += float(group.get("tax_group_base_amount", 0.0))
 
-                            total_taxable_base = sum_total_taxable_foreign / current_ut.value
+                            total_taxable_base = sum_total_taxable_foreign / ut_value
                         else:
-                            total_taxable_base = (sum(previous_invoices.mapped('amount_untaxed'), record.move_id.amount_untaxed) or 0.0) / current_ut.value
+                            total_taxable_base = (sum(previous_invoices.mapped('amount_untaxed'), record.move_id.amount_untaxed) or 0.0) / ut_value
 
                         total_taxable_base = total_taxable_base * (line.percentage_tax_base / 100.0)
 
@@ -595,8 +676,12 @@ class AccountRetentionLine(models.Model):
                             record.foreign_invoice_total = record.move_id.tax_totals["total_amount_foreign_currency"]
                             record.related_pay_from = line.pay_from
                             record.related_percentage_tax_base = line.percentage_tax_base
-                            record.related_percentage_fees = selected_rate.percentage  
-                            record.related_amount_subtract_fees = selected_rate.subtract_ut * current_ut.value
+                            record.related_percentage_fees = record._get_tariff_percentage(
+                                line.tariff_id, selected_rate
+                            )  
+                            record.related_amount_subtract_fees = record._get_history_row(
+                                line.tariff_id, selected_rate
+                            ).amount_subtract
                             record.foreign_currency_rate = record.move_id.foreign_rate
                         else:
                             record.related_pay_from = 0.0
@@ -682,8 +767,8 @@ class AccountRetentionLine(models.Model):
                 )
                 if concept_line:
                     is_accumulated = concept_line[0].tariff_id.accumulated_rate
-                    if is_accumulated and concept_line[0].tariff_id.tax_unit_ids:
-                        ut_value = concept_line[0].tariff_id.tax_unit_ids.value
+                    if is_accumulated:
+                        ut_value = record._get_history_row(concept_line[0].tariff_id).tax_unit_value
 
             if is_accumulated and ut_value:
                 if not base_currency_is_vef:

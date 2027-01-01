@@ -5,17 +5,15 @@
             <field name="model">tax.unit</field>
             <field name="inherit_id" ref="l10n_ve_accountant.view_tax_unit_tree_l10n_ve_payment_extension"/>
             <field name="arch" type="xml">
-                <xpath expr="//list" position="attributes">
-                    <attribute name="decoration-success">status == True</attribute>
-                </xpath>
                 <xpath expr="//field[@name='name']" position="before">
                     
                     <field name="available_date" />
+                    <field name="rate_currency_id" />
+                    <field name="rate_date" />
                 </xpath>
+                <!-- The unit of a withholding is chosen by its date, not by a flag. -->
                 <xpath expr="//field[@name='status']" position="attributes">
-                    <attribute name="widget">boolean_toggle</attribute>
-                    <attribute name="readonly">1</attribute>
-                    <attribute name="force_save">1</attribute>
+                    <attribute name="column_invisible">1</attribute>
                 </xpath>
             </field>
         </record>
@@ -26,16 +24,36 @@
             <field name="inherit_id" ref="l10n_ve_accountant.view_tax_unit_form_l10n_ve_payment_extension"/>
             <field name="arch" type="xml">
                 <xpath expr="//field[@name='name']" position="after">
-                    <field name="available_date" />
+                    <field name="is_indexed_period" invisible="1" />
+                    <field name="available_date" readonly="is_indexed_period and id" force_save="1" />
+                    <field name="from_currency_rate" />
+                    <field name="rate_currency_id" />
+                    <field name="rate_date" />
+                </xpath>
+                <xpath expr="//field[@name='name']" position="attributes">
+                    <attribute name="readonly">is_indexed_period</attribute>
+                    <attribute name="force_save">1</attribute>
+                </xpath>
+                <xpath expr="//field[@name='value']" position="attributes">
+                    <attribute name="readonly">is_indexed_period</attribute>
+                    <attribute name="force_save">1</attribute>
                 </xpath>
                 <xpath expr="//field[@name='status']" position="attributes">
-                    <attribute name="widget">boolean_toggle</attribute>
-                    <attribute name="readonly">1</attribute>
-                    <attribute name="force_save">1</attribute>
+                    <attribute name="invisible">1</attribute>
                 </xpath>
             </field>
         </record>
 
    
+        <record id="view_tax_unit_search_inherit_l10n_ve" model="ir.ui.view">
+            <field name="name">view.tax.unit.search.inherit.l10n.ve</field>
+            <field name="model">tax.unit</field>
+            <field name="inherit_id" ref="l10n_ve_accountant.view_search_tax_unit_l10n_ve_payment_extension"/>
+            <field name="arch" type="xml">
+                <xpath expr="//filter[@name='state']" position="attributes">
+                    <attribute name="invisible">1</attribute>
+                </xpath>
+            </field>
+        </record>
     </data>
 </odoo>

@@ -3,12 +3,16 @@ from odoo.tests import tagged
 from odoo.exceptions import UserError
 from odoo import fields
 from .rate_helper import seed_foreign_rate
+from datetime import date
+from odoo.addons.l10n_ve_payment_extension.models import tax_unit as tax_unit_model
+
 
 @tagged('post_install', '-at_install')
 class TestRetentionISLRTarifa2(TransactionCase):
 
     @classmethod
     def setUpClass(cls):
+        cls.classPatch(tax_unit_model, "INDEXED_UT_DATE_FROM", date.max)
         super(TestRetentionISLRTarifa2, cls).setUpClass()
 
         cls.company = cls.env.user.company_id

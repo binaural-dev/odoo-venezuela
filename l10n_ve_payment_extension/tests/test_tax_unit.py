@@ -97,19 +97,18 @@ class TestTaxUnit(TransactionCase):
         ])
         self.assertTrue(len(messages) > 0, "Debería haber mensajes en el chatter de la retención")
 
-    def test_05_prevent_edit_inactive(self):
-        """ Prohibir edición de UT inactivas """
-        # Creamos una para inactivar la actual
+    def test_05_an_unused_older_unit_can_be_edited(self):
+        """The unit of a withholding comes from its date, so an older one can
+        be corrected while no issued withholding used it."""
         self.env['tax.unit'].create({
             'name': 'UT Winner',
             'value': 1.0,
-            'available_date': '2099-01-01',
+            'available_date': '2025-06-01',
         })
         self.assertFalse(self.ut_2025.status)
 
-        # Intentar editar el valor de la inactiva debe lanzar UserError
-        with self.assertRaises(UserError):
-            self.ut_2025.write({'value': 500.0})
+        self.ut_2025.write({'value': 500.0})
+        self.assertEqual(self.ut_2025.value, 500.0)
 
     def test_06_new_inactive_unit_created_after_active_one(self):
         """ Crear una UT con fecha PASADA (queda inactiva) después de la activa

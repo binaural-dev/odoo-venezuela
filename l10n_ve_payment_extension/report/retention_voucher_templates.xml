@@ -565,6 +565,7 @@
                 <col style="width:90px"/>   <!-- Total Factura -->
                 <col style="width:90px"/>   <!-- Base de Retención -->
                 <col style="width:70px"/>   <!-- Tarifa Ret -->
+                <col style="width:80px"/>   <!-- Unidad Tributaria -->
                 <col style="width:80px"/>   <!-- Sustraendo -->
                 <col style="width:110px"/>  <!-- Imp Retenido -->
             </colgroup>
@@ -580,13 +581,14 @@
                 <th class="ret-num">Total Factura</th>
                 <th class="ret-num">Base de Retención</th>
                 <th class="ret-num">Tarifa Ret</th>
-                <th class="ret-num">Sustraendo</th>
+                <th class="ret-num">Valor U.T. (Bs)</th>
+                <th class="ret-num">Sustraendo (Bs)</th>
                 <th class="ret-num">Imp Retenido</th>
                 </tr>
 
                 <!-- separador header|body (SVG en fila colspan=11) -->
                 <tr role="separator">
-                    <td class="sep-cell" colspan="11" style="padding:0">
+                    <td class="sep-cell" colspan="12" style="padding:0">
                         <svg width="100%" height="2" viewBox="0 0 1000 2" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" style="display:block">
                         <rect x="0" y="0" width="1000" height="1" fill="#000"/>
                         </svg>
@@ -650,6 +652,18 @@
                             <span t-esc="line.related_percentage_fees"/>%
                         </td>
 
+                        <!-- Unidad Tributaria -->
+                        <td class="ret-num no-wrap">
+                            <t t-set="ut_row" t-value="line._get_voucher_history_row()"/>
+                            <t t-if="ut_row">
+                                <span t-esc="ut_row.tax_unit_value" t-options='{"widget":"float","precision":2}'/>
+                                <t t-if="ut_row.currency_id">
+                                    (<span t-esc="ut_row.currency_id.name"/>)
+                                </t>
+                            </t>
+                            <t t-else="">--</t>
+                        </td>
+
                         <!-- Sustraendo -->
                         <td class="ret-num">
                             <span t-esc="line.related_amount_subtract_fees" t-options='{"widget":"float","precision":2}'/>
@@ -683,7 +697,7 @@
 
                 <!-- separador body|footer (SVG en fila colspan=11) -->
                 <tr role="separator">
-                    <td class="sep-cell" colspan="11" style="padding:0">
+                    <td class="sep-cell" colspan="12" style="padding:0">
                         <svg width="100%" height="2" viewBox="0 0 1000 2" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" style="display:block">
                             <rect x="0" y="0" width="1000" height="1" fill="#000"/>
                         </svg>
@@ -693,7 +707,7 @@
 
             <tfoot>
                 <tr>
-                    <td colspan="10"></td>
+                    <td colspan="11"></td>
                     <td class="ret-num no-wrap">
                         <span t-esc="islr_total" t-options='{"widget":"float","precision":get_digits}'/>
                     </td>
