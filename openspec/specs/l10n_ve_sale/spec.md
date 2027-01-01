@@ -153,7 +153,7 @@ La orden DEBE (MUST) calcular `amount_untaxed_total_signed` y `amount_total_sign
 
 ### Requirement: Precio y subtotal alterno por línea
 
-Cada línea (`sale.order.line`) DEBE (MUST) calcular `foreign_price`: si la moneda de la línea es la de la compañía, convierte `price_unit` a la moneda alterna a la fecha de la orden; si la moneda de la línea ya es la alterna, `foreign_price = price_unit`; con una tercera moneda, convierte desde esa moneda a la alterna. El `foreign_subtotal` DEBE (MUST) ser `foreign_price * (1 - discount/100) * product_uom_qty` en la moneda alterna.
+Cada línea (`sale.order.line`) DEBE (MUST) calcular `foreign_price`: si la moneda de la línea es la de la compañía, convierte `price_unit` a la moneda alterna a la fecha de la orden; si la moneda de la línea ya es la alterna, `foreign_price = price_unit`; con una tercera moneda, convierte desde esa moneda a la alterna (`res.currency._l10n_ve_foreign_price`). `foreign_price` DEBE (MUST) guardarse sin redondear: «Foreign Product Price» solo fija los decimales que se muestran (`min_display_digits`). El `foreign_subtotal` DEBE (MUST) aplicar descuento, cantidad e impuestos sobre `foreign_price` en la moneda alterna (`account.tax._l10n_ve_foreign_amounts`), con el mismo criterio que la línea de factura.
 
 #### Scenario: Línea en moneda de la compañía
 
@@ -169,6 +169,25 @@ Cada línea (`sale.order.line`) DEBE (MUST) calcular `foreign_price`: si la mone
 
 - **WHEN** una línea tiene descuento y cantidad
 - **THEN** `foreign_subtotal` aplica el descuento sobre `foreign_price` y multiplica por la cantidad
+
+#### Scenario: Precio unitario pequeño con «Foreign Product Price» en 2
+
+- **WHEN** una línea de 0,0567 VES con tasa 50 se calcula con «Foreign Product Price» en 2
+- **THEN** `foreign_price` guarda 0,001134 y no 0,00 (`test_08`)
+
+#### Scenario: Base alterna de la orden igual a la de su factura con IVA incluido
+
+- **WHEN** una orden en VES con IVA incluido se factura
+- **THEN** `foreign_untaxed_total` y `foreign_total_billed` de la orden coinciden con la base y el total alternos de la factura (`test_09`)
+
+### Requirement: Cambiar la lista de precios no modifica la orden guardada
+
+El `onchange` de `pricelist_id` DEBE (MUST) recalcular los precios sobre el formulario en edición y no escribir en la orden guardada ni publicar mensajes antes de guardar.
+
+#### Scenario: Cambio de lista de precios sin guardar
+
+- **WHEN** se cambia la lista de precios de una orden guardada y no se guarda
+- **THEN** la orden en base de datos conserva sus precios (`test_12`)
 
 ### Requirement: Recalculo de precio unitario al cambiar la moneda de la orden
 
@@ -459,3 +478,13 @@ El formulario de `sale.order` DEBE (MUST) mostrar, debajo del widget de totales 
 - **GIVEN** una orden en USD por 10,00
 - **WHEN** se abre el formulario de la orden
 - **THEN** debajo de los totales en USD se ven los totales en VES (3.800,00) (`test_alternate_totals_block`)
+
+### Requirement: Impuesto fijo en el subtotal alterno de la orden
+
+Los montos alternos de la orden de venta SHALL convertir el impuesto fijo desde la moneda de la compañía con la tasa de la orden, igual que su factura.
+
+#### Scenario: Orden en moneda extranjera y su factura
+
+- **GIVEN** un impuesto fijo de 100 Bs y una orden en USD o EUR
+- **WHEN** se confirma y se factura
+- **THEN** la orden y la factura muestran el mismo impuesto fijo en Bs, en la moneda del documento y en la alterna (`test_fixed_tax_currency_sale`)

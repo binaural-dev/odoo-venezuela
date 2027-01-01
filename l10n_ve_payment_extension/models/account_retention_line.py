@@ -351,11 +351,11 @@ class AccountRetentionLine(models.Model):
           payment concept, the base is the whole invoice subtotal by default
           (any goods on the invoice are deemed necessary for that single
           service, per the norm) - regardless of which concept this line
-          declares - unless it's a SUPPLIER invoice and the company's
-          islr_prioritize_product_subtotal_base setting (task #82491, scoped
-          to suppliers only) opts to propose the service's own subtotal
-          instead. Either way this is only the auto-proposed default:
-          invoice_amount can always be edited by hand afterwards to use the
+          declares - unless the company's islr_prioritize_product_subtotal_base
+          setting opts to propose the service's own subtotal instead, on
+          customer and supplier invoices alike. Either way this is only the
+          auto-proposed default: invoice_amount can always be edited by hand
+          afterwards to use the
           other criterion.
         - If the invoice has SEVERAL such lines (own concept and amount
           each), every retention line gets its own matching invoice line's
@@ -373,8 +373,7 @@ class AccountRetentionLine(models.Model):
             and l.product_id.product_tmpl_id.payment_concept
         )
         if len(concept_lines) <= 1:
-            is_supplier_invoice = move.move_type in ("in_invoice", "in_refund", "in_debit")
-            if is_supplier_invoice and self.company_id.islr_prioritize_product_subtotal_base:
+            if move.company_id.islr_prioritize_product_subtotal_base:
                 return (
                     sum(abs(l.balance) for l in concept_lines),
                     sum(concept_lines.mapped("foreign_subtotal")),
@@ -710,7 +709,8 @@ class AccountRetentionLine(models.Model):
                     subtract_ut =  record.company_currency_id.round(related_amount_subtract_fees / ut_value) if ut_value else 0.0
                     final_retention_vef = (retention_ut - subtract_ut) * ut_value
 
-                    record.retention_amount = abs(final_retention_vef)
+                    # A subtrahend bigger than the calculation means nothing to withhold.
+                    record.retention_amount = max(final_retention_vef, 0.0)
                     record.foreign_retention_amount = record.company_currency_id._convert(
                         record.retention_amount,
                         record.foreign_currency_id,
@@ -737,11 +737,11 @@ class AccountRetentionLine(models.Model):
 
                 else:
 
-                    record.retention_amount = abs((
+                    record.retention_amount = max((
                         record.invoice_amount
                         * (related_percentage_tax_base / 100.0)
                         * (related_percentage_fees / 100.0)
-                    ) - related_amount_subtract_fees)
+                    ) - related_amount_subtract_fees, 0.0)
 
                 foreign_retention_amount_vef = abs(
                         (

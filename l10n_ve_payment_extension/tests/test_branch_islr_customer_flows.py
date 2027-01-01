@@ -169,3 +169,29 @@ class TestBranchIslrCustomerFlows(RetentionFlowHelpers, RetentionTestCommon):
         self._clear_branch_fiscal_fields()
         line = self._manual_islr_line(document, company=self.branch)
         self._assert_zero(self._values(line))
+
+    def test_product_subtotal_option_is_read_from_the_branch(self):
+        """Ticket #16445: the option of the document's company decides the base
+        of a customer invoice, not the one of the main company."""
+        product_goods = self.product_iva
+        product_goods.with_company(self.branch).write({
+            "property_account_income_id": self.product_islr_one.with_company(
+                self.branch
+            ).property_account_income_id.id,
+            "taxes_id": [Command.clear()],
+        })
+        for main_on, branch_on, base in (
+            (False, True, self.AMOUNT),
+            (True, False, self.AMOUNT + 20000.0),
+        ):
+            with self.subTest(main=main_on, branch=branch_on):
+                self.company.islr_prioritize_product_subtotal_base = main_on
+                self.branch.islr_prioritize_product_subtotal_base = branch_on
+                document = self._branch_document()
+                with Form(document) as form:
+                    with form.invoice_line_ids.new() as line:
+                        line.product_id = product_goods
+                        line.quantity = 1
+                        line.price_unit = 20000.0
+                line = self._auto_islr_line(form.save())
+                self.assertAlmostEqual(line.invoice_amount, base, places=2)

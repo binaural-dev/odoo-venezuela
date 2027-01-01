@@ -329,8 +329,10 @@ class AccountRetention(models.Model):
     def onchange_partner_id(self):
         """
         Load retention lines from invoices with taxes when the partner changes for IVA retentions
-        that are not posted. For ISLR/municipal retentions, existing lines are cleared instead,
-        since they were picked from the previous partner's invoices and no longer apply.
+        that are not posted. For ISLR/municipal retentions, existing lines are cleared instead
+        when they belong to another partner's invoices and so no longer apply. Lines of the
+        selected partner stay: the invoice's "ISLR retention" button proposes them together
+        with the partner.
         """
         self._validate_retention_journals()
 
@@ -344,7 +346,9 @@ class AccountRetention(models.Model):
                 if retention.type in ["in_invoice", "in_refund", "in_debit"]:
                     return retention._load_retention_lines_for_iva_supplier_retention()
                 return retention._load_retention_lines_for_iva_customer_retention()
-            elif retention.retention_line_ids:
+            elif retention.retention_line_ids.filtered(
+                lambda l: l.move_id.partner_id._origin != retention.partner_id._origin
+            ):
                 retention.clear_retention()
 
     def _load_retention_lines_for_iva_supplier_retention(self):
@@ -488,8 +492,26 @@ class AccountRetention(models.Model):
                 moves = retention.retention_line_ids.mapped("move_id")
                 if any(m.state != "posted" for m in moves):
                     raise UserError(_("You cannot create retentions for a draft or cancelled invoice."))
-        res._set_sequence()
+        # The automatic ISLR retention is numbered only after its lines with
+        # nothing to withhold are discarded, to leave no gap in the correlative.
+        if not self.env.context.get("skip_retention_sequence"):
+            res.filtered(lambda r: not r._has_nothing_to_withhold())._set_sequence()
         return res
+
+    def _has_nothing_to_withhold(self):
+        """A supplier ISLR retention at zero cannot be confirmed, so it must
+        not take a voucher number yet; it gets one when confirmed."""
+        self.ensure_one()
+        return (
+            self.type_retention == "islr"
+            and self.type in ("in_invoice", "in_refund", "in_debit")
+            # Without lines there is no calculation yet (e.g. a duplicate).
+            and bool(self.retention_line_ids)
+            and all(
+                self.company_currency_id.is_zero(line.retention_amount)
+                for line in self.retention_line_ids
+            )
+        )
 
     def write(self, vals):
         res = super().write(vals)

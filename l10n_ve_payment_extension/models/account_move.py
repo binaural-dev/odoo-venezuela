@@ -560,6 +560,11 @@ class AccountMoveRetention(models.Model):
         Override the action_post method to create the retentions payment.
         """
         res = super().action_post()
+        # An action instead of a posting (l10n_ve_accountant's alert wizard):
+        # nothing is posted yet and the user may cancel. The wizard calls
+        # action_post again, and the retentions are created then.
+        if isinstance(res, dict):
+            return res
         for move in self:
             if (not move.islr_voucher_number and move.generate_islr_retention ):
                 # Customer draft retentions carry no number (see below), so
@@ -857,14 +862,9 @@ class AccountMoveRetention(models.Model):
 
                         concept_id = product_tmpl.payment_concept.id
 
-                        # Task #82491 asks specifically for a supplier-side
-                        # setting ("retención de ISLR Proveedores"); it must
-                        # not silently change the base of client ISLR
-                        # retentions, which nobody requested.
-                        is_supplier_invoice = rec.move_type in ("in_invoice", "in_refund", "in_debit")
-                        use_service_subtotal = use_price_unit or (
-                            is_supplier_invoice
-                            and self.env.company.islr_prioritize_product_subtotal_base
+                        use_service_subtotal = (
+                            use_price_unit
+                            or rec.company_id.islr_prioritize_product_subtotal_base
                         )
 
                         base_amount = (
@@ -906,10 +906,63 @@ class AccountMoveRetention(models.Model):
                 'default_islr_lines': payment_concepts,
             }
             
+            is_supplier = rec.move_type in ("in_invoice", "in_refund")
+            if is_supplier:
+                ctx["skip_retention_sequence"] = True
             retention = self.env['account.retention'].with_context(ctx).create(vals)
+            if is_supplier:
+                retention = rec._discard_zero_islr_lines(retention)
+                if not retention:
+                    continue
+                retention._set_sequence()
             if not rec.company_id.create_retentions_of_suppliers_in_draft and rec.move_type in ['in_invoice']:
                 retention.action_post()
             rec.islr_voucher_number = retention.number
+
+    def _discard_zero_islr_lines(self, retention):
+        """Remove the lines the subtrahend leaves with nothing to withhold,
+        which would otherwise block the confirmation of the bill. A zero with
+        any other cause (e.g. a concept without rate for the type of person)
+        is kept, so the confirmation still reports it.
+
+        When no line is left, a retention that already has a voucher number is
+        cancelled and a new one is deleted; an empty recordset is returned.
+
+        The records were just created by the system, so they are removed with
+        sudo: the user confirming the bill may not have delete rights."""
+        self.ensure_one()
+        currency = self.company_currency_id
+        lines = retention.retention_line_ids
+        zero_lines = lines.filtered(
+            lambda line: currency.is_zero(line.retention_amount)
+            and not currency.is_zero(
+                line.invoice_amount
+                * (line.related_percentage_tax_base / 100.0)
+                * (line.related_percentage_fees / 100.0)
+            )
+        )
+        if not zero_lines:
+            return retention
+        moves_without_retention = zero_lines.move_id - (lines - zero_lines).move_id
+        if zero_lines != lines:
+            # The payment is shared with the lines that stay, and deleting a
+            # line deletes its payment.
+            zero_lines.write({"payment_id": False})
+            zero_lines.sudo().unlink()
+        elif retention.number:
+            retention.action_cancel()
+            retention = self.env["account.retention"]
+        else:
+            retention.sudo().unlink()
+            retention = self.env["account.retention"]
+        for move in moves_without_retention:
+            move.message_post(
+                body=_(
+                    "No ISLR retention was created: the subtrahend is greater than or equal"
+                    " to the calculated retention."
+                )
+            )
+        return retention
 
     def _action_create_multi_islr_retention(self):
         
@@ -1219,6 +1272,13 @@ class AccountMoveRetention(models.Model):
             retention.write({
                 "retention_line_ids": [Command.create(vals) for vals in new_lines_data],
             })
+
+            if (
+                retention.type_retention == "islr"
+                and self.move_type in ("in_invoice", "in_refund")
+                and not self._discard_zero_islr_lines(retention)
+            ):
+                return
         else:
             # Municipal lines are not regenerated: they are refreshed in
             # place with the same onchanges account.move.write() runs, but

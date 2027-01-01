@@ -114,8 +114,7 @@ class TestRetentionTi14548Rules(RetentionTestCommon):
 
     def _create_in_invoice_with_lines(self, product_lines):
         """product_lines: list of (product, price_unit) tuples. Supplier
-        invoice - used to test islr_prioritize_product_subtotal_base
-        (task #82491), which is scoped to supplier invoices only."""
+        invoice - used to test islr_prioritize_product_subtotal_base."""
         import random
         with Form(
             self.env["account.move"].with_context(
@@ -228,7 +227,7 @@ class TestRetentionTi14548Rules(RetentionTestCommon):
         retention once the first is already 'emitted', naming it."""
         invoice = self._create_in_invoice_with_lines([(self.product_iva, 100.0)])
         self.assertEqual(invoice.state, "posted")
-        other_partner = self.partner_pnr_75.copy({"name": "Third party 2", "vat": "J-00000002-0"})
+        other_partner = self.partner_pnr_75.copy({"name": "Third party 2", "vat": "000000020"})
 
         line_vals = {
             "move_id": invoice.id,
@@ -348,7 +347,7 @@ class TestRetentionTi14548Rules(RetentionTestCommon):
         introduced."""
         invoice = self._create_in_invoice_with_lines([(self.product_islr_one, 500.0)])
         self.assertEqual(invoice.state, "posted")
-        other_partner = self.partner_pnr_75.copy({"name": "Third party 2", "vat": "J-00000002-0"})
+        other_partner = self.partner_pnr_75.copy({"name": "Third party 2", "vat": "000000020"})
 
         line_1 = {
             "move_id": invoice.id,
@@ -531,7 +530,7 @@ class TestRetentionTi14548Rules(RetentionTestCommon):
         )
         invoice.write({"foreign_rate": 1.0, "foreign_inverse_rate": 1.0})
         invoice.action_post()
-        other_partner = self.partner_pnr_75.copy({"name": "Third party 2", "vat": "J-00000002-0"})
+        other_partner = self.partner_pnr_75.copy({"name": "Third party 2", "vat": "000000020"})
 
         line_vals = {
             "move_id": invoice.id,
@@ -581,7 +580,7 @@ class TestRetentionTi14548Rules(RetentionTestCommon):
     # ------------------------------------------------------------------
     def test_islr_automatic_flow_single_concept_defaults_whole_invoice_when_setting_off(self):
         """Automatic flow (_get_payment_concepts_from_invoice), SUPPLIER
-        invoice (task #82491 is scoped to suppliers): a single
+        invoice (task #82491): a single
         service+concept line alongside a non-service line defaults to the
         WHOLE invoice subtotal (500 + 100 = 600) when the company setting is
         off (default)."""
@@ -617,12 +616,10 @@ class TestRetentionTi14548Rules(RetentionTestCommon):
             "========= test_islr_automatic_flow_single_concept_uses_product_subtotal_when_setting_on passed ========="
         )
 
-    def test_islr_automatic_flow_setting_on_does_not_affect_client_invoices(self):
-        """Task #82491 is explicitly scoped to SUPPLIER invoices
-        ("retención de ISLR Proveedores"). With the setting on, a CLIENT
-        (out_invoice) single-concept-line invoice must still default to the
-        whole invoice subtotal (600), never the product's own subtotal
-        (500) - the setting must not silently change client ISLR base."""
+    def test_islr_automatic_flow_setting_on_also_applies_to_client_invoices(self):
+        """Ticket #16445: with the setting on, a CLIENT invoice with a single
+        service+concept line proposes the service subtotal (500), not the whole
+        invoice (600)."""
         self.company.islr_prioritize_product_subtotal_base = True
         invoice = self._create_out_invoice_with_lines(
             [(self.product_islr_one, 500.0), (self.product_iva, 100.0)]
@@ -630,10 +627,10 @@ class TestRetentionTi14548Rules(RetentionTestCommon):
         payment_concepts = invoice._get_payment_concepts_from_invoice()
         self.assertEqual(len(payment_concepts), 1)
         _, base_amount, _ = payment_concepts[0]
-        self.assertAlmostEqual(base_amount, 600.0, places=2)
+        self.assertAlmostEqual(base_amount, 500.0, places=2)
 
         _logger.info(
-            "========= test_islr_automatic_flow_setting_on_does_not_affect_client_invoices passed ========="
+            "========= test_islr_automatic_flow_setting_on_also_applies_to_client_invoices passed ========="
         )
 
     def test_islr_automatic_flow_several_concepts_each_own_subtotal(self):
@@ -705,11 +702,8 @@ class TestRetentionTi14548Rules(RetentionTestCommon):
 
         _logger.info("========= test_islr_prioritize_product_subtotal_setting_on passed =========")
 
-    def test_islr_manual_setting_on_does_not_affect_client_invoices(self):
-        """Manual flow, CLIENT invoice, setting on: task #82491 is scoped to
-        suppliers only, so a client ISLR line must still default to the
-        whole invoice subtotal (600), never the product's own subtotal
-        (500)."""
+    def test_islr_manual_setting_on_also_applies_to_client_invoices(self):
+        """Ticket #16445: same rule on a manually added CLIENT line."""
         self.company.islr_prioritize_product_subtotal_base = True
         invoice = self._create_out_invoice_with_lines(
             [(self.product_islr_one, 500.0), (self.product_iva, 100.0)]
@@ -723,10 +717,10 @@ class TestRetentionTi14548Rules(RetentionTestCommon):
             "invoice_type": "out_invoice",
         })
         base, foreign_base = line._get_islr_concept_base_amounts(invoice)
-        self.assertAlmostEqual(base, 600.0, places=2)
+        self.assertAlmostEqual(base, 500.0, places=2)
 
         _logger.info(
-            "========= test_islr_manual_setting_on_does_not_affect_client_invoices passed ========="
+            "========= test_islr_manual_setting_on_also_applies_to_client_invoices passed ========="
         )
 
     def test_islr_manual_no_concept_yet_proposes_zero(self):

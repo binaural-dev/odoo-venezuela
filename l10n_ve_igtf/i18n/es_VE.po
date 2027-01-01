@@ -310,6 +310,7 @@ msgstr "Es Anticipo"
 
 #. module: l10n_ve_igtf
 #: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_journal__is_igtf
+#: model:ir.model.fields,field_description:l10n_ve_igtf.field_account_payment__journal_is_igtf
 msgid "Is a IGTF journal?"
 msgstr "¿Es un diario de IGTF?"
 
@@ -545,19 +546,13 @@ msgstr ""
 #. odoo-python
 #: code:addons/l10n_ve_igtf/models/account_payment.py:0
 msgid ""
-"The selected journal is configured for IGTF, must be is_advance_payment"
+"The selected journal is configured for IGTF, so the payment must be an "
+"advance. Set an advance account on the contact or in the accounting settings."
 msgstr ""
-"El diario seleccionado esta configurado para IGTF, el tipo de pago debe ser Anticipo"
+"El diario seleccionado está configurado para IGTF, por lo que el pago debe "
+"ser un anticipo. Configure una cuenta de anticipo en el contacto o en los "
+"ajustes de contabilidad."
 
-#. module: l10n_ve_igtf
-#. odoo-python
-#: code:addons/l10n_ve_igtf/models/account_payment.py:0
-msgid ""
-"The selected journal is configured for IGTF, so the destination account must"
-" be is_advance_account"
-msgstr ""
-"El diario seleccionado esta configurado para IGTF, la cuenta destino debe "
-" estar marcado para cuenta de anticipo."
 #. module: l10n_ve_igtf
 #. odoo-javascript
 #: code:addons/l10n_ve_igtf/static/src/components/tax_totals.xml:0

@@ -51,3 +51,6 @@ class ResConfigSettings(models.TransientModel):
     transport_data_required = fields.Boolean(
         related="company_id.transport_data_required", readonly=False
     )
+    show_unbilled_dispatch_guide_banner = fields.Boolean(
+        related="company_id.show_unbilled_dispatch_guide_banner", readonly=False
+    )

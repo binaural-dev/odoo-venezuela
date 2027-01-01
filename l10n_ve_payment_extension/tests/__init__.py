@@ -62,3 +62,6 @@ from . import test_retention_iva_partner_withholding_default
 from . import test_customer_iva_retention_no_sequence
 from . import test_debit_note_detection
 from . import test_retention_confirmation_time
+from . import test_retention_islr_subtrahend
+from . import test_economic_activity_access
+from . import test_islr_product_subtotal_base
