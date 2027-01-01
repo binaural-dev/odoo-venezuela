@@ -68,3 +68,4 @@ from . import test_islr_product_subtotal_base
 from . import test_tax_unit_history
 from . import test_tax_unit_rates
 from . import test_islr_invariants
+from . import test_tax_unit_forms

@@ -15,7 +15,7 @@ invariantes:
 
   - id: INV-ISLR-002
     tipo: restriccion
-    regla: Antes del 31/12/2026 y después del 31/12/2028 las tasas no crean U.T.
+    regla: Antes del 31/12/2026 las tasas no crean U.T.
     check: "not tax.unit.search([('from_currency_rate','=',True), fuera del periodo])"
     modulos: [l10n_ve_payment_extension]
     guards: [tax.unit._sync_from_currency_rates, res.currency.rate._indexed_ut_dates]
@@ -23,10 +23,10 @@ invariantes:
 
   - id: INV-ISLR-003
     tipo: restriccion
-    regla: Hay como máximo una U.T. por fecha de publicación y la cargada a mano manda sobre la automática.
+    regla: Hay como máximo una U.T. por fecha, y desde el 31/12/2026 solo sale de las tasas; no se crea, edita ni borra a mano.
     check: "len(tax.unit por available_date) <= 1"
     modulos: [l10n_ve_payment_extension]
-    guards: [tax.unit.create, tax.unit._drop_automatic]
+    guards: [tax.unit.create, tax.unit.write, tax.unit._unlink_except_indexed]
     cobertura: test_islr_invariants.test_inv_003
 
   - id: INV-ISLR-004
@@ -87,16 +87,16 @@ invariantes:
 
   - id: INV-ISLR-011
     tipo: restriccion
-    regla: Una retención fechada antes del 31/12/2026 nunca usa una U.T. indexada.
+    regla: Una retención fechada antes del 31/12/2026 usa la última U.T. publicada antes de esa fecha límite, nunca una indexada.
     check: "not l.tax_unit_id.from_currency_rate si date_accounting < 2026-12-31"
     modulos: [l10n_ve_payment_extension]
-    guards: [account.retention.line._get_tax_unit, tax.unit._get_first_loaded_by_hand]
+    guards: [account.retention.line._get_tax_unit, tax.unit._get_for_withholding]
     cobertura: test_islr_invariants.test_inv_011
 
   - id: INV-ISLR-012
     tipo: derivacion
     regla: Las tasas cargadas antes de instalar o actualizar el módulo también generan la U.T. de su fecha (al instalar, al actualizar y en la tarea diaria).
-    check: "para cada fecha de tasa USD/EUR entre 31/12/2026 y 31/12/2028 con valor nuevo existe su tax.unit"
+    check: "para cada fecha de tasa USD/EUR desde el 31/12/2026 con valor nuevo existe su tax.unit"
     modulos: [l10n_ve_payment_extension]
     guards: [tax.unit._sync_missing_from_currency_rates]
     cobertura: test_islr_invariants.test_inv_012

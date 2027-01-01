@@ -1,6 +1,9 @@
+from datetime import date
+
 from freezegun import freeze_time
 
 from odoo import Command, fields
+from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
 
 from odoo.addons.l10n_ve_payment_extension.models import tax_unit as tax_unit_model
@@ -17,9 +20,10 @@ class TestTaxUnitFromRates(RetentionTestCommon):
 
     def setUp(self):
         super().setUp()
+        # Move the fixture unit away from the dates used here, before the model
+        # locks the units of its period.
+        self.tax_unit.available_date = "2025-06-01"
         self.patch(tax_unit_model, "INDEXED_UT_DATE_FROM", DATE_FROM)
-        # Move the fixture unit away from the dates used here.
-        self.tax_unit.available_date = "2027-01-01"
         self.usd = self.env.ref("base.USD")
         self.eur = self.env.ref("base.EUR")
         self.eur.active = True
@@ -71,26 +75,48 @@ class TestTaxUnitFromRates(RetentionTestCommon):
         self._rate(self.usd, "2027-02-05", 900.0)
         self.assertFalse(self._unit("2027-02-05"))
 
-    def test_05_a_unit_loaded_by_hand_is_kept(self):
-        manual = self.TaxUnit.create({
-            "name": "Manual", "value": 555.0, "available_date": "2027-02-08",
-        })
-        self._rate(self.eur, "2027-02-08", 1100.0)
-        self.assertEqual(self._unit("2027-02-08"), manual)
-        self.assertEqual(manual.value, 555.0)
+    def _legacy_unit(self, day):
+        """Unit loaded by hand before the module locked the period."""
+        self.patch(tax_unit_model, "INDEXED_UT_DATE_FROM", date.max)
+        unit = self.TaxUnit.create({"name": "Manual", "value": 555.0, "available_date": day})
+        self.patch(tax_unit_model, "INDEXED_UT_DATE_FROM", DATE_FROM)
+        unit.invalidate_recordset()
+        return unit
 
-    def test_05b_a_unit_loaded_by_hand_replaces_the_automatic_one(self):
+    def test_05_the_units_of_the_period_only_come_from_the_rates(self):
+        vals = {"name": "Manual", "value": 555.0, "available_date": "2027-02-08"}
+        with self.assertRaises(UserError):
+            self.TaxUnit.create(vals)
+        self._rate(self.eur, "2027-02-08", 1100.0)
+        unit = self._unit("2027-02-08")
+        self.assertTrue(unit.is_indexed_period)
+        for change in ({"value": 1.0}, {"name": "x"}, {"available_date": "2026-02-08"}):
+            with self.assertRaises(UserError):
+                unit.write(change)
+        with self.assertRaises(UserError):
+            unit.unlink()
+        with self.assertRaises(UserError):
+            self.tax_unit.with_context(indexed_ut_sync=True).write(
+                {"available_date": "2027-03-01"}
+            )
+        with Form(unit) as form:
+            with self.assertRaises(AssertionError):
+                form.value = 1.0
+        with self.assertRaises(UserError):
+            self.TaxUnit.create(dict(vals, available_date="2029-01-02"))
+
+    def test_05b_the_rate_takes_over_a_unit_loaded_by_hand_before(self):
+        legacy = self._legacy_unit("2027-02-09")
         self._rate(self.eur, "2027-02-09", 1100.0)
-        manual = self.TaxUnit.create({
-            "name": "Manual", "value": 555.0, "available_date": "2027-02-09",
-        })
-        self.assertEqual(self._unit("2027-02-09"), manual)
+        self.assertEqual(self._unit("2027-02-09"), legacy)
+        self.assertTrue(legacy.from_currency_rate)
+        self.assertAlmostEqual(legacy.value, 1100.0, places=4)
 
     def test_06_dates_outside_the_indexation_period_are_ignored(self):
         self._rate(self.eur, "2026-12-30", 1100.0)
-        self._rate(self.eur, "2029-01-02", 1100.0)
+        self._rate(self.eur, "2029-01-02", 1200.0)
         self.assertFalse(self._unit("2026-12-30"))
-        self.assertFalse(self._unit("2029-01-02"))
+        self.assertAlmostEqual(self._unit("2029-01-02").value, 1200.0, places=4)
 
     def test_07_a_unit_used_by_a_withholding_is_not_modified(self):
         euro = self._rate(self.eur, "2027-02-15", 1100.0)
@@ -104,6 +130,22 @@ class TestTaxUnitFromRates(RetentionTestCommon):
         euro.rate = 1.0 / 1300.0
         self.assertEqual(unit.value, 1100.0)
         self.assertIn("1300", unit.message_ids[0].body)
+
+    def test_07b_a_rate_edited_by_hand_updates_unit_and_subtrahend(self):
+        euro = self._rate(self.eur, "2027-02-15", 1100.0)
+        unit = self._unit("2027-02-15")
+        self.islr_tariff.apply_subtracting = True
+        history = self.env["fees.retention.history"]
+        with Form(euro) as form:
+            form.inverse_company_rate = 1300.0
+        self.assertAlmostEqual(unit.value, 1300.0, places=4)
+        self.assertAlmostEqual(
+            self.islr_tariff.amount_subtract, 1300.0 * 83.3334 * 0.03, places=2
+        )
+        self.assertTrue(history.search([
+            ("tariff_id", "=", self.islr_tariff.id),
+            ("tax_unit_value", "=", unit.value),
+        ]))
 
     def _draft_retention_of_an_old_bill(self):
         self._rate(self.usd, "2027-02-01", 900.0)
@@ -198,12 +240,9 @@ class TestTaxUnitFromRates(RetentionTestCommon):
         # The one of today keeps ruling the tariff.
         self.assertEqual(tariff.tax_unit_ids.value, 2000.0)
 
-    def test_12_an_older_unit_can_be_corrected_while_unused(self):
-        self._rate(self.eur, "2027-02-02", 1100.0)
-        self._rate(self.eur, "2027-02-15", 2000.0)
-        older = self._unit("2027-02-02")
-        older.value = 1150.0
-        self.assertEqual(older.value, 1150.0)
+    def test_12_a_unit_previous_to_the_model_can_be_corrected_while_unused(self):
+        self.tax_unit.value = 44.0
+        self.assertEqual(self.tax_unit.value, 44.0)
 
     def _manual_retention_on(self, day):
         invoice = self._create_invoice_islr(
@@ -225,7 +264,6 @@ class TestTaxUnitFromRates(RetentionTestCommon):
         return form.save()
 
     def test_13_a_retention_of_2026_keeps_the_previous_model(self):
-        self.tax_unit.available_date = "2025-06-01"
         self.islr_tariff.apply_subtracting = True
         self._rate(self.usd, "2026-12-20", 800.0)
         self._rate(self.eur, "2027-02-15", 2000.0)
@@ -241,7 +279,6 @@ class TestTaxUnitFromRates(RetentionTestCommon):
         )
 
     def test_14_the_first_day_opens_with_the_rates_in_force(self):
-        self.tax_unit.available_date = "2025-06-01"
         self._rate(self.eur, "2026-12-29", 1010.0)
         self.assertFalse(self._unit("2026-12-29"))
         self.assertEqual(self._unit("2026-12-31").value, 1010.0)

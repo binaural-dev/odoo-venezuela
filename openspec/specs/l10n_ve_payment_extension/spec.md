@@ -285,7 +285,7 @@ El modelo `tax.unit` (extendido con `available_date` obligatoria) DEBE (MUST): i
 
 ### Requirement: Unidad tributaria indexada desde las tasas
 
-Desde el 31/12/2026 y hasta el 31/12/2028, el sistema DEBE (MUST) fijar la unidad tributaria con la mayor tasa oficial vigente entre USD y EUR de las compañías en bolívares, al crear, corregir o borrar una de esas tasas, guardando la moneda y la fecha de la tasa. El 31/12/2026 DEBE abrirse con las tasas vigentes aunque ninguna se publique ese día. Una unidad cargada a mano en una fecha prevalece sobre la automática, y una usada por una retención emitida NO DEBE (MUST NOT) modificarse.
+Desde el 31/12/2026, sin fecha final, el sistema DEBE (MUST) fijar la unidad tributaria con la mayor tasa oficial vigente entre USD y EUR de las compañías en bolívares, al crear, corregir o borrar una de esas tasas, guardando la moneda y la fecha de la tasa. El 31/12/2026 DEBE abrirse con las tasas vigentes aunque ninguna se publique ese día. Las unidades con fecha desde el 31/12/2026 solo salen de las tasas: NO DEBE (MUST NOT) poder crearse, editarse ni borrarse a mano, y una cargada a mano antes de instalar pasa a tomar la tasa si nadie la usa. Una usada por una retención emitida NO DEBE (MUST NOT) modificarse.
 
 Al instalar, al actualizar y en la tarea diaria se DEBEN (MUST) crear las unidades que falten desde el 31/12/2026 para las tasas cargadas antes de instalar o actualizar el módulo.
 
@@ -301,7 +301,7 @@ Al instalar, al actualizar y en la tarea diaria se DEBEN (MUST) crear las unidad
 
 ### Requirement: La retención ISLR sigue su fecha contable
 
-Cada línea ISLR no emitida DEBE (MUST) calcularse con la unidad tributaria y el porcentaje de tarifa vigentes en la fecha contable de la retención, aunque se registre con retraso, y recalcularse al cambiar esa fecha. Una retención anterior al 31/12/2026 NO DEBE (MUST NOT) usar una unidad indexada. Al aprobar, un borrador de proveedor toma la tasa corregida de su fecha; el de cliente conserva los montos del comprobante. Una línea emitida no se recalcula.
+Cada línea ISLR no emitida DEBE (MUST) calcularse con la unidad tributaria y el porcentaje de tarifa vigentes en la fecha contable de la retención, aunque se registre con retraso, y recalcularse al cambiar esa fecha. Una retención anterior al 31/12/2026 DEBE (MUST) usar la última unidad publicada antes del 31/12/2026, sea cual sea su fecha, y NO DEBE (MUST NOT) usar una unidad indexada. Al aprobar, un borrador de proveedor toma la tasa corregida de su fecha; el de cliente conserva los montos del comprobante. Una línea emitida no se recalcula.
 
 #### Scenario: Retención atrasada
 

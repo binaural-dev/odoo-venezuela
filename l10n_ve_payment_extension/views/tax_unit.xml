@@ -24,10 +24,19 @@
             <field name="inherit_id" ref="l10n_ve_accountant.view_tax_unit_form_l10n_ve_payment_extension"/>
             <field name="arch" type="xml">
                 <xpath expr="//field[@name='name']" position="after">
-                    <field name="available_date" />
+                    <field name="is_indexed_period" invisible="1" />
+                    <field name="available_date" readonly="is_indexed_period and id" force_save="1" />
                     <field name="from_currency_rate" />
                     <field name="rate_currency_id" />
                     <field name="rate_date" />
+                </xpath>
+                <xpath expr="//field[@name='name']" position="attributes">
+                    <attribute name="readonly">is_indexed_period</attribute>
+                    <attribute name="force_save">1</attribute>
+                </xpath>
+                <xpath expr="//field[@name='value']" position="attributes">
+                    <attribute name="readonly">is_indexed_period</attribute>
+                    <attribute name="force_save">1</attribute>
                 </xpath>
                 <xpath expr="//field[@name='status']" position="attributes">
                     <attribute name="invisible">1</attribute>

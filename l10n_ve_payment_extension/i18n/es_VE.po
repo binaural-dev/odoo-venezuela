@@ -4105,3 +4105,19 @@ msgstr "Fecha de la U.T."
 #: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_fees_retention_history__tier
 msgid "Tier"
 msgstr "Tramo"
+
+#. module: l10n_ve_payment_extension
+#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_tax_unit__is_indexed_period
+msgid "Set by Currency Rates"
+msgstr "Fijada por las tasas"
+
+#. module: l10n_ve_payment_extension
+#. odoo-python
+#: code:addons/l10n_ve_payment_extension/models/tax_unit.py:0
+msgid ""
+"From %(date_from)s the tax unit comes from the USD and EUR rates. Create or "
+"modify the rate of that date instead."
+msgstr ""
+"Desde el %(date_from)s la unidad tributaria sale de las tasas USD y EUR. Cree "
+"o modifique la tasa de esa fecha."
+

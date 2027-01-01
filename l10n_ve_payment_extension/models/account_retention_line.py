@@ -511,14 +511,14 @@ class AccountRetentionLine(models.Model):
         )
 
     def _get_tax_unit(self, tariff):
-        """Tax unit in force on the withholding date. An issued line keeps the
-        one it was issued with.
+        """Tax unit of the withholding date. An issued line keeps the one it was
+        issued with.
         """
         self.ensure_one()
         if self.state == "emitted" and self.tax_unit_id:
             return self.tax_unit_id
         return (
-            self.env["tax.unit"]._get_for_date(self._get_tax_unit_date())
+            self.env["tax.unit"]._get_for_withholding(self._get_tax_unit_date())
             # No unit published by that date: the one of the tariff, unless it
             # is an indexed one, which must not reach earlier withholdings.
             or tariff.tax_unit_ids.filtered(lambda unit: not unit.from_currency_rate)

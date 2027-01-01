@@ -20,8 +20,9 @@ class TestIslrInvariants(RetentionTestCommon):
 
     def setUp(self):
         super().setUp()
-        self.patch(tax_unit_model, "INDEXED_UT_DATE_FROM", DATE_FROM)
+        # Moved before the model locks the units of its period.
         self.tax_unit.available_date = "2026-01-01"
+        self.patch(tax_unit_model, "INDEXED_UT_DATE_FROM", DATE_FROM)
         self.usd = self.env.ref("base.USD")
         self.eur = self.env.ref("base.EUR")
         self.eur.active = True
@@ -93,28 +94,28 @@ class TestIslrInvariants(RetentionTestCommon):
         self.assertEqual(self._unit("2027-01-07").rate_currency_id, self.usd)
 
     def test_inv_002_no_indexed_unit_outside_the_period(self):
-        for day in ("2026-12-29", "2026-12-30", "2029-01-01", "2029-06-30"):
+        for day in ("2026-12-29", "2026-12-30"):
             self._rate(self.eur, day, 1500.0)
         outside = self.TaxUnit.search([("from_currency_rate", "=", True)]).filtered(
-            lambda u: not DATE_FROM <= u.available_date <= tax_unit_model.INDEXED_UT_DATE_TO
+            lambda u: u.available_date < DATE_FROM
         )
         self.assertFalse(outside)
-        for day in ("2026-12-31", "2028-12-31"):
-            self._rate(self.eur, day, 1600.0 if day < "2028" else 1700.0)
+        for day, value in (("2026-12-31", 1600.0), ("2029-06-30", 1700.0)):
+            self._rate(self.eur, day, value)
             self.assertTrue(self._unit(day), day)
 
-    def test_inv_003_one_unit_per_date_and_the_manual_one_wins(self):
+    def test_inv_003_the_units_of_the_period_only_come_from_the_rates(self):
         self._rate(self.eur, "2027-02-01", 1100.0)
-        manual = self.TaxUnit.create(
-            {"name": "Manual", "value": 555.0, "available_date": "2027-02-01"}
-        )
-        self._rate(self.eur, "2027-02-01", 1300.0)
-        self.assertEqual(self._unit("2027-02-01"), manual)
-        self.assertEqual(manual.value, 555.0)
+        automatic = self._unit("2027-02-01")
+        with self.assertRaises(UserError):
+            automatic.value = 555.0
         with self.assertRaises(UserError):
             self.TaxUnit.create(
-                {"name": "Other", "value": 556.0, "available_date": "2027-02-01"}
+                {"name": "Other", "value": 556.0, "available_date": "2027-02-02"}
             )
+        self._rate(self.eur, "2027-02-01", 1300.0)
+        self.assertEqual(self._unit("2027-02-01"), automatic)
+        self.assertAlmostEqual(automatic.value, 1300.0, places=4)
 
     def _assert_subtrahend_of(self, line, day):
         unit = self.TaxUnit._get_for_date(day)
@@ -161,7 +162,7 @@ class TestIslrInvariants(RetentionTestCommon):
 
         self._rate(self.eur, "2027-02-01", 1800.0)
         self._rate(self.eur, "2027-02-10", 2500.0)
-        self.TaxUnit.create({"name": "Manual", "value": 3000.0, "available_date": "2027-02-15"})
+        self._rate(self.eur, "2027-02-15", 3000.0)
         line.invalidate_recordset()
 
         self.assertEqual(self._snapshot(line), before)
@@ -226,11 +227,18 @@ class TestIslrInvariants(RetentionTestCommon):
             unit = line._get_tax_unit(line._get_islr_tariff())
             self.assertTrue(unit, day)
             self.assertFalse(unit.from_currency_rate, day)
-        retention.date_accounting = "2026-12-30"
-        self.assertEqual(line._get_tax_unit(line._get_islr_tariff()), self.tax_unit)
+        # Every earlier date takes the last unit published before the model,
+        # even one published after the date of the withholding.
+        last = self.TaxUnit.create(
+            {"name": "Last 2026", "value": 60.0, "available_date": "2026-12-01"}
+        )
+        for day in ("2025-01-10", "2026-06-15", "2026-12-30"):
+            retention.date_accounting = "2027-02-01"
+            retention.date_accounting = day
+            self.assertEqual(line._get_tax_unit(line._get_islr_tariff()), last, day)
         self.assertAlmostEqual(
             line.related_amount_subtract_fees,
-            self.tax_unit.value * SUBTRAHEND_FACTOR * line.related_percentage_fees / 100,
+            last.value * SUBTRAHEND_FACTOR * line.related_percentage_fees / 100,
             places=2,
         )
 
