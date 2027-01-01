@@ -3,7 +3,9 @@ import logging
 from odoo import Command, fields
 from odoo.exceptions import UserError
 from odoo.tests import Form, TransactionCase, tagged
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+from odoo.addons.l10n_ve_invoice_digital.tests.test_tfhka_transient_errors import HTML_502, POST, FakeTfhka
 
 _logger = logging.getLogger(__name__)
 
@@ -356,6 +358,12 @@ class TestStockPickingApiCalls(TransactionCase):
 
     @patch(TFHKA_REQUEST_PATCH, side_effect=mock_api)
     def test_generate_document_data_full_flow_sale_vef_with_tax(self, mock_call):
+        # Sin moneda alterna la orden no puede calcular sus totales al guardarse.
+        self.env["res.currency.rate"].create({
+            "name": fields.Date.today(), "currency_id": self.currency_vef.id,
+            "company_id": self.company.id, "rate": 10.0,
+        })
+        self.company.foreign_currency_id = self.currency_vef
         sequence = self.env["ir.sequence"].search(
             [("code", "=", "guide.number"), ("company_id", "=", self.company.id)]
         )
@@ -902,3 +910,94 @@ class TestStockPickingApiCalls(TransactionCase):
         self.assertFalse(form._get_modifier("transport_vehicle_plate", "readonly"))
         self.assertFalse(form._get_modifier("transport_driver_license_type", "readonly"))
 
+
+    # ==================================================================
+    # Envío sin confirmar
+    # ==================================================================
+
+    def test_unconfirmed_guide_is_not_sent_twice(self):
+        # La consulta de números tomados lee tfhka.api.log, escrito en un cursor aparte.
+        self.registry_enter_test_mode()
+        sequence = self.env["ir.sequence"].search(
+            [("code", "=", "guide.number"), ("company_id", "=", self.company.id)]
+        )
+        sequence.write({"number_next_actual": 2})
+        last = [1]
+        sent = []
+
+        def fake_post(url, json=None, **kwargs):
+            response = MagicMock(status_code=200)
+            body = {"codigo": "200"}
+            if url.endswith("/ConsultaNumeraciones"):
+                body["numeraciones"] = [{"serie": "NO APLICA", "hasta": "100000", "correlativo": "01"}]
+            elif url.endswith("/UltimoDocumento"):
+                body["numeroDocumento"] = last[0]
+            elif url.endswith("/Emision"):
+                # TFHKA la emite, pero el gateway responde 502.
+                number = int(json["documentoElectronico"]["encabezado"]["identificacionDocumento"]["numeroDocumento"])
+                sent.append(number)
+                last[0] = number
+                response.status_code = 502
+                response.text = "502 Bad Gateway"
+                response.json.side_effect = ValueError("not json")
+                return response
+            response.json.return_value = body
+            return response
+
+        picking = self.create_picking()
+        self.validate_picking(picking)
+        with patch("odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.requests.post", fake_post):
+            self.env["stock.picking"]._tfhka_cron_process_queue()
+            self.env["stock.picking"]._tfhka_cron_process_queue()
+            self.assertEqual(picking.tfhka_digitalization_state, "error")
+            self.assertEqual(picking.tfhka_sent_number, "2")
+            picking.action_tfhka_retry_digitalization()
+            self.env["stock.picking"]._tfhka_cron_process_queue()
+        self.assertEqual(sent, [2])
+
+        wizard = self.env["tfhka.issued.wizard"].create({
+            "res_model": "stock.picking", "res_id": picking.id, "control_number": "00-00000002",
+        })
+        wizard.action_confirm()
+        self.assertEqual(picking.tfhka_digitalization_state, "success")
+        self.assertEqual(picking.control_number_tfhka, "00-00000002")
+        self.assertTrue(picking.guide_number)
+
+    def test_guide_takes_the_number_assigned_by_tfhka(self):
+        """Si TFHKA asigna su propio número, la guía impresa debe llevar ese."""
+        self.registry_enter_test_mode()
+        sequence = self.env["ir.sequence"].search(
+            [("code", "=", "guide.number"), ("company_id", "=", self.company.id)]
+        )
+        sequence.write({"number_next_actual": 2})
+        fake = FakeTfhka()
+        fake.last = 1
+        fake.assigned = 98765
+        picking = self.create_picking()
+        self.validate_picking(picking)
+        with patch(POST, fake):
+            self.env["stock.picking"]._tfhka_cron_process_queue()
+        self.assertEqual(picking.tfhka_digitalization_state, "success", picking.tfhka_digitalization_error)
+        self.assertEqual(fake.sent, [2])
+        self.assertEqual(picking.guide_number, sequence.get_next_char(98765))
+        self.assertTrue([body for body in picking.message_ids.mapped("body") if "98765" in body])
+
+    def test_guide_confirmed_as_not_issued_is_sent_again(self):
+        self.registry_enter_test_mode()
+        self.env["ir.sequence"].search(
+            [("code", "=", "guide.number"), ("company_id", "=", self.company.id)]
+        ).write({"number_next_actual": 2})
+        fake = FakeTfhka([HTML_502] * 5)
+        fake.last = 1
+        picking = self.create_picking()
+        self.validate_picking(picking)
+        with patch(POST, fake):
+            for _attempt in range(5):
+                self.env["stock.picking"]._tfhka_cron_process_queue()
+            self.assertEqual(picking.tfhka_digitalization_state, "error")
+            self.assertEqual(picking.tfhka_sent_number, "2")
+            picking.action_tfhka_confirm_not_issued()
+            picking.action_tfhka_retry_digitalization()
+            self.env["stock.picking"]._tfhka_cron_process_queue()
+        self.assertEqual(picking.tfhka_digitalization_state, "success", picking.tfhka_digitalization_error)
+        self.assertEqual(fake.sent, [2] * 6)

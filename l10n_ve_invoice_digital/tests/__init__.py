@@ -14,3 +14,4 @@ from . import test_tfhka_batch_service
 from . import test_journal_provider
 from . import test_tfhka_payment_forms
 from . import test_tfhka_payment_forms_igtf
+from . import test_tfhka_transient_errors

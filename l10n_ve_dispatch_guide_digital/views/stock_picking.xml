@@ -23,8 +23,16 @@
             </xpath>
             <xpath expr="//button[@name='print_dispatch_guide']" position="after">
                 <button name="action_tfhka_retry_digitalization" string="Retry Digitalization" type="object"
-                        invisible="tfhka_digitalization_state not in ('error', 'data_error')"
+                        invisible="tfhka_digitalization_state not in ('error', 'data_error') or state in ('draft', 'cancel')"
                         class="btn-danger"/>
+                <field name="tfhka_sent_number" invisible="1"/>
+                <button name="action_tfhka_open_issued_wizard" string="Issued by TFHKA" type="object"
+                    invisible="tfhka_digitalization_state not in ('error', 'data_error') or not tfhka_sent_number"
+                    groups="account.group_account_manager"/>
+                <button name="action_tfhka_confirm_not_issued" string="Not issued by TFHKA" type="object"
+                    invisible="tfhka_digitalization_state not in ('error', 'data_error') or not tfhka_sent_number"
+                    confirm="Did you check in The Factory HKA that this number was not issued? After this, the document can be sent again or corrected."
+                    groups="account.group_account_manager"/>
             </xpath>
             <xpath expr="//button[@name='print_dispatch_guide']" position="attributes">
                 <attribute name="invisible">not dispatch_guide_controls or is_digitalized</attribute>

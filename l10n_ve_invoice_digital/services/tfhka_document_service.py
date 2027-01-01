@@ -1,6 +1,8 @@
 import logging
 import re
 
+from psycopg2.errors import UniqueViolation
+
 from odoo import _, fields, models
 from odoo.exceptions import UserError
 from odoo.tools import float_compare, float_is_zero, html2plaintext
@@ -91,6 +93,10 @@ class TfhkaDocumentService(models.AbstractModel):
 
         client.query_numbering(company, series, origin=invoice)
 
+        registered, last = self._resolve_unconfirmed_emission(invoice, document_type, series)
+        if registered:
+            return
+
         # Secuencia: si la factura pertenece a un lote (tfhka.batch.service ya
         # reservó su número vía /AsignarNumeraciones), se usa ese número tal
         # cual -- no se vuelve a preguntar "último + 1", porque eso rompería
@@ -106,7 +112,8 @@ class TfhkaDocumentService(models.AbstractModel):
         elif company.digitalization_with_payment_tfhka:
             document_number = invoice.sequence_number
         else:
-            last = client.get_last_document_number(company, document_type, series, origin=invoice)
+            if last is None:
+                last = client.get_last_document_number(company, document_type, series, origin=invoice)
             try:
                 last = int(last)
             except (ValueError, TypeError):
@@ -114,8 +121,11 @@ class TfhkaDocumentService(models.AbstractModel):
             # last == 0 significa que la imprenta no devolvió un número (serie
             # sin documentos previos o 203+validaciones) -- no asumir que el
             # siguiente es el 1, sino respetar el correlativo que Odoo ya le
-            # asignó a esta factura.
-            document_number = last + 1 if last else (invoice.sequence_number or 1)
+            # asignó a esta factura. Si ya se envió sin respuesta, se repite ese
+            # mismo número: TFHKA rechaza un duplicado, no un número nuevo.
+            document_number = last + 1 if last else (
+                invoice.tfhka_sent_number or invoice.sequence_number or 1
+            )
 
         document_number = str(document_number)
 
@@ -162,6 +172,7 @@ class TfhkaDocumentService(models.AbstractModel):
 
         payload["documentoElectronico"].update(self._prepare_extra_payload_values(invoice))
         _logger.info("Payload: %s", payload)
+<<<<<<< HEAD
         try:
             response = self.env["tfhka.api.client"].emit(invoice.company_id, payload, origin=invoice)
         except TfhkaBusinessError as error:
@@ -173,6 +184,9 @@ class TfhkaDocumentService(models.AbstractModel):
                 ),
                 tfhka_code=error.tfhka_code,
             ) from error
+=======
+        response = self._emit_once(invoice, payload, document_number, document_type, series)
+>>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
 
         if response:
             self._register_success(invoice, response, document_number)
@@ -224,6 +238,7 @@ class TfhkaDocumentService(models.AbstractModel):
             return 0
 
     def _register_success(self, invoice, response, document_number):
+<<<<<<< HEAD
         invoice.is_digitalized = True
         invoice.tfhka_document_number = str(document_number) if document_number else False
         invoice.message_post(
@@ -232,22 +247,43 @@ class TfhkaDocumentService(models.AbstractModel):
         )
         num_control_tfhka = response.get("resultado").get("numeroControl")
         invoice.correlative = num_control_tfhka
+=======
+        # Atómico: o queda registrado completo o no queda nada.
+        with invoice.env.cr.savepoint():
+            document_number = self._get_issued_number(invoice, response, document_number)
+            invoice.is_digitalized = True
+            invoice.tfhka_document_number = str(document_number) if document_number else False
+            invoice.message_post(
+                body=status_message(_("Document successfully digitized"), "success"),
+                message_type='comment',
+            )
+            num_control_tfhka = response.get("resultado").get("numeroControl")
+            invoice.correlative = num_control_tfhka
+>>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
 
-        # Sincronización de secuencia: si se adoptó el correlativo de The Factory
-        # (modo normal) y difiere del de Odoo, se avanza el diario y se renombra
-        # la factura al número asignado por The Factory.
-        company = invoice.company_id
-        if (
-            not company.digitalization_with_payment_tfhka
-            and str(invoice.sequence_number) != str(document_number)
-        ):
-            try:
-                number = int(document_number)
-                field = self._get_sequence_field(invoice)
-                invoice.journal_id.sudo().write({field: number + 1})
-                invoice.name = self._get_document_name(invoice, number)
-            except Exception as error:
-                _logger.error("No se pudo sincronizar la secuencia del diario TFHKA: %s", error)
+            # Sincronización de secuencia: si se adoptó el correlativo de The Factory
+            # (modo normal) y difiere del de Odoo, se avanza el diario y se renombra
+            # la factura al número asignado por The Factory.
+            company = invoice.company_id
+            if (
+                not company.digitalization_with_payment_tfhka
+                and str(invoice.sequence_number) != str(document_number)
+            ):
+                try:
+                    # Savepoint propio: si falla, la transacción sigue usable y el
+                    # documento, ya emitido, queda registrado.
+                    with invoice.env.cr.savepoint():
+                        number = int(document_number)
+                        self._rename_to_factory_number(invoice, self._get_document_name(invoice, number))
+                        self._sync_journal_sequence(invoice, number)
+                except Exception as error:
+                    _logger.error("No se pudo sincronizar la secuencia del diario TFHKA: %s", error)
+                    invoice.message_post(
+                        body=_(
+                            "Issued by TFHKA with number %(number)s, but the document could not be "
+                            "renamed in Odoo: %(error)s"
+                        ) % {"number": document_number, "error": error},
+                    )
 
         self._send_digitalization_email(invoice)
 
@@ -327,6 +363,60 @@ class TfhkaDocumentService(models.AbstractModel):
                 invoice._name, invoice.id, error,
             )
             return None
+
+    def _rename_to_factory_number(self, invoice, name):
+        """Pone a ``invoice`` el nombre del número que asignó TFHKA.
+
+        Con diarios que comparten numeración, ese nombre puede tenerlo otro
+        documento del mismo diario que aún espera por TFHKA. Como ese recibirá
+        su número al emitirse, se intercambian los nombres. A un documento
+        confirmado que no está en la cola (p. ej. anterior a la imprenta
+        digital) nunca se le cambia el número. Si el índice único de la base
+        no admite repetirlo (según la versión de ``l10n_ve_accountant`` puede
+        admitirlo entre clientes distintos), se levanta ``UserError`` y el
+        número emitido queda solo en ``tfhka_document_number``.
+        """
+        holder = invoice.search([
+            ("journal_id", "=", invoice.journal_id.id),
+            ("name", "=", name),
+            ("id", "!=", invoice.id),
+            ("state", "!=", "cancel"),
+        ]).filtered(
+            lambda move: move.state == "draft"
+            or (not move.is_digitalized and move.tfhka_digitalization_state in ("queued", "error", "data_error"))
+        ).sorted(lambda move: (move.state != "posted", move.partner_id != invoice.partner_id))[:1]
+        previous = invoice.name
+        if holder:
+            holder.name = "%s-%s" % (name, holder.id)
+            holder.flush_recordset(["name"])
+        try:
+            invoice.name = name
+            invoice.flush_recordset(["name"])
+        except UniqueViolation as error:
+            raise UserError(
+                _("%(name)s is already the number of another confirmed document.") % {"name": name}
+            ) from error
+        if not holder:
+            return
+        holder.name = previous
+        holder.flush_recordset(["name"])
+        holder.message_post(
+            body=_(
+                "Renamed from %(old)s to %(new)s: TFHKA assigned %(old)s to another document. "
+                "This one will take its number when it is issued."
+            ) % {"old": name, "new": previous},
+        )
+
+    def _sync_journal_sequence(self, invoice, number):
+        """Deja la secuencia en el número que sigue al de TFHKA, sin volver
+        sobre números que ya usa algún documento: una factura recuperada tarde
+        puede tener un número menor que otras ya registradas."""
+        highest = invoice.search([
+            ("journal_id", "in", invoice._tfhka_sibling_sequence_journals().ids),
+            ("sequence_prefix", "=", invoice.sequence_prefix),
+        ], order="sequence_number desc", limit=1)
+        field = self._get_sequence_field(invoice)
+        invoice.journal_id.sudo().write({field: max(number, highest.sequence_number) + 1})
 
     def _get_sequence_field(self, invoice):
         if invoice.move_type == "out_refund":

@@ -109,10 +109,22 @@ class TestTfhkaDigitalizationMixin(TransactionCase):
                 "tax_ids": [Command.set([self.tax_iva16.id])],
             })],
         })
+<<<<<<< HEAD
         # Sin move_action_post_alert, action_post() solo abre el asistente de
         # alerta y la factura queda en borrador (la cola ya no acepta borradores).
         inv.with_context(move_action_post_alert=True).action_post()
+=======
+        self._post(inv)
+>>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
         return inv
+
+    def _post(self, inv):
+        """In a digital journal action_post() may return the alert wizard and
+        leave the invoice in draft; the queue never takes a draft."""
+        inv.action_post()
+        if inv.state != "posted":
+            self.env["move.action.post.alert.wizard"].create({"move_id": inv.id}).action_confirm()
+        self.assertEqual(inv.state, "posted")
 
     # ------------------------------------------------------------------
     # _tfhka_enqueue_digitalization
