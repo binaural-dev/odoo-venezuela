@@ -1764,7 +1764,6 @@ msgstr ""
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
-<<<<<<< HEAD
 #: code:addons/l10n_ve_invoice_digital/models/account_move.py:0
 msgid ""
 "Removed from the TFHKA queue: its journal is not processed by TFHKA."
@@ -1806,7 +1805,9 @@ msgstr ""
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_document_service.py:0
 msgid " (series %s)"
 msgstr " (serie %s)"
-=======
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
 #: code:addons/l10n_ve_invoice_digital/wizard/tfhka_issued_wizard.py:0
 msgid ""
 "%(user)s registered this document as issued by TFHKA with control number "
@@ -1908,13 +1909,11 @@ msgstr "La digitalización en TFHKA se interrumpió antes de que Odoo registrara
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
 msgid "A previous attempt to send number %(number)s got no answer and it could not be confirmed whether The Factory HKA issued it. Check number %(number)s in The Factory HKA and then use 'Issued by TFHKA' or 'Not issued by TFHKA' on this document."
 msgstr "Un intento anterior de enviar el número %(number)s no tuvo respuesta y no se pudo confirmar si The Factory HKA lo emitió. Revise el número %(number)s en The Factory HKA y luego use 'Emitido por TFHKA' o 'No emitido por TFHKA' en este documento."
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
 msgid ""
-<<<<<<< HEAD
 "The NIF/RIF of contact '%(partner)s' starts with %(letter)s but its prefix "
 "is %(prefix)s. Fix the contact: choose the right prefix and leave only the "
 "digits in the NIF/RIF."
@@ -1922,25 +1921,30 @@ msgstr ""
 "El NIF/RIF del contacto «%(partner)s» empieza con %(letter)s pero su "
 "prefijo es %(prefix)s. Corrija el contacto: elija el prefijo correcto y "
 "deje solo los dígitos en el NIF/RIF."
-=======
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
+msgid ""
 "The Factory HKA issued this document with number %(issued)s, not with number "
 "%(sent)s, which Odoo sent."
 msgstr ""
 "The Factory HKA emitió este documento con el número %(issued)s, no con el "
 "%(sent)s, que envió Odoo."
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
-<<<<<<< HEAD
 msgid ""
 "The NIF/RIF of contact '%(partner)s' must contain only digits (it has "
 "'%(vat)s'). Fix the contact: the letter goes in the prefix."
 msgstr ""
 "El NIF/RIF del contacto «%(partner)s» debe tener solo dígitos (tiene "
 "«%(vat)s»). Corrija el contacto: la letra va en el prefijo."
-=======
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/services/tfhka_service_base.py:0
 msgid "The Factory HKA had already issued number %(number)s for this document. It was registered without sending it again."
 msgstr "The Factory HKA ya había emitido el número %(number)s para este documento. Se registró sin volver a enviarlo."
 
@@ -1995,18 +1999,6 @@ msgid "Enter the control number that The Factory HKA assigned."
 msgstr "Indique el número de control que asignó The Factory HKA."
 
 #. module: l10n_ve_invoice_digital
-#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_document_number
-#: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__tfhka_document_number
-msgid ""
-"Number The Factory accepted for this document, stored whenever it is "
-"digitalized. It is usually the journal sequence number; it differs when the "
-"document could not be renamed to that number."
-msgstr ""
-"Número que The Factory aceptó para este documento; se guarda siempre que se "
-"digitaliza. Suele ser el número de la secuencia del diario; difiere cuando "
-"el documento no se pudo renombrar a ese número."
-
-#. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_sent_number
 #: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__tfhka_sent_number
 #: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_retention__tfhka_sent_number
@@ -2027,7 +2019,6 @@ msgid ""
 msgstr ""
 "Se envía a TFHKA como transaccionId, para que Odoo sepa si un documento "
 "encontrado allí es este."
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
 
 #. module: l10n_ve_invoice_digital
 #: model:ir.model.fields,field_description:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_document_number
@@ -2036,19 +2027,20 @@ msgid "TFHKA Document Number"
 msgstr "Número en TFHKA"
 
 #. module: l10n_ve_invoice_digital
-<<<<<<< HEAD
 #: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_bank_statement_line__tfhka_document_number
 #: model:ir.model.fields,help:l10n_ve_invoice_digital.field_account_move__tfhka_document_number
 msgid ""
 "Number The Factory accepted for this document, stored whenever it is "
 "digitalized. It is usually the journal sequence number; it differs when the "
-"document was sent with a number reserved elsewhere (e.g. a Third Party child "
-"invoice, which takes the number right after its parent's)."
+"document could not be renamed to that number or was sent with a number "
+"reserved elsewhere (e.g. a Third Party child invoice, which takes the number "
+"right after its parent's)."
 msgstr ""
 "Número que The Factory aceptó para este documento; se guarda siempre que se "
 "digitaliza. Suele ser el número de la secuencia del diario; difiere cuando "
-"el documento se envió con un número reservado en otro lado (p. ej. una "
-"factura hija de terceros, que toma el siguiente al de su padre)."
+"el documento no se pudo renombrar a ese número o se envió con un número "
+"reservado en otro lado (p. ej. una factura hija de terceros, que toma el "
+"siguiente al de su padre)."
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
@@ -2176,7 +2168,8 @@ msgstr "%(name)s todavía no puede ir en un lote: el número %(number)s, justo a
 #: code:addons/l10n_ve_invoice_digital/services/tfhka_batch_service.py:0
 msgid "The following invoices already have a reserved TFHKA number and cannot be batched: %(names)s. Digitalize them individually."
 msgstr "Las siguientes facturas ya tienen un número de TFHKA reservado y no pueden ir en un lote: %(names)s. Digitalícelas de forma individual."
-=======
+
+#. module: l10n_ve_invoice_digital
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
 msgid ""
@@ -2187,20 +2180,22 @@ msgstr ""
 "The Factory HKA no dijo si emitió el número %(number)s, así que no se cambió "
 "nada. Espere un minuto y vuelva a intentarlo.\n"
 "%(error)s"
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
 
 #. module: l10n_ve_invoice_digital
 #. odoo-python
 #: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
 msgid ""
-<<<<<<< HEAD
 "Waiting for %(blocker)s, which is in %(state)s: documents are sent to TFHKA "
 "in order. Fix it and retry its digitalization, and this one will follow."
 msgstr ""
 "Esperando a %(blocker)s, que está en %(state)s: los documentos se envían a "
 "TFHKA en orden. Corríjalo y reintente su digitalización; este documento "
 "saldrá después."
-=======
+
+#. module: l10n_ve_invoice_digital
+#. odoo-python
+#: code:addons/l10n_ve_invoice_digital/models/tfhka_digitalization_mixin.py:0
+msgid ""
 "The Factory HKA did issue number %(number)s for this document, with control "
 "number %(control)s. Use 'Issued by TFHKA' to register it."
 msgstr ""
@@ -2227,4 +2222,3 @@ msgid ""
 msgstr ""
 "TFHKA tiene ese número con el número de control %(control)s: antes de "
 "reintentar, asegúrese de que es de otro documento."
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)

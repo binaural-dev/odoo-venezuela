@@ -62,6 +62,18 @@ class TfhkaSequenceMismatchError(TfhkaDataError):
     """
 
 
+class TfhkaUnconfirmedEmissionError(UserError):
+    """TFHKA may have issued the document and only a person can tell.
+
+    ``last_number`` is the last number TFHKA reported, so that nobody has to
+    query it again (TFHKA rejects repeating the query within 30 seconds).
+    """
+
+    def __init__(self, message, last_number=0):
+        super().__init__(message)
+        self.last_number = last_number
+
+
 class TfhkaServiceBase(models.AbstractModel):
     """Base compartida de los servicios de TFHKA.
 
@@ -81,7 +93,6 @@ class TfhkaServiceBase(models.AbstractModel):
     _description = "TFHKA Service Base"
 
     # ------------------------------------------------------------------
-<<<<<<< HEAD
     # Grupos de impuestos de ``tax_totals``
     # ------------------------------------------------------------------
 
@@ -111,7 +122,8 @@ class TfhkaServiceBase(models.AbstractModel):
     def _is_exempt_tax_group(self, group):
         """El grupo se reporta como exento (Exento o IVA 0%)."""
         return self._get_tax_group_tfhka_code(group) == "E"
-=======
+
+    # ------------------------------------------------------------------
     # Emisión sin duplicados
     # ------------------------------------------------------------------
 
@@ -134,14 +146,20 @@ class TfhkaServiceBase(models.AbstractModel):
             return self.env["tfhka.api.client"].emit(record.company_id, payload, origin=record)
         except TfhkaBusinessError as error:
             if error.tfhka_code == TFHKA_DUPLICATE_DOCUMENT_CODE:
-                registered, _last = self._resolve_unconfirmed_emission(record, document_type, series)
-                if registered:
+                if self._resolve_duplicate(record, document_type, series, error):
                     return None
             elif error.tfhka_code in TFHKA_REJECTED_CODES:
                 # Solo estos aseguran que no se emitió. Ante cualquier otro
                 # error se conserva el número y se consulta antes de reenviar.
                 record.tfhka_sent_number = False
             raise
+
+    def _resolve_duplicate(self, record, document_type, series, error):
+        """TFHKA already has the number that was sent. ``True`` if it belongs
+        to this document, which is then registered. ``error`` is the
+        rejection, for overrides that explain it to the user."""
+        registered, _last = self._resolve_unconfirmed_emission(record, document_type, series)
+        return registered
 
     def _resolve_unconfirmed_emission(self, record, document_type, series=""):
         """Aclara un envío sin respuesta definitiva preguntando a TFHKA.
@@ -186,14 +204,15 @@ class TfhkaServiceBase(models.AbstractModel):
 
         last = int(client.get_last_document_number(company, document_type, series, origin=record) or 0)
         if last >= int(number):
-            raise UserError(
+            raise TfhkaUnconfirmedEmissionError(
                 _(
                     "A previous attempt to send number %(number)s got no answer and it "
                     "could not be confirmed whether The Factory HKA issued it. Check "
                     "number %(number)s in The Factory HKA and then use 'Issued by TFHKA' "
                     "or 'Not issued by TFHKA' on this document."
                 )
-                % {"number": number}
+                % {"number": number},
+                last_number=last,
             )
         return False, last
 
@@ -251,7 +270,6 @@ class TfhkaServiceBase(models.AbstractModel):
             elif sent_by_record and log.success:
                 return True
         return False
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
 
     # ------------------------------------------------------------------
     # Fecha/hora de emisión

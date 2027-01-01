@@ -116,6 +116,7 @@ class TestTfhkaTransientErrors(TransactionCase):
             "type": "sale",
             "company_id": self.company.id,
             "digital_invoice": True,
+            "digital_invoice_provider": "tfhka",
             "sequence_id": seq.id,
         })
         # Segundo diario digital, para probar que el encolado por diario
@@ -127,6 +128,7 @@ class TestTfhkaTransientErrors(TransactionCase):
             "type": "sale",
             "company_id": self.company.id,
             "digital_invoice": True,
+            "digital_invoice_provider": "tfhka",
             "sequence_id": seq2.id,
         })
         self.partner = self.env["res.partner"].create({
@@ -160,7 +162,7 @@ class TestTfhkaTransientErrors(TransactionCase):
         })
         # La consulta de números ya tomados lee tfhka.api.log, que se escribe en un cursor aparte: sin
         # el modo test del registro, la transacción del test no lo ve.
-        self.registry_enter_test_mode()
+        self.enterContext(self.registry_test_mode())
 
     def _queued_invoice(self):
         invoice = self._create_invoice()

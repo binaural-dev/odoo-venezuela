@@ -917,7 +917,7 @@ class TestStockPickingApiCalls(TransactionCase):
 
     def test_unconfirmed_guide_is_not_sent_twice(self):
         # La consulta de números tomados lee tfhka.api.log, escrito en un cursor aparte.
-        self.registry_enter_test_mode()
+        self.enterContext(self.registry_test_mode())
         sequence = self.env["ir.sequence"].search(
             [("code", "=", "guide.number"), ("company_id", "=", self.company.id)]
         )
@@ -965,7 +965,7 @@ class TestStockPickingApiCalls(TransactionCase):
 
     def test_guide_takes_the_number_assigned_by_tfhka(self):
         """Si TFHKA asigna su propio número, la guía impresa debe llevar ese."""
-        self.registry_enter_test_mode()
+        self.enterContext(self.registry_test_mode())
         sequence = self.env["ir.sequence"].search(
             [("code", "=", "guide.number"), ("company_id", "=", self.company.id)]
         )
@@ -983,7 +983,7 @@ class TestStockPickingApiCalls(TransactionCase):
         self.assertTrue([body for body in picking.message_ids.mapped("body") if "98765" in body])
 
     def test_guide_confirmed_as_not_issued_is_sent_again(self):
-        self.registry_enter_test_mode()
+        self.enterContext(self.registry_test_mode())
         self.env["ir.sequence"].search(
             [("code", "=", "guide.number"), ("company_id", "=", self.company.id)]
         ).write({"number_next_actual": 2})

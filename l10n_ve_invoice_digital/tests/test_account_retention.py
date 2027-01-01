@@ -8,12 +8,8 @@ import logging
 from types import SimpleNamespace
 from odoo.addons.l10n_ve_invoice.tests.common import ForeignRateTransactionCase
 
-<<<<<<< HEAD
 from .common import seed_daily_rates
-=======
-from .common import make_compute_rate_tolerant, seed_today_vef_rate
 from .test_tfhka_transient_errors import HTML_502, POST, FakeTfhka
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
 
 _logger = logging.getLogger(__name__)
 

@@ -161,7 +161,6 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
              "'error' instead of being requeued again.",
     )
 
-<<<<<<< HEAD
     tfhka_waiting_for = fields.Reference(
         selection="_selection_tfhka_waiting_for",
         string="TFHKA Waiting For",
@@ -207,7 +206,6 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 record._tfhka_get_waiting_reason(blocker) if waiting else False
             )
 
-=======
     tfhka_transaction_id = fields.Char(
         string="TFHKA Transaction ID",
         copy=False,
@@ -223,7 +221,6 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
              "the document is checked in TFHKA before being sent again.",
     )
 
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
     def write(self, vals):
         """Stamps date_state on every tfhka_digitalization_state change --
         the crash-recovery guard (_tfhka_reconcile_stuck_processing) reads
@@ -344,7 +341,7 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         """Documentos en cola del ámbito, por orden de llegada. Los que ya
         esperan a otro no cuentan para ``QUEUE_BATCH_SIZE``: si no, muchas
         esperas viejas llenarían el lote y nadie más saldría."""
-        domain = [("tfhka_digitalization_state", "=", "queued")] + domain_extra
+        domain = self._tfhka_queued_domain() + domain_extra
         waiting = self.search_count(domain + [("tfhka_waiting_since", "!=", False)])
         return self.search(
             domain,
@@ -465,7 +462,6 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             self.message_post(body=status_message(message, "error"))
             return False
 
-<<<<<<< HEAD
     def _tfhka_queue_blocker_domain(self):
         """Documentos que detienen la cola de su ámbito: en 'error' o
         'data_error' y no cancelados.
@@ -502,7 +498,7 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             "one will follow."
         ) % {"blocker": blocker.display_name, "state": state_label}
         waiting = self.search(
-            [("tfhka_digitalization_state", "=", "queued")] + domain_extra
+            self._tfhka_queued_domain() + domain_extra
         ).filtered(lambda record: record.tfhka_digitalization_error != message)
         if not waiting:
             return
@@ -513,14 +509,6 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         for record in waiting:
             record.tfhka_digitalization_error = message
             record.message_post(body=message)
-=======
-    def _tfhka_blocking_domain(self):
-        """Documents that hold their queue scope. A cancelled one never does:
-        it is not going to be sent, so nothing can resolve it."""
-        return [
-            ("tfhka_digitalization_state", "in", ("error", "data_error")),
-            ("state", "!=", "cancel"),
-        ]
 
     def _tfhka_queued_domain(self):
         """Documents waiting their turn. A draft or cancelled one is never
@@ -529,7 +517,6 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             ("tfhka_digitalization_state", "=", "queued"),
             ("state", "not in", ("draft", "cancel")),
         ]
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
 
     def _tfhka_queue_scope_domains(self, states):
         """Partitions this model's queue into independent scopes (see
@@ -713,15 +700,8 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
         ):
             if not self._tfhka_recover_stuck_processing(domain_extra):
                 continue
-<<<<<<< HEAD
             blocker = self.search(
                 self._tfhka_queue_blocker_domain() + domain_extra,
-=======
-            if self.search_count(self._tfhka_blocking_domain() + domain_extra):
-                continue
-            queued = self.search(
-                self._tfhka_queued_domain() + domain_extra,
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
                 order="tfhka_queued_at asc, id asc",
                 limit=1,
             )
@@ -790,7 +770,6 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                 if not model._tfhka_recover_stuck_processing(domain_extra):
                     halted.add(key)
                     continue
-<<<<<<< HEAD
                 blocker = model.search(
                     model._tfhka_queue_blocker_domain() + domain_extra,
                     order="tfhka_queued_at asc, id asc",
@@ -801,16 +780,6 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
                     halted.add(key)
                     continue
                 queue = model._tfhka_search_queued(domain_extra)
-=======
-                if model.search_count(model._tfhka_blocking_domain() + domain_extra):
-                    halted.add(key)
-                    continue
-                queue = model.search(
-                    model._tfhka_queued_domain() + domain_extra,
-                    order="tfhka_queued_at asc, id asc",
-                    limit=QUEUE_BATCH_SIZE,
-                )
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
                 if queue:
                     queues[key] = queue
 
@@ -888,15 +857,9 @@ class TfhkaDigitalizationMixin(models.AbstractModel):
             if not hasattr(model, "_tfhka_process_digitalization"):
                 continue
             try:
-<<<<<<< HEAD
                 found.extend(model.search(
                     get_domain(model) + [("company_id", "in", self.env.companies.ids)]
                 ))
-=======
-                records = model.search(
-                    model._tfhka_blocking_domain() + [("company_id", "in", self.env.companies.ids)]
-                )
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
             except AccessError:
                 continue
         return found

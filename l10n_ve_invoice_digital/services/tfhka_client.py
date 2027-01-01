@@ -222,19 +222,10 @@ class TfhkaApiClient(models.AbstractModel):
                     self._log_call(
                         company, endpoint, payload, origin, response.status_code, response_json, False
                     )
-<<<<<<< HEAD
-                    raise TfhkaBusinessError(
-                        self._get_business_error_message(data, code),
-                        tfhka_code=code,
-                    )
-=======
-                    message = _("Error in the API response: %(message)s \n%(validation)s") % {
-                        "message": data.get('mensaje'), "validation": data.get('validaciones'),
-                    }
+                    message = self._get_business_error_message(data, code)
                     if code in TFHKA_TRANSIENT_CODES:
                         raise TfhkaConnectionError(message)
                     raise TfhkaBusinessError(message, tfhka_code=code)
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
             if response.status_code == 401:
                 if _retried:
                     _logger.error("TFHKA authentication still failing after token refresh.")

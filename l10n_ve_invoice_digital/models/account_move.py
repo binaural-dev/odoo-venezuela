@@ -48,13 +48,9 @@ class AccountMove(models.Model):
         string="TFHKA Document Number",
         help="Number The Factory accepted for this document, stored whenever "
              "it is digitalized. It is usually the journal sequence number; it "
-<<<<<<< HEAD
-             "differs when the document was sent with a number reserved "
-             "elsewhere (e.g. a Third Party child invoice, which takes the "
-             "number right after its parent's).",
-=======
-             "differs when the document could not be renamed to that number.",
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
+             "differs when the document could not be renamed to that number or "
+             "was sent with a number reserved elsewhere (e.g. a Third Party "
+             "child invoice, which takes the number right after its parent's).",
     )
     show_digital_invoice = fields.Boolean(compute="_compute_invisible_check", copy=False)
     show_digital_debit_note = fields.Boolean(string="Show Digital Note Debit", compute="_compute_invisible_check", copy=False)
@@ -359,17 +355,6 @@ class AccountMove(models.Model):
         )
         self.env["tfhka.document.service"]._register_success(self, response, document_number)
 
-<<<<<<< HEAD
-    def _get_tfhka_document_number(self):
-        """Número con el que The Factory conoce este documento.
-
-        Normalmente es el correlativo del diario: en modo normal la factura se
-        renombra al número que adoptó, y en modo con pago se envía el local.
-        La excepción es un documento enviado con un número reservado sin
-        renombrarse (la factura hija de terceros toma el siguiente al de su
-        padre, tarea 90428): su número en The Factory solo está en
-        ``tfhka_document_number``. Lo usan la
-=======
     def _tfhka_register_issued(self, control_number, document_number):
         self.ensure_one()
         self.env["tfhka.document.service"]._register_success(
@@ -383,12 +368,13 @@ class AccountMove(models.Model):
     def _get_tfhka_document_number(self):
         """Número con el que The Factory conoce este documento.
 
-        Normalmente es el correlativo del diario, porque la factura se
-        renombra al número que adoptó. Si no se pudo renombrar, su número en
-        The Factory solo está en ``tfhka_document_number``. Lo usan la
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
-        descarga del PDF y el número de la factura afectada de NC/ND y
-        retenciones.
+        Normalmente es el correlativo del diario: en modo normal la factura se
+        renombra al número que adoptó, y en modo con pago se envía el local.
+        Si no se pudo renombrar, o se envió con un número reservado sin
+        renombrarse (la factura hija de terceros toma el siguiente al de su
+        padre, tarea 90428), su número en The Factory solo está en
+        ``tfhka_document_number``. Lo usan la descarga del PDF y el número de
+        la factura afectada de NC/ND y retenciones.
         """
         self.ensure_one()
         return self.tfhka_document_number or str(self.sequence_number)

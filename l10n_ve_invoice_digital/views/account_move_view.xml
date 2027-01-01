@@ -41,14 +41,8 @@
                        decoration-warning="tfhka_digitalization_state == 'queued'"
                        decoration-muted="tfhka_digitalization_state == 'not_applicable'"
                        decoration-primary="tfhka_digitalization_state == 'none'"/>
-<<<<<<< HEAD
                 <field name="tfhka_digitalization_error" string="TFHKA Digitalization Error"
                        invisible="not tfhka_digitalization_error or tfhka_digitalization_state not in ('error', 'data_error', 'queued')"
-=======
-                <field name="tfhka_document_number" invisible="not tfhka_document_number"/>
-                <field name="tfhka_digitalization_error" string="Digitalization Error"
-                       invisible="tfhka_digitalization_state not in ('error', 'data_error')"
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
                        readonly="True"
                        groups="l10n_ve_invoice_digital.group_l10n_ve_invoice_digital_admin"/>
                 <field name="tfhka_waiting_reason" string="On Hold"

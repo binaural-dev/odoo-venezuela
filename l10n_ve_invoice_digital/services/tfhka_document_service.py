@@ -8,14 +8,10 @@ from odoo.exceptions import UserError
 from odoo.tools import float_compare, float_is_zero, html2plaintext
 
 from ..utils import status_message
-from .tfhka_client import TfhkaBusinessError
-from .tfhka_service_base import TfhkaDataError
+from .tfhka_client import TfhkaBusinessError, TfhkaConnectionError
+from .tfhka_service_base import TfhkaDataError, TfhkaUnconfirmedEmissionError
 
 _logger = logging.getLogger(__name__)
-
-# Código de negocio con el que /Emision rechaza un número que The Factory ya
-# tiene registrado («Documento duplicado»).
-TFHKA_DUPLICATE_DOCUMENT_CODE = "201"
 
 # Monedas que Odoo puede tener configuradas para el bolívar.
 VES_CURRENCY_NAMES = ("VEF", "VES")
@@ -172,28 +168,38 @@ class TfhkaDocumentService(models.AbstractModel):
 
         payload["documentoElectronico"].update(self._prepare_extra_payload_values(invoice))
         _logger.info("Payload: %s", payload)
-<<<<<<< HEAD
-        try:
-            response = self.env["tfhka.api.client"].emit(invoice.company_id, payload, origin=invoice)
-        except TfhkaBusinessError as error:
-            if error.tfhka_code != TFHKA_DUPLICATE_DOCUMENT_CODE:
-                raise
-            raise TfhkaBusinessError(
-                self._get_duplicate_document_message(
-                    invoice, document_number, document_type, series, error
-                ),
-                tfhka_code=error.tfhka_code,
-            ) from error
-=======
         response = self._emit_once(invoice, payload, document_number, document_type, series)
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
 
         if response:
             self._register_success(invoice, response, document_number)
             return
 
+    def _resolve_duplicate(self, invoice, document_type, series, error):
+        """If the number belongs to another document, or it cannot be told,
+        explains which number and journal collided and which number TFHKA
+        expects. A connection failure is propagated as is: the queue retries
+        it and asks again."""
+        document_number = invoice.tfhka_sent_number
+        last_number = 0
+        unconfirmed = ""
+        try:
+            registered, last_number = self._resolve_unconfirmed_emission(invoice, document_type, series)
+            if registered:
+                return True
+        except TfhkaConnectionError:
+            raise
+        except TfhkaUnconfirmedEmissionError as unresolved:
+            last_number = unresolved.last_number
+            unconfirmed = "\n\n%s" % unresolved
+        except UserError as query_error:
+            _logger.warning("TFHKA: last number not available after a duplicate: %s", query_error)
+        message = self._get_duplicate_document_message(
+            invoice, document_number, document_type, series, error, last_number
+        )
+        raise TfhkaBusinessError(message + unconfirmed, tfhka_code=error.tfhka_code) from error
+
     def _get_duplicate_document_message(
-        self, invoice, document_number, document_type, series, error
+        self, invoice, document_number, document_type, series, error, last_number=None
     ):
         """Mensaje para un rechazo por número duplicado (código 201).
 
@@ -216,7 +222,8 @@ class TfhkaDocumentService(models.AbstractModel):
             "journal": invoice.journal_id.display_name,
             "response": error.args[0] if error.args else "",
         }
-        last_number = self._get_last_number_after_duplicate(invoice, document_type, series)
+        if last_number is None:
+            last_number = self._get_last_number_after_duplicate(invoice, document_type, series)
         if last_number:
             message += "\n\n" + _(
                 "Last number in The Factory: %(last)s. Next number it expects: %(next)s.",
@@ -238,16 +245,6 @@ class TfhkaDocumentService(models.AbstractModel):
             return 0
 
     def _register_success(self, invoice, response, document_number):
-<<<<<<< HEAD
-        invoice.is_digitalized = True
-        invoice.tfhka_document_number = str(document_number) if document_number else False
-        invoice.message_post(
-            body=status_message(_("Document successfully digitized"), "success"),
-            message_type='comment',
-        )
-        num_control_tfhka = response.get("resultado").get("numeroControl")
-        invoice.correlative = num_control_tfhka
-=======
         # Atómico: o queda registrado completo o no queda nada.
         with invoice.env.cr.savepoint():
             document_number = self._get_issued_number(invoice, response, document_number)
@@ -259,7 +256,6 @@ class TfhkaDocumentService(models.AbstractModel):
             )
             num_control_tfhka = response.get("resultado").get("numeroControl")
             invoice.correlative = num_control_tfhka
->>>>>>> 860bc5742 (Merge pull request #1861 from binaural-dev/19.0_fix-ti_17231_tfhka_cola_502)
 
             # Sincronización de secuencia: si se adoptó el correlativo de The Factory
             # (modo normal) y difiere del de Odoo, se avanza el diario y se renombra
