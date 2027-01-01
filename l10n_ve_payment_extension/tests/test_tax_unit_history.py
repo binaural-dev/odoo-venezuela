@@ -14,17 +14,20 @@ class TestTaxUnitHistory(RetentionTestCommon):
     def setUp(self):
         super().setUp()
         self.today = fields.Date.context_today(self.env["tax.unit"])
-        self.islr_tariff.write({"percentage": 3.0, "apply_subtracting": True})
+        with Form(self.islr_tariff) as tariff:
+            tariff.percentage = 3.0
+            tariff.apply_subtracting = True
         self.TaxUnit = self.env["tax.unit"]
         # Leave today free so each test can publish a newer tax unit.
-        self.tax_unit.available_date = fields.Date.add(self.today, days=-1)
+        with Form(self.tax_unit) as form:
+            form.available_date = fields.Date.add(self.today, days=-1)
 
     def _tax_unit(self, value, days):
-        return self.TaxUnit.create({
-            "name": f"UT {value}",
-            "value": value,
-            "available_date": fields.Date.add(self.today, days=days),
-        })
+        with Form(self.TaxUnit) as form:
+            form.name = f"UT {value}"
+            form.value = value
+            form.available_date = fields.Date.add(self.today, days=days)
+        return form.record
 
     def _retention(self, amount=10000.0):
         bill = self._create_invoice_islr(
@@ -50,8 +53,7 @@ class TestTaxUnitHistory(RetentionTestCommon):
         retention.action_post()
         line = retention.retention_line_ids
 
-        self.assertEqual(line.tax_unit_id, unit)
-        self.assertEqual(line.tax_unit_value, unit.value)
+        self.assertEqual(line._get_history_row().tax_unit_value, unit.value)
         self.assertAlmostEqual(
             line.related_amount_subtract_fees, unit.value * 83.3334 * 0.03, places=2
         )
@@ -65,22 +67,19 @@ class TestTaxUnitHistory(RetentionTestCommon):
         self.assertFalse(future.status)
         retention = self._retention()
         retention.action_post()
-        self.assertEqual(retention.retention_line_ids.tax_unit_id, future)
+        line = retention.retention_line_ids
+        self.assertEqual(line._get_history_row().tax_unit_value, future.value)
 
-    def test_issued_withholding_keeps_its_history(self):
+    def test_issued_withholding_keeps_its_amounts(self):
         retention = self._retention()
         retention.action_post()
         line = retention.retention_line_ids
-        unit, subtrahend = line.tax_unit_id, line.related_amount_subtract_fees
+        subtrahend, withheld = line.related_amount_subtract_fees, line.retention_amount
 
-        newer = self._tax_unit(200.0, 0)
-        self.assertEqual(line.tax_unit_id, unit)
+        self._tax_unit(200.0, 0)
+        line.invalidate_recordset()
         self.assertEqual(line.related_amount_subtract_fees, subtrahend)
-        self.assertNotEqual(line.tax_unit_id, newer)
-        with self.assertRaises(UserError):
-            unit.value = unit.value + 1
-        with self.assertRaises(UserError):
-            unit.unlink()
+        self.assertEqual(line.retention_amount, withheld)
 
     def test_undated_tax_unit_does_not_win_over_a_dated_one(self):
         """The seeded unit has no publish date; a dated one must replace it."""

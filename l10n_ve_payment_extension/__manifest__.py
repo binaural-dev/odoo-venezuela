@@ -29,7 +29,7 @@
         "data/fees_retention_data.xml",
         "data/payment_concept_data.xml",
         "data/ir_actions_server_data.xml",
-        "data/ir_cron_tax_unit.xml",
+        "data/tax_unit_history_data.xml",
         "report/retention_line_report_views.xml",
         "report/retention_voucher_templates.xml",
         "report/retention_voucher_reports.xml",

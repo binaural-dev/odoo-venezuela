@@ -2583,7 +2583,6 @@ msgid "Tax Authorities Name"
 msgstr "Nombre de Hacienda"
 
 #. module: l10n_ve_payment_extension
-#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_retention_line__tax_unit_id
 #: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_fees_retention__tax_unit_ids
 msgid "Tax Unit"
 msgstr "Unidad Tributaria"
@@ -4021,15 +4020,9 @@ msgstr ""
 " calculada."
 
 #. module: l10n_ve_payment_extension
-#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_retention_line__tax_unit_value
 #: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_fees_retention_history__tax_unit_value
 msgid "Tax Unit Value"
 msgstr "Valor de la unidad tributaria"
-
-#. module: l10n_ve_payment_extension
-#: model:ir.actions.server,name:l10n_ve_payment_extension.ir_cron_refresh_active_tax_unit_ir_actions_server
-msgid "Tax Unit: activate the one in force today"
-msgstr "Unidad tributaria: activar la vigente hoy"
 
 #. module: l10n_ve_payment_extension
 #. odoo-python
@@ -4068,11 +4061,6 @@ msgstr "Moneda de la tasa"
 #: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_tax_unit__rate_date
 msgid "Rate Date"
 msgstr "Fecha de la tasa"
-
-#. module: l10n_ve_payment_extension
-#: model:ir.model.fields,field_description:l10n_ve_payment_extension.field_account_retention_line__tax_unit_currency_id
-msgid "Tax Unit Currency"
-msgstr "Moneda de la U.T."
 
 #. module: l10n_ve_payment_extension
 #: model:ir.model.fields,help:l10n_ve_payment_extension.field_tax_unit__rate_currency_id
@@ -4120,4 +4108,3 @@ msgid ""
 msgstr ""
 "Desde el %(date_from)s la unidad tributaria sale de las tasas USD y EUR. Cree "
 "o modifique la tasa de esa fecha."
-

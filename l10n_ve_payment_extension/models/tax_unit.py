@@ -100,31 +100,35 @@ class TaxUnit(models.Model):
         )
 
     @api.model
-    def _get_for_withholding(self, date):
-        """Return the tax unit of a withholding dated `date`.
+    def _get_history_date(self, date):
+        """Date to read the subtrahend history of a withholding dated `date`.
 
-        Before the indexed model every withholding takes the last unit published
-        before its start, whatever its own date; from then on, the one in force
-        on that date.
+        Before the indexed model every withholding takes what applied right
+        before its start, whatever its own date.
         """
         if date < INDEXED_UT_DATE_FROM:
-            date = INDEXED_UT_DATE_FROM - timedelta(days=1)
-        return self._get_for_date(date)
-
-    @api.model
-    def _get_first_loaded_by_hand(self):
-        """Unit for a date older than every dated one. Never an indexed one:
-        those must not reach withholdings dated before the model."""
-        return self.search(
-            [("from_currency_rate", "=", False)], order="available_date asc, id asc", limit=1
-        )
+            return INDEXED_UT_DATE_FROM - timedelta(days=1)
+        return date
 
     def _is_used_by_withholdings(self):
-        return bool(
-            self.env["account.retention.line"].sudo().search_count(
-                [("tax_unit_id", "in", self.ids), ("state", "=", "emitted")], limit=1
+        """Whether an issued ISLR withholding is dated while one of these indexed
+        units was in force. Units loaded by hand before the model are not
+        protected: issued lines keep their own amounts.
+        """
+        for unit in self.filtered("is_indexed_period"):
+            domain = [
+                ("type_retention", "=", "islr"), ("state", "=", "emitted"),
+                ("date_accounting", ">=", unit.available_date),
+            ]
+            following = self.search(
+                [("available_date", ">", unit.available_date)],
+                order="available_date asc", limit=1,
             )
-        )
+            if following:
+                domain.append(("date_accounting", "<", following.available_date))
+            if self.env["account.retention"].sudo().search_count(domain, limit=1):
+                return True
+        return False
 
     @api.model
     def _get_indexed_rates(self, date):
@@ -178,6 +182,8 @@ class TaxUnit(models.Model):
         for day in sorted(days):
             if day >= INDEXED_UT_DATE_FROM:
                 units._sync_day_from_currency_rates(day)
+        # A unit loaded ahead of its date becomes active with the next rate.
+        units._update_active_status()
 
     def _sync_day_from_currency_rates(self, day):
         unit = self.search([("available_date", "=", day)], limit=1)
@@ -185,11 +191,13 @@ class TaxUnit(models.Model):
         if unit and not unit.from_currency_rate and unit._is_used_by_withholdings():
             return
         rates = self._get_indexed_rates(day)
-        # The first day of the model opens with the rates in force, even when
-        # none was published on it (holiday).
-        opening = day == INDEXED_UT_DATE_FROM and rates
-        if not opening and not any(rate_date == day for _value, _currency, rate_date in rates):
-            # No rate is published on this day anymore.
+        # A day needs the rates of both currencies. The first day of the model
+        # is the exception: it opens with the ones in force (bank holiday).
+        complete = len(rates) == len(INDEXED_UT_CURRENCIES) and (
+            day == INDEXED_UT_DATE_FROM
+            or all(rate_date == day for _value, _currency, rate_date in rates)
+        )
+        if not complete:
             if unit.from_currency_rate and not unit._is_used_by_withholdings():
                 unit._drop_automatic()
             return
@@ -223,6 +231,7 @@ class TaxUnit(models.Model):
                 "rate_currency_id": currency.id, "rate_date": rate_date,
                 "from_currency_rate": True,
             })
+            self.env["fees.retention.history"]._follow_tax_units([day])
             self.env["fees.retention"]._record_subtrahend_history(units=unit)
             self._update_active_status()
 
@@ -248,9 +257,9 @@ class TaxUnit(models.Model):
 
     @api.model
     def _sync_missing_from_currency_rates(self):
-        """Create the units still missing since the start of the model, for the
-        rates loaded before this module was installed or updated. Run on both
-        and daily.
+        """Create or correct the units of every day with rates since the start
+        of the model, for the rates loaded before this module was installed or
+        updated.
         """
         rates = self.env["res.currency.rate"].sudo().search([
             ("currency_id", "in", [self.env.ref(xmlid).id for xmlid in INDEXED_UT_CURRENCIES]),
@@ -260,17 +269,9 @@ class TaxUnit(models.Model):
         # The first day opens with the rates in force, once it has arrived.
         if INDEXED_UT_DATE_FROM <= fields.Date.context_today(self):
             days.add(INDEXED_UT_DATE_FROM)
-        loaded = self.sudo().search([
-            ("from_currency_rate", "=", True), ("available_date", ">=", INDEXED_UT_DATE_FROM),
-        ])
-        for day in sorted(days.difference(loaded.mapped("available_date"))):
+        for day in sorted(days):
             self.sudo()._sync_day_from_currency_rates(day)
         self.search([], limit=1)._update_active_status()
-
-    @api.model
-    def _cron_refresh_active_tax_unit(self):
-        """A tax unit loaded in advance becomes active on its publish date."""
-        self._sync_missing_from_currency_rates()
 
     @api.ondelete(at_uninstall=False)
     def _unlink_except_used(self):
@@ -284,6 +285,14 @@ class TaxUnit(models.Model):
         ):
             self._raise_indexed_period()
 
+    def unlink(self):
+        dates = [unit.available_date for unit in self if unit.available_date]
+        res = super().unlink()
+        # The history of those dates now follows the unit left in force.
+        self.env["fees.retention.history"]._follow_tax_units(dates)
+        self.env["fees.retention"]._record_subtrahend_history(dates=dates)
+        return res
+
     @api.model_create_multi
     def create(self, vals_list):
         if not self._is_rate_sync() and any(
@@ -291,6 +300,9 @@ class TaxUnit(models.Model):
         ):
             self._raise_indexed_period()
         records = super(TaxUnit, self).create(vals_list)
+        self.env["fees.retention.history"]._follow_tax_units(
+            [unit.available_date for unit in records if unit.available_date]
+        )
         self.env["fees.retention"]._record_subtrahend_history(units=records)
         for record in records:
             record._update_active_status()
@@ -307,7 +319,17 @@ class TaxUnit(models.Model):
                 "You cannot change a tax unit used by an issued withholding. "
                 "Create a new one with its own publish date."
             ))
+        moved_from = (
+            [unit.available_date for unit in self if unit.available_date]
+            if "available_date" in vals else []
+        )
         res = super(TaxUnit, self).write(vals)
+        if "value" in vals or "available_date" in vals:
+            self.env["fees.retention.history"]._follow_tax_units(
+                moved_from + [unit.available_date for unit in self if unit.available_date]
+            )
+        if moved_from:
+            self.env["fees.retention"]._record_subtrahend_history(dates=moved_from)
         if "value" in vals or "available_date" in vals:
             self.env["fees.retention"]._record_subtrahend_history(units=self)
 
@@ -371,7 +393,10 @@ class TaxUnit(models.Model):
 
 
     def _trigger_retention_update(self, tax_unit_record):
-        retentions = self.env['fees.retention'].search([])
+        # Only the tariffs that change unit, so each change is logged once.
+        retentions = self.env['fees.retention'].search([]).filtered(
+            lambda tariff: tariff.tax_unit_ids != tax_unit_record
+        )
         retentions.write({'tax_unit_ids': tax_unit_record.id})
         for ret in retentions:
 

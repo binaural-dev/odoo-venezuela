@@ -4,8 +4,6 @@ from odoo.tools import float_compare, float_is_zero
 import logging
 _logger = logging.getLogger(__name__)
 
-# Decree 1808: subtrahend = tax unit * 83.3334 * tariff percentage.
-SUBTRAHEND_TAX_UNITS = 83.3334
 
 
 class AccountRetentionLine(models.Model):
@@ -129,20 +127,6 @@ class AccountRetentionLine(models.Model):
         string="Amount subtract tariffs",
         compute="_compute_related_fields",
         store=True,
-    )
-
-    # Snapshot of the tax unit used, so the history survives later changes.
-    # Snapshot of the tax unit used, so the history survives later changes.
-    # Plain fields stamped on save: any new computed field on this model makes
-    # Odoo recompute the line and rewrite its amounts halfway.
-    tax_unit_id = fields.Many2one(
-        "tax.unit", string="Tax Unit", ondelete="restrict", readonly=True, copy=False
-    )
-    tax_unit_value = fields.Float(
-        string="Tax Unit Value", digits=(16, 4), readonly=True, copy=False
-    )
-    tax_unit_currency_id = fields.Many2one(
-        related="tax_unit_id.rate_currency_id", string="Tax Unit Currency"
     )
 
     # foreign currency
@@ -510,40 +494,12 @@ class AccountRetentionLine(models.Model):
             or fields.Date.context_today(self)
         )
 
-    def _get_tax_unit(self, tariff):
-        """Tax unit of the withholding date. An issued line keeps the one it was
-        issued with.
-        """
-        self.ensure_one()
-        if self.state == "emitted" and self.tax_unit_id:
-            return self.tax_unit_id
-        return (
-            self.env["tax.unit"]._get_for_withholding(self._get_tax_unit_date())
-            # No unit published by that date: the one of the tariff, unless it
-            # is an indexed one, which must not reach earlier withholdings.
-            or tariff.tax_unit_ids.filtered(lambda unit: not unit.from_currency_rate)
-            or self.env["tax.unit"]._get_first_loaded_by_hand()
-        )
-
     def _get_islr_tariff(self):
         self.ensure_one()
         concept_line = self.payment_concept_id.line_payment_concept_ids.filtered(
             lambda c: c.type_person_id == self._get_islr_type_person_id()
         )[-1:]  # the amounts computation also keeps the last match
         return concept_line.tariff_id
-
-    def _stamp_tax_unit(self):
-        """Record the tax unit each ISLR line was calculated with. An issued
-        line that already has one keeps it."""
-        for line in self:
-            if line.state == "emitted" and line.tax_unit_id:
-                continue
-            tariff = line._get_islr_tariff()
-            if not tariff:
-                continue
-            tax_unit = line._get_tax_unit(tariff)
-            if tax_unit != line.tax_unit_id or tax_unit.value != line.tax_unit_value:
-                line.write({"tax_unit_id": tax_unit.id, "tax_unit_value": tax_unit.value})
 
     def _refresh_islr_subtrahend(self):
         """Bring draft ISLR lines to the tax unit in force on the withholding
@@ -567,7 +523,7 @@ class AccountRetentionLine(models.Model):
             percentage = line._get_tariff_percentage(tariff)
             if float_compare(percentage, line.related_percentage_fees, precision_digits=2):
                 line.related_percentage_fees = percentage
-            subtrahend = line._get_tariff_subtrahend(tariff, line._get_tax_unit(tariff))
+            subtrahend = line._get_tariff_subtrahend(tariff)
             if float_compare(subtrahend, line.related_amount_subtract_fees, precision_digits=2):
                 line.related_amount_subtract_fees = subtrahend
 
@@ -576,14 +532,34 @@ class AccountRetentionLine(models.Model):
         self.ensure_one()
         return tariff._get_percentage_at(self._get_tax_unit_date(), tier)
 
-    def _get_tariff_subtrahend(self, tariff, tax_unit):
-        """Subtrahend in bolivars of a non accumulated tariff."""
+    def _get_history_row(self, tariff=None, tier=None):
+        """Tax unit and subtrahend the tariff had on the withholding date."""
+        self.ensure_one()
+        tariff = tariff or self._get_islr_tariff()
+        return tariff._get_history_row(self._get_tax_unit_date(), tier)
+
+    def _get_tariff_subtrahend(self, tariff):
+        """Subtrahend in bolivars of a non accumulated tariff, as recorded when
+        the tax unit was loaded or corrected.
+        """
         if not tariff.apply_subtracting:
             return tariff.amount_subtract
-        return (
-            tax_unit.value * SUBTRAHEND_TAX_UNITS
-            * self._get_tariff_percentage(tariff) / 100
-        )
+        return self._get_history_row(tariff).amount_subtract
+
+    def _get_voucher_history_row(self):
+        """History row printed on the voucher. Empty when none holds the
+        subtrahend of the line, as for vouchers issued before the history.
+        """
+        self.ensure_one()
+        none = self.env["fees.retention.history"]
+        if not self.payment_concept_id or not self.related_amount_subtract_fees:
+            return none
+        tariff = self._get_islr_tariff()
+        tiers = tariff.accumulated_rate_ids if tariff.accumulated_rate else [None]
+        row = none.union(*(self._get_history_row(tariff, tier) for tier in tiers))
+        return row.filtered(lambda r: float_compare(
+            r.amount_subtract, self.related_amount_subtract_fees, precision_digits=2
+        ) == 0)[:1]
 
     @api.depends("payment_concept_id", "move_id")
     def _compute_related_fields(self):
@@ -618,9 +594,8 @@ class AccountRetentionLine(models.Model):
                         record.related_pay_from = line.pay_from
                         record.related_percentage_tax_base = line.percentage_tax_base
                         record.related_percentage_fees = record._get_tariff_percentage(line.tariff_id)
-                        tax_unit = record._get_tax_unit(line.tariff_id)
                         record.related_amount_subtract_fees = record._get_tariff_subtrahend(
-                            line.tariff_id, tax_unit
+                            line.tariff_id
                         )
                         record.foreign_currency_rate = move.foreign_rate
 
@@ -657,9 +632,9 @@ class AccountRetentionLine(models.Model):
                             else:
                                 fiscalyear_start = fields.Date.from_string('%s-%02d-%02d' % (invoice_date.year - 1, fiscalyear_last_month + 1 if fiscalyear_last_month < 12 else 1, 1))
                         
-                        current_ut = record._get_tax_unit(line.tariff_id)
+                        ut_value = record._get_history_row(line.tariff_id).tax_unit_value
 
-                        if not current_ut:
+                        if not ut_value:
                             raise UserError(_("The tariff does not have a valid tax unit."))
                         
                         previous_invoices = self.env['account.move'].search([
@@ -688,9 +663,9 @@ class AccountRetentionLine(models.Model):
                                 for group in groups_by_subtotal.get(subtotal.get("name"), []):
                                     sum_total_taxable_foreign += float(group.get("tax_group_base_amount", 0.0))
 
-                            total_taxable_base = sum_total_taxable_foreign / current_ut.value
+                            total_taxable_base = sum_total_taxable_foreign / ut_value
                         else:
-                            total_taxable_base = (sum(previous_invoices.mapped('amount_untaxed'), record.move_id.amount_untaxed) or 0.0) / current_ut.value
+                            total_taxable_base = (sum(previous_invoices.mapped('amount_untaxed'), record.move_id.amount_untaxed) or 0.0) / ut_value
 
                         total_taxable_base = total_taxable_base * (line.percentage_tax_base / 100.0)
 
@@ -704,7 +679,9 @@ class AccountRetentionLine(models.Model):
                             record.related_percentage_fees = record._get_tariff_percentage(
                                 line.tariff_id, selected_rate
                             )  
-                            record.related_amount_subtract_fees = selected_rate.subtract_ut * current_ut.value
+                            record.related_amount_subtract_fees = record._get_history_row(
+                                line.tariff_id, selected_rate
+                            ).amount_subtract
                             record.foreign_currency_rate = record.move_id.foreign_rate
                         else:
                             record.related_pay_from = 0.0
@@ -791,7 +768,7 @@ class AccountRetentionLine(models.Model):
                 if concept_line:
                     is_accumulated = concept_line[0].tariff_id.accumulated_rate
                     if is_accumulated:
-                        ut_value = record._get_tax_unit(concept_line[0].tariff_id).value
+                        ut_value = record._get_history_row(concept_line[0].tariff_id).tax_unit_value
 
             if is_accumulated and ut_value:
                 if not base_currency_is_vef:
