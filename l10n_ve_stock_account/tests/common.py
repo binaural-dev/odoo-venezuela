@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from odoo.tests import TransactionCase
-from odoo import fields
+from odoo import Command, fields
 
 
 class StockAccountTestCommon(TransactionCase):
@@ -66,3 +66,68 @@ class StockAccountTestCommon(TransactionCase):
             "country_id": cls.country_ve.id,
         })
         cls.company.account_purchase_tax_id = cls.purchase_tax.id
+
+    @classmethod
+    def _return_product(cls, name="Producto Devolucion"):
+        return cls.env["product.product"].create({
+            "name": name,
+            "type": "consu",
+            "is_storable": True,
+        })
+
+    def _validate_picking(self, picking, quantity=None):
+        """Confirm, reserve and validate a picking with the given quantity."""
+        picking.action_confirm()
+        picking.action_assign()
+        for move in picking.move_ids:
+            move.write({"quantity": quantity or move.product_uom_qty, "picked": True})
+        picking.with_context(skip_immediate=True, skip_backorder=True).button_validate()
+        self.assertEqual(picking.state, "done")
+        return picking
+
+    def _make_receipt(self, product, quantity):
+        """Validated supplier receipt."""
+        picking_type = self.env.ref("stock.picking_type_in")
+        supplier = self.env.ref("stock.stock_location_suppliers")
+        location_dest = picking_type.default_location_dest_id
+        picking = self.env["stock.picking"].create({
+            "picking_type_id": picking_type.id,
+            "partner_id": self.env["res.partner"].create({"name": "Proveedor Devolucion"}).id,
+            "location_id": supplier.id,
+            "location_dest_id": location_dest.id,
+            "move_ids": [Command.create({
+                "product_id": product.id,
+                "product_uom_qty": quantity,
+                "uom_id": product.uom_id.id,
+                "location_id": supplier.id,
+                "location_dest_id": location_dest.id,
+            })],
+        })
+        return self._validate_picking(picking)
+
+    def _delivery_from_sale(self, product, quantity):
+        """Validated delivery of a confirmed sale order."""
+        self.env["stock.quant"]._update_available_quantity(
+            product, self.env.ref("stock.stock_location_stock"), quantity
+        )
+        order = self.env["sale.order"].create({
+            "partner_id": self.env["res.partner"].create({"name": "Cliente Devolucion"}).id,
+            "order_line": [Command.create({
+                "product_id": product.id,
+                "product_uom_qty": quantity,
+                "price_unit": 10.0,
+                "tax_ids": [Command.clear()],
+            })],
+        })
+        order.action_confirm()
+        return self._validate_picking(order.picking_ids)
+
+    def _make_return(self, picking, qty_by_product):
+        """Native return, confirmed and reserved; gives the created picking."""
+        action = picking.action_return()
+        returned = self.env["stock.picking"].browse(action["res_id"])
+        for move in returned.move_ids:
+            move.product_uom_qty = qty_by_product.get(move.product_id, 0.0)
+        returned.action_confirm()
+        returned.action_assign()
+        return returned

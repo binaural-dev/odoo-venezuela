@@ -7,6 +7,11 @@ import logging
 
 _logger = logging.getLogger(__name__)
 
+# Contexto del cruce de una venta en efectivo que quedó en la cuenta de su propio
+# diario (``PosSession._cross_sale_stays_in_journal``): su transitoria es esa
+# cuenta, no la ``suspense_account_id`` del diario.
+CROSS_SALE_FROM_JOURNAL_ACCOUNT = "l10n_ve_pos_cross_sale_from_journal_account"
+
 
 class PosSession(models.Model):
     _inherit = "pos.session"
@@ -320,17 +325,23 @@ class PosSession(models.Model):
         the native bank pipeline produces, is what lets cash and bank methods
         share this code path.
 
-        Every move is created in ``state="draft"`` (see ``_create_cross_move``)
-        - accounting reviews and posts it manually.
+        Every move is posted when created, and a cross that lands on the real
+        journal's transitory account gets its statement line in that journal
+        (see ``_create_cross_move``).
 
         Cash methods go through ``use_suspense=True`` (see
         ``_cross_move_uses_suspense``), which is what makes their move run
         between the two journals' suspense accounts.
+
+        A method whose cash in/out is already crossed movement by movement
+        does not cross its sales (``_crosses_sales``): the cash out takes that
+        money to the real journal.
         """
         for session in self:
             foreign_payments = session.order_ids.payment_ids.filtered(
                 lambda p: p.is_foreign_currency
                 and p.payment_method_id.type != "pay_later"
+                and session._crosses_sales(p.payment_method_id)
             )
             pairs = {
                 (p.payment_method_id, p.foreign_currency_id) for p in foreign_payments
@@ -347,14 +358,16 @@ class PosSession(models.Model):
                     lambda p: p.payment_method_id == payment_method
                     and p.foreign_currency_id == currency
                 )
+                sign = session._get_sales_cross_sign(payment_method)
+                cross_session = session._get_sales_cross_session(payment_method)
                 if payment_method.split_transactions:
                     for payment in method_payments:
-                        session._create_cross_move_for(
+                        cross_session._create_cross_move_for(
                             payment_method,
                             currency,
-                            amount=payment.amount,
-                            foreign_amount=payment.foreign_amount,
-                            currency_amount=payment.amount_currency,
+                            amount=sign * payment.amount,
+                            foreign_amount=sign * payment.foreign_amount,
+                            currency_amount=sign * payment.amount_currency,
                             foreign_rate=payment.foreign_rate,
                             partner=payment.partner_id,
                             date=payment.create_date,
@@ -363,10 +376,13 @@ class PosSession(models.Model):
                         )
                     continue
 
-                session._create_combined_cross_move(
+                cross_session._create_combined_cross_move(
                     payment_method,
                     currency,
-                    session._get_combined_cross_legs(method_payments),
+                    [
+                        session._sign_cross_amounts(sign, leg)
+                        for leg in session._get_combined_cross_legs(method_payments)
+                    ],
                     # The operative rate is a session-level setting, so every
                     # payment being netted here already shares it. Read it off
                     # a payment rather than off ``config_id.foreign_rate``:
@@ -374,7 +390,7 @@ class PosSession(models.Model):
                     # while the payments carry the rate actually applied.
                     foreign_rate=method_payments[0].foreign_rate,
                     date=session.stop_at or fields.Datetime.now(),
-                    ref=session._cross_move_ref(),
+                    ref=session._cross_move_ref(payment_method=payment_method),
                     use_suspense=use_suspense,
                 )
 
@@ -456,6 +472,78 @@ class PosSession(models.Model):
             for amount, net_currency in nets
         )
 
+    def _get_sales_cross_sign(self, payment_method):
+        """Sign the sales of ``payment_method`` are crossed with: ``-1`` for a
+        cash method (between the suspense accounts, see
+        ``_cross_move_uses_suspense``), ``1`` otherwise.
+
+        A cash sale is crossed like the cash out that takes it to the real
+        journal: credit the account its cash is on and debit the
+        ``cross_journal``'s suspense account. On the session's cash journal that
+        account is the method journal's suspense account, where native
+        ``try_cash_in_out`` leaves the cash out as a DEBIT; on any other journal
+        it is the journal's own account (``_cross_sale_stays_in_journal``).
+        ``_create_cross_move_for`` (``use_suspense=True``, the convention of the
+        cash in/out) reads a negative amount as a cash out. Crossed with its own
+        sign, the sale debited the method's suspense account a second time and
+        took the money out of the real journal (ticket 15219, fixed in task
+        86801).
+        """
+        return -1 if self._cross_move_uses_suspense(payment_method) else 1
+
+    def _cross_sale_stays_in_journal(self, payment_method):
+        """Whether the cash of a sale of ``payment_method`` stays on its
+        journal's own account (``default_account_id``, debited by the native
+        closing statement line) because no cash out reaches that journal.
+
+        The core registers cash in/out only on the journal of the session's
+        cash method (see its ``try_cash_in_out``), and ``binaural_pos_close``
+        only on its drawers, whose methods do not cross their sales. Odoo 20
+        allows one cash method per register, so this is for a session that still
+        has a second one: it keeps its sales on its journal's account, so its
+        cross takes them from there.
+
+        The session's cash journal is read here because Odoo 20 dropped
+        ``pos.session.cash_journal_id``: it is the journal of its first cash
+        method, as Odoo 19 computed it.
+        """
+        cash_methods = self.payment_method_ids.filtered(lambda pm: pm.type == "cash")
+        return payment_method.type == "cash" and payment_method.journal_id != cash_methods[:1].journal_id
+
+    def _get_sales_cross_session(self, payment_method):
+        """The session the sales cross of ``payment_method`` is created with:
+        with ``CROSS_SALE_FROM_JOURNAL_ACCOUNT`` when its cash stays on its
+        journal's account (``_cross_sale_stays_in_journal``), so that
+        ``_get_cross_transitory_account`` drains that account instead of the
+        journal's suspense account. The real side is the same (the
+        ``cross_journal``'s suspense account, with its statement line)."""
+        if self._cross_move_uses_suspense(payment_method) and self._cross_sale_stays_in_journal(
+            payment_method
+        ):
+            return self.with_context(**{CROSS_SALE_FROM_JOURNAL_ACCOUNT: True})
+        return self
+
+    def _sign_cross_amounts(self, sign, values):
+        """``values`` (a leg of ``_get_combined_cross_legs``) with its amounts
+        multiplied by ``sign``; anything else stays as it is."""
+        keys = ("amount", "foreign_amount", "currency_amount")
+        return {
+            key: sign * value if key in keys and value is not None else value
+            for key, value in values.items()
+        }
+
+    def _crosses_sales(self, payment_method):
+        """Whether the sales of ``payment_method`` take part in the cross of
+        ``_validate_cross_move``.
+
+        Always here. A module that crosses each cash in/out of a drawer
+        (``binaural_pos_close``) answers ``False`` for the method of that
+        drawer: the cash out that empties it already takes the money of the
+        sales to the real journal, so crossing the sales as well moves it
+        twice.
+        """
+        return True
+
     def _cross_move_uses_suspense(self, payment_method):
         """Whether the SALE cross move of ``payment_method`` runs between the
         two journals' suspense accounts ("Cuenta transitoria").
@@ -467,9 +555,9 @@ class PosSession(models.Model):
         account is already balanced without the cross move; draining it here
         as well credited it twice and left both suspense accounts loaded with
         nothing to offset them. Routing the sale through ``use_suspense=True``
-        instead debits the method journal's suspense account and credits the
-        ``cross_journal``'s, which is what nets the sale against what the cash
-        out parked there.
+        instead credits the method journal's suspense account, where the cash
+        out parked the money as a debit, and debits the ``cross_journal``'s
+        (with the sign of ``_get_sales_cross_sign``).
 
         Bank methods keep the previous behaviour (``outstanding_account_id``
         → the ``cross_journal``'s real liquidity account): no cash out takes
@@ -477,15 +565,19 @@ class PosSession(models.Model):
 
         This only covers the sale path. Callers outside ``_validate_cross_move``
         pass their own flag: cash in/out (``binaural_pos_close``) already used
-        ``use_suspense=True``, and opening/closing differences
-        (``_post_foreign_statement_difference``) still land on the real
-        liquidity account.
+        ``use_suspense=True``.
         """
         return payment_method.type == "cash"
 
     def _is_cross_move_eligible(self, payment_method, currency, use_suspense=False):
         """Whether the payments of ``payment_method`` made in ``currency``
         take part in the automatic cross move.
+
+        Never if the company does not use the cross moves
+        (``res.company.pos_use_cross_moves``). Everything that crosses asks
+        here first: the sales, the cash in/out of ``binaural_pos_close`` and
+        the accounts required to open the session. An override that decides on
+        its own (``binaural_pos_multicurrency``) must respect it too.
 
         The method must have settings for the currency
         (``pos.payment.method.currency``) with both cross journals: a foreign
@@ -516,6 +608,8 @@ class PosSession(models.Model):
         ``_create_cross_move_for`` raises a readable error for a session
         created before it was cleared.
         """
+        if not self.company_id.pos_use_cross_moves:
+            return False
         settings = payment_method._get_currency_settings(currency)
         if not (
             payment_method.type != "pay_later"
@@ -634,9 +728,8 @@ class PosSession(models.Model):
         Which account that is depends on *what created the balance being
         cleared*, not just the payment method type:
 
-        - ``use_suspense=False`` (bank sales, opening/closing differences): the
-          account where native Odoo parked the money once the session
-          closed / the difference was posted.
+        - ``use_suspense=False`` (bank sales): the account where native Odoo
+          parked the money once the session closed.
 
           - ``bank``: ``_create_combine_account_payment`` posts an
             ``account.payment`` with ``force_outstanding_account_id =
@@ -650,9 +743,9 @@ class PosSession(models.Model):
             because Odoo routes cash straight to the journal. The statement
             line debits the journal's own default account and credits the
             POS receivable (``_get_combine_statement_line_vals``, native
-            line 1452) or, for differences, the configured loss/profit
-            account (``_post_foreign_statement_difference``) — either way
-            the leftover balance sits in ``journal_id.default_account_id``.
+            line 1452), so the balance sits in ``journal_id.default_account_id``.
+            A cash sale on a journal no cash out reaches crosses from there
+            even under ``use_suspense=True`` (``_get_sales_cross_session``).
 
           The company's default POS receivable account stays on as a
           last-resort fallback so that an incomplete journal setup degrades
@@ -675,6 +768,10 @@ class PosSession(models.Model):
           branch for why draining it requires inverting debit/credit too).
         """
         if use_suspense:
+            if self.env.context.get(CROSS_SALE_FROM_JOURNAL_ACCOUNT):
+                # Venta en efectivo que quedó en la cuenta de su diario
+                # (``_get_sales_cross_session``).
+                return payment_method.journal_id.default_account_id
             return payment_method.journal_id.suspense_account_id
         if payment_method.type == "cash":
             account = payment_method.journal_id.default_account_id
@@ -688,7 +785,7 @@ class PosSession(models.Model):
     def _get_cross_real_account(self, payment_method, currency, outbound, use_suspense=False):
         """Return the ``cross_journal`` account that receives/gives the value.
 
-        ``use_suspense=False`` (bank sales, opening/closing differences): the
+        ``use_suspense=False`` (bank sales): the
         journal's own inbound/outbound payment method line account — the
         confirmed liquidity account, same as the native ``account.payment``/
         bank pipeline would use.
@@ -764,7 +861,6 @@ class PosSession(models.Model):
         return [
             Command.create(
                 {
-                    "name": _("PoS Payment Method Adjustment"),
                     "account_id": real_account,
                     "partner_id": partner.id,
                     "amount_currency": line_amount_currency,
@@ -779,7 +875,6 @@ class PosSession(models.Model):
             ),
             Command.create(
                 {
-                    "name": _("PoS Payment Method Adjustment"),
                     "account_id": transitory_account,
                     "partner_id": partner.id,
                     "amount_currency": -foreign_amount
@@ -822,7 +917,6 @@ class PosSession(models.Model):
         return [
             Command.create(
                 {
-                    "name": _("PoS Payment Method Adjustment"),
                     "account_id": transitory_account,
                     "partner_id": partner.id,
                     "amount_currency": abs(foreign_amount)
@@ -839,7 +933,6 @@ class PosSession(models.Model):
             ),
             Command.create(
                 {
-                    "name": _("PoS Payment Method Adjustment"),
                     "account_id": real_account,
                     "partner_id": partner.id,
                     "amount_currency": line_amount_currency,
@@ -854,15 +947,19 @@ class PosSession(models.Model):
             ),
         ]
 
-    def _cross_move_ref(self, payment=None):
-        """Human-readable reference identifying what a cross move clears.
+    def _cross_move_ref(self, payment=None, payment_method=None):
+        """Human-readable reference identifying what a cross move clears,
+        starting with the session (``Caja 1/00050 · Sales · Efectivo USD``).
 
         ``name`` cannot carry this text — it is the move's sequential
         "Number", assigned by the journal on posting (see
         ``_create_cross_move``) — so ``ref`` is the only field the accountant
-        sees in the journal entries list to tell one draft from another.
+        sees in the journal entries list to tell one move from another. It is
+        also the label of every line of the move, which is what the real
+        journal's reconciliation dashboard shows: with the session in it, a
+        line cannot be matched against the cross of another session.
 
-        Under split granularity a session produces one draft per payment, all
+        Under split granularity a session produces one move per payment, all
         with the same date, amount shape and journal; without a discriminator
         they are indistinguishable in that list (the move header carries no
         partner either — the partner lives on the lines). So the reference
@@ -878,12 +975,14 @@ class PosSession(models.Model):
         directly.
 
         Under combine granularity a single move covers every payment of the
-        method in the session, so the session name is the right granularity.
+        method in the session, so the session and the method (``payment_method``)
+        are the right granularity.
         """
-        base = _("PoS Payment Method Adjustment")
-        if not payment:
-            return f"{base} - {self.name}"
-        return f"{base} - {payment.pos_order_id.name} - {payment.name or f'#{payment.id}'}"
+        if payment:
+            parts = [self.name, payment.pos_order_id.name, payment.name or f"#{payment.id}"]
+        else:
+            parts = [self.name, _("Sales"), payment_method.name if payment_method else ""]
+        return " · ".join(part for part in parts if part)
 
     def _cross_move_header_partner(self, partner):
         """Partner that is safe to put on the cross move's header.
@@ -1009,17 +1108,27 @@ class PosSession(models.Model):
                 combine granularity, where one move spans several customers.
 
         Returns:
-            account.move: PoS payment method adjustment move.
+            account.move: the cross move, posted unless the company leaves
+            them in draft.
 
-        The move is always created in ``state="draft"`` — it is not posted
-        automatically; accounting reviews and validates it manually.
+        Every line takes ``ref`` as its label (see ``_cross_move_ref``).
+
+        By default (``res.company.pos_post_cross_moves``) the move is posted
+        right away: a draft cannot be reconciled from the real journal's
+        dashboard, and every session close used to leave its crosses in draft
+        for accounting to post one by one. Posting it gives a line on the real
+        journal's transitory account its statement line in that journal,
+        reconciled against it (``account.move._post_pos_cross``). A company
+        that leaves them in draft gets that when accounting posts the move.
+        ``pos_cross_session_id``, ``pos_cross_payment_method_id`` and
+        ``pos_cross_currency_id`` tell the posting which session, method and
+        currency the move crosses.
 
         ``name`` (the move's sequential "Number") is intentionally left
-        unset so that when accounting posts it, Odoo's native
-        ``_compute_name`` assigns the next sequence from
-        ``cross_account_journal`` — setting it explicitly here would
-        permanently block that assignment (``_compute_name`` only calls
-        ``_set_next_sequence()`` when ``name`` is empty/``'/'``). The
+        unset so that on posting Odoo's native ``_compute_name`` assigns the
+        next sequence from ``cross_account_journal`` — setting it explicitly
+        here would permanently block that assignment (``_compute_name`` only
+        calls ``_set_next_sequence()`` when ``name`` is empty/``'/'``). The
         descriptive text goes in ``ref`` instead.
 
         ``account.move.date`` is a Date: a Datetime would be cut with
@@ -1031,7 +1140,11 @@ class PosSession(models.Model):
         """
         if isinstance(date, datetime):
             date = fields.Date.context_today(self, date)
-        move = self.env["account.move"].create(
+        # sudo: the cross is part of closing the session or registering a cash
+        # move, which the cashier (point_of_sale.group_pos_user) does without
+        # accounting rights; the core books the session the same way
+        # (``_validate_session``: ``record.sudo()``).
+        move = self.env["account.move"].sudo().with_company(self.company_id).create(
             {
                 "ref": ref,
                 "partner_id": self._cross_move_header_partner(partner).id,
@@ -1039,14 +1152,127 @@ class PosSession(models.Model):
                 "journal_id": payment_method._get_currency_settings(
                     currency
                 ).cross_account_journal.id,
-                "state": "draft",
-                "line_ids": line_vals,
+                "line_ids": [
+                    Command.create({**command[2], "name": ref}) for command in line_vals
+                ],
                 "foreign_currency_id": self.foreign_currency_id.id,
                 "foreign_rate": foreign_rate,
                 "company_id": self.company_id.id,
+                "pos_cross_session_id": self.id,
+                "pos_cross_payment_method_id": payment_method.id,
+                "pos_cross_currency_id": currency.id,
             }
         )
-        return move
+        if self.company_id.pos_post_cross_moves:
+            move.action_post()
+        return move.with_env(self.env)
+
+    def _create_cross_real_statement_lines(self, payment_method, move):
+        """One statement line in the real journal (the ``cross_journal`` of the
+        method for the currency the move crosses, ``pos_cross_currency_id``) for
+        each line of the cross ``move`` on that journal's transitory account
+        (``suspense_account_id``), with the same amount, alternate amount,
+        partner and label.
+
+        That is where a cash cross leaves the money (``use_suspense=True``:
+        cash sales, cash in/out, see ``_get_cross_real_account``), and no
+        other movement takes it on to the real journal's own account: its
+        dashboard had nothing to reconcile and the statement lines had to be
+        entered by hand. Each statement line is reconciled right away against
+        its own cross line (``_reconcile_statement_line_with_cross``), one to
+        one: Odoo does not reconcile a statement line against several lines
+        of its own transitory account ("the journal entry must always have
+        only one suspense line"). ``create`` returns the lines in the order of
+        ``vals_list``, the order of ``cross_lines``.
+
+        The statement line moves the real journal's account by the same
+        amount, in that journal's currency (the ``amount_currency`` of the
+        cross line, which is in that currency). Its counterpart lands on the
+        same transitory account with the opposite sign: reconciling both
+        clears it.
+
+        Nothing is created if that transitory account is also the one of the
+        method's journal: both lines of the cross are then on it and there is
+        no way to tell the real one (the configuration needs a transitory
+        account per journal). That is read from the move itself, not from the
+        method's accounts: posting a draft later comes without the context
+        the cross was created with (``CROSS_SALE_FROM_JOURNAL_ACCOUNT``).
+
+        Called each time the move is posted (``account.move._post_pos_cross``).
+        Resetting the move to draft or cancelling it deletes its statement
+        lines (``account.move._unlink_pos_cross_real_statement_lines``): posted
+        again, it gets new ones with the amounts it has then. A move that
+        still has them gets none new.
+        """
+        self.ensure_one()
+        journal = payment_method._get_currency_settings(move.pos_cross_currency_id).cross_journal
+        suspense_account = journal.suspense_account_id
+        statement_lines = move.sudo().pos_cross_real_statement_line_ids
+        if not suspense_account or move.line_ids.account_id == suspense_account:
+            return statement_lines
+        cross_lines = move.line_ids.filtered(lambda l: l.account_id == suspense_account)
+        if statement_lines:
+            return statement_lines
+        vals_list = [
+            {
+                "journal_id": journal.id,
+                "date": move.date,
+                "payment_ref": line.name,
+                # ``partner_id`` of a statement line is ``check_company``, like the
+                # move header's: a customer of another company would block the close.
+                "partner_id": self._cross_move_header_partner(line.partner_id).id,
+                "amount": line.amount_currency,
+                "foreign_amount": line.foreign_debit - line.foreign_credit,
+                "pos_cross_real_move_id": move.id,
+            }
+            for line in cross_lines
+        ]
+        if not vals_list:
+            return statement_lines
+        statement_lines = (
+            statement_lines.sudo()
+            .with_company(self.company_id)
+            .with_context(no_retrieve_partner=True)
+            .create(vals_list)
+        )
+        for statement_line, cross_line in zip(statement_lines, cross_lines):
+            self._reconcile_statement_line_with_cross(statement_line, cross_line)
+        return statement_lines
+
+    def _reconcile_statement_line_with_cross(self, statement_line, cross_line):
+        """Concilia la línea de extracto ``statement_line`` contra la línea del
+        cruce ``cross_line`` que mueve el mismo dinero en la misma cuenta
+        transitoria.
+
+        La línea de extracto deja su contrapartida en la transitoria de su diario
+        y el cruce la saldó con el signo contrario: conciliarlas deja la
+        transitoria en cero y la línea conciliada en el tablero de contabilidad,
+        sin que nadie tenga que hacerlo a mano desde ahí.
+
+        Solo concilia si el cruce está publicado (un borrador se concilia cuando
+        contabilidad lo publica, ``account.move._post_pos_cross``), la cuenta es
+        conciliable, la línea de extracto tiene una única línea abierta en esa
+        cuenta y ambas suman cero en la moneda de la compañía. Si no, la deja
+        como estaba, para conciliarla a mano. Es el caso de un cruce a una tasa
+        distinta de la del día de la línea de extracto, que convierte a la de su
+        fecha (por ejemplo, un reembolso a la tasa de la venta o una sesión que
+        pasó la medianoche): al conciliarlo a mano, Odoo crea la diferencia en
+        cambio, que aquí no se genera sola.
+
+        Devuelve si las concilió.
+        """
+        account = cross_line.account_id
+        if cross_line.parent_state != "posted" or not account.reconcile or cross_line.reconciled:
+            return False
+        suspense_line = statement_line.move_id.line_ids.filtered(
+            lambda l: l.account_id == account and not l.reconciled
+        )
+        if len(suspense_line) != 1:
+            return False
+        if not self.company_id.currency_id.is_zero(suspense_line.balance + cross_line.balance):
+            return False
+        (suspense_line | cross_line).sudo().reconcile()
+        return True
 
     def update_closing_notes(self, notes):
         """Store the closing note the cashier typed in the closing popup.

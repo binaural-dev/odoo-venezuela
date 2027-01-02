@@ -60,12 +60,14 @@ function makeStore({
         numberBuffer: { capture: () => {} },
         models: { "pos.order": { getBy: (field, value) => orders.find((o) => o[field] === value) } },
         data: {
-            localUnsyncedPaidOrderUuids: new Set(),
+            localUnsyncedPaidOrderUuids: () => new Set(),
             call: async (...args) => {
                 calls.push(["rpc", ...args]);
                 return rpc(...args);
             },
         },
+        env: { services: { ui: { block: () => {}, unblock: () => {} } } },
+        customerDisplay: { send: () => {} },
         hardwareProxy: { openCashbox: () => {} },
         addPendingOrder: () => {},
         syncAllOrders: async () => {
@@ -115,13 +117,25 @@ function makeOrder(payments, values = {}) {
         payment_ids: payments.map(([method, amount]) => ({
             amount,
             payment_method_id: method,
+            fiscalPrinterCode: method.code_fiscal_printer,
+            appliesIgtf: method.apply_igtf,
         })),
         ...values,
     };
 }
 
-function makeValidation(store, order) {
-    return withOwn(OrderPaymentValidation.prototype, { pos: store, order });
+/**
+ * Validates the order like the payment screen does and waits for the
+ * synchronization, which the core runs behind the feedback screen.
+ */
+async function validatePayment(store, order) {
+    let synchronization;
+    store.navigate = (page, params) => {
+        synchronization = params.waitFor;
+    };
+    const validation = withOwn(OrderPaymentValidation.prototype, { pos: store, order });
+    await validation.shouldHideValidationBehindFeedbackScreen();
+    await synchronization;
 }
 
 beforeEach(() => {
@@ -135,7 +149,7 @@ describe("l10n_ve_pos_mf la venta sigue si la máquina fiscal falla", () => {
         const { store, dialogs, synced } = makeStore({ printResponse: failure });
         const order = makeOrder([[BS_CASH, 100]]);
 
-        await makeValidation(store, order).finalizeValidation();
+        await validatePayment(store, order);
 
         expect(dialogs).toEqual(["FACTURA ANULADA"]);
         expect(synced.length).toBe(1);
@@ -156,7 +170,7 @@ describe("l10n_ve_pos_mf la venta sigue si la máquina fiscal falla", () => {
         const { store, synced } = makeStore({ printResponse: unknown });
         const order = makeOrder([[BS_CASH, 100]]);
 
-        await makeValidation(store, order).finalizeValidation();
+        await validatePayment(store, order);
 
         expect(synced.length).toBe(1);
         expect(order.mf_print_verification).toEqual(VERIFICATION);
@@ -168,7 +182,7 @@ describe("l10n_ve_pos_mf la venta sigue si la máquina fiscal falla", () => {
         const { store, synced } = makeStore();
         const order = makeOrder([[BS_CASH, 100]]);
 
-        await makeValidation(store, order).finalizeValidation();
+        await validatePayment(store, order);
 
         expect(order.mf_invoice_number).toBe("00000001");
         expect(synced.length).toBe(1);
@@ -296,7 +310,7 @@ describe("l10n_ve_pos_mf volver a validar no reimprime", () => {
         const verified = { success: true, printed: true, invoiceNumber: "527", serial: "Z1A", reportZ: 138 };
         const { store, calls, synced } = makeStore({ verifyResponse: verified, orders: [order] });
 
-        await makeValidation(store, order).finalizeValidation();
+        await validatePayment(store, order);
 
         expect(calls.map(([name]) => name)).toEqual(["verifyDocument", "rpc"]);
         expect(order.mf_invoice_number).toBe("527");
@@ -314,7 +328,7 @@ describe("l10n_ve_pos_mf volver a validar no reimprime", () => {
             rpc: async () => ({ manual_review: true, reason: "Already used." }),
         });
 
-        await makeValidation(store, order).finalizeValidation();
+        await validatePayment(store, order);
 
         expect(printed).toEqual([]);
         expect(order.mf_invoice_number).toBe(undefined);
@@ -332,7 +346,7 @@ describe("l10n_ve_pos_mf volver a validar no reimprime", () => {
             orders: [order],
         });
 
-        await makeValidation(store, order).finalizeValidation();
+        await validatePayment(store, order);
 
         expect(printed).toEqual([]);
         expect(order.mf_invoice_number).toBe(undefined);
@@ -350,7 +364,7 @@ describe("l10n_ve_pos_mf volver a validar no reimprime", () => {
             orders: [order],
         });
 
-        await makeValidation(store, order).finalizeValidation();
+        await validatePayment(store, order);
 
         expect(printed.length).toBe(1);
         expect(order.mf_invoice_number).toBe("00000001");
@@ -374,7 +388,7 @@ describe("l10n_ve_pos_mf cola de verificación", () => {
         });
         const order = makeOrder([[BS_CASH, 100]]);
 
-        await makeValidation(store, order).finalizeValidation();
+        await validatePayment(store, order);
 
         expect(printed).toEqual([]);
         expect(dialogs.length).toBe(1);
@@ -394,7 +408,7 @@ describe("l10n_ve_pos_mf cola de verificación", () => {
         });
         const order = makeOrder([[BS_CASH, 100]]);
 
-        await makeValidation(store, order).finalizeValidation();
+        await validatePayment(store, order);
 
         expect(printed).toEqual([]);
         expect(synced.length).toBe(1);
@@ -599,7 +613,7 @@ describe("l10n_ve_pos_mf divisa sin IGTF en la pantalla de pago", () => {
             isRefundInProcess: () => false,
             isToInvoice: () => false,
             getShippingDate: () => false,
-            isPaid: () => true,
+            toBeValidate: () => true,
             _isValidEmptyOrder: () => true,
         });
     }
@@ -657,7 +671,7 @@ describe("l10n_ve_pos_mf divisa sin IGTF en la pantalla de pago", () => {
         const order = makeValidOrder([[USD_NO_IGTF, 100]]);
 
         expect(await makeCoreValidation(store, order).isOrderValid()).toBe(true);
-        await makeValidation(store, order).finalizeValidation();
+        await validatePayment(store, order);
 
         expect(dialogs).toEqual([]);
         expect(printed).toEqual([]);
@@ -692,12 +706,91 @@ describe("l10n_ve_pos_mf error inesperado al imprimir", () => {
         };
         const order = makeOrder([[BS_CASH, 100]]);
 
-        await makeValidation(store, order).finalizeValidation();
+        await validatePayment(store, order);
 
         expect(dialogs.length).toBe(1);
         expect(dialogs[0]).toInclude("payload roto");
         expect(printed).toEqual([]);
         expect(synced.length).toBe(1);
         expect(order.mf_invoice_number).toBe(undefined);
+    });
+});
+
+// Ticket 17095: la máquina imprime el vuelto solo si recibe los pagos por lo
+// entregado. get_data_invoice marca la venta con vuelto para que el driver no
+// cierre con "1XX".
+describe("l10n_ve_pos_mf vuelto a la máquina fiscal", () => {
+    const CARD = { name: "TARJETA", code_fiscal_printer: "02", apply_igtf: false };
+
+    test("el vuelto que calcula la orden marca la venta y el pago va por lo entregado", async () => {
+        allowTranslations();
+        const { store } = makeStore();
+        const data = await store.get_data_invoice(makeOrder([[BS_CASH, 120]], { change: -20 }));
+
+        expect(data.has_change).toBe(true);
+        expect(data.payment_lines).toEqual([{ payment_method: "01", amount: 120 }]);
+    });
+
+    test("el vuelto registrado como pago negativo (orden cuadrada) también la marca", async () => {
+        allowTranslations();
+        const { store } = makeStore();
+        const data = await store.get_data_invoice(
+            makeOrder([
+                [BS_CASH, 120],
+                [CARD, -20],
+            ])
+        );
+
+        expect(data.has_change).toBe(true);
+        expect(data.payment_lines).toEqual([{ payment_method: "01", amount: 120 }]);
+    });
+
+    test("un pago exacto no la marca", async () => {
+        allowTranslations();
+        const { store } = makeStore();
+        const data = await store.get_data_invoice(
+            makeOrder([
+                [BS_CASH, 40],
+                [CARD, 60],
+            ])
+        );
+
+        expect(data.has_change).toBe(false);
+    });
+
+    test("una nota de crédito no la marca aunque traiga un pago negativo y vuelto", async () => {
+        allowTranslations();
+        const { store } = makeStore();
+        store._mfGetAffectedOrderData = async () => ({
+            mf_invoice_number: "00000700",
+            fiscal_machine: "Z1A",
+            date_order: "2026-12-21 10:00:00",
+        });
+        const refund = makeOrder(
+            [
+                [BS_CASH, -120],
+                [CARD, 20],
+            ],
+            { totalDue: -100, change: 20 }
+        );
+        refund.lines[0].qty = -1;
+
+        const data = await store.get_data_invoice(refund);
+
+        expect(data.type).toBe("out_refund");
+        expect(data.has_change).toBe(false);
+        expect(data.payment_lines).toEqual([{ payment_method: "01", amount: -120 }]);
+    });
+
+    test("la marca llega al driver", async () => {
+        allowTranslations();
+        const { store } = makeStore();
+        const order = makeOrder([[BS_CASH, 120]], { change: -20 });
+        const data = await store.get_data_invoice(order);
+
+        const driverOrder = PosStore.prototype._convertOrderForDriver.call(store, order, data);
+
+        expect(driverOrder.has_change).toBe(true);
+        expect(driverOrder.payment_lines).toEqual([{ payment_method_code: "01", amount: 120 }]);
     });
 });

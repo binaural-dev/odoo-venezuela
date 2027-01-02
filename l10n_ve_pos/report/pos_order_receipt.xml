@@ -19,6 +19,15 @@
         </xpath>
     </template>
 
+    <template id="pos_order_receipt_debit_note" inherit_id="point_of_sale.pos_order_receipt">
+        <xpath expr="//div[@name='prices']" position="before">
+            <div t-if="order.get('debit_affected_number')" class="w-100 text-center text-bold" name="debit_note">
+                NOTA DE DÉBITO<br/>
+                Afecta a Factura Nro: <t t-out="order['debit_affected_number']"/>
+            </div>
+        </xpath>
+    </template>
+
     <template id="pos_orderline_receipt_foreign" inherit_id="point_of_sale.pos_orderline_receipt">
         <xpath expr="//td[@name='price_subtotal_incl']" position="inside">
             <t t-if="line.get('foreign_price_subtotal_incl')" t-out="' / ' + line['foreign_price_subtotal_incl']"/>

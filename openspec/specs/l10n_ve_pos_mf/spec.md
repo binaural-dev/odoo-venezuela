@@ -8,7 +8,7 @@ Integra las impresoras fiscales TFHKA con el Punto de Venta vía Web Serial API,
 
 ### Requirement: Configuración de la máquina fiscal por caja
 
-`pos.config` DEBE (MUST) exponer la configuración fiscal de la caja: `serial_machine`, `flag_21` (selección `00`/`01`/`02`/`30`, requerido, default `00`), `traditional_line`, `has_cashbox` (default `True`), `access_button_mf` (default `True`), `message_in_head`, `enable_auto_sync`, `auto_sync_interval` (default 60) y `mf_skip_invoice_pdf` (default `True`). Todos DEBEN (MUST) viajar al frontend del PdV mediante `_load_pos_data_fields`, que los agrega a la lista del core salvo que el core devuelva `[]` (que significa "todos los campos"). `pos_access_button_mf` y `message_in_head` son editables desde el bloque de ajustes de `l10n_ve_pos`.
+`pos.config` DEBE (MUST) exponer la configuración fiscal de la caja: `serial_machine`, `flag_21` (selección `00`/`01`/`02`/`30`, requerido, default `00`), `traditional_line`, `has_cashbox` (default `True`), `access_button_mf` (default `True`), `message_in_head`, `enable_auto_sync`, `auto_sync_interval` (default 60) y `mf_skip_invoice_pdf` (default `True`). Todos DEBEN (MUST) viajar al frontend del PdV mediante `_load_pos_data_fields`, que los agrega a la lista del core salvo que el core devuelva `[]` (que significa "todos los campos"). `access_button_mf` no se edita en Ajustes ni en el formulario de una caja: siempre está activo, y solo un kiosco puede apagarlo (`l10n_ve_pos_mf_self_order`), donde decide si se imprime la factura fiscal. `message_in_head` no se muestra porque nada lo usa.
 
 #### Scenario: Flag 21 configurado en la caja
 
@@ -288,7 +288,7 @@ Cuando la caja tiene `mf_skip_invoice_pdf` activo, `shouldDownloadInvoice()` DEB
 
 ### Requirement: Botón de conexión de la máquina fiscal en el PdV
 
-El PdV DEBE (MUST) mostrar el botón `FiscalPrinterButton` en el área de botones de estado de la barra superior únicamente cuando la caja tiene `access_button_mf`. Al montarse DEBE (MUST) instanciar el `TfhkaDriver` de `l10n_ve_mf_base`, exponerlo en `window.fiscalPrinter` e intentar la conexión silenciosa (sin prompt); si el navegador no soporta Web Serial el estado pasa a `error`. Al hacer click estando desconectado DEBE (MUST) solicitar el permiso de puerto (`requestPermission: true`) y, tras conectar, verificar con `getStatus()` que la impresora responde — si no responde el estado queda en `error`; al hacer click estando conectado DEBE (MUST) desconectar. Los estados expuestos son `disconnected`, `connecting`, `connected` y `error`.
+El PdV DEBE (MUST) mostrar el botón `FiscalPrinterButton` en el área de botones de estado de la barra superior de toda caja (`access_button_mf` siempre activo); solo lo ocultan los módulos de cajas sin máquina fiscal, como la digital o la operativa. Al montarse DEBE (MUST) instanciar el `TfhkaDriver` de `l10n_ve_mf_base`, exponerlo en `window.fiscalPrinter` e intentar la conexión silenciosa (sin prompt); si el navegador no soporta Web Serial el estado pasa a `error`. Al hacer click estando desconectado DEBE (MUST) solicitar el permiso de puerto (`requestPermission: true`) y, tras conectar, verificar con `getStatus()` que la impresora responde — si no responde el estado queda en `error`; al hacer click estando conectado DEBE (MUST) desconectar. Los estados expuestos son `disconnected`, `connecting`, `connected` y `error`.
 
 #### Scenario: Reconexión silenciosa al abrir el PdV
 

@@ -1,0 +1,3 @@
+- [x] Consumo alterno por cuota y registro en la conciliación parcial
+- [x] Pruebas: 2 y 3 cuotas, factura de proveedor, desconciliar, dos pagos
+- [x] Traducciones, notas de diseño y versión

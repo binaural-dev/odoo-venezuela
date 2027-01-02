@@ -593,12 +593,12 @@ class AccountRetentionLine(models.Model):
                     if not line.tariff_id.accumulated_rate:
                         # compare the type_person_id of the partner with the type_person_id of the
                         # payment concept and set the related fields.
-                        record.invoice_total = move.tax_totals["total_amount"]
-                        record.foreign_invoice_total = move.tax_totals["total_amount_foreign_currency"]
                         record.related_pay_from = line.pay_from
                         record.related_percentage_tax_base = line.percentage_tax_base
                         record.related_percentage_fees = line.tariff_id.percentage
                         record.related_amount_subtract_fees = line.tariff_id.amount_subtract
+                        record.invoice_total = move.tax_totals["total_amount"]
+                        record.foreign_invoice_total = move.tax_totals["total_amount_foreign_currency"]
                         record.foreign_currency_rate = move.foreign_rate
 
                         if not record.retention_id:
@@ -674,12 +674,12 @@ class AccountRetentionLine(models.Model):
                         selected_rate = line.tariff_id.get_accumulated_rate(total_taxable_base)
 
                         if selected_rate:
-                            record.invoice_total = record.move_id.tax_totals["total_amount"]
-                            record.foreign_invoice_total = record.move_id.tax_totals["total_amount_foreign_currency"]
                             record.related_pay_from = line.pay_from
                             record.related_percentage_tax_base = line.percentage_tax_base
-                            record.related_percentage_fees = selected_rate.percentage  
+                            record.related_percentage_fees = selected_rate.percentage
                             record.related_amount_subtract_fees = selected_rate.subtract_ut * current_ut.value
+                            record.invoice_total = record.move_id.tax_totals["total_amount"]
+                            record.foreign_invoice_total = record.move_id.tax_totals["total_amount_foreign_currency"]
                             record.foreign_currency_rate = record.move_id.foreign_rate
                         else:
                             record.related_pay_from = 0.0
@@ -795,7 +795,8 @@ class AccountRetentionLine(models.Model):
                     subtract_ut =  record.company_currency_id.round(related_amount_subtract_fees / ut_value) if ut_value else 0.0
                     final_retention_vef = (retention_ut - subtract_ut) * ut_value
 
-                    record.retention_amount = abs(final_retention_vef)
+                    # A subtrahend bigger than the calculation means nothing to withhold.
+                    record.retention_amount = max(final_retention_vef, 0.0)
                     record.foreign_retention_amount = record.company_currency_id._convert(
                         record.retention_amount,
                         record.foreign_currency_id,
@@ -822,11 +823,11 @@ class AccountRetentionLine(models.Model):
 
                 else:
 
-                    record.retention_amount = abs((
+                    record.retention_amount = max((
                         record.invoice_amount
                         * (related_percentage_tax_base / 100.0)
                         * (related_percentage_fees / 100.0)
-                    ) - related_amount_subtract_fees)
+                    ) - related_amount_subtract_fees, 0.0)
 
                 foreign_retention_amount_vef = abs(
                         (

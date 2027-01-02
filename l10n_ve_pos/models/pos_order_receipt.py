@@ -22,9 +22,11 @@ class PosOrderReceipt(models.AbstractModel):
 
     def _get_common_record_data(self):
         """The change is given back in the currency of the register, as the
-        payment lines are printed in it."""
+        payment lines are printed in it. A debit note prints the invoice it
+        affects."""
         res = super()._get_common_record_data()
         res["order"]["amount_return_currency"] = 0
+        res["order"]["debit_affected_number"] = self.debit_affected_number
         return res
 
     def _order_receipt_generate_payment_data(self):

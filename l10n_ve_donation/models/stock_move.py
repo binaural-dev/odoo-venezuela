@@ -26,6 +26,57 @@ class StockMove(models.Model):
         help="Why the goods have no reliable value.",
     )
 
+    donation_market_value = fields.Float(
+        string="Unit Market Value",
+        digits="Product Price",
+        copy=True,
+        help="Market value per unit, in the unit of measure of the line and in the currency of "
+        "the company, of the goods of a donation delivery. It is the base of the document of "
+        "the inventory withdrawal (VAT). It is proposed with the sales price of the product and "
+        "it cannot be lower than the unit cost. Once set, it only changes by hand.",
+    )
+
+    def _is_donation_delivery_line(self):
+        """The line is of an outgoing donation delivery: it carries a market value."""
+        self.ensure_one()
+        picking_type = self.picking_type_id
+        return bool(
+            self.product_id
+            and picking_type.code == "outgoing"
+            and (picking_type.is_donation_picking_type or self.picking_id.is_donation)
+        )
+
+    def _get_donation_proposed_market_value(self):
+        """Sales price of the product, in the unit of measure of the line."""
+        self.ensure_one()
+        return self.product_id.uom_id._compute_price(
+            self.product_id.lst_price, self.uom_id or self.product_id.uom_id
+        )
+
+    @api.onchange("product_id", "uom_id")
+    def _onchange_donation_market_value(self):
+        """The value is proposed when the product (or its unit) is chosen. It is
+        not a computed field: a computed one would go back to the sales price
+        every time the picking is saved and the user could not change it."""
+        for move in self:
+            if move._is_donation_delivery_line():
+                move.donation_market_value = move._get_donation_proposed_market_value()
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        moves = super().create(vals_list)
+        for move, vals in zip(moves, vals_list):
+            if not vals.get("donation_market_value") and move._is_donation_delivery_line():
+                move.donation_market_value = move._get_donation_proposed_market_value()
+        return moves
+
+    def _get_donation_unit_cost(self):
+        """Unit cost of the line, in its unit of measure and the currency of the
+        company: the cost of the product, which is the one the delivery is valued with."""
+        self.ensure_one()
+        cost = self.product_id.with_company(self.company_id).standard_price
+        return self.product_id.uom_id._compute_price(cost, self.uom_id or self.product_id.uom_id)
+
     def _is_donation_move(self):
         """The valuation entry of the move is the one of a donation: the move
         belongs to a picking created from the Donations menu (`is_donation`,

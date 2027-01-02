@@ -4087,6 +4087,9 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
                 "Error in the API response: Documento duplicado", tfhka_code="201"
             ),
         ), patch(
+            'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.get_document_state',
+            return_value={},
+        ), patch(
             'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.get_last_document_number',
             return_value=3181,
         ) as mock_last:
@@ -4116,6 +4119,9 @@ class TestAccountMoveApiCalls(ForeignRateTransactionCase):
         with patch(
             'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.emit',
             side_effect=TfhkaBusinessError("Documento duplicado", tfhka_code="201"),
+        ), patch(
+            'odoo.addons.l10n_ve_invoice_digital.services.tfhka_client.TfhkaApiClient.get_document_state',
+            return_value={},
         ):
             for last_number in ({"side_effect": UserError("sin conexion")}, {"return_value": 0}):
                 with self.subTest(last_number=last_number), patch(

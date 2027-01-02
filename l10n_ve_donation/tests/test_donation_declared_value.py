@@ -121,12 +121,15 @@ class TestDonationDeclaredValue(TestDonationReceptionCommon):
         no_value = self._new_product("No Value Product", self.categ_average, purchase_ok=False)
         picking = self._reception(
             quantity=10, price=3000.0, extra_lines=[(no_value, 2, 0.0)])
-        picking.move_ids[1].write({"donation_no_reliable_value": True, "donation_no_value_reason": "No document"})
+        no_value_move = picking.move_ids.filtered(lambda move: move.product_id == no_value)
+        no_value_move.write({"donation_no_reliable_value": True, "donation_no_value_reason": "No document"})
         self._support(picking)
         self._validate(picking)
         entry = self._entry(picking)
         self._assert_value(sum(entry.line_ids.mapped("debit")), 30000.0)
-        self.assertEqual(picking.move_ids[1].value, 0.0)
+        self.assertEqual(len(no_value_move), 1)
+        self.assertEqual(no_value_move.value, 0.0)
+        self._assert_value((picking.move_ids - no_value_move).value, 30000.0)
 
     def test_11_two_lines_of_the_same_product_keep_their_own_value(self):
         picking = self._reception(quantity=4, price=3000.0, extra_lines=[(self.product_average, 6, 2000.0)])

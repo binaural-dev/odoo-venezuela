@@ -38,18 +38,11 @@ msgstr "Un documento fiscal emitido necesita su número fiscal."
 
 #. module: l10n_ve_pos_mf
 #: model:ir.model.fields,field_description:l10n_ve_pos_mf.field_pos_config__access_button_mf
-#: model:ir.model.fields,field_description:l10n_ve_pos_mf.field_res_config_settings__pos_access_button_mf
 msgid "Access Button Mf"
 msgstr "Mostrar Reportes Fiscales"
 
 #. module: l10n_ve_pos_mf
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.view_res_config_settings_pos_mf
-msgid "Access button for MF"
-msgstr "Botón de acceso para MF"
-
-#. module: l10n_ve_pos_mf
 #: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.l10n_ve_pos_mf_res_config_settings_view_form_inherit_pos_iot
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.view_res_config_settings_pos_mf
 msgid "Barcode Scanners/Card Readers"
 msgstr "Escáneres de código de barras/Lectores de tarjetas"
 
@@ -104,11 +97,6 @@ msgid "Confirm"
 msgstr "Confirmar"
 
 #. module: l10n_ve_pos_mf
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.view_res_config_settings_pos_mf
-msgid "Connect devices using an IoT Box"
-msgstr "Conectar dispositivos usando una IoT Box"
-
-#. module: l10n_ve_pos_mf
 #: model:ir.model.fields,field_description:l10n_ve_pos_mf.field_wizard_sales_book__create_uid
 msgid "Created by"
 msgstr "Creado por"
@@ -120,7 +108,6 @@ msgstr "Creado en"
 
 #. module: l10n_ve_pos_mf
 #: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.l10n_ve_pos_mf_res_config_settings_view_form_inherit_pos_iot
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.view_res_config_settings_pos_mf
 msgid "Customer Display"
 msgstr "Pantalla del cliente"
 
@@ -141,21 +128,14 @@ msgstr "Mostrar nombre"
 
 #. module: l10n_ve_pos_mf
 #: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.l10n_ve_pos_mf_res_config_settings_view_form_inherit_pos_iot
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.view_res_config_settings_pos_mf
 msgid "Electronic Scale"
 msgstr "Balanza Electrónica"
 
 #. module: l10n_ve_pos_mf
 #: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.l10n_ve_pos_mf_res_config_settings_view_form_inherit_pos_iot
 #: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.pos_config_view_form_inherit
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.view_res_config_settings_pos_mf
 msgid "Fiscal Data Module"
 msgstr "Módulo de Datos Fiscales"
-
-#. module: l10n_ve_pos_mf
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.view_res_config_settings_pos_mf
-msgid "Fiscal Machine"
-msgstr "Máquina Fiscal"
 
 #. module: l10n_ve_pos_mf
 #. odoo-javascript
@@ -233,18 +213,7 @@ msgid "Invalid fiscal print verification result."
 msgstr "Resultado de la verificación de la impresión fiscal no válido."
 
 #. module: l10n_ve_pos_mf
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.view_res_config_settings_pos_mf
-msgid "IoT - Fiscal Machine"
-msgstr "IoT - Máquina Fiscal"
-
-#. module: l10n_ve_pos_mf
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.view_res_config_settings_pos_mf
-msgid "IoT Box"
-msgstr "Caja IoT"
-
-#. module: l10n_ve_pos_mf
 #: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.l10n_ve_pos_mf_res_config_settings_view_form_inherit_pos_iot
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.view_res_config_settings_pos_mf
 msgid "IoT Devices"
 msgstr "Dispositivos IoT"
 
@@ -297,13 +266,7 @@ msgstr "Máquina Fiscal"
 
 #. module: l10n_ve_pos_mf
 #: model:ir.model.fields,field_description:l10n_ve_pos_mf.field_pos_config__message_in_head
-#: model:ir.model.fields,field_description:l10n_ve_pos_mf.field_res_config_settings__message_in_head
 msgid "Message In Head"
-msgstr "Mensaje en el encabezado"
-
-#. module: l10n_ve_pos_mf
-#: model_terms:ir.ui.view,arch_db:l10n_ve_pos_mf.view_res_config_settings_pos_mf
-msgid "Message in head"
 msgstr "Mensaje en el encabezado"
 
 #. module: l10n_ve_pos_mf

@@ -1,6 +1,6 @@
 {
     "name": "Venezuela - Donaciones",
-    "version": "20.0.1.0.1",
+    "version": "20.0.1.0.4",
     "category": "Accounting/Accounting",
     "summary": "Venezuela - Donaciones",
     "author": "binaural-dev",

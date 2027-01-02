@@ -1477,3 +1477,141 @@ class TestForeignExchangeDiff(ForeignExchangeDiffMixin, TransactionCase):
         self.company.currency_exchange_journal_id = False
         self.company.with_context(chart_template_load=True).l10n_ve_use_foreign_exchange_diff = True
         self.assertTrue(self.company.l10n_ve_use_foreign_exchange_diff)
+
+
+@tagged("post_install", "-at_install", "l10n_ve_foreign_exchange_diff")
+class TestForeignExchangeDiffInstallments(ForeignExchangeDiffMixin, TransactionCase):
+    """A payment at the SAME rate as a document with installments consumes from the alternate
+    currency what each installment holds, so cent roundings don't create exchange entries.
+
+    At 949.2226 VEF/USD a 200 VEF invoice is worth 0.21 and its 50/50 installments 0.11 and
+    0.10, while a prorated 200 VEF payment would consume 0.10 and then 0.11.
+    """
+
+    RATE = 949.2226
+
+    def setUp(self):
+        super().setUp()
+        # Both are inactive in a database without the localization data.
+        (self.currency_vef + self.currency_usd).active = True
+
+    def _create_installments(self, amount, count, move_type="out_invoice"):
+        self._set_usd_rate(self.booking_date, self.RATE)
+        self._ensure_usd_rate(self.settlement_date, self.today)
+        percent = 100.0 / count
+        term = self.env["account.payment.term"].create({
+            "name": "%s installments" % count,
+            "line_ids": [
+                (0, 0, {
+                    "value": "percent",
+                    "value_amount": percent if i < count - 1 else 100.0 - round(percent, 6) * (count - 1),
+                    "nb_days": i * 30,
+                })
+                for i in range(count)
+            ],
+        })
+        vals = {
+            "move_type": move_type,
+            "partner_id": self.partner.id,
+            "currency_id": self.currency_vef.id,
+            "invoice_date": self.booking_date,
+            "invoice_date_display": self.booking_date,
+            "date": self.booking_date,
+            "invoice_payment_term_id": term.id,
+            "invoice_line_ids": [(0, 0, {
+                "product_id": self.product.id,
+                "price_unit": amount,
+                "tax_ids": [(6, 0, self.zero_tax.ids if move_type == "out_invoice" else [])],
+            })],
+        }
+        if move_type == "in_invoice":
+            vals["invoice_line_ids"][0][2]["tax_ids"] = [(6, 0, self.env["account.tax"].create({
+                "name": "IVA 0% purchase", "amount": 0, "amount_type": "percent", "type_tax_use": "purchase",
+            }).ids)]
+        move = self.env["account.move"].create(vals)
+        move.with_context(move_action_post_alert=True).action_post()
+        return move
+
+    def _term_lines(self, move):
+        return move.line_ids.filtered(lambda l: l.display_type == "payment_term").sorted("date_maturity")
+
+    def _pay(self, move, amount):
+        inbound = move.move_type == "out_invoice"
+        payment = self.env["account.payment"].create({
+            "amount": amount,
+            "date": self.booking_date,
+            "currency_id": self.currency_vef.id,
+            "payment_type": "inbound" if inbound else "outbound",
+            "partner_type": "customer" if inbound else "supplier",
+            "partner_id": self.partner.id,
+            "journal_id": self.bank_journal.id,
+        })
+        payment.action_post()
+        account_type = self._term_lines(move).account_id.account_type
+        return payment.move_id.line_ids.filtered(lambda l: l.account_type == account_type)
+
+    def _alt_entries(self, move):
+        return self.env["account.move"].search([
+            ("l10n_ve_exchange_foreign_source_move_id", "=", move.id),
+            ("reversal_move_ids", "=", False),
+        ])
+
+    def _alt_balance(self, move, payment_lines):
+        """Alternate balance left on the document's receivable/payable: 0 once settled."""
+        lines = self._term_lines(move) + payment_lines + self._alt_entries(move).line_ids.filtered(
+            lambda l: l.account_id == self._term_lines(move).account_id
+        )
+        return round(sum(lines.mapped("foreign_debit")) - sum(lines.mapped("foreign_credit")), 2)
+
+    def _assert_settled_without_entries(self, move, payment_line):
+        self.assertEqual(move.amount_residual, 0.0)
+        self.assertIn(move.payment_state, ("paid", "in_payment"))
+        self.assertFalse(self._alt_entries(move))
+        self.assertEqual(self._alt_balance(move, payment_line), 0.0)
+
+    def test_one_payment_follows_two_installments(self):
+        move = self._create_installments(200.0, 2)
+        self.assertEqual(self._term_lines(move).mapped("foreign_debit"), [0.11, 0.10])
+        payment_line = self._pay(move, 200.0)
+
+        (self._term_lines(move) + payment_line).reconcile()
+
+        self._assert_settled_without_entries(move, payment_line)
+
+    def test_one_payment_follows_three_installments(self):
+        move = self._create_installments(300.0, 3)
+        payment_line = self._pay(move, 300.0)
+
+        (self._term_lines(move) + payment_line).reconcile()
+
+        self._assert_settled_without_entries(move, payment_line)
+
+    def test_vendor_bill_installments(self):
+        move = self._create_installments(200.0, 2, move_type="in_invoice")
+        payment_line = self._pay(move, 200.0)
+
+        (self._term_lines(move) + payment_line).reconcile()
+
+        self._assert_settled_without_entries(move, payment_line)
+
+    def test_unreconciling_either_installment_and_reconciling_again(self):
+        move = self._create_installments(200.0, 2)
+        payment_line = self._pay(move, 200.0)
+        (self._term_lines(move) + payment_line).reconcile()
+
+        for index in (0, 1):
+            self._term_lines(move)[index].matched_credit_ids.unlink()
+            (self._term_lines(move)[index] + payment_line).reconcile()
+
+            self._assert_settled_without_entries(move, payment_line)
+
+    def test_two_separate_payments_keep_their_real_difference(self):
+        """Each 100 VEF payment is worth 0.11, so 0.22 really settles a 0.21 invoice."""
+        move = self._create_installments(200.0, 2)
+        first, second = self._pay(move, 100.0), self._pay(move, 100.0)
+
+        (self._term_lines(move) + first).reconcile()
+        (self._term_lines(move).filtered(lambda l: not l.reconciled) + second).reconcile()
+
+        self.assertEqual(len(self._alt_entries(move)), 1)
+        self.assertEqual(self._alt_balance(move, first + second), 0.0)

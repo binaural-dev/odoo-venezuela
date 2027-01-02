@@ -7,7 +7,7 @@
     "author": "binaural-dev",
     "website": "https://binauraldev.com/",
     "category": "Technical",
-    "version": "20.0.1.0.9",
+    "version": "20.0.1.0.10",
     "depends": ["base", "web"],
     "auto_install": False,
     "pre_init_hook": "pre_init_hook",

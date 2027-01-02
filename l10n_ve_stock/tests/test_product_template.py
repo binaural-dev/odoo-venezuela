@@ -1,4 +1,4 @@
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import TransactionCase, new_test_user, tagged
 from odoo.exceptions import ValidationError
 
 
@@ -120,6 +120,25 @@ class TestProductTemplateFreeQty(TransactionCase):
             "is_storable": True,
         })
         self.assertEqual(tmpl.free_qty, 0.0)
+
+    def test_quantities_readable_without_product_write_access(self):
+        tmpl = self.env["product.template"].create({
+            "name": "Free Qty Read Only",
+            "type": "consu",
+            "is_storable": True,
+        })
+        location = self.env["stock.warehouse"].search([], limit=1).lot_stock_id
+        quants = self.env["stock.quant"]
+        quants._update_available_quantity(tmpl.product_variant_id, location, 5.0)
+        quants._update_reserved_quantity(tmpl.product_variant_id, location, 2.0)
+        user = new_test_user(
+            self.env, login="free_qty_read_only", groups="stock.group_stock_user"
+        )
+        self.env.invalidate_all()
+        tmpl_as_user = tmpl.with_user(user)
+        self.assertFalse(tmpl_as_user.has_access("write"))
+        self.assertEqual(tmpl_as_user.qty_available, 5.0)
+        self.assertEqual(tmpl_as_user.free_qty, 3.0)
 
     def test_search_free_qty(self):
         domain = self.env["product.template"]._search_free_qty(">", 0)

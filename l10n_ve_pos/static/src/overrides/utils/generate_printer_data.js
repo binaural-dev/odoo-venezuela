@@ -58,6 +58,7 @@ patch(GeneratePrinterData.prototype, {
   generateReceiptData() {
     const data = super.generateReceiptData(...arguments);
     data.order.amount_return_currency = 0;
+    data.order.debit_affected_number = this.order.debit_affected_number || false;
     return data;
   },
 });
