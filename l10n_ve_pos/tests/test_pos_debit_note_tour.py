@@ -7,6 +7,14 @@ from .pos_debit_note_common import PosDebitNoteCommon
 @tagged("post_install", "-at_install", "debit_note", "nd_tour")
 class TestPosDebitNoteTour(PosDebitNoteCommon, HttpCase):
     @classmethod
+    def setUpClass(cls):
+        """The tour does not pick a seller, and ``binaural_pos_seller``, when
+        installed, requires one by default to validate the payment."""
+        super().setUpClass()
+        if "pos_seller_required" in cls.company._fields:
+            cls.company.pos_seller_required = False
+
+    @classmethod
     def _link_extra_cash_method(cls, config, method):
         """The tour opens the register, and Odoo 20 refuses to load one with
         more than one cash payment method."""
@@ -77,6 +85,18 @@ class TestPosDebitNoteTour(PosDebitNoteCommon, HttpCase):
         cash = sum(note.payment_ids.mapped("amount"))
         session = self.pos_session.with_company(self.company)
         self.assertAlmostEqual(session.bank_statement_id.balance_end, cash)
+        cash -= self._count_foreign_drawer(session, note)
         result = session.close_session_from_ui({self.combined_cash_method.id: cash})
         self.assertTrue(result["status"], result)
         self.assertEqual(session.state, "closed")
+
+    def _count_foreign_drawer(self, session, note):
+        """Count the foreign cash of ``note`` apart, as the closing popup does
+        when ``binaural_pos_close`` is installed: the register then has a drawer
+        for it. Return what is left out of the count of the main drawer."""
+        if "foreign_cash_register_difference" not in session._fields:
+            return 0.0
+        payments = note.payment_ids.filtered("is_foreign_currency")
+        session.post_closing_foreign_cash_details(sum(payments.mapped("foreign_amount")))
+        self.assertAlmostEqual(session.foreign_cash_register_difference, 0.0)
+        return sum(payments.mapped("amount"))
