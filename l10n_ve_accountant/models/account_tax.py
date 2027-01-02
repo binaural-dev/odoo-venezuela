@@ -1,5 +1,5 @@
 from odoo.tools.float_utils import float_is_zero, float_round
-from odoo import api, models, _
+from odoo import api, models, _, fields
 from odoo.exceptions import ValidationError
 from odoo.tools.misc import formatLang
 
@@ -212,6 +212,97 @@ class AccountTax(models.Model):
             return ('computation_key', base_line['computation_key'])
         taxes = base_line['tax_ids'].flatten_taxes_hierarchy()
         return ('tax_groups', tuple(sorted(set(taxes.tax_group_id.ids))))
+
+    # ── IVA incluido en el precio: base = total / (1 + tasa) ─────────────
+    # Regla de la localizacion para lineas cuyos impuestos son todos
+    # porcentuales e incluidos en el precio (metodo de la maquina fiscal): la
+    # base se redondea por si sola y el impuesto es el total redondeado menos
+    # la base. El nucleo hace lo contrario (redondea el impuesto y ajusta la
+    # base). La usan los apuntes de la factura
+    # (`account.move.line._price_included_split`) y las lineas de orden de
+    # venta y compra (`_round_base_lines_tax_details`), para que la orden y su
+    # factura den la misma base e impuesto (ticket 16962).
+    def _l10n_ve_is_simple_price_included(self):
+        """True si todos estos impuestos son porcentuales, incluidos en el
+        precio y sin afectar la base de los siguientes."""
+        return bool(self) and sum(self.mapped('amount')) > -100.0 and all(
+            tax.amount_type == 'percent' and tax.price_include and not tax.include_base_amount
+            for tax in self
+        )
+
+    def _l10n_ve_price_included_split(self, raw_included, currency):
+        """(base, total con impuesto) redondeados en `currency` para un monto
+        con estos impuestos incluidos."""
+        total_rate = sum(self.mapped('amount')) / 100.0
+        return currency.round(raw_included / (1 + total_rate)), currency.round(raw_included)
+
+    def _l10n_ve_distribute_price_included_tax(self, tax_amount, currency):
+        """Reparte `tax_amount` entre estos impuestos segun su porcentaje; el
+        ultimo se lleva el resto para que la suma sea exacta."""
+        total_rate = sum(self.mapped('amount'))
+        amounts, left = [], tax_amount
+        for index, tax in enumerate(self):
+            if index == len(self) - 1:
+                amounts.append(currency.round(left))
+            else:
+                amount = currency.round(tax_amount * tax.amount / total_rate) if total_rate else 0.0
+                amounts.append(amount)
+                left -= amount
+        return amounts
+
+    def _l10n_ve_foreign_amounts(self, price_unit, quantity, discount, currency,
+                                 product=None, partner=None, is_refund=False):
+        """(subtotal, total con impuestos) en la moneda alterna de una linea
+        de factura, venta o compra, a partir de su precio alterno.
+
+        Con impuestos pasa por compute_all, asi el subtotal es la base real
+        (descuenta el impuesto si va incluido en el precio) redondeada a la
+        moneda alterna. Sin impuestos es la multiplicacion directa."""
+        price = price_unit * (1 - (discount or 0.0) / 100.0)
+        if not self:
+            amount = price * quantity
+            return amount, amount
+        res = self.compute_all(
+            price, quantity=quantity, currency=currency,
+            product=product, partner=partner, is_refund=is_refund,
+        )
+        return res["total_excluded"], res["total_included"]
+
+    _PRICE_INCLUDED_ORDER_LINE_MODELS = ('sale.order.line', 'purchase.order.line')
+
+    @api.model
+    def _round_base_lines_tax_details(self, base_lines, company, tax_lines=None):
+        super()._round_base_lines_tax_details(base_lines, company, tax_lines=tax_lines)
+        for base_line in base_lines:
+            record = base_line.get('record')
+            if isinstance(record, models.BaseModel) and record._name in self._PRICE_INCLUDED_ORDER_LINE_MODELS:
+                self._apply_price_included_order_line_split(base_line, company)
+
+    @api.model
+    def _apply_price_included_order_line_split(self, base_line, company):
+        """Aplica la regla del IVA incluido a una linea de orden ya redondeada
+        por el nucleo."""
+        tax_details = base_line['tax_details']
+        taxes_data = tax_details.get('taxes_data') or []
+        if base_line.get('manual_tax_amounts') or not taxes_data or any(
+            tax_data['is_reverse_charge'] for tax_data in taxes_data
+        ):
+            return
+        taxes = self.browse([tax_data['tax'].id for tax_data in taxes_data])
+        if not taxes._l10n_ve_is_simple_price_included():
+            return
+        for suffix, currency in (('_currency', base_line['currency_id']), ('', company.currency_id)):
+            raw_included = tax_details[f'raw_total_excluded{suffix}'] + sum(
+                tax_data[f'raw_tax_amount{suffix}'] for tax_data in taxes_data
+            )
+            base, included = taxes._l10n_ve_price_included_split(raw_included, currency)
+            tax_details[f'total_excluded{suffix}'] = base
+            tax_details[f'delta_total_excluded{suffix}'] = 0.0
+            tax_details[f'total_included{suffix}'] = included
+            amounts = taxes._l10n_ve_distribute_price_included_tax(included - base, currency)
+            for tax_data, amount in zip(taxes_data, amounts):
+                tax_data[f'base_amount{suffix}'] = base
+                tax_data[f'tax_amount{suffix}'] = amount
 
     @api.model
     def _round_tax_details_base_lines(self, base_lines, company, mode='mixed'):
@@ -794,6 +885,64 @@ class AccountTax(models.Model):
             res["discount"] = record._get_effective_discount_percent()
         return res
 
+    # ------------------------------------------------------------------
+    # Fixed taxes: the amount is always expressed in the company currency
+    # ------------------------------------------------------------------
+
+    def _eval_tax_amount_fixed_amount(self, batch, raw_base, evaluation_context):
+        # EXTENDS 'account'
+        amount = super()._eval_tax_amount_fixed_amount(batch, raw_base, evaluation_context)
+        if self.amount_type != "fixed" or amount is None:
+            return amount
+        return amount * self.env.context.get("l10n_ve_fixed_tax_rate", 1.0)
+
+    @api.model
+    def _add_tax_details_in_base_line(self, base_line, company, rounding_method=None):
+        # EXTENDS 'account'
+        # Core reads the amount of a fixed tax as expressed in the currency of
+        # the base line. Here it is always in the company currency, so it is
+        # converted with the rate of the document (ticket #17379).
+        if company.account_fiscal_country_id.code != "VE":
+            return super()._add_tax_details_in_base_line(base_line, company, rounding_method=rounding_method)
+
+        if base_line["currency_id"] == company.currency_id:
+            rate = 1.0
+        else:
+            # Alternate currency base lines give the rate explicitly, because
+            # their 'rate' is not relative to the company currency.
+            rate = (
+                base_line.get("l10n_ve_fixed_tax_rate")
+                or self.env.context.get("l10n_ve_fixed_tax_rate")
+                or base_line["rate"]
+            )
+        taxes = base_line["tax_ids"]
+        base_line["tax_ids"] = taxes.with_context(l10n_ve_fixed_tax_rate=rate)
+        try:
+            return super()._add_tax_details_in_base_line(base_line, company, rounding_method=rounding_method)
+        finally:
+            base_line["tax_ids"] = taxes
+
+    @api.model
+    def _l10n_ve_get_foreign_fixed_tax_rate(self, company, currency, rate, date):
+        """Units of alternate currency per unit of company currency, used to
+        express a fixed tax in the alternate currency.
+
+        :param company:  The company of the document.
+        :param currency: The currency of the document.
+        :param rate:     Units of `currency` per unit of company currency.
+        :param date:     The date of the alternate rate of the document.
+        """
+        foreign_currency = company.foreign_currency_id
+        if not foreign_currency:
+            return 1.0
+        if currency == foreign_currency:
+            # The document rate, which may have been set by hand.
+            return rate or 1.0
+        # Same conversion as the alternate price of the line.
+        return company.currency_id._convert(
+            1.0, foreign_currency, company, date or fields.Date.context_today(self), round=False
+        )
+
     @api.model
     def _prepare_foreign_base_line_for_taxes_computation(self, record, **kwargs):
         """ Convert any representation of a business object ('record') into a base line being a python
@@ -810,6 +959,18 @@ class AccountTax(models.Model):
         """
         def load(field, fallback, from_base_line=False):
             return self._get_base_line_field_value_from_record(record, field, kwargs, fallback, from_base_line=from_base_line)
+
+        # Sale and purchase order lines: `currency_id` and `rate` come with the
+        # values of the order currency.
+        order = getattr(record, 'order_id', None)
+        if order and 'l10n_ve_fixed_tax_rate' not in kwargs:
+            kwargs['l10n_ve_fixed_tax_rate'] = self._l10n_ve_get_foreign_fixed_tax_rate(
+                order.company_id,
+                kwargs.get('currency_id') or order.currency_id,
+                kwargs.get('rate'),
+                ('foreign_rate_date' in order._fields and order.foreign_rate_date)
+                or (order.date_order and fields.Date.context_today(order, order.date_order)),
+            )
 
         currency = (
             load('foreign_currency_id', None)

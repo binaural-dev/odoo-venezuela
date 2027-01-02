@@ -23,14 +23,20 @@ class PosPaymentMethod(models.Model):
         help="Cross journals of the foreign currencies this method accepts.",
     )
 
-    @api.constrains("journal_id", "type", "currency_setting_ids")
+    def _check_cross_move_configuration(self):
+        """Todo lo que el cruce exige a los métodos de pago. Cada validación
+        solo aplica si la compañía del método usa los cruces
+        (``res.company.pos_use_cross_moves``)."""
+        self._check_distinct_suspense_accounts()
+
+    @api.constrains("journal_id", "type", "currency_setting_ids", "company_id")
     def _check_distinct_suspense_accounts(self):
         """Los asientos de cruce de un método de efectivo mueven el dinero de su
         diario transitorio (``journal_id``) al diario de cada moneda
         (``cross_journal`` de ``pos.payment.method.currency``). Si los dos
         comparten la cuenta transitoria, el cruce queda en la misma cuenta y el
         dinero nunca pasa de un diario al otro, así que cada uno debe tener la
-        suya.
+        suya. Sin los cruces (``pos_use_cross_moves``) no se exige.
         """
         self.currency_setting_ids._check_distinct_suspense_accounts()
 

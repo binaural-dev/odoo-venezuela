@@ -14,12 +14,12 @@ class TestRetentionSequenceBranchFlow(RetentionTestCommon):
     def setUp(self):
         super().setUp()
         self.parent = self.env["res.company"].create(
-            {"name": "Matriz Flow", "vat": "J085025545"}
+            {"name": "Matriz Flow", "vat": "085025545"}
         )
         # The fixture company plays the role of the branch. Odoo forbids
         # changing the hierarchy of an existing company through the ORM, so
         # the parent link is set directly in the database (test only).
-        self.company.write({"vat": "J085025545"})
+        self.company.write({"vat": "085025545"})
         self.env.cr.execute(
             "UPDATE res_company SET parent_id = %s, parent_path = %s WHERE id = %s",
             (self.parent.id, f"{self.parent.id}/{self.company.id}/", self.company.id),

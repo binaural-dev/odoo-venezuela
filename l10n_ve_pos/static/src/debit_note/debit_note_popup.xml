@@ -1,0 +1,25 @@
+<templates xml:space="preserve">
+    <t t-name="l10n_ve_pos.DebitNotePopup">
+        <Dialog title="(this.props.initial ? 'Editar concepto de la nota de débito sobre ' : 'Nota de débito sobre ') + this.props.number" size="'md'">
+            <div class="mb-3" t-if="this.props.allowConcept and !this.props.initial">
+                <label class="me-3">
+                    <input type="radio" name="debit_note_mode" value="concept" t-model.proxy="this.state.mode" class="me-1"/>Concepto financiero
+                </label>
+                <label>
+                    <input type="radio" name="debit_note_mode" value="product" t-model.proxy="this.state.mode" class="me-1"/>Producto o servicio
+                </label>
+            </div>
+            <t t-if="this.state.mode === 'concept'">
+                <input type="text" class="form-control mb-2" placeholder="Concepto" t-model.proxy="this.state.concept"/>
+                <label class="form-label">Precio (usa el impuesto del producto del concepto)</label>
+                <input type="text" inputmode="decimal" class="form-control text-end" placeholder="0,00"
+                    t-att-value="this.formattedAmount" t-on-input="this.onAmountInput" t-on-keydown="this.moveCaretToEnd"/>
+            </t>
+            <p t-else="">Agregue los productos en la pantalla de venta.</p>
+            <t t-set-slot="footer">
+                <button class="btn btn-primary" t-att-disabled="!this.canConfirm" t-on-click="this.confirm"><t t-out="this.props.initial ? 'Guardar' : 'Confirmar'"/></button>
+                <button class="btn btn-secondary" t-on-click="this.props.close">Descartar</button>
+            </t>
+        </Dialog>
+    </t>
+</templates>

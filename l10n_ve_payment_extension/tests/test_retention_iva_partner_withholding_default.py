@@ -14,7 +14,7 @@ class TestRetentionIvaPartnerWithholdingDefault(RetentionTestCommon):
     def _post_bill_with_iva_retention(self, type_person_xmlid, taxpayer_type):
         partner = self.env["res.partner"].create({
             "name": "Proveedor %s %s" % (type_person_xmlid, taxpayer_type),
-            "vat": "J%09d" % self.env["res.partner"].search_count([]),
+            "vat": "%09d" % self.env["res.partner"].search_count([]),
             "property_account_receivable_id": self.acc_receivable.id,
             "property_account_payable_id": self.acc_payable.id,
             "type_person_id": self.env.ref(

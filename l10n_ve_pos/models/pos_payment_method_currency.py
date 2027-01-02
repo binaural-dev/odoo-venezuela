@@ -67,12 +67,14 @@ class PosPaymentMethodCurrency(models.Model):
         la cuenta transitoria de su diario a la del ``cross_journal`` de la
         moneda. Si las dos son la misma, el dinero nunca pasa de un diario al
         otro. El efectivo que se registra directo en el diario de su moneda
-        (``_get_foreign_cash_journal``) no se cruza y no se revisa.
+        (``_get_foreign_cash_journal``) no se cruza y no se revisa. Sin los
+        cruces (``res.company.pos_use_cross_moves``) tampoco.
         """
         for setting in self:
             method = setting.payment_method_id
             if (
-                not setting.cross_journal
+                not method.company_id.pos_use_cross_moves
+                or not setting.cross_journal
                 or method.type != "cash"
                 or method._get_foreign_cash_journal(setting.currency_id)
             ):

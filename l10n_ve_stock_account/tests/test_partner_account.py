@@ -111,6 +111,18 @@ class TestAccountMove(TransactionCase):
         })
         self.assertEqual(invoice.guide_number, "")
 
+    def test_compute_guide_number_ignores_pickings_without_guide(self):
+        picking_without_guide = self._create_picking_with_guide(False)
+        picking = self._create_picking_with_guide("GUIDE-001")
+        invoice = self.env["account.move"].create({
+            "move_type": "out_invoice",
+            "partner_id": self.partner.id,
+            "picking_ids": [Command.set([picking_without_guide.id])],
+        })
+        self.assertEqual(invoice.guide_number, "")
+        invoice.write({"picking_ids": [Command.set([picking_without_guide.id, picking.id])]})
+        self.assertEqual(invoice.guide_number, "GUIDE-001")
+
     def test_free_form_copy_number_starts_at_zero(self):
         invoice = self.env["account.move"].create({
             "move_type": "out_invoice",

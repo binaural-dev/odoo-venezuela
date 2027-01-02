@@ -62,6 +62,28 @@ class TestIgtfAdvanceBsInvoice(_Base):
                     self.assertFalse(exch_on_advance, "el anticipo no queda con diferencial cambiario")
                     self.assertAlmostEqual(balance, 0.0, 2, "sin diferencial en Bs. sobre la factura")
 
+    def test_03_partially_used_foreign_advance_shows_what_it_applies(self):
+        """Ticket 16464: an advance already used in part offers its booked Bs., with the same rate or another
+        one on the invoice date, and the cross takes exactly that amount."""
+        for side in ("ven", "com"):
+            for date in (self.d_invoice, self.d_pay1):
+                with self.subTest(side=side, invoice_date=date), self.env.cr.savepoint():
+                    advance = self._advance(side, "USD", self.currency_usd, self.d_invoice, 133.17)
+                    self._apply_advance(self._invoice_bs(side, 3410.94, date), advance)
+                    line = advance.move_id.line_ids.filtered(lambda l: l.account_id.is_advance_account)
+                    booked = abs(line.amount_residual)
+                    invoice = self._invoice_bs(side, 197557.71, date)
+                    widget = invoice.invoice_outstanding_credits_debits_widget_advance_payment
+                    shown = next(c["amount"] for c in widget["content"] if c["id"] == line.id)
+                    before = invoice.amount_residual
+                    self._apply_advance(invoice, advance)
+                    invoice = self.env["account.move"].browse(invoice.id)
+                    self.assertAlmostEqual(shown, booked, 2)
+                    self.assertAlmostEqual(before - invoice.amount_residual, booked, 2)
+                    line = self.env["account.move.line"].browse(line.id)
+                    self.assertAlmostEqual(line.amount_residual, 0.0, 2)
+                    self.assertAlmostEqual(line.amount_residual_currency, 0.0, 2)
+
     def test_02_purchase_exchange_entry_follows_native_date(self):
         """USD 500 advance of a past month (855,6625) to a USD vendor bill three days
         later (857,0058): the exchange entry (Bs. 671,65) carries the date the native

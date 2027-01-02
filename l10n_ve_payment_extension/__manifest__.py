@@ -7,7 +7,7 @@
     "author": "binaural-dev",
     "website": "https://binauraldev.com/",
     "category": "Accountant/Accountant",
-    "version": "20.0.1.0.5",
+    "version": "20.0.1.0.7",
     "depends": [
         "base",
         "account",

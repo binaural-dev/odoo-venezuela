@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="l10n_ve_pos.ControlButtons" t-inherit="point_of_sale.ControlButtons" t-inherit-mode="extension">
+        <!-- Con nota de débito el mismo acceso sirve para las dos: ambas parten
+             de una orden pagada. El core no trae un botón de reembolso aquí:
+             sin nota de débito se entra por el botón de órdenes de la barra. -->
+        <xpath expr="//div[hasclass('control-buttons-modal')]/t[@t-if='this.pos.accessRight.canCancelOrder']" position="before">
+            <t t-if="this.debitNoteEnabled and this.pos.accessRight.canAccessButton" t-call="point_of_sale.controlButton"
+                icon="'undo'"
+                btnText.translate="Reembolso / Nota de débito"
+                btnClasses="'l10n_ve_refund_debit_button btn-secondary '"
+                onClick="() => this.pos.openFinalizedOrders()">
+            </t>
+        </xpath>
+    </t>
+</templates>

@@ -64,7 +64,7 @@
                         </td>
                         <td class="w-50 pb-0 my-0 pt-1">
                             <span class="fw-bold">Motivo de traslado:</span>
-                            <span t-out="o.transfer_reason_id.name or ''" />
+                            <span t-out="(o.transfer_reason_id.name or '') + ((': %s' % o.other_causes_transfer_reason) if o.transfer_reason_id.code == 'other_causes' and o.other_causes_transfer_reason else '')" />
                         </td>
                     </tr>
                     <tr>
@@ -125,7 +125,7 @@
                     <t t-if="o.partner_id">
                         <tr>
                             <td class="w-50 pb-0 my-0 pt-1">
-                                <span class="fw-bold">Cliente:</span>
+                                <span class="fw-bold" t-out="'Proveedor:' if o.is_return and o.operation_code == 'outgoing' else 'Cliente:'" />
                                 <span t-out="o.partner_id._get_main_partner().name" />
                             </td>
                             <td class="w-50 pb-0 my-0 pt-1">

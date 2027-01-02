@@ -29,6 +29,25 @@ exactamente, no una aproximación de punto flotante.
 Cubierto por `test_foreign_exposure_at_residual_is_exact_at_both_extremes` y
 `test_three_uneven_partials_sum_exactly_to_the_line_fixed_foreign_amount`.
 
+## § La línea abierta sigue a la cuota que se cierra (ticket 17306)
+
+Cada cuota lleva su monto alterno ya redondeado (200 VEF a 949,2226 = 0,21 -> 0,11 y 0,10),
+mientras el pago se consumía a prorrata (0,10 y luego 0,11). Cada partial generaba un asiento
+de ±0,01 y los dos se anulaban entre sí.
+
+`_l10n_ve_settled_foreign_amounts`: la línea que se cierra consume todo lo que le queda; la que
+sigue abierta consume su prorrata, salvo que el partial cierre una línea de un documento
+(factura, nota) a la MISMA tasa, sin ninguna línea en la moneda alterna y con diferencia de a lo
+sumo una unidad de redondeo: entonces consume lo mismo que la cuota.
+
+Lo consumido por cada lado se guarda en el partial (`l10n_ve_debit/credit_foreign_consumed`), así
+se deshace al desconciliar. El "restante" de una línea es su monto fijo menos lo guardado; si los
+partials con registro no explican todo lo aplicado (datos anteriores, camino combinado con el
+asiento nativo), se usa la prorrata de `_foreign_exposure_at_residual`, que sigue siendo pura.
+
+Límite conocido: el residual alterno de una línea parcialmente aplicada en reportes sigue siendo
+a prorrata (puede verse un céntimo distinto hasta que se cierre).
+
 ## § Exclusión: factura ya denominada en la moneda alterna
 
 `_alt_exchange_diff_currency(rate_source)` retorna `False` (sin intentar

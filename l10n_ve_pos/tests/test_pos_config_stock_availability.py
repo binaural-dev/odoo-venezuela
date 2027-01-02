@@ -76,9 +76,9 @@ class TestPosConfigStockAvailability(TransactionCase):
         # A virtual record is enough (no journals/payment methods needed). It
         # is built right before the call: its values only live in the cache,
         # which creating other records may invalidate.
+        self.company.pos_amount_to_zero = amount_to_zero
         config = self.env["pos.config"].new(
             {
-                "amount_to_zero": amount_to_zero,
                 "company_id": self.company.id,
                 "picking_type_id": self.warehouse.pos_type_id.id,
             }
@@ -163,8 +163,9 @@ class TestPosConfigStockAvailability(TransactionCase):
 
     def test_without_source_location(self):
         self._set_on_hand(self.product, 1)
+        self.company.pos_amount_to_zero = True
         config = self.env["pos.config"].new(
-            {"amount_to_zero": True, "company_id": self.company.id, "picking_type_id": False}
+            {"company_id": self.company.id, "picking_type_id": False}
         )
         self.assertFalse(config.picking_type_id.default_location_src_id)
         self.assertEqual(config.check_stock_availability({self.product.id: 7}), [])

@@ -718,6 +718,31 @@ class AccountMoveInh(models.Model):
             last["amount"] = sign * company_currency.round(total - others)
         return payment_lines
 
+    def _mf_foreign_unit_valued(self):
+        """Customer invoice or credit note printed on a fiscal machine by a
+        company whose alternate currency is Bs (e.g. a company in USD): its
+        entry in Bs is valued as the machine prints it. A document already in
+        Bs needs no conversion, and the ones created by the POS keep the
+        amounts of the POS."""
+        self.ensure_one()
+        vef = self.env.ref("base.VEF")
+        return (
+            self.move_type in ("out_invoice", "out_refund")
+            and self.company_id.invoice_print_type == "fiscal"
+            and self.company_id.currency_id != vef
+            and self.company_id.foreign_currency_id == vef
+            and self.currency_id != vef
+            and not ("pos_order_ids" in self._fields and self.sudo().pos_order_ids)
+        )
+
+    def _prepare_product_foreign_base_line_for_taxes_computation(self, product_line):
+        """The tax in Bs comes from the unit price the fiscal machine prints."""
+        base_line = super()._prepare_product_foreign_base_line_for_taxes_computation(product_line)
+        if self._mf_foreign_unit_valued():
+            base_line["price_unit"] = product_line._mf_foreign_unit_price()
+            base_line["discount"] = 0.0
+        return base_line
+
     @api.model
     def _mf_is_foreign_payment_code(self, code):
         """Código de pago en divisas (20-24): la máquina le cobra IGTF. Se lee
@@ -841,7 +866,9 @@ class AccountMoveInh(models.Model):
             price_vef = line.price_unit
             if self.company_id.currency_id.id != vef_id:
                 price_vef = line.foreign_price
-            if line.discount:
+            if self._mf_foreign_unit_valued():
+                price_vef = line._mf_foreign_unit_price()
+            elif line.discount:
                 price_vef = price_vef * (1 - line.discount / 100.0)
             invoice_lines.append(
                 {

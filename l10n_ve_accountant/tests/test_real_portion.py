@@ -3,7 +3,6 @@ from datetime import timedelta
 
 from odoo.tests import TransactionCase, tagged
 from odoo import fields, Command
-from odoo.tools import float_round
 
 _logger = logging.getLogger(__name__)
 
@@ -1942,29 +1941,18 @@ class TestRealPortion(TransactionCase):
     # que verifica.
     # ═══════════════════════════════════════════════════════════════
 
-    def test_29_foreign_price_keeps_field_precision(self):
-        """foreign_price debe redondearse a la precision del campo
-           ("Foreign Product Price", configurable) y no a los decimales de la
-           moneda destino.
+    def test_29_foreign_price_does_not_depend_on_field_precision(self):
+        """foreign_price guarda la conversion completa, igual que price_unit
+           en Odoo 19: "Foreign Product Price" solo fija los decimales que se
+           muestran (min_display_digits), no lo que se guarda (ticket 16962).
 
-           REVERSION: si se quita el round=False + float_round y se deja que
-           _convert() redondee por defecto, un precio unitario pequeno se
-           pierde: 0,0567 VEF / 50 = 0,001134 USD se guardaria como 0,00, y
-           foreign_subtotal (= foreign_price x cantidad) arrastraria ese cero
-           multiplicado por la cantidad.
+           REVERSION: si se vuelve a redondear a "Foreign Product Price", con
+           la precision en 2 el precio 9.520,00 VEF / 849,564 = 11,20574... USD
+           se guarda como 11,21 y foreign_subtotal (= foreign_price x 1.000)
+           sale 11.210,00 en vez de 11.205,75.
         """
-        self._set_usd_rate(50.0)
-        # Otros módulos instalados (p. ej. l10n_ve_pos_mf) las fijan en 2, y con
-        # "Product Price" en 2 hay módulos que guardan 0,0567 como 0,06.
-        self.env.ref("l10n_ve_accountant.alternative_price_product").digits = 6
-        self.env.ref("product.decimal_price").digits = 6
-        precision = self.env["decimal.precision"].precision_get(
-            "Foreign Product Price"
-        )
-        self.assertGreater(
-            precision, 2,
-            "El test asume que Foreign Product Price tiene mas de 2 decimales"
-        )
+        self._set_usd_rate(849.564)
+        self.env.ref("l10n_ve_accountant.alternative_price_product").digits = 2
 
         invoice = self.env["account.move"].create({
             "move_type": "out_invoice",
@@ -1976,8 +1964,8 @@ class TestRealPortion(TransactionCase):
             "invoice_line_ids": [
                 Command.create({
                     "product_id": self.product.id,
-                    "quantity": 10000.0,
-                    "price_unit": 0.0567,
+                    "quantity": 1000.0,
+                    "price_unit": 9520.0,
                     "account_id": self.acc_inc.id,
                     "tax_ids": [(5, 0, 0)],
                 }),
@@ -1985,22 +1973,116 @@ class TestRealPortion(TransactionCase):
         })
 
         line = invoice.invoice_line_ids
-        # El esperado se calcula con la precision configurada, no con un
-        # numero fijo de decimales: "Foreign Product Price" es editable.
-        expected = float_round(0.0567 / 50.0, precision_digits=precision)
         self.assertAlmostEqual(
-            line.foreign_price, expected, places=precision,
-            msg=f"foreign_price perdio precision: {line.foreign_price} "
-                f"(esperado {expected}). Con el redondeo de la moneda seria 0.00"
+            line.foreign_price, 9520.0 / 849.564, places=10,
+            msg=f"foreign_price se redondeo a la precision: {line.foreign_price}"
         )
-        self.assertNotEqual(
-            line.foreign_price, 0.0,
-            "Un precio unitario pequeno no debe colapsar a cero"
-        )
-        # Y el subtotal no se va a cero por culpa del redondeo del unitario
         self.assertAlmostEqual(
-            line.foreign_subtotal, 11.34, places=2,
-            msg=f"foreign_subtotal = {line.foreign_subtotal}, esperado 11.34"
+            line.foreign_subtotal, 11205.75, places=2,
+            msg=f"foreign_subtotal = {line.foreign_subtotal}, esperado 11205.75 "
+                "(con el precio redondeado a 11,21 seria 11210.00)"
+        )
+
+    def test_29b_usd_invoice_foreign_amounts_are_its_amount_currency(self):
+        """En una factura en la moneda alterna, los montos alternos de todas
+           las lineas son su propio amount_currency (ticket 16962).
+
+           REVERSION: si la linea de impuesto toma el foreign_balance que
+           recalcula _sync_tax_lines, con el USD a 4 decimales el IVA alterno
+           sale 66.729,3207 y el de la factura 66.729,3206, y la cuenta por
+           cobrar alterna 483.787,5750 contra 483.787,5749.
+        """
+        self.currency_usd.rounding = 0.0001
+        self._set_usd_rate(36.5432)
+        invoice = self.env["account.move"].create({
+            "move_type": "out_invoice",
+            "partner_id": self.partner.id,
+            "journal_id": self.sale_journal.id,
+            "currency_id": self.currency_usd.id,
+            "date": fields.Date.today(),
+            "invoice_date": fields.Date.today(),
+            "invoice_line_ids": [
+                Command.create({
+                    "product_id": self.product.id,
+                    "quantity": 12345.0,
+                    "price_unit": 1234.56 / 36.5432,
+                    "account_id": self.acc_inc.id,
+                    "tax_ids": [(6, 0, self.tax_16.ids)],
+                }),
+            ],
+        })
+        invoice.action_post()
+        for line in invoice.line_ids:
+            self.assertAlmostEqual(
+                line.foreign_debit - line.foreign_credit, line.amount_currency, places=4,
+                msg=f"Linea {line.display_type}: alterno "
+                    f"{line.foreign_debit - line.foreign_credit} distinto de su "
+                    f"amount_currency {line.amount_currency}"
+            )
+
+    def test_29c_foreign_price_without_foreign_currency_nor_journal(self):
+        """Without an alternate currency foreign_price is 0 and the currency of
+        the line is not read: on an unsaved invoice it comes from the sales
+        journal, and a company without one raised an error (ticket 16962)."""
+        company = self.env["res.company"].create({
+            "name": "No alternate currency",
+            "currency_id": self.currency_usd.id,
+            "foreign_currency_id": False,
+        })
+        self.assertFalse(self.env["account.journal"].search(
+            [("company_id", "=", company.id), ("type", "=", "sale")]
+        ))
+        move = self.env["account.move"].new({
+            "move_type": "out_invoice",
+            "company_id": company.id,
+            "partner_id": self.partner.id,
+            "invoice_line_ids": [Command.create({
+                "name": "Line",
+                "quantity": 1.0,
+                "price_unit": 100.0,
+                "tax_ids": [Command.set([])],
+            })],
+        })
+        self.assertEqual(move.invoice_line_ids.foreign_price, 0.0)
+
+    def test_29d_duplicate_recomputes_foreign_price_and_credit_note_keeps_it(self):
+        """An invoice created before ticket 16962 has its alternate price
+        rounded. Its duplicate computes it again; its credit note keeps it, so
+        both cancel out in the alternate currency."""
+        self._set_usd_rate(849.564)
+        invoice = self.env["account.move"].create({
+            "move_type": "out_invoice",
+            "partner_id": self.partner.id,
+            "journal_id": self.sale_journal.id,
+            "currency_id": self.currency_vef.id,
+            "date": fields.Date.today(),
+            "invoice_date": fields.Date.today(),
+            "invoice_line_ids": [
+                Command.create({
+                    "product_id": self.product.id,
+                    "quantity": 1000.0,
+                    "price_unit": 9520.0,
+                    "account_id": self.acc_inc.id,
+                    "tax_ids": [Command.set(self.tax_16.ids)],
+                }),
+            ],
+        })
+        invoice.invoice_line_ids.foreign_price = 11.21
+        invoice.with_context(move_action_post_alert=True).action_post()
+
+        duplicate = invoice.copy()
+        duplicate.with_context(move_action_post_alert=True).action_post()
+        self.assertAlmostEqual(
+            duplicate.invoice_line_ids.foreign_price, 9520.0 / 849.564, places=10
+        )
+        receivable = duplicate.line_ids.filtered(lambda l: l.display_type == "payment_term")
+        self.assertAlmostEqual(sum(receivable.mapped("foreign_balance")), 12998.67, places=2)
+
+        credit_note = invoice._reverse_moves([{"invoice_date": invoice.invoice_date}])
+        self.assertAlmostEqual(credit_note.invoice_line_ids.foreign_price, 11.21, places=10)
+        self.assertAlmostEqual(
+            credit_note.invoice_line_ids.foreign_subtotal,
+            invoice.invoice_line_ids.foreign_subtotal, places=2,
         )
 
     def test_30_foreign_subtotal_with_price_included_tax(self):
@@ -2473,6 +2555,212 @@ class TestRealPortion(TransactionCase):
             totals['price_unit'] * totals['quantity'] - totals['discount_amount'],
             totals['subtotal'], places=2,
         )
+
+    # ── Discount allocation account (ticket 17201) ──────────────
+
+    # Rate 947.4028 Bs/USD. Expected values of a sale invoice, per line:
+    # (balance in Bs, amount in USD). The discount lines are a +/- pair.
+    DISCOUNT_ALLOCATION_CASES = [
+        ((8.0, 36.197805, 10.0), {
+            'product': (-246912.12, -260.62),
+            'tax': (-39505.94, -41.70),
+            'discount': (27436.79, 28.96),
+            'payment_term': (286418.06, 302.32),
+        }),
+        ((7.0, 12.3456, 3.33), {
+            'product': (-79146.03, -83.54),
+            'tax': (-12663.36, -13.37),
+            'discount': (2728.52, 2.88),
+            'payment_term': (91809.39, 96.91),
+        }),
+        ((1234.0, 36.197805, 25.0), {
+            'product': (-31739007.52, -33501.07),
+            'tax': (-5078241.20, -5360.17),
+            'discount': (10579666.02, 11167.02),
+            'payment_term': (36817248.72, 38861.24),
+        }),
+    ]
+
+    def _discount_allocation_invoice(self, move_type, qty, price, discount):
+        return self.env["account.move"].create({
+            "move_type": move_type,
+            "partner_id": self.partner.id,
+            "journal_id": self.sale_journal.id,
+            "currency_id": self.currency_usd.id,
+            "date": fields.Date.today(),
+            "invoice_date": fields.Date.today(),
+            "invoice_line_ids": [
+                Command.create({
+                    "product_id": self.product.id,
+                    "quantity": qty,
+                    "price_unit": price,
+                    "discount": discount,
+                    "account_id": self.acc_inc.id,
+                    "tax_ids": [Command.set(self.tax_16.ids)],
+                }),
+            ],
+        })
+
+    def _assert_discount_allocation_invoice(self, invoice, label, expected, sign=1):
+        """Every line keeps, to the cent, the balance in Bs and the amount in
+        USD of the invoice without the allocation account (`expected`, for a
+        sale invoice; `sign=-1` for credit notes and vendor bills), and its
+        alternate currency amount (USD) equals its amount in USD. The nested
+        sync that creates the discount lines before the payment term line
+        must not distribute the real portion."""
+        lines = invoice.line_ids
+        for display_type in ('product', 'tax', 'payment_term'):
+            line = lines.filtered(lambda l: l.display_type == display_type)
+            balance, amount = expected[display_type]
+            self.assertEqual(len(line), 1, f"{label}: {display_type} lines")
+            self.assertAlmostEqual(line.balance, sign * balance, places=2,
+                                   msg=f"{label}: {display_type} balance")
+            self.assertAlmostEqual(line.amount_currency, sign * amount, places=2,
+                                   msg=f"{label}: {display_type} amount_currency")
+        discount_lines = lines.filtered(lambda l: l.display_type == 'discount')
+        balance, amount = expected['discount']
+        self.assertEqual(
+            sorted(discount_lines.mapped('balance')), [-balance, balance],
+            f"{label}: discount allocation balances",
+        )
+        self.assertEqual(
+            sorted(discount_lines.mapped('amount_currency')), [-amount, amount],
+            f"{label}: discount allocation amounts",
+        )
+        self.assertAlmostEqual(
+            sum(lines.mapped('balance')), 0.0, places=2,
+            msg=f"{label}: unbalanced entry",
+        )
+        for line in lines:
+            self.assertAlmostEqual(
+                line.foreign_balance, line.amount_currency, places=2,
+                msg=f"{label}: {line.display_type} foreign balance",
+            )
+        self._assert_foreign_squares(invoice, label)
+
+    def test_34e2_usd_sale_invoice_with_discount_allocation_account(self):
+        """Ticket 17201: with the company's discount allocation account,
+        a USD invoice with a line discount was not created ('The entry is
+        not balanced') or broke the balance/amount sign constraint."""
+        self._set_usd_rate(947.4028)
+        self.company.account_discount_expense_allocation_id = self.acc_expense
+        for (qty, price, discount), expected in self.DISCOUNT_ALLOCATION_CASES:
+            with self.subTest(qty=qty, price=price, discount=discount), self.env.cr.savepoint():
+                invoice = self._discount_allocation_invoice("out_invoice", qty, price, discount)
+                self.assertEqual(invoice.amount_total, expected['payment_term'][1])
+                self._assert_discount_allocation_invoice(invoice, f"sale {discount}%", expected)
+                invoice.with_context(move_action_post_alert=True).action_post()
+                self.assertEqual(invoice.state, 'posted')
+                self._assert_discount_allocation_invoice(invoice, f"posted sale {discount}%", expected)
+
+    def test_34e3_usd_vendor_bill_with_discount_allocation_account(self):
+        """Same as test_34e2 on a vendor bill, which uses the income
+        discount allocation account."""
+        self._set_usd_rate(947.4028)
+        acc_pay = self._get_or_create('210000', 'Payable', 'liability_payable', reconcile=True)
+        acc_disc_income = self._get_or_create('410000', 'Discount income', 'income_other')
+        self.company.account_discount_income_allocation_id = acc_disc_income
+        purchase_journal = self.env["account.journal"].search(
+            [("type", "=", "purchase"), ("company_id", "=", self.company.id)], limit=1
+        ) or self.env["account.journal"].create({
+            "name": "Purchases Test", "code": "PURTST",
+            "type": "purchase", "company_id": self.company.id,
+            "default_account_id": self.acc_expense.id,
+        })
+        tax = self._create_tax("IVA 16% compras", 16.0)
+        tax.type_tax_use = 'purchase'
+        self.partner.property_account_payable_id = acc_pay
+
+        bill = self.env["account.move"].create({
+            "move_type": "in_invoice",
+            "partner_id": self.partner.id,
+            "journal_id": purchase_journal.id,
+            "currency_id": self.currency_usd.id,
+            "date": fields.Date.today(),
+            "invoice_date": fields.Date.today(),
+            "invoice_line_ids": [
+                Command.create({
+                    "product_id": self.product.id,
+                    "quantity": 8.0,
+                    "price_unit": 36.197805,
+                    "discount": 10.0,
+                    "account_id": self.acc_expense.id,
+                    "tax_ids": [Command.set(tax.ids)],
+                }),
+            ],
+        })
+        expected = self.DISCOUNT_ALLOCATION_CASES[0][1]
+        self.assertEqual(bill.amount_total, 302.32)
+        self._assert_discount_allocation_invoice(bill, "vendor bill", expected, sign=-1)
+        bill.action_post()
+        self.assertEqual(bill.state, 'posted')
+        self._assert_discount_allocation_invoice(bill, "posted vendor bill", expected, sign=-1)
+
+    def test_34e4_sale_order_invoice_with_discount_allocation_account(self):
+        """The flow reported in ticket 17201: invoicing a USD sale order
+        with a line discount from the 'Create invoice' wizard."""
+        self._set_usd_rate(947.4028)
+        self.company.account_discount_expense_allocation_id = self.acc_expense
+        self.product.invoice_policy = 'order'
+        pricelist = self.env["product.pricelist"].create({
+            "name": "USD 17201", "currency_id": self.currency_usd.id,
+        })
+        order = self.env["sale.order"].create({
+            "partner_id": self.partner.id,
+            "pricelist_id": pricelist.id,
+            "order_line": [
+                Command.create({
+                    "product_id": self.product.id,
+                    "product_uom_qty": 8.0,
+                    "price_unit": 36.197805,
+                    "discount": 10.0,
+                    "tax_ids": [Command.set(self.tax_16.ids)],
+                }),
+            ],
+        })
+        order.action_confirm()
+        self.assertEqual(order.currency_id, self.currency_usd)
+        self.env["sale.advance.payment.inv"].with_context(
+            active_model="sale.order", active_ids=order.ids,
+        ).create({"advance_payment_method": "delivered"}).create_invoices()
+
+        invoice = order.invoice_ids
+        expected = self.DISCOUNT_ALLOCATION_CASES[0][1]
+        self.assertEqual(len(invoice), 1)
+        self.assertEqual(invoice.amount_total, 302.32)
+        self._assert_discount_allocation_invoice(invoice, "sale order", expected)
+        invoice.with_context(move_action_post_alert=True).action_post()
+        self.assertEqual(invoice.state, 'posted')
+        self._assert_discount_allocation_invoice(invoice, "posted sale order", expected)
+
+    def test_34e5_usd_credit_notes_with_discount_allocation_account(self):
+        """Credit notes with the discount allocation account carry the
+        invoice's values with the opposite sign: a credit note created
+        directly and the reversal of a posted invoice."""
+        self._set_usd_rate(947.4028)
+        self.company.account_discount_expense_allocation_id = self.acc_expense
+        (qty, price, discount), expected = self.DISCOUNT_ALLOCATION_CASES[0]
+
+        refund = self._discount_allocation_invoice("out_refund", qty, price, discount)
+        self._assert_discount_allocation_invoice(refund, "credit note", expected, sign=-1)
+        refund.with_context(move_action_post_alert=True).action_post()
+        self.assertEqual(refund.state, 'posted')
+        self._assert_discount_allocation_invoice(refund, "posted credit note", expected, sign=-1)
+
+        invoice = self._discount_allocation_invoice("out_invoice", qty, price, discount)
+        invoice.with_context(move_action_post_alert=True).action_post()
+        reversal = self.env["account.move.reversal"].with_context(
+            active_model="account.move", active_ids=invoice.ids,
+        ).create({
+            "journal_id": invoice.journal_id.id,
+            "reason": "17201",
+            "date": fields.Date.today(),
+        })
+        reversed_move = self.env["account.move"].browse(reversal.refund_moves()["res_id"])
+        self._assert_discount_allocation_invoice(reversed_move, "reversal", expected, sign=-1)
+        reversed_move.with_context(move_action_post_alert=True).action_post()
+        self.assertEqual(reversed_move.state, 'posted')
+        self._assert_discount_allocation_invoice(reversed_move, "posted reversal", expected, sign=-1)
 
     def test_34f_company_currency_line_totals_eur_invoice(self):
         """Todo lo cubierto en USD (test_33/34c/34d/34e) debe sostenerse

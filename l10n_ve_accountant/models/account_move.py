@@ -619,6 +619,59 @@ class AccountMove(models.Model):
             if move.invoice_date_display and move.is_sale_document(include_receipts=True):
                 move.invoice_date = move.invoice_date_display
 
+    l10n_ve_purchase_date_follows_rate = fields.Boolean(
+        related="company_id.l10n_ve_purchase_date_follows_rate",
+    )
+    l10n_ve_can_edit_purchase_dates = fields.Boolean(
+        string="Can Edit Purchase Dates",
+        compute="_compute_l10n_ve_can_edit_purchase_dates",
+    )
+
+    @api.depends_context("uid")
+    def _compute_l10n_ve_can_edit_purchase_dates(self):
+        allowed = self.env.user.has_group("l10n_ve_accountant.group_edit_purchase_dates")
+        for move in self:
+            move.l10n_ve_can_edit_purchase_dates = allowed
+
+    def _l10n_ve_purchase_date_follows_rate(self):
+        """True when the Invoice Date (`invoice_date_display`) of this
+        purchase document must take its Rate Date (`invoice_date`): the
+        company enables "Purchase Invoice Date Follows the Rate Date"."""
+        self.ensure_one()
+        return bool(
+            self.is_purchase_document(include_receipts=True)
+            and self.company_id.l10n_ve_purchase_date_follows_rate
+        )
+
+    @api.onchange("invoice_date")
+    def _onchange_invoice_date_purchase_follows_rate(self):
+        """Vendor bills: the Invoice Date follows the Rate Date when the
+        company enables it. Only the form is affected: documents created
+        by code (other modules, integrations) keep the dates they send."""
+        for move in self:
+            if move.invoice_date and move._l10n_ve_purchase_date_follows_rate():
+                move.invoice_date_display = move.invoice_date
+
+    def _l10n_ve_manual_note_document_date(self, note_date):
+        """Invoice Date of a credit/debit note created by hand from this
+        document (`self` is the origin). With "Purchase Invoice Date
+        Follows the Rate Date" the note takes its Rate Date, which is
+        always the origin's, as long as the origin itself has both dates
+        equal (a bill posted before enabling it may not, and its note keeps
+        the wizard date so it is not blocked as earlier than the bill).
+
+        Notes created automatically by other modules pass the context
+        `l10n_ve_note_keeps_document_date` and keep the wizard date."""
+        self.ensure_one()
+        if (
+            self.invoice_date
+            and self.invoice_date == self.invoice_date_display
+            and not self.env.context.get("l10n_ve_note_keeps_document_date")
+            and self._l10n_ve_purchase_date_follows_rate()
+        ):
+            return self.invoice_date
+        return note_date
+
     def _l10n_ve_check_note_date(self, note_date):
         """A Credit/Debit Note is the same transaction as its origin, so its
         document date (`invoice_date_display`) must fall between the
@@ -1629,14 +1682,22 @@ class AccountMove(models.Model):
         """
         Add the foreign rate and foreign inverse rate to the context of the action_register_payment.
         """
-        if len(set(self.mapped("foreign_rate"))) > 1:
-            raise UserError(
-                _("You can only register payments for one foreign rate at a time.")
-            )
         res = super().action_register_payment()
         res["context"]["default_foreign_rate"] = self[0].foreign_rate
         res["context"]["default_foreign_inverse_rate"] = self[0].foreign_inverse_rate
         return res
+
+    def action_force_register_payment(self):
+        """
+        Only documents of the same foreign rate can be paid together. The check is here because
+        both buttons go through this method: the invoice form one (action_register_payment calls
+        it) and the "Pay" button of the invoice list, which calls it directly.
+        """
+        if len(set(self.mapped("foreign_rate"))) > 1:
+            raise UserError(
+                _("You can only register payments for one foreign rate at a time.")
+            )
+        return super().action_force_register_payment()
 
     
     def action_update_account_id(self):
@@ -1979,6 +2040,7 @@ class AccountMove(models.Model):
             rate=rate,
             sign=sign,
             special_mode=False if is_invoice else 'total_excluded',
+            l10n_ve_fixed_tax_rate=product_line._get_foreign_fixed_tax_rate(),
         )
 
     def _prepare_epd_foreign_base_line_for_taxes_computation(self, epd_line):
@@ -2057,6 +2119,67 @@ class AccountMove(models.Model):
         resynchronize the journal items. Extend it from other modules that
         alter the line amounts through a field of their own."""
         return ['price_unit', 'quantity', 'discount']
+
+    def _l10n_ve_get_fixed_tax_amounts(self, repartition, group_tax):
+        """Company and document currency amounts of the tax line of a fixed tax.
+
+        A fixed tax is already in company currency: on foreign currency invoices
+        its tax line takes that amount from the quantities, instead of going to
+        the document currency and back and losing cents (#17379).
+
+        :return: (balance, amount_currency), or None when it does not apply.
+        """
+        self.ensure_one()
+        company_currency = self.company_id.currency_id
+        rate = self.invoice_currency_rate
+        tax = repartition.tax_id if repartition else False
+        if (
+            not tax
+            or tax.amount_type != "fixed"
+            or self.company_id.account_fiscal_country_id.code != "VE"
+            or not self.is_invoice(include_receipts=True)
+            or self.currency_id == company_currency
+            or not rate
+        ):
+            return None
+        total = 0.0
+        for line in self.line_ids.filtered(lambda line: line.display_type == "product"):
+            if tax not in line.tax_ids and (not group_tax or group_tax not in line.tax_ids):
+                continue
+            sign = -1 if line.price_unit < 0.0 else 1
+            total += sign * line.quantity * tax.amount
+        balance = company_currency.round(total * self.direction_sign * repartition.factor_percent / 100.0)
+        return balance, self.currency_id.round(balance * rate)
+
+    def _l10n_ve_keep_fixed_tax_amounts(self, tax_results, round_mode):
+        """Set the amounts of the tax lines of the fixed taxes being synchronized.
+
+        When the existing tax lines are kept ('reapply_tax_lines'), an amount
+        typed by hand in the document currency is respected.
+        """
+        self.ensure_one()
+        pending = [
+            (values, values.get("tax_repartition_line_id"), values.get("group_tax_id"))
+            for values in tax_results["tax_lines_to_add"]
+        ] + [
+            (to_update, line.get("tax_repartition_line_id"), line.get("group_tax_id"))
+            for line, _key, to_update in tax_results["tax_lines_to_update"]
+        ]
+        for to_update, repartition, group_tax in pending:
+            if isinstance(repartition, int):
+                repartition = self.env["account.tax.repartition.line"].browse(repartition)
+            if isinstance(group_tax, int):
+                group_tax = self.env["account.tax"].browse(group_tax)
+            amounts = self._l10n_ve_get_fixed_tax_amounts(repartition, group_tax)
+            if not amounts:
+                continue
+            balance, amount_currency = amounts
+            if round_mode == "reapply_tax_lines" and self.currency_id.compare_amounts(
+                to_update.get("amount_currency", 0.0), amount_currency
+            ):
+                continue
+            to_update["balance"] = balance
+            to_update["amount_currency"] = amount_currency
 
     @contextmanager
     def _sync_tax_lines(self, container):
@@ -2317,7 +2440,7 @@ class AccountMove(models.Model):
                         return model.browse(value) if value else model
 
                     def _price_included_tax(record_id, tax, factor):
-                        if tax.amount_type != 'percent' or not tax.price_include or tax.include_base_amount:
+                        if not tax._l10n_ve_is_simple_price_included():
                             return None
                         line = self.env['account.move.line'].browse(record_id)
                         split = line._price_included_split()
@@ -2427,6 +2550,8 @@ class AccountMove(models.Model):
 
                     for to_update, rep_line_value, group_tax_value in sorted(pending, key=_sequence_key):
                         _apply_vef_first(to_update, rep_line_value, group_tax_value)
+
+            move._l10n_ve_keep_fixed_tax_amounts(tax_results, round_mode)
 
             # ── Base lines ───────────────────────────────────────────
             for base_line, to_update in tax_results['base_lines_to_update']:
@@ -2637,6 +2762,15 @@ class AccountMove(models.Model):
                 key = ('_real_portion_distributed', move.id)
                 if self.env.cr.cache.get(key):
                     continue
+                if move.is_invoice(include_receipts=True) and not any(
+                    line.display_type == 'payment_term' for line in move.line_ids
+                ):
+                    # Nested sync on an invoice still being built (e.g. the
+                    # discount allocation lines are created before the
+                    # payment term line): the whole missing payment term
+                    # would be taken as a residual. Leave it unmarked so the
+                    # sync that completes the entry distributes it.
+                    continue
                 self.env.cr.cache[key] = True
                 distributes_keys.append(key)
                 cc = move.company_currency_id
@@ -2665,6 +2799,12 @@ class AccountMove(models.Model):
                 # error (confirmed by test_23/test_24). Keep it as is.
                 continue
             correct_balance = cc.round(tax_line.amount_currency / rate)
+            fixed_amounts = move._l10n_ve_get_fixed_tax_amounts(
+                tax_line.tax_repartition_line_id, tax_line.group_tax_id
+            )
+            # Unless its amount was typed by hand.
+            if fixed_amounts and not move.currency_id.compare_amounts(tax_line.amount_currency, fixed_amounts[1]):
+                correct_balance = fixed_amounts[0]
             if not cc.is_zero(correct_balance - tax_line.balance):
                 tax_line.balance = correct_balance
 
@@ -2880,6 +3020,22 @@ class AccountMove(models.Model):
             'exchange_amount_formatted': formatLang(self.env, abs(amount), currency_obj=currency),
             'label': label,
         }
+
+    def copy_data(self, default=None):
+        """A duplicated invoice computes its own alternate price: an invoice
+        created before ticket 16962 stored it rounded. Credit and debit notes
+        keep the price of the invoice they come from."""
+        vals_list = super().copy_data(default)
+        default = default or {}
+        if default.get("reversed_entry_id") or default.get("debit_origin_id"):
+            return vals_list
+        for move, vals in zip(self, vals_list):
+            if not move.is_invoice(include_receipts=True):
+                continue
+            for command in vals.get("line_ids", []):
+                if command[0] == Command.CREATE:
+                    command[2].pop("foreign_price", None)
+        return vals_list
 
     def _reverse_moves(self, default_values_list=None, cancel=False):
         """EXTENDS core: core's reversal negates `balance`/`amount_currency`

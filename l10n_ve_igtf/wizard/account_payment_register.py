@@ -244,15 +244,14 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
         for invoice in self.get_moves():
             if self.currency_id.compare_amounts(remaining, 0.0) <= 0:
                 break
-            date_conver = self.payment_date if self.indexed_default else invoice.invoice_date
             due = abs(invoice.amount_residual)
             if invoice.currency_id != self.currency_id:
                 due = invoice.currency_id._convert(
-                    due, self.currency_id, self.company_id, date_conver)
+                    due, self.currency_id, self.company_id, self.payment_date)
             part = min(remaining, due)
             total += utils.igtf_for_principal(
                 invoice, part, self.currency_id, self.payment_date,
-                company=self.company_id, indexed_default=self.indexed_default, rounded=False,
+                company=self.company_id, rounded=False,
             )
             remaining -= part
         return self.currency_id.round(total)
@@ -280,7 +279,7 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
 
     def calculate_igtf_for_payment(self, invoice, amount_payment, payment_currency, payment_date, base=False):
         return self.env["l10n_ve_igtf.utils"].calculate_igtf_for_payment(
-            invoice, amount_payment, payment_currency, payment_date, base=base, indexed_default=self.indexed_default
+            invoice, amount_payment, payment_currency, payment_date, base=base,
         )
 
     def convert_to_company_currency(self, from_currency, amount, date):
@@ -453,9 +452,13 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
         if currency != self.currency_id.id:
             currency = self.env['res.currency'].browse(currency)
             source_amount = invoice_ids.amount_residual
-            new_val = currency._convert(
-                source_amount, self.currency_id, self.company_id, self._get_conversion_date(),
-            ) + batch_values['igtf_amount']
+            if self._l10n_ve_fixed_invoice_rate():
+                # Non-indexed Bs. payment: the Bs. of issue.
+                new_val = abs(invoice_ids.amount_residual_signed) + batch_values['igtf_amount']
+            else:
+                new_val = currency._convert(
+                    source_amount, self.currency_id, self.company_id, self._get_conversion_date(),
+                ) + batch_values['igtf_amount']
 
         payment_vals = {
             'date': self.payment_date,
@@ -519,8 +522,6 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
         ignore_gtf = self.env.context.get("ignore_igtf", False)
 
         
-        is_provider =  self.partner_type == 'supplier'
-
         due_currency_id = self.source_currency_id
         
         due_amount = due_currency_id._convert(self.source_amount_currency,self.currency_id,company=self.company_id,date=self.payment_date)
@@ -544,24 +545,23 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
                     and self.payment_difference_handling != 'reconcile' 
                     and not self.group_payment
                 ):
-                    difference = amount - due_amount
-                    
-                    move_to_reconcile_with_payment_difference = (
-                        self._create_move_to_reconcile_with_payment_difference(payment,difference,due_currency_id)
-                    )
-                    if move_to_reconcile_with_payment_difference:
-                        move_to_reconcile_with_payment_difference.action_post()
-                    
-                        if is_provider:
-                            self._reconcile_payment_provider_and_move_lines(
-                                payment, move_to_reconcile_with_payment_difference
-                            )
-                        else:
-                            self._reconcile_payment_and_move_lines(
-                                payment, move_to_reconcile_with_payment_difference
-                            )
-                        payment.write({"advanced_move_ids": [(4, move_to_reconcile_with_payment_difference.id)]})
+                    if not self._l10n_ve_defers_payment_surplus():
+                        self._l10n_ve_move_surplus_to_advance(payment, amount - due_amount, due_currency_id)
         return payments
+
+    def _l10n_ve_defers_payment_surplus(self):
+        """Hook: True when something else still has to be charged to the payment entry, so
+        the surplus is moved to the advance account afterwards."""
+        return False
+
+    def _l10n_ve_move_surplus_to_advance(self, payment, difference, due_currency_id):
+        """Create the advance entry for what the payment leaves open and reconcile both."""
+        move = self._create_move_to_reconcile_with_payment_difference(payment, difference, due_currency_id)
+        if not move:
+            return
+        move.action_post()
+        self._reconcile_payment_and_move_lines(payment, move)
+        payment.write({"advanced_move_ids": [(4, move.id)]})
 
     def _create_move_to_reconcile_with_payment_difference(self, payment, diff,due_currency_id):
         """
@@ -578,20 +578,14 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
             payment.partner_type == "customer", payment.company_id
         ).id
 
-        partner_account_id = (
-            payment.partner_id.property_account_receivable_id.id
-            if payment.partner_type == "customer"
-            else payment.partner_id.property_account_payable_id.id
-        )
-
-        reconcile = payment.move_id.line_ids.filtered(lambda line: line.account_id.id == partner_account_id)
-     
-        amount_currency = abs(reconcile.amount_residual_currency)
-        amount_bs = abs(reconcile.amount_residual)
+        # What is left open on the receivable/payable of the payment: the entry closes it, so
+        # its sign (credit with a customer, debit with a supplier) comes from that line.
+        reconcile = self._get_payment_surplus_lines(payment)
+        partner_account_id = reconcile.account_id.id
+        amount_currency = sum(reconcile.mapped("amount_residual_currency"))
+        amount_bs = sum(reconcile.mapped("amount_residual"))
         currency = payment.currency_id
-       
 
-        
         if abs(amount_currency) != 0.0:
             # An advance is created with the surplus: before creating the entry it requires the
             # advance journal and the partner's account, with a clear message (the
@@ -602,26 +596,16 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
             payment_line_ids = [
                 Command.create(
                     {
-                        "account_id": advance_account_id,
-                        "amount_currency": -amount_currency,
+                        "account_id": account_id,
+                        "amount_currency": sign * amount_currency,
+                        "balance": sign * amount_bs,
                         "payment_id_advance": payment.id,
-                        "currency_id":currency.id,
-                        "debit": amount_bs if amount_bs < 0 else 0.0,
-                        "credit": abs(amount_bs) if amount_bs > 0 else 0.0,
+                        "currency_id": currency.id,
                     },
-                ),
-                Command.create(
-                    {
-                        "account_id": partner_account_id,
-                        "amount_currency": amount_currency,
-                        "payment_id_advance": payment.id,
-                        "currency_id":currency.id,
-                        "debit": amount_bs if amount_bs > 0 else 0.0,
-                        "credit": abs(amount_bs) if amount_bs < 0 else 0.0,
-                    },
-                ),
+                )
+                for account_id, sign in ((advance_account_id, 1), (partner_account_id, -1))
             ]
-                
+
             move_to_reconcile_with_payment_difference = self.env["account.move"].create(
                 {
                     "journal_id": self.company_id.advance_payment_igtf_journal_id.id,
@@ -638,40 +622,22 @@ class AccountPaymentRegisterIgtf(models.TransientModel):
           
             return move_to_reconcile_with_payment_difference
         
+    def _get_payment_surplus_lines(self, payment):
+        """Open receivable/payable lines of the payment entry: what was paid beyond the debt."""
+        return payment.move_id.line_ids.filtered(
+            lambda line: line.account_id == payment.destination_account_id
+            and not line.account_id.is_advance_account
+            and not line.reconciled
+        )
+
     def _reconcile_payment_and_move_lines(self, payment, move):
-        """
-        Reconcile payment and move lines
+        """Reconcile the surplus of the payment with the entry that moves it to the advance
+        account, for customers and suppliers alike.
 
         Args:
             payment (account.payment): Payment object
-            move (account.move): Move object
+            move (account.move): Entry created for the surplus
         """
-        asset_receivable_lines = move.line_ids.filtered(
-            lambda x: x.account_id.account_type == "asset_receivable" and not x.reconciled and x.account_id.is_advance_account == True 
-        )
-        payment_line = payment.move_id.line_ids.filtered(
-            lambda x: x.account_id.account_type == "asset_receivable" and not x.reconciled and x.account_id.is_advance_account == True 
-        )
-        if asset_receivable_lines and payment_line:
-            payment_line_to_reconcile = self.env["account.move.line"].browse([payment_line.id])
-            payment_line_to_reconcile |= asset_receivable_lines
-            payment_line_to_reconcile.reconcile()
-
-    def _reconcile_payment_provider_and_move_lines(self, payment, move):
-        """
-        Reconcile payment and move lines from provider.
-
-        Args:
-            payment (account.payment): Payment object
-            move (account.move): Move object
-        """
-        liability_payable_lines = move.line_ids.filtered(
-            lambda x: x.account_id.account_type == "liability_payable" and not x.reconciled and x.account_id.is_advance_account == True 
-        )
-        payment_line = payment.move_id.line_ids.filtered(
-            lambda x: x.account_id.account_type == "liability_payable" and not x.reconciled and x.account_id.is_advance_account == True 
-        )
-        if liability_payable_lines and payment_line:
-            payment_line_to_reconcile = self.env["account.move.line"].browse([payment_line.id])
-            payment_line_to_reconcile |= liability_payable_lines
-            payment_line_to_reconcile.reconcile()
+        surplus_lines = self._get_payment_surplus_lines(payment)
+        move_lines = move.line_ids.filtered(lambda line: line.account_id == surplus_lines.account_id)
+        (surplus_lines | move_lines).reconcile()
