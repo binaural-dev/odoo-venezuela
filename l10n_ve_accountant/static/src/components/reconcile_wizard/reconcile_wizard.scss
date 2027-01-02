@@ -11,12 +11,22 @@
     }
 }
 
-// The verification lists up to a dozen columns: the window takes the width of the screen and the headers wrap,
-// so the rows fit without scrolling sideways.
+// The verification lists up to a dozen columns: the window takes the width of the screen and headers and cells
+// wrap instead of being cut, so every row reads whole (the date notice included) without scrolling sideways.
 .modal-dialog:has(.o_l10n_ve_reconcile_wizard) {
     max-width: 96vw;
 }
-.o_l10n_ve_reconcile_wizard .o_list_renderer .o_list_table thead th {
-    white-space: normal;
-    vertical-align: bottom;
+.o_l10n_ve_reconcile_wizard .o_list_renderer .o_list_table {
+    thead th {
+        vertical-align: bottom;
+        .text-truncate {
+            white-space: normal;
+            overflow: visible;
+        }
+    }
+    // The list truncates every cell with a rule more specific than any scoped selector.
+    tbody > tr > td.o_field_cell {
+        white-space: normal !important;
+        overflow-wrap: anywhere;
+    }
 }
