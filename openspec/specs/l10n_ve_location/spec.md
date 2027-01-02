@@ -143,6 +143,11 @@ La vista `view_form_res_partner_inherited` DEBE (MUST) ocultar (`invisible="1"`)
 - **WHEN** se abre una dirección hija, sea que la vista de `base_address_extended` se aplique antes (base nueva) o después (base actualizada desde 19) que la del módulo
 - **THEN** se ve una sola ciudad, la del módulo, entre la parroquia y la zona
 
+#### Scenario: Dirección hija con una compañía de Venezuela
+
+- **WHEN** se abre una dirección hija y el país de la compañía usa el formato de dirección estándar de Odoo, que reordena ciudad, estado y código postal
+- **THEN** el estado y el código postal se ven, y los campos conservan el orden del bloque principal
+
 ### Requirement: Data geográfica de Venezuela precargada
 
 El módulo DEBE (MUST) cargar como data 25 registros de `res.country.state` con país `base.ve` y su código (p. ej. "Distrito Capital"/DC), 334 `res.country.municipality` (cada uno con un único estado asignado vía `[(6, 0, [ref(...)])]` y `country_id` = `base.ve`) y 1319 `res.country.parish` vinculadas a su municipio. El módulo **no** carga ciudades (`res.city`): si ningún otro módulo las carga, el catálogo de ciudades de Venezuela queda vacío tras la instalación, aunque el formulario de contacto exija `city_id`.

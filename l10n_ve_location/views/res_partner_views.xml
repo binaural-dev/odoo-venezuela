@@ -50,7 +50,9 @@
 
 				<!-- Contact addresses: same order. The native fields are moved inside their own
 				     div_address (not duplicated) because other modules set attributes on them by
-				     name; the empty w-100 divs break the rows. -->
+				     name; the empty w-100 divs break the rows. The core reorders city, state_id and
+				     zip inside every div.o_address_format following the country of the company, so
+				     that class, which also sets the widths, goes on a section around div_address. -->
 				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='city']" position="replace">
 					<field name="city_id" class="o_address_state" placeholder="City" domain="[('state_id', '=', state_id)]" required="type not in ['contact']" options="{'no_quick_create': True}"/>
 					<div invisible="1">
@@ -102,6 +104,12 @@
 				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='country_id']" position="attributes">
 						<attribute name="class">o_address_zip</attribute>
 						<attribute name="required">type not in ['contact']</attribute>
+				</xpath>
+				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//div[@name='div_address']" position="attributes">
+						<attribute name="class" remove="o_address_format" separator=" "/>
+				</xpath>
+				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//div[@name='div_address']" position="replace">
+					<section class="o_address_format">$0</section>
 				</xpath>
 			</field>
 
