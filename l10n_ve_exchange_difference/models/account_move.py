@@ -1,4 +1,3 @@
-import uuid
 from datetime import date, datetime
 
 from odoo import Command, api, fields, models, _
@@ -423,12 +422,6 @@ class AccountMove(models.Model):
                 continue
             if move.name and move.name != '/':
                 continue
-            if self._l10n_ve_skip_external():
-                # Rehearsal that may be rolled back: a sequence number taken now would be lost
-                # (`nextval` is not undone). The note is numbered in the real run.
-                move.name = 'PREVIEW/%s' % uuid.uuid4().hex[:12]
-                continue
-
             is_debit_note = move.move_type in ('out_invoice', 'in_invoice')
             sequence = (
                 move.journal_id.l10n_ve_exchange_debit_note_sequence_id

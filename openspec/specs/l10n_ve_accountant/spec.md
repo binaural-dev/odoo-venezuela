@@ -1613,6 +1613,17 @@ Cuando un pago en la moneda de la compañía cubre todo lo que una factura en di
 - **AND** el sistema DEBE (MUST) dejar en cero el diferencial cambiario en la moneda de la compañía y en la de la factura
 - **AND** el sistema DEBE (MUST) publicar un asiento que solo mueve la moneda alterna, para cerrar la diferencia de 0,01 entre el monto alterno de la factura (4,00) y el del pago (3,99), aunque la moneda alterna sea la misma de la factura
 
+### Requirement: Un crédito en la moneda de la compañía se consume completo
+
+Cuando un pago o un cruce de anticipo en la moneda de la compañía es menor que lo que debe una factura en divisa, la conciliación DEBE (MUST) consumirlo por su monto exacto en la moneda de la compañía, aunque su equivalente en divisa se redondee. Todo el diferencial cambiario DEBE (MUST) quedar del lado de la factura, en un solo documento, el mismo que anuncia la conciliación.
+
+#### Scenario: Anticipo en Bs aplicado con «Histórico»
+
+- **WHEN** un anticipo de 9.000 Bs (10,12 USD a su tasa de 889,2553) se aplica con «Histórico» a una factura de 30 USD a la tasa 924,3534
+- **THEN** el anticipo queda conciliado por los 9.000 Bs, sin saldo abierto
+- **AND** el sistema DEBE (MUST) crear una sola nota de crédito de 354,46 Bs (10,12 × 924,3534 − 9.000), la misma que muestra la conciliación, desde la factura y desde Apuntes contables
+- **AND** el sistema NO DEBE (MUST NOT) crear una segunda nota por los 0,74 Bs de redondeo
+
 ### Requirement: Impuesto fijo expresado en moneda de la compañía
 
 En compañías con país fiscal Venezuela, el monto de un impuesto de tipo fijo SHALL interpretarse en la moneda de la compañía y convertirse con la tasa del documento, tanto a la moneda del documento como a la moneda alterna. La línea de impuesto en moneda de la compañía SHALL conservar el monto exacto (cantidad × monto del impuesto), salvo que el usuario haya escrito a mano el monto en la moneda del documento.

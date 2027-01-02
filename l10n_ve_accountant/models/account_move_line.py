@@ -819,6 +819,55 @@ class AccountMoveLine(models.Model):
     # Ver openspec: design-notes.md § _prepare_reconciliation_single_partial
 
     @api.model
+    def _l10n_ve_exact_company_residual(self, available, aml_values, counterpart_currency, shadowed_aml_values,
+                                        other_aml_values):
+        """A company currency credit (a payment or an advance cross in Bs, not a document) worth less than what
+        the foreign currency line owes, in both currencies, is consumed whole: core converts its residual to the foreign currency, rounds it, and converts
+        it back at the same rate, which leaves a few cents of the line open (10.12 USD x 889.2553 = 8,999.26 of
+        9,000 Bs). Core then records an exchange difference on EACH side: one entry with two lines natively, but
+        two documents when the difference is a debit/credit note, and neither matches what the reconciliation
+        announced. Converting back at the rate of the rounded residual itself consumes the exact amount, so the
+        whole difference stays on the foreign currency line."""
+        conversion = available.get(counterpart_currency)
+        line = aml_values['aml']
+        other_line = (other_aml_values or {}).get('aml')
+        company_currency = line.company_currency_id
+        remaining = aml_values['amount_residual']
+        if (
+            not conversion
+            or not other_line
+            or counterpart_currency == company_currency
+            or company_currency.is_zero(remaining)
+            or line.move_id.is_invoice(include_receipts=True)
+            or line._get_reconciliation_aml_field_value('currency_id', shadowed_aml_values) != company_currency
+            or other_line._get_reconciliation_aml_field_value('currency_id', shadowed_aml_values)
+            != counterpart_currency
+        ):
+            return
+        owed, owed_currency = other_aml_values['amount_residual'], other_aml_values['amount_residual_currency']
+        residual = abs(conversion['residual'])
+        # Covering the whole debt in Bs is ticket 17315's case, settled below at the invoice rate.
+        if (
+            company_currency.is_zero(owed)
+            or counterpart_currency.compare_amounts(residual, abs(owed_currency)) >= 0
+            or company_currency.compare_amounts(abs(remaining), abs(owed)) >= 0
+        ):
+            return
+
+        def bs_range(rate):
+            half = counterpart_currency.rounding / 2
+            return [company_currency.round(amount / rate) for amount in (residual - half, residual, residual + half)]
+
+        # Core keeps the whole line when both conversions fall within each other's rounding (same rate):
+        # only the cents it would leave open are corrected.
+        credit_range, debit_range = bs_range(conversion['rate']), bs_range(abs(owed_currency / owed))
+        credit, debit = min(credit_range[1], abs(remaining)), debit_range[1]
+        if credit_range[0] <= debit <= credit_range[2] and debit_range[0] <= credit <= debit_range[2]:
+            return
+        if company_currency.compare_amounts(credit, abs(remaining)) < 0:
+            conversion['rate'] = residual / abs(remaining)
+
+    @api.model
     def _prepare_move_line_residual_amounts(self, aml_values, counterpart_currency, shadowed_aml_values=None,
                                             other_aml_values=None):
         """EXTENDS core: a company currency payment that covers everything a
@@ -829,11 +878,16 @@ class AccountMoveLine(models.Model):
         with `round_per_line` each tax line is rounded on its own in both
         currencies. Core converts the payment at the day's rate and leaves the
         difference open although the whole debt was paid (ticket 17315).
+
+        A company currency line that the other line consumes whole is consumed
+        at its exact amount (see `_l10n_ve_exact_company_residual`).
         """
         available = super()._prepare_move_line_residual_amounts(
             aml_values, counterpart_currency, shadowed_aml_values=shadowed_aml_values,
             other_aml_values=other_aml_values,
         )
+        self._l10n_ve_exact_company_residual(available, aml_values, counterpart_currency, shadowed_aml_values,
+                                             other_aml_values)
         payment_line = aml_values['aml']
         invoice_line = (other_aml_values or {}).get('aml')
         conversion = available.get(counterpart_currency)

@@ -8,6 +8,8 @@ Todo se maneja con `Form` para correr los onchange del wizard como en la pantall
 vista pasa `l10n_ve_payment_review` en el contexto; aquí se pasa igual."""
 from datetime import timedelta
 
+from freezegun import freeze_time
+
 from odoo import Command, fields
 from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
@@ -24,6 +26,8 @@ RATE_D2, RATE_D1, RATE_TODAY = 370.0, 380.0, 390.2944
 REVIEW = {"l10n_ve_payment_review": True}
 
 
+# Midday, so the user's day and the UTC day are the same and every rate asked for exists.
+@freeze_time("2026-08-20 15:00:00")
 @tagged("l10n_ve_igtf", "-at_install", "post_install", "payment_review_88008")
 class TestPaymentRegisterReview88008(IGTFTestCommon):
 
@@ -308,7 +312,8 @@ class TestPaymentRegisterReview88008(IGTFTestCommon):
             self.env["account.lock_exception"].create({
                 "company_id": self.company.id, "user_id": self.env.user.id,
                 "lock_date_field": "fiscalyear_lock_date", "lock_date": self.d2,
-                "end_datetime": fields.Datetime.now() + timedelta(hours=1),
+                # Core checks it against the database clock, which the frozen date does not move.
+                "end_datetime": self.env.cr.now() + timedelta(hours=1),
             })
         wizard = self._open_register(invoice, journal, 1100.0 if journal == self.bank_usd_no_igtf else 1200.0,
                                      self.d1, "open")

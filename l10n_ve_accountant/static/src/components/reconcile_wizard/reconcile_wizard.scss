@@ -1,0 +1,32 @@
+// «Conciliar» from Journal Items: the headers of the exchange difference columns stand apart from the
+// amounts. Only the headers are colored: in the cells, green or red tells a gain from a loss.
+.o_l10n_ve_reconcile_wizard .o_list_renderer .o_list_table {
+    thead th[data-name^="exchange_"] {
+        background-color: var(--info-bg-subtle, #{rgba($info, 0.15)});
+        color: var(--info-text-emphasis, #{$info});
+    }
+    thead th[data-name="exchange_native_text"],
+    td.o_l10n_ve_exchange_first {
+        border-left: 2px solid $info;
+    }
+}
+
+// The verification lists up to a dozen columns: the window takes the width of the screen and headers and cells
+// wrap instead of being cut, so every row reads whole (the date notice included) without scrolling sideways.
+.modal-dialog:has(.o_l10n_ve_reconcile_wizard) {
+    max-width: 96vw;
+}
+.o_l10n_ve_reconcile_wizard .o_list_renderer .o_list_table {
+    thead th {
+        vertical-align: bottom;
+        .text-truncate {
+            white-space: normal;
+            overflow: visible;
+        }
+    }
+    // The list truncates every cell with a rule more specific than any scoped selector.
+    tbody > tr > td.o_field_cell {
+        white-space: normal !important;
+        overflow-wrap: anywhere;
+    }
+}

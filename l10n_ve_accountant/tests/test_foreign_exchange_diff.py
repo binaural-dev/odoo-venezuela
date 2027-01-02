@@ -1,6 +1,8 @@
 from datetime import timedelta
 from unittest.mock import patch
 
+from freezegun import freeze_time
+
 from lxml import etree
 
 from odoo.exceptions import UserError, ValidationError
@@ -587,12 +589,19 @@ class TestForeignExchangeDiff(ForeignExchangeDiffMixin, TransactionCase):
         # Rounds to USD's own 2-decimal precision -- correct, not a bug.
         self.assertAlmostEqual(diff_of(entry_3), self.currency_usd.round(100.0 * (1 / 40.0 - 1 / 45.0)), places=6)
 
+    @freeze_time("2026-06-20")
     def test_full_flow_foreign_invoice_multiple_partials_mixed_currencies_squares_natively_and_alternately(self):
         """USD invoice, 3 mixed-currency/date partials: all fire the native
         VEF entry, but NONE may carry an injected alternate amount (the
         invoice's own USD exposure is already fixed and exact).
         Ver openspec: design-notes.md § Exclusión: factura en moneda alterna
+
+        Today is frozen after the last installment and in its month: the
+        fiscal date of the invoice defaults to today and the exchange entries
+        follow it, so the scenario must not depend on the day it runs.
         """
+        self._set_usd_rate(self.booking_date, 40.0)
+        self._ensure_usd_rate(fields.Date.today())
         move = self._create_invoice(300.0, currency=self.currency_usd, booking_ves_per_usd=40.0)
 
         # Installment 1: 100 USD paid in USD.
@@ -616,6 +625,8 @@ class TestForeignExchangeDiff(ForeignExchangeDiffMixin, TransactionCase):
         # another rate.
         date_3 = date_2 + timedelta(days=3)
         self._set_usd_rate(date_3, 45.0)
+        # Frozen today and its month end, where the exchange entries are posted: the rate does not change.
+        self._ensure_usd_rate(fields.Date.today())
         _p3, _rl3, payment_line_3 = self._pay_invoice(
             move, amount=100.0, currency=self.currency_usd, date=date_3,
         )

@@ -1,3 +1,5 @@
+from freezegun import freeze_time
+
 from odoo import Command, fields
 from odoo.tests import Form, tagged
 
@@ -90,6 +92,7 @@ class TestExchangeNoteMixedFlow(ExchangeNoteCommon):
         self.assertTrue(self.partner.with_company(self.company).l10n_ve_exchange_allow_note)
         self.assertFalse(self.partner.with_company(other_company).l10n_ve_exchange_allow_note)
 
+    @freeze_time("2026-08-31")
     def test_retention_reconcile_excluded_from_nd_nc(self):
         """Reproduce, sin depender de `l10n_ve_payment_extension`, lo que
         `account_retention.py::_reconcile_all_payments` hace: reconciliar

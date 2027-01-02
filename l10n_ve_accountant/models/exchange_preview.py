@@ -205,8 +205,7 @@ class AccountMove(models.Model):
             finally:
                 setattr(cr, DATE_SHIFTS_ATTR, previous_shifts)
                 setattr(cr, REHEARSAL_ATTR, previous_rehearsal)
-            created = {(m.journal_id.id, m.date) for m in self.sudo().search([('id', '>', snapshot[0])])}
-            keep, info = review(result, self._l10n_ve_kept_shifts(shifts, created))
+            keep, info = review(result, self._l10n_ve_kept_shifts(shifts, self._l10n_ve_created_targets(snapshot)))
         except BaseException:
             savepoint.close(rollback=True)
             _restore_cursor_state(cr, state)
@@ -223,6 +222,18 @@ class AccountMove(models.Model):
         savepoint.close(rollback=True)
         _restore_cursor_state(cr, state)
         return False, None, info
+
+    @api.model
+    def _l10n_ve_created_since(self, snapshot):
+        """Entries created since `snapshot`."""
+        return self.sudo().search([('id', '>', snapshot[0])])
+
+    @api.model
+    def _l10n_ve_created_targets(self, snapshot, created=None):
+        """Journal and date of the entries created since `snapshot` (`created` when already searched), for
+        `_l10n_ve_kept_shifts`."""
+        created = self._l10n_ve_created_since(snapshot) if created is None else created
+        return {(m.journal_id.id, m.date) for m in created}
 
     @api.model
     def _l10n_ve_kept_shifts(self, shifts, targets):
@@ -264,6 +275,17 @@ class AccountMove(models.Model):
         return "\n".join(lines)
 
     @api.model
+    def _l10n_ve_date_shift_short(self, shifts):
+        """Why the posting date of one credit moved and where to, short enough for a list cell."""
+        reasons = [
+            (_("Locked period: posted on %(date)s", date=format_date(self.env, shift['posted']))
+             if shift['lock_dates'] else
+             _("Journal sequence: posted on %(date)s", date=format_date(self.env, shift['posted'])))
+            for shift in shifts
+        ]
+        return ", ".join(dict.fromkeys(reasons)) or False
+
+    @api.model
     def _l10n_ve_date_shift_key(self, shifts):
         return ','.join('%s:%s>%s' % (s['journal_id'], s['date'], s['posted']) for s in shifts)
 
@@ -281,9 +303,21 @@ class AccountMove(models.Model):
                 "%(kind)s of %(amount)s (%(effect)s)",
                 kind=kind,
                 amount=formatLang(self.env, abs(amount), currency_obj=currency),
-                effect=_("gain") if amount > 0 else _("loss"),
+                effect=self._l10n_ve_exchange_effect(amount),
             ))
         return _(" and ").join(parts)
+
+    @api.model
+    def _l10n_ve_exchange_effect(self, amount):
+        """«gain» or «loss» of an exchange difference (positive = gain)."""
+        return _("gain") if amount > 0 else _("loss")
+
+    @api.model
+    def _l10n_ve_exchange_amount_text(self, amount, currency):
+        """«398,98 Bs · loss»: one exchange difference amount with its effect, empty when zero."""
+        if not currency or currency.is_zero(amount):
+            return False
+        return "%s · %s" % (formatLang(self.env, abs(amount), currency_obj=currency), self._l10n_ve_exchange_effect(amount))
 
     @api.model
     def _l10n_ve_exchange_preview_summary(self, preview, company):
@@ -450,3 +484,35 @@ class AccountMoveLine(models.Model):
             'journal_id': self._get_exchange_journal(company).id,
             'company_id': company.id,
         }
+
+
+def _rehearsed_number(record, sequence):
+    """The number `record` (an `ir.sequence` or its date range) would give now, without taking it, while a
+    rehearsal that may be rolled back is running; None otherwise. Only `standard` sequences need it: their
+    `nextval` is not undone by the rollback, while a `no_gap` one is a row update the rollback undoes. Taking
+    no number marks the rehearsal so that, if it is kept, it is run again for real and the number is taken
+    then. Each call of the same rehearsal gives the next number, so later documents see the real ones."""
+    rehearsal = getattr(record.env.cr, REHEARSAL_ATTR, None)
+    if rehearsal is None or sequence.implementation != 'standard':
+        return None
+    record.env['account.move']._l10n_ve_skip_external()
+    taken = rehearsal.setdefault('sequence_numbers', {})
+    key = (record._name, record.id)
+    taken[key] = taken.get(key, -1) + 1
+    return sequence.get_next_char(record.number_next_actual + taken[key] * sequence.number_increment)
+
+
+class IrSequence(models.Model):
+    _inherit = 'ir.sequence'
+
+    def _next_do(self):
+        name = _rehearsed_number(self, self)
+        return super()._next_do() if name is None else name
+
+
+class IrSequenceDateRange(models.Model):
+    _inherit = 'ir.sequence.date_range'
+
+    def _next(self):
+        name = _rehearsed_number(self, self.sequence_id)
+        return super()._next() if name is None else name

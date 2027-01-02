@@ -309,7 +309,7 @@ class TestExchangeMode89944(ExchangeNoteCommon):
         self.assertEqual(note.journal_id, self.vendor_debit_journal,
                          "La ND de proveedor va al diario de compras «Débito», no al de la factura.")
         self.assertNotEqual(note.journal_id, bill.journal_id)
-        self.assertTrue(note.name.startswith("NDDIFP/2026/"),
+        self.assertTrue(note.name.startswith("NDDIFP/%s/" % note.date.year),
                         "La ND de proveedor se numera con la secuencia propia de diferencial: %s" % note.name)
         self._assert_closed(bill)
 
