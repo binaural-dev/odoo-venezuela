@@ -358,12 +358,15 @@ class TestDonationCreditNoteRegression(StockAccountTestCommon):
             context=dict(self.env.context, allowed_company_ids=self.company.ids),
         )
 
-        # Control: creating a Valencia-journal credit note as a Caracas user
-        # without passing `account_analytic_id` fails the subsidiary constraint.
+        # Control: a Valencia-journal credit note with the default subsidiary of
+        # a Caracas user fails the subsidiary constraint. The default is passed:
+        # `binaural_subsidiary_pos` replaces a missing one with the journal's.
+        self.assertEqual(operator_env["account.move"]._default_subsidiary_id(), caracas.id)
         with self.assertRaises(UserError), self.env.cr.savepoint():
             operator_env["account.move"].with_context(check_move_validity=False).create({
                 "move_type": "out_refund",
                 "journal_id": journal_valencia.id,
+                "account_analytic_id": caracas.id,
                 "partner_id": self.company.partner_id.id,
                 "is_donation": True,
                 "invoice_date": fields.Date.today(),

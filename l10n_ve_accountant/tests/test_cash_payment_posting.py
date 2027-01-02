@@ -31,8 +31,9 @@ class TestCashPaymentPosting(TestNonIndexedBsPayment):
         lines.payment_account_id = cash
 
     def _assert_cash_payment_posted(self, move_type, currency, in_bank=False):
-        """`in_bank`: the liquidity account is reconcilable; with the accounting app the
-        payment then waits for the bank statement, otherwise it is closed."""
+        """`in_bank`: the payment goes to a reconcilable account other than the journal's own;
+        with the accounting app it then waits for the bank statement, otherwise it is closed.
+        A closed payment is `reconciled`, except on a cash account, where it stays `paid`."""
         invoice = self._create_document(currency, amount=100000.0, move_type=move_type)
         pay_form = Form.from_action(self.env, invoice.action_register_payment())
         pay_form.journal_id = self.cash_journal
@@ -40,7 +41,8 @@ class TestCashPaymentPosting(TestNonIndexedBsPayment):
         payment = pay_form.save()._create_payments()
 
         waits = in_bank and self.env["account.move"]._get_invoice_in_payment_state() == "in_payment"
-        self.assertEqual(payment.state, "in_process" if waits else "paid")
+        stays_paid = waits or payment.outstanding_account_type == "asset_cash"
+        self.assertEqual(payment.state, "paid" if stays_paid else "reconciled")
         self.assertEqual(payment.move_id.state, "posted")
         self.assertEqual(invoice.payment_state, "in_payment" if waits else "paid")
         partner_lines = (invoice.line_ids | payment.move_id.line_ids).filtered(
@@ -63,17 +65,19 @@ class TestCashPaymentPosting(TestNonIndexedBsPayment):
     def test_every_liquidity_account(self):
         """Cash, transit (reconcilable or not) and credit card accounts, for customers and
         suppliers, in the company currency and in foreign currency: the entry is posted
-        and the invoice is applied in full."""
+        and the invoice is applied in full. `in_bank` cases keep the journal's own account
+        apart from the one of its payment methods."""
         cases = (
-            ("asset_cash", "cash", False),
-            ("asset_cash", "bank", False),
-            ("asset_current", "bank", False),
-            ("asset_current", "bank", True),
-            ("asset_current", "cash", False),
-            ("liability_credit_card", "credit", False),
+            ("asset_cash", "cash", False, False),
+            ("asset_cash", "bank", False, False),
+            ("asset_current", "bank", False, False),
+            ("asset_current", "bank", True, False),
+            ("asset_current", "bank", True, True),
+            ("asset_current", "cash", False, False),
+            ("liability_credit_card", "credit", False, False),
         )
         cash_journal = self.cash_journal
-        for number, (account_type, journal_type, reconcile) in enumerate(cases):
+        for number, (account_type, journal_type, reconcile, in_bank) in enumerate(cases):
             account = self.env["account.account"].create({
                 "name": "Liquidity %s" % number, "code": "10078%s" % number,
                 "account_type": account_type, "reconcile": reconcile,
@@ -82,7 +86,7 @@ class TestCashPaymentPosting(TestNonIndexedBsPayment):
             self.cash_journal = self.env["account.journal"].create({
                 "name": "Liquidity %s" % number, "type": journal_type, "code": "LIQ%s" % number,
                 "currency_id": self.currency_eur.id, "company_id": self.company.id,
-                "default_account_id": account.id,
+                "default_account_id": (cash_journal.default_account_id if in_bank else account).id,
             })
             lines = (self.cash_journal.inbound_payment_method_line_ids
                      | self.cash_journal.outbound_payment_method_line_ids)
@@ -90,8 +94,8 @@ class TestCashPaymentPosting(TestNonIndexedBsPayment):
             for move_type in ("out_invoice", "in_invoice"):
                 for currency in (self.company.currency_id, self.currency_usd):
                     with self.subTest(account=account_type, journal=journal_type, reconcile=reconcile,
-                                      move_type=move_type, currency=currency.name):
-                        self._assert_cash_payment_posted(move_type, currency, in_bank=reconcile)
+                                      in_bank=in_bank, move_type=move_type, currency=currency.name):
+                        self._assert_cash_payment_posted(move_type, currency, in_bank=in_bank)
         self.cash_journal = cash_journal
 
     def test_invoice_dated_on_payment_date(self):

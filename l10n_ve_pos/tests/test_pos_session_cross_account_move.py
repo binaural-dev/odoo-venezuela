@@ -25,6 +25,7 @@ from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
 from odoo.tools import SQL
 
+from .test_pos_method_merge_end_migration import _load
 from .test_pos_session_accounting_common import TestPosSessionAccountingBase
 
 
@@ -1337,6 +1338,138 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
         self.assertEqual(st_line.journal_id, self.real_bank_journal)
         self.assertTrue(st_line.is_reconciled)
         self.assertAlmostEqual(self._balance(suspense_real), 0.0, places=2)
+
+    def _upgrade_from_19(self, move, plan, **method_columns):
+        """Sube a 20.0 el cruce ``move``, hecho en 19.0 con un método propio de
+        la moneda (``split_cash_method``): sin la moneda del cruce y con los
+        diarios en el método, no en su moneda. ``plan`` son las filas
+        ``(método viejo, moneda, diario real)`` de la unión en
+        ``combined_cash_method``; ``method_columns``, lo que 19.0 guardaba en el
+        método del cruce."""
+        cr = self.env.cr
+        move.pos_cross_currency_id = False
+        self.split_cash_method.currency_setting_ids.unlink()
+        self.env.flush_all()
+        cr.execute("DROP TABLE IF EXISTS l10n_ve_pos_method_merge")
+        cr.execute(
+            """
+            CREATE TABLE l10n_ve_pos_method_merge (
+                id SERIAL PRIMARY KEY, config_id INTEGER, keeper_id INTEGER NOT NULL,
+                old_id INTEGER NOT NULL, currency_id INTEGER, cross_journal INTEGER,
+                cross_account_journal INTEGER, apply_igtf BOOLEAN DEFAULT FALSE,
+                done BOOLEAN DEFAULT FALSE
+            )
+            """
+        )
+        for method, currency, cross_journal in plan:
+            cr.execute(
+                "INSERT INTO l10n_ve_pos_method_merge "
+                "(config_id, keeper_id, old_id, currency_id, cross_journal, cross_account_journal) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (
+                    self.config.id,
+                    self.combined_cash_method.id,
+                    method.id,
+                    currency.id or None,
+                    cross_journal.id,
+                    self.cross_account_journal.id,
+                ),
+            )
+        cr.execute(
+            "ALTER TABLE pos_payment_method "
+            "ADD COLUMN IF NOT EXISTS is_foreign_currency boolean, "
+            "ADD COLUMN IF NOT EXISTS tender_currency_id integer, "
+            "ADD COLUMN IF NOT EXISTS cross_journal integer, "
+            "ADD COLUMN IF NOT EXISTS cross_account_journal integer"
+        )
+        cr.execute(
+            "UPDATE pos_payment_method SET is_foreign_currency = %s, tender_currency_id = %s, "
+            "cross_journal = %s, cross_account_journal = %s WHERE id = %s",
+            (
+                method_columns.get("is_foreign_currency", False),
+                method_columns.get("tender_currency_id"),
+                self.real_bank_journal.id,
+                self.cross_account_journal.id,
+                self.split_cash_method.id,
+            ),
+        )
+        _load("l10n_ve_pos/migrations/20.0.1.0.0/post-migrate.py", "pos_post_migrate").migrate(
+            cr, "19.0.1.38.0"
+        )
+        self.env.invalidate_all()
+
+    def _assert_one_reconciled_real_line(self, move, suspense_real):
+        st_line = self._real_statement_lines()
+        self.assertEqual(len(st_line), 1)
+        self.assertEqual(st_line.pos_cross_real_move_id, move)
+        self.assertTrue(st_line.is_reconciled)
+        self.assertAlmostEqual(self._balance(suspense_real), 0.0, places=2)
+
+    def test_draft_cross_of_19_is_posted_with_its_statement_line(self):
+        """Un cruce que subió de 19.0 en borrador pasa al método que queda, con
+        su moneda, y al publicarlo crea su línea en el diario real."""
+        move, suspense_real = self._draft_cash_cross_out()
+        self._upgrade_from_19(
+            move, [(self.split_cash_method, self.payment_currency, self.real_bank_journal)]
+        )
+        self.assertEqual(move.pos_cross_payment_method_id, self.combined_cash_method)
+        self.assertEqual(move.pos_cross_currency_id, self.payment_currency)
+
+        move.action_post()
+
+        self._assert_one_reconciled_real_line(move, suspense_real)
+
+    def test_posted_cross_of_19_gets_its_statement_line_again(self):
+        """Un cruce publicado en 19.0, pasado a borrador y publicado otra vez en
+        20.0 vuelve a tener su línea en el diario real."""
+        move, suspense_real = self._draft_cash_cross_out()
+        move.action_post()
+        self._upgrade_from_19(
+            move, [(self.split_cash_method, self.payment_currency, self.real_bank_journal)]
+        )
+        self._assert_one_reconciled_real_line(move, suspense_real)
+
+        move.button_draft()
+        self.assertFalse(self._real_statement_lines())
+        move.action_post()
+
+        self._assert_one_reconciled_real_line(move, suspense_real)
+
+    def test_cross_of_19_in_a_third_currency_keeps_its_own_journals(self):
+        """El método que cobraba en una tercera moneda se une sin moneda: su
+        cruce queda en él, con los diarios que tenía."""
+        euro = self.env.ref("base.EUR")
+        move, suspense_real = self._draft_cash_cross_out()
+        self._upgrade_from_19(
+            move,
+            [(self.split_cash_method, self.env["res.currency"], self.real_bank_journal)],
+            tender_currency_id=euro.id,
+        )
+        self.assertFalse(self.split_cash_method.active)
+        self.assertEqual(move.pos_cross_payment_method_id, self.split_cash_method)
+        self.assertEqual(move.pos_cross_currency_id, euro)
+
+        move.action_post()
+
+        self._assert_one_reconciled_real_line(move, suspense_real)
+
+    def test_cross_of_19_keeps_its_journal_when_the_merge_took_another(self):
+        """Dos métodos de la misma moneda con distinto diario real: el que queda
+        tiene el diario del otro, así que el cruce conserva el suyo."""
+        move, suspense_real = self._draft_cash_cross_out()
+        self._upgrade_from_19(
+            move,
+            [
+                (self.split_cash_method, self.payment_currency, self.real_bank_journal),
+                (self.combined_cash_method, self.payment_currency, self.bank_journal),
+            ],
+            is_foreign_currency=True,
+        )
+        self.assertEqual(move.pos_cross_payment_method_id, self.split_cash_method)
+
+        move.action_post()
+
+        self._assert_one_reconciled_real_line(move, suspense_real)
 
     def _legacy(self, move):
         """El cruce como quedaba antes de la tarea 86801: sin sesión, método ni

@@ -33,7 +33,7 @@ class ProductTemplate(models.Model):
 
     free_qty = fields.Float(
         'Free To Use Quantity', 
-        compute='_compute_free_qty', 
+        compute='_compute_quantities',
         search='_search_free_qty', 
         compute_sudo=False, 
         digits='Product Unit of Measure'
@@ -307,14 +307,6 @@ class ProductTemplate(models.Model):
                 product.quantity = quantity_available if quantity_available >= 0 else 0
                 continue
             product.quantity = product.free_qty
-
-    @api.depends('product_variant_ids.free_qty')
-    def _compute_free_qty(self):
-        for template in self:
-            free_qty = 0
-            for p in template.product_variant_ids:
-                free_qty += p.free_qty
-            template.free_qty = free_qty
 
     def _search_free_qty(self, operator, value):
         domain = [('free_qty', operator, value)]

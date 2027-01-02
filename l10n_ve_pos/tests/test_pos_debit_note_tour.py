@@ -6,6 +6,11 @@ from .pos_debit_note_common import PosDebitNoteCommon
 
 @tagged("post_install", "-at_install", "debit_note", "nd_tour")
 class TestPosDebitNoteTour(PosDebitNoteCommon, HttpCase):
+    @classmethod
+    def _link_extra_cash_method(cls, config, method):
+        """The tour opens the register, and Odoo 20 refuses to load one with
+        more than one cash payment method."""
+
     def test_debit_note_from_pos_screen(self):
         admin = self.env.ref("base.user_admin")
         admin.write(

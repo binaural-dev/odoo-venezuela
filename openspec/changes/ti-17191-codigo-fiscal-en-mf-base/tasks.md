@@ -8,6 +8,7 @@
 - [x] 2.1 `l10n_ve_pos_mf`: sin campo ni vista; se queda `_load_pos_data_fields`
 - [x] 2.2 `l10n_ve_account_mf`: sin campo; se queda `_fix_price_included_summary_from_base_lines`
 - [x] 2.3 Pre-migración `pre-10-keep_fiscal_code_field.py` en los dos módulos
+- [x] 2.4 En 20.0, la misma pre-migración en `l10n_ve_pos_mf` (20.0.1.0.9) y `l10n_ve_account_mf` (20.0.1.0.2), para las bases que ya están en 20.0, con `tests/test_migration_fiscal_code_field.py`
 
 ## 3. Verificación
 

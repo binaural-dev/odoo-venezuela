@@ -1278,6 +1278,11 @@ La compañía DEBE (MUST) tener la opción "Publicar los cruces del PdV" (`res.c
 - **WHEN** contabilidad publica el borrador con otra compañía activa
 - **THEN** la línea de extracto se crea en el `cross_journal` de la compañía del cruce, conciliada
 
+#### Scenario: Cruce que subió de 19.0
+
+- **WHEN** una base pasa de 19.0 a 20.0 con un cruce en borrador, o con uno publicado que después se pasa a borrador, y contabilidad lo publica
+- **THEN** la migración le dejó el método y la moneda que llevan al diario real que tenía en 19.0, y se crea su línea de extracto en ese diario, conciliada
+
 ### Requirement: Cruce cancelado o vuelto a borrador
 
 Cuando un cruce publicado se pasa a borrador o se cancela, el sistema DEBE (MUST) borrar las líneas de extracto que creó en el diario real, lo que deshace su conciliación. Al publicarlo otra vez DEBE (MUST) crearlas con los montos que tenga entonces. Si una de esas líneas está en un extracto validado, el cruce NO DEBE (MUST NOT) cancelarse ni pasar a borrador.

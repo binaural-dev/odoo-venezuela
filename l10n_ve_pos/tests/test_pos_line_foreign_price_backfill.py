@@ -372,12 +372,17 @@ class TestPosLineForeignPriceBackfill(PosLineForeignPriceHelpers, TestPosSession
             self.assertAlmostEqual(line.foreign_subtotal, 3650.0)
 
     def test_invoice_lines_created_without_foreign_price(self):
+        """La factura está en la moneda alterna: el IVA alterno es su importe en
+        esa moneda (ticket 16962). Con la caja en la moneda de la compañía lo
+        cubre ``TestPosLineForeignPriceCompanyCurrency``."""
         self._create_rate_of_day(40.0)
         order = self._full_order()
         invoice = order.with_context(generate_pdf=False)._generate_pos_order_invoice()
         self._assert_invoice(invoice, order)
         tax_line = invoice.line_ids.filtered(lambda l: l.display_type == "tax")
-        self.assertAlmostEqual(sum(tax_line.mapped("foreign_credit")), 584.0)
+        self.assertEqual(invoice.currency_id, self.foreign_currency)
+        self.assertAlmostEqual(sum(tax_line.mapped("amount_currency")), -16.0)
+        self.assertAlmostEqual(sum(tax_line.mapped("foreign_credit")), 16.0)
 
     def test_invoice_safety_net_for_legacy_zero_line(self):
         self._create_rate_of_day(40.0)
@@ -430,4 +435,25 @@ class TestPosLineForeignPriceBackfill(PosLineForeignPriceHelpers, TestPosSession
         self.assertEqual(len(product_lines), 2)
         for line in product_lines:
             self.assertAlmostEqual(line.foreign_price, 100.0 * POS_RATE)
+
+
+@tagged("post_install", "-at_install", "l10n_ve_pos", "pos_line_foreign_backfill")
+class TestPosLineForeignPriceCompanyCurrency(
+    PosLineForeignPriceHelpers, TestPosSessionAccountingBase
+):
+    """Caja y factura en la moneda de la compañía: el alterno de la factura sale
+    del precio alterno completado en la línea, a la tasa del PdV."""
+
+    sales_in_foreign = False
+
+    def test_invoice_tax_comes_from_the_filled_foreign_price(self):
+        self._create_rate_of_day(40.0)
+        order = self._full_order()
+        invoice = order.with_context(generate_pdf=False)._generate_pos_order_invoice()
+        self.assertEqual(invoice.currency_id, self.company.currency_id)
+        product_line = self._invoice_product_lines(invoice)
+        self.assertAlmostEqual(product_line.foreign_price, 3650.0)
+        self.assertAlmostEqual(product_line.foreign_subtotal, 3650.0)
+        tax_line = invoice.line_ids.filtered(lambda l: l.display_type == "tax")
+        self.assertAlmostEqual(sum(tax_line.mapped("foreign_credit")), 584.0)
 

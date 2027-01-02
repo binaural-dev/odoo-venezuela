@@ -136,11 +136,14 @@ class TestReturnTransferReason(StockAccountTestCommon):
         self.assertFalse(exchange.other_causes_transfer_reason)
 
     def test_09_exchange_of_a_delivery_is_a_regular_delivery(self):
+        """The reason is assigned by the compute of the allowed reasons, which
+        stays pending until the flush at the end of the request."""
         delivery = self._delivery_from_sale(self.product, 10)
         delivery.sale_id.document = "dispatch_guide"
         returned = self._make_return(delivery, {self.product: 5})
         self._validate_picking(returned)
         action = returned.action_exchange()
+        self.env.flush_all()
         exchange = self.env["stock.picking"].browse(action["res_id"])
         self.assertEqual(exchange.operation_code, "outgoing")
         self.assertFalse(exchange.is_return)

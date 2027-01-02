@@ -593,12 +593,12 @@ class AccountRetentionLine(models.Model):
                     if not line.tariff_id.accumulated_rate:
                         # compare the type_person_id of the partner with the type_person_id of the
                         # payment concept and set the related fields.
-                        record.invoice_total = move.tax_totals["total_amount"]
-                        record.foreign_invoice_total = move.tax_totals["total_amount_foreign_currency"]
                         record.related_pay_from = line.pay_from
                         record.related_percentage_tax_base = line.percentage_tax_base
                         record.related_percentage_fees = line.tariff_id.percentage
                         record.related_amount_subtract_fees = line.tariff_id.amount_subtract
+                        record.invoice_total = move.tax_totals["total_amount"]
+                        record.foreign_invoice_total = move.tax_totals["total_amount_foreign_currency"]
                         record.foreign_currency_rate = move.foreign_rate
 
                         if not record.retention_id:
@@ -674,12 +674,12 @@ class AccountRetentionLine(models.Model):
                         selected_rate = line.tariff_id.get_accumulated_rate(total_taxable_base)
 
                         if selected_rate:
-                            record.invoice_total = record.move_id.tax_totals["total_amount"]
-                            record.foreign_invoice_total = record.move_id.tax_totals["total_amount_foreign_currency"]
                             record.related_pay_from = line.pay_from
                             record.related_percentage_tax_base = line.percentage_tax_base
-                            record.related_percentage_fees = selected_rate.percentage  
+                            record.related_percentage_fees = selected_rate.percentage
                             record.related_amount_subtract_fees = selected_rate.subtract_ut * current_ut.value
+                            record.invoice_total = record.move_id.tax_totals["total_amount"]
+                            record.foreign_invoice_total = record.move_id.tax_totals["total_amount_foreign_currency"]
                             record.foreign_currency_rate = record.move_id.foreign_rate
                         else:
                             record.related_pay_from = 0.0
