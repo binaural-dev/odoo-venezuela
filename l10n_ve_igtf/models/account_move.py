@@ -310,7 +310,12 @@ class AccountMove(models.Model):
                             # con la tasa contable del propio pago, para que el cruce aplique exactamente lo mostrado.
                             amount = abs(line.amount_residual)
                             date_to_convert = line.date
-                            accounting_rate = abs(line.amount_residual) / abs(line.amount_residual_currency)
+                            # Tasa original si el crédito se usa en parte; la de su residual si se consume entero,
+                            # para que cierre contra su propio saldo aun después de usarse en cuotas.
+                            original = abs(line.balance) / abs(line.amount_currency)
+                            partial = line.currency_id.compare_amounts(
+                                move.amount_residual / original, abs(line.amount_residual_currency)) < 0
+                            accounting_rate = original if partial else abs(line.amount_residual) / abs(line.amount_residual_currency)
 
                         else:
 
@@ -320,9 +325,11 @@ class AccountMove(models.Model):
                                 move.company_id,
                                 date_to_convert
                             )
-                                
-                      
-                                                   
+                            if move._l10n_ve_is_rounding_gap(line, amount, date_to_convert):
+                                # El core absorbe esa brecha y aplica el saldo en Bs del apunte (ticket 16464).
+                                # La tasa del cruce no cambia: hacerlo generaría diferencial en aplicaciones parciales.
+                                amount = abs(line.amount_residual)
+
                     if move.currency_id.is_zero(amount):
                         continue
                             
@@ -355,6 +362,21 @@ class AccountMove(models.Model):
 
             move.invoice_outstanding_credits_debits_widget = payments_widget_vals
     
+    def _l10n_ve_is_rounding_gap(self, line, amount, date):
+        """Whether `amount` (the line's foreign residual converted at `date`) differs from the line's booked
+        company-currency residual only by the rounding of the foreign amount (half its smallest unit). Core
+        reconciles the booked residual in that case, so it is what the widget must offer. Not when the line
+        covers the whole invoice in its own currency: core then closes the invoice and books the cents as
+        exchange difference, so the converted amount is the one that covers what gets applied."""
+        self.ensure_one()
+        if self.currency_id != self.company_currency_id or not line.amount_residual_currency:
+            return False
+        rate = line.currency_id._get_conversion_rate(line.currency_id, self.currency_id, self.company_id, date)
+        if not line.currency_id.compare_amounts(self.amount_residual / rate, abs(line.amount_residual_currency)):
+            return False
+        tolerance = self.currency_id.round(rate * line.currency_id.rounding / 2)
+        return self.currency_id.compare_amounts(abs(amount - abs(line.amount_residual)), tolerance) <= 0
+
     def _l10n_ve_revalorize_applies(self, line):
         """Ticket 88205: solo un anticipo en Bs (VEF) que se cruza contra una factura en OTRA moneda.
         VEF contra VEF no hay revalorización."""
