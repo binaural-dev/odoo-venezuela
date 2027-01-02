@@ -8,15 +8,11 @@
 				<xpath expr="//form/sheet/group[1]/group[1]/div[hasclass('o_address_format')]" position="attributes">
 					<attribute name="invisible">1</attribute>
 				</xpath>
-<<<<<<< HEAD
-				<xpath expr="//form/sheet/group[1]/group[1]/div[hasclass('o_address_format')]" position="after">
-=======
 				<!-- Order agreed on 2026-11-24, from general to particular: Municipality and City
 				     are filtered by State. Other modules anchor on the div name and on the field
 				     names inside it (binaural_operative_contact, binaural_clinics, binaural_mobile),
 				     so both stay. -->
-				<xpath expr="//form/sheet/group[1]/group[1]/div[@class='o_address_format']" position="after">
->>>>>>> d5a175bac (Merge pull request #1806 from binaural-dev/19.0_imp-ta_90204_orden_direccion_contactos)
+				<xpath expr="//form/sheet/group[1]/group[1]/div[hasclass('o_address_format')]" position="after">
 					<div class='' name='l10n_ve_address_format'>
 						<field name="street" placeholder="Neighborhood / Sector"/>
 						<field name="street2" placeholder="Street"/>
@@ -56,12 +52,12 @@
 				     div_address (not duplicated) because other modules set attributes on them by
 				     name; the empty w-100 divs break the rows. -->
 				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='city']" position="replace">
-<<<<<<< HEAD
-					<field name="city_id" placeholder="Ciudad" domain="[('state_id', '=', state_id)]" required="type not in ['contact']" options="{'no_quick_create': True}"/>
-=======
-					<field name="city_id" placeholder="City" domain="[('state_id', '=', state_id)]" options="{'no_quick_create': True}"/>
->>>>>>> d5a175bac (Merge pull request #1806 from binaural-dev/19.0_imp-ta_90204_orden_direccion_contactos)
-					<field name="city" invisible="1" />
+					<field name="city_id" class="o_address_state" placeholder="City" domain="[('state_id', '=', state_id)]" required="type not in ['contact']" options="{'no_quick_create': True}"/>
+					<div invisible="1">
+						<field name="city" invisible="1" />
+					</div>
+					<div class="w-100"/>
+					<field name="zone_id" class="o_address_city" placeholder="Zone"/>
 				</xpath>
 				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='street2']" position="after">
 					<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='state_id']" position="move"/>
@@ -82,16 +78,6 @@
 						required="type not in ['contact']"
 					/>
 				</xpath>
-				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='parish_id']" position="after">
-					<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='city_id']" position="move"/>
-				</xpath>
-				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='city_id']" position="after">
-					<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='city']" position="move"/>
-				</xpath>
-				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='city']" position="after">
-					<div class="w-100"/>
-					<field name="zone_id" class="o_address_city" placeholder="Zone"/>
-				</xpath>
 				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='zone_id']" position="after">
 					<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='zip']" position="move"/>
 				</xpath>
@@ -109,12 +95,6 @@
 						<attribute name="class">o_address_city</attribute>
 						<attribute name="required">type not in ['contact']</attribute>
 				</xpath>
-<<<<<<< HEAD
-=======
-				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='city_id']" position="attributes">
-						<attribute name="class">o_address_state</attribute>
-						<attribute name="required">type not in ['contact']</attribute>
-				</xpath>
 				<xpath expr="//sheet/notebook/page[@name='contact_addresses']/field[@name='child_ids']/form//field[@name='zip']" position="attributes">
 						<attribute name="class">o_address_state</attribute>
 						<attribute name="required">type not in ['contact']</attribute>
@@ -123,7 +103,6 @@
 						<attribute name="class">o_address_zip</attribute>
 						<attribute name="required">type not in ['contact']</attribute>
 				</xpath>
->>>>>>> d5a175bac (Merge pull request #1806 from binaural-dev/19.0_imp-ta_90204_orden_direccion_contactos)
 			</field>
 
 		</record>

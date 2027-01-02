@@ -126,7 +126,7 @@ El contacto (`res.partner`) DEBE (MUST) contar con los campos `city_id` (Many2on
 
 ### Requirement: Dirección venezolana obligatoria en el formulario de contacto
 
-La vista `view_form_res_partner_inherited` DEBE (MUST) ocultar (`invisible="1"`) el bloque estándar `o_address_format` del formulario de contacto y sustituirlo por un bloque propio con `street`, `street2`, `country_id`, `zip`, `state_id`, `city_id`, `municipality` y `parish_id`, donde `city_id`, `municipality` y `parish_id` son **obligatorios** (`required="1"`) y los dos primeros se filtran por el estado seleccionado (`[('state_id', '=', state_id)]`); `city` se muestra invisible. En las direcciones hijas (pestaña "Contacts & Addresses") DEBE (MUST) reemplazar `city` por `city_id`, agregar `municipality` y `parish_id`, y hacer obligatorios `street`, `zip`, `country_id`, `state_id`, `city_id`, `municipality` y `parish_id` cuando el `type` de la dirección no es `contact`.
+La vista `view_form_res_partner_inherited` DEBE (MUST) ocultar (`invisible="1"`) el bloque estándar `o_address_format` del formulario de contacto y sustituirlo por un bloque propio con `street` (Urb./Sector), `street2` (Calle), `state_id`, `municipality`, `parish_id`, `city_id`, `zone_id`, `zip` y `country_id`, en ese orden, donde `city_id`, `municipality` y `parish_id` son **obligatorios** (`required="1"`) y los dos primeros se filtran por el estado seleccionado (`[('state_id', '=', state_id)]`); `city` se muestra invisible. En las direcciones hijas (pestaña "Contacts & Addresses") DEBE (MUST) reemplazar `city` por `city_id`, agregar `municipality`, `parish_id` y `zone_id`, mostrar los campos en el mismo orden del bloque principal y hacer obligatorios `street`, `zip`, `country_id`, `state_id`, `city_id`, `municipality` y `parish_id` cuando el `type` de la dirección no es `contact`.
 
 #### Scenario: Guardar un contacto sin municipio
 
@@ -137,6 +137,11 @@ La vista `view_form_res_partner_inherited` DEBE (MUST) ocultar (`invisible="1"`)
 
 - **WHEN** se captura una dirección hija de tipo distinto de `contact`
 - **THEN** calle, código postal, país, estado, ciudad, municipio y parroquia son obligatorios en ese subformulario
+
+#### Scenario: Dirección hija en una base nueva y en una que viene de 19
+
+- **WHEN** se abre una dirección hija, sea que la vista de `base_address_extended` se aplique antes (base nueva) o después (base actualizada desde 19) que la del módulo
+- **THEN** se ve una sola ciudad, la del módulo, entre la parroquia y la zona
 
 ### Requirement: Data geográfica de Venezuela precargada
 
