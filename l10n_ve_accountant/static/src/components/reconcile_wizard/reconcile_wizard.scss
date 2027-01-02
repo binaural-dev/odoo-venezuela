@@ -10,3 +10,13 @@
         border-left: 2px solid $info;
     }
 }
+
+// The verification lists up to a dozen columns: the window takes the width of the screen and the headers wrap,
+// so the rows fit without scrolling sideways.
+.modal-dialog:has(.o_l10n_ve_reconcile_wizard) {
+    max-width: 96vw;
+}
+.o_l10n_ve_reconcile_wizard .o_list_renderer .o_list_table thead th {
+    white-space: normal;
+    vertical-align: bottom;
+}

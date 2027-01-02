@@ -1,5 +1,7 @@
 import re
 
+from freezegun import freeze_time
+
 from odoo import Command, fields
 from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
@@ -720,6 +722,7 @@ class TestRevalorizeAlterAdvanceWizard(CurrencyFixtureCommon):
         self.assertNotIn(self._es(R_INV), text)
         self.assertNotIn(self._es(R_NEXT), text)
 
+    @freeze_time(D_EOM)
     def test_40_reprint_after_applying_advance_does_not_change(self):
         """Caso 40: aplicar el anticipo (cualquier opción) no cambia fecha, tasa ni totales del PDF."""
         for mode in ("inactive", "active"):

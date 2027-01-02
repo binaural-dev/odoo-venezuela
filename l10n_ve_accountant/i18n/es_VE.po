@@ -2539,7 +2539,6 @@ msgstr "Línea"
 #. odoo-python
 #: code:addons/l10n_ve_accountant/models/payment_lock_warning.py:0
 #: model_terms:ir.ui.view,arch_db:l10n_ve_accountant.view_l10n_ve_payment_lock_confirm_form
-#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
 msgid "Locked period"
 msgstr "Periodo bloqueado"
 
@@ -3191,8 +3190,14 @@ msgstr "Diferencial nativo visible"
 #. module: l10n_ve_accountant
 #. odoo-python
 #: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
-msgid "Journal sequence"
-msgstr "Secuencia del diario"
+msgid "Journal sequence: posted on %(date)s"
+msgstr "Secuencia del diario: se publica el %(date)s"
+
+#. module: l10n_ve_accountant
+#. odoo-python
+#: code:addons/l10n_ve_accountant/models/exchange_preview.py:0
+msgid "Locked period: posted on %(date)s"
+msgstr "Periodo bloqueado: se publica el %(date)s"
 
 #. module: l10n_ve_accountant
 #: model:ir.model.fields,help:l10n_ve_accountant.field_l10n_ve_reconcile_wizard_plan__exchange_date_warning

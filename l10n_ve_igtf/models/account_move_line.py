@@ -68,6 +68,9 @@ class AccountMoveLine(models.Model):
                 shadowed_aml_values=shadowed_aml_values, other_aml_values=other_aml_values,
             )
             result.update(self._l10n_ve_widget_residual(aml_values, counterpart_currency, widget_rate))
+            # The widget rate replaces the one core computed: the line in Bs is still consumed whole.
+            self._l10n_ve_exact_company_residual(result, aml_values, counterpart_currency, shadowed_aml_values,
+                                                 other_aml_values)
             return result
         if (
             other_aml

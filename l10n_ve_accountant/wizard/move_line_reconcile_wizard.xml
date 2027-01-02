@@ -109,7 +109,7 @@
                         <field name="exchange_date" width="90px"
                                column_invisible="not parent.exchange_native_shown and not parent.exchange_foreign_shown"
                                decoration-warning="exchange_date_warning"/>
-                        <field name="exchange_date_warning" width="120px" class="text-warning"
+                        <field name="exchange_date_warning" width="170px" class="text-warning"
                                column_invisible="not parent.date_message"/>
                     </list>
                 </field>

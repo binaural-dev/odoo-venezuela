@@ -276,8 +276,13 @@ class AccountMove(models.Model):
 
     @api.model
     def _l10n_ve_date_shift_short(self, shifts):
-        """Why the posting date of one credit moved, short enough for a list cell: the date is in its own column."""
-        reasons = [_("Locked period") if shift['lock_dates'] else _("Journal sequence") for shift in shifts]
+        """Why the posting date of one credit moved and where to, short enough for a list cell."""
+        reasons = [
+            (_("Locked period: posted on %(date)s", date=format_date(self.env, shift['posted']))
+             if shift['lock_dates'] else
+             _("Journal sequence: posted on %(date)s", date=format_date(self.env, shift['posted'])))
+            for shift in shifts
+        ]
         return ", ".join(dict.fromkeys(reasons)) or False
 
     @api.model

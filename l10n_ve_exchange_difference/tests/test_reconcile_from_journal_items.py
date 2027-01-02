@@ -4,6 +4,7 @@ Cada clase hereda una suite de este módulo que aplica créditos con «Agregar»
 corre aplicándolos desde Contabilidad > Apuntes contables («Conciliar»), con `Form`. Las
 aserciones son las mismas: lo que se compara es que la vista haga lo mismo que la factura.
 """
+from odoo.tools import format_date
 from odoo.tests import tagged
 
 from odoo.addons.l10n_ve_accountant.tests.common_reconcile_from_journal_items import (
@@ -223,6 +224,8 @@ class TestJournalItemsExchangeMode(test_exchange_mode_89944.TestExchangeMode8994
         for row in rows:
             self.assertGreater(str(row.exchange_date), "2026-09-30", "Shown after the locked period")
             self.assertIn("Locked period", row.exchange_date_warning)
+            self.assertIn(format_date(self.env, row.exchange_date), row.exchange_date_warning,
+                          "The notice on the row says where the date moves")
         shown = {row.document_id: row.exchange_date for row in rows}
         self._confirm(wizard)
         for document, date in shown.items():
