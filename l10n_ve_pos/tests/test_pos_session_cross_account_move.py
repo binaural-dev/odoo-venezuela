@@ -1990,6 +1990,114 @@ class TestPosSessionCrossAccountMove(TestPosSessionAccountingBase):
         )
 
     # ------------------------------------------------------------------
+    # Cash crossed to a real journal in euros (tasks 86066 and 86801)
+    # ------------------------------------------------------------------
+    def _configure_eur_cross(self, method):
+        """Make ``method`` take euros too and cross them to
+        ``real_bank_journal``, which is in euros here: neither the currency of
+        the company nor the alternate one. 1 USD is 0.80 EUR today.
+
+        Returns the currency and both suspense accounts, as
+        ``_configure_use_suspense_accounts`` does."""
+        eur = self.env.ref("base.EUR")
+        eur.active = True
+        self.env["res.currency.rate"].create(
+            {
+                "name": fields.Date.context_today(self.env.user),
+                "currency_id": eur.id,
+                "company_id": self.company.id,
+                "rate": 0.8,
+            }
+        )
+        self.real_bank_journal.currency_id = eur
+        suspense_origin, suspense_real = self._configure_use_suspense_accounts(method)
+        suspense_real.reconcile = True
+        method.write({"currency_ids": [Command.link(eur.id)]})
+        self.env["pos.payment.method.currency"].create(
+            {
+                "payment_method_id": method.id,
+                "currency_id": eur.id,
+                "cross_journal": self.real_bank_journal.id,
+                "cross_account_journal": self.cross_account_journal.id,
+            }
+        )
+        return eur, suspense_origin, suspense_real
+
+    def _create_eur_payment(self, session, method, *, amount, euros, name):
+        """Payment of an order of ``amount`` made with ``euros``."""
+        order = self._create_paid_order(
+            session, method=method, amount=amount, tax_amount=0.0, foreign_rate=40.0, name=name
+        )
+        order.payment_ids.write(
+            {"foreign_currency_id": self.env.ref("base.EUR").id, "amount_currency": euros}
+        )
+        return order.payment_ids
+
+    def test_cash_sale_in_euros_enters_the_real_journal_in_euros(self):
+        """A cash sale in euros debits the suspense account of the real journal
+        with the euros handed over, and credits the one of the method."""
+        method = self.combined_cash_method
+        eur, suspense_origin, suspense_real = self._configure_eur_cross(method)
+        session = self._new_session().with_company(self.company)
+        payment = self._create_eur_payment(
+            session, method, amount=125.0, euros=100.0, name="OL/CROSS/EUR"
+        )
+
+        self._cross_sales(session)
+
+        move = self._cross_moves()
+        self.assertEqual(len(move), 1)
+        self.assertEqual(move.pos_cross_currency_id, eur)
+        eur_leg, origin_leg = self._legs(move, suspense_origin, real_account=suspense_real)
+        self.assertEqual(eur_leg.currency_id, eur)
+        self.assertAlmostEqual(eur_leg.debit, 125.0, places=2)
+        self.assertAlmostEqual(eur_leg.amount_currency, 100.0, places=2)
+        self.assertAlmostEqual(eur_leg.foreign_debit, payment.foreign_amount, places=2)
+        self.assertAlmostEqual(origin_leg.credit, 125.0, places=2)
+        self.assertAlmostEqual(origin_leg.foreign_credit, payment.foreign_amount, places=2)
+        st_line = self._real_statement_lines()
+        self.assertAlmostEqual(st_line.amount, 100.0, places=2)
+        self.assertTrue(st_line.is_reconciled)
+
+    def test_split_cash_sale_crosses_each_payment_with_its_euros(self):
+        """Identifying the customer, each payment crosses with its own euros."""
+        method = self.split_cash_method
+        _eur, _suspense_origin, suspense_real = self._configure_eur_cross(method)
+        session = self._new_session().with_company(self.company)
+        self._create_eur_payment(session, method, amount=125.0, euros=100.0, name="OL/CROSS/EUR-1")
+        self._create_eur_payment(session, method, amount=62.5, euros=50.0, name="OL/CROSS/EUR-2")
+
+        self._cross_sales(session)
+
+        moves = self._cross_moves()
+        self.assertEqual(len(moves), 2)
+        eur_legs = moves.line_ids.filtered(lambda l: l.account_id == suspense_real)
+        self.assertEqual(sorted(eur_legs.mapped("amount_currency")), [50.0, 100.0])
+        self.assertEqual(sorted(eur_legs.mapped("debit")), [62.5, 125.0])
+
+    def test_cash_sale_and_refund_in_euros_cross_in_two_legs(self):
+        """A sale of 20 EUR (1,000) and a refund of 25 EUR at another rate
+        (-750): the nets in the currency of the register (+250) and in euros
+        (-5) have opposite signs, so each one crosses on its own leg."""
+        method = self.combined_cash_method
+        _eur, suspense_origin, suspense_real = self._configure_eur_cross(method)
+        session = self._new_session().with_company(self.company)
+        self._create_eur_payment(session, method, amount=1000.0, euros=20.0, name="OL/CROSS/EUR-S")
+        self._create_eur_payment(session, method, amount=-750.0, euros=-25.0, name="OL/CROSS/EUR-R")
+
+        self._cross_sales(session)
+
+        move = self._cross_moves()
+        self.assertEqual(len(move), 1)
+        self.assertEqual(len(move.line_ids), 4)
+        for line in move.line_ids:
+            self.assertGreaterEqual(line.amount_currency * line.balance, 0.0)
+        eur_legs, origin_legs = self._legs(move, suspense_origin, real_account=suspense_real)
+        self.assertEqual(sorted(eur_legs.mapped("amount_currency")), [-25.0, 20.0])
+        self.assertAlmostEqual(sum(eur_legs.mapped("balance")), 250.0, places=2)
+        self.assertAlmostEqual(sum(origin_legs.mapped("balance")), -250.0, places=2)
+
+    # ------------------------------------------------------------------
     # Cuentas que necesita el cruce (TA 83148, H6)
     # ------------------------------------------------------------------
     def _clear_cross_journal_payment_accounts(self, direction):
