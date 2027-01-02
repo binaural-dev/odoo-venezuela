@@ -5,8 +5,13 @@
     "author": "binaural-dev",
     "website": "https://binauraldev.com/",
     "category": "Accounting/Accounting",
+<<<<<<< HEAD
     "version": "20.0.1.0.2",
     "depends": ["base", "contacts", "base_address_extended"],
+=======
+    "version": "19.0.1.3.2",
+    "depends": ["base", "contacts"],
+>>>>>>> d5a175bac (Merge pull request #1806 from binaural-dev/19.0_imp-ta_90204_orden_direccion_contactos)
     "data": [
         "data/res_country_state_data.xml",
         "data/res_country_municipality_data.xml",
