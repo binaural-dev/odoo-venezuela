@@ -34,7 +34,13 @@ DRIVER_LICENSE_TYPES = [
 class StockPicking(models.Model):
     _inherit = "stock.picking"
 
-    invoice_count = fields.Integer(string="Invoices", compute="_compute_invoice_count")
+    # compute_sudo: el formulario del traslado lo lee siempre, y el usuario de
+    # almacén no tiene acceso a account.move.
+    invoice_count = fields.Integer(
+        string="Invoices",
+        compute="_compute_invoice_count",
+        compute_sudo=True,
+    )
     invoice_ids = fields.Many2many(
         comodel_name="account.move",
         string="Invoices",
