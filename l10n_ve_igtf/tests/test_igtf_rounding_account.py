@@ -16,6 +16,7 @@ from odoo.exceptions import ValidationError
 from odoo.tests import Form, tagged
 
 from . import test_igtf_principal_matrix as _pm
+from .form_helpers import fill_control_number
 
 # Referenced by module so the loader does not pick up the base class twice.
 _Base = _pm.TestIgtfPrincipalMatrix
@@ -60,6 +61,7 @@ class TestIgtfRoundingAccount(_Base):
             form.currency_id = self.currency_vef
             if not sale:
                 form.ref = f"BILL-{date}-{total}"
+                fill_control_number(form)
         move = form.save()
         with Form(move) as line_form:
             with line_form.invoice_line_ids.new() as line:
@@ -83,6 +85,7 @@ class TestIgtfRoundingAccount(_Base):
             form.currency_id = currency
             if not sale:
                 form.ref = f"BILL-{date}-{len(lines)}-{currency.name}"
+                fill_control_number(form)
         move = form.save()
         with Form(move) as line_form:
             for mode, price, qty in lines:
